@@ -15,6 +15,7 @@ import { CollisionWorld, SurfaceMap } from './collision.js';
 import { SLAB_H, WATER_Y, HEIGHT_SCALE, CTA, mulberry32, inRing, inPoly, distToL } from './mapData.js';
 import { Polyline, offsetPolyline } from './path.js';
 import { VIEW_CEILING } from './cameraRig.js';
+import { buildMuddyWatersMural } from './mural.js';
 
 const UP = [0, 1, 0];
 
@@ -137,6 +138,8 @@ export function buildCity(map) {
 
   const group = B.build();
   group.add(props.group);
+  const mural = buildMuddyWatersMural(map); // Kobra's Muddy Waters, 17 N State St
+  if (mural) group.add(mural);
   // camera occluders / overhead boxes were authored flat: lift them onto the ground relief
   ctx.occluders.forEach(liftBox);
   ctx.overheads.forEach(liftBox);

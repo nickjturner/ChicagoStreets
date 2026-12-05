@@ -160,6 +160,24 @@ export function vehicleMaterial() {
   return vehicleMat;
 }
 
+let muralMat = null;
+/**
+ * Painted murals: vertex-coloured toon with a little of the paint colour added back, so a mural on a
+ * shaded wall still reads as bright paint (a touch dimmer after dark).
+ */
+export function muralMaterial() {
+  if (muralMat) return muralMat;
+  muralMat = new THREE.MeshToonMaterial({ color: '#ffffff', gradientMap: getGradientMap(), vertexColors: true });
+  muralMat.onBeforeCompile = (sh) => {
+    sh.uniforms.uNight = nightLevel;
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uNight;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * 0.38 * ( 1.0 - 0.55 * uNight );');
+  };
+  muralMat.customProgramCacheKey = () => 'cjs2-mural';
+  return muralMat;
+}
+
 /** Brake-light overlay: unlit bright red, shown per car while it brakes (day or night). */
 export const brakeMaterial = new THREE.MeshBasicMaterial({ color: '#ff2b3f' });
 
