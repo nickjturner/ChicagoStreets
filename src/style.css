@@ -114,6 +114,50 @@ body,
   font-size: 14px;
   letter-spacing: 0.04em;
 }
+.hud-mode {
+  pointer-events: auto;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  color: #fff;
+  background: rgba(74, 45, 125, 0.82);
+  border: 3px solid #fff;
+  border-radius: 999px;
+  padding: 5px 12px;
+  box-shadow: 0 3px 0 var(--purple);
+}
+.hud-mode:hover {
+  background: rgba(98, 62, 160, 0.9);
+}
+/* dispatch calls / takedowns: a short banner under the location sign */
+.hud-toast {
+  position: absolute;
+  top: 92px;
+  left: 50%;
+  transform: translate(-50%, -8px);
+  font-size: 22px;
+  letter-spacing: 0.05em;
+  padding: 10px 22px;
+  border-radius: 14px;
+  background: rgba(58, 42, 104, 0.85);
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 0.25s, transform 0.25s;
+}
+.hud-toast.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+.hud-toast.dispatch {
+  background: rgba(30, 44, 110, 0.9);
+  border: 3px solid #3a7dff;
+}
+.hud-toast.caught {
+  color: var(--yellow);
+  font-size: 30px;
+  border: 3px solid var(--yellow);
+}
 
 .hud-radar {
   position: absolute;
@@ -236,6 +280,10 @@ body,
     bottom: 18px;
     transform: scale(0.58);
     transform-origin: bottom right;
+  }
+  .hud-toast {
+    top: 48px;
+    font-size: 15px;
   }
   .hud-help {
     top: 12px;

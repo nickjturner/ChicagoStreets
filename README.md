@@ -19,6 +19,10 @@ streetlamps, theatre marquee and car lights come on.
 | R | Reset onto the nearest road |
 | T | Cycle time of day: Live → Dawn → Noon → Dusk → Night |
 | 1 – 4 / 0 | Jump to Dawn / Noon / Dusk / Night, or back to Live |
+| M | Switch mode: Free Drive ↔ Police Pursuit (or tap the corner button) |
+
+**Police Pursuit:** dispatch calls in a stolen car somewhere in the Loop. Follow the minimap arrow, catch it, and ram it at
+15 mph or more to pull it over. Then the next call comes in.
 
 On phones and tablets (landscape): drag sideways with your **left thumb** to steer, and drag up / down
 with your **right thumb** to accelerate / brake. There are no on-screen buttons.

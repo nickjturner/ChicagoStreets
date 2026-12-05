@@ -16,6 +16,7 @@ import { CameraRig } from './cameraRig.js';
 import { HUD } from './hud.js';
 import { Input } from './input.js';
 import { TouchControls, isTouchDevice } from './touch-controls.js';
+import { ModeManager } from './modes/mode-manager.js';
 import { segmentHitsBox } from './collision.js';
 
 const loading = document.createElement('div');
@@ -120,6 +121,10 @@ async function start() {
   const tod = new TimeOfDay({ scene, hemi, sun, sky });
   input.on('KeyT', () => tod.cycle());
   ['live', 'dawn', 'noon', 'dusk', 'night'].forEach((m, i) => input.on(`Digit${i}`, () => tod.set(m)));
+  // game modes: Free Drive ↔ Police Pursuit (M, or the corner button)
+  const modes = new ModeManager({ player, traffic, hud, map, scene });
+  input.on('KeyM', () => modes.toggle());
+  hud.onModeClick = () => modes.toggle();
 
   function resize() {
     const w = window.innerWidth, h = window.innerHeight;
@@ -185,6 +190,7 @@ async function start() {
     sky.position.copy(camera.position);
     traffic.update(dt, player);
     touch.update(dt);
+    modes.update(dt);
     player.update(dt, input, traffic);
     if (player.impact > 6) rig.addShake(Math.min(1.2, player.impact * 0.06));
     if (city.props.update(dt, player)) rig.addShake(0.18); // smashed some street furniture
@@ -211,10 +217,11 @@ async function start() {
       train: train.positions(),
       boats: boats.positions(),
       clock: tod.label,
+      target: modes.target,
     });
     renderer.render(scene, camera);
   });
 
   // Dev handle for debugging / automated checks.
-  if (import.meta.env.DEV) window.__chicago = { THREE, map, city, player, traffic, train, boats, rig, renderer, input, scene, groundAt, tod };
+  if (import.meta.env.DEV) window.__chicago = { THREE, map, city, player, traffic, train, boats, rig, renderer, input, scene, groundAt, tod, modes };
 }

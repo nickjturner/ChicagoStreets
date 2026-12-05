@@ -19,6 +19,7 @@ export class HUD {
       <div class="hud-tr">
         <div class="hud-fps outline-w">-- FPS</div>
         <div class="hud-clock outline-w"></div>
+        <button class="hud-mode" type="button" title="Switch mode (M)"></button>
       </div>
       <div class="hud-radar"><canvas></canvas></div>
       <div class="hud-speedo">
@@ -26,7 +27,8 @@ export class HUD {
         <div class="hud-bar"><div class="hud-bar-fill"></div></div>
         <div class="hud-gear outline-y">D</div>
       </div>
-      <div class="hud-help">WASD / ARROWS drive &nbsp;·&nbsp; SPACE handbrake &nbsp;·&nbsp; R reset &nbsp;·&nbsp; T time of day</div>
+      <div class="hud-toast outline-w"></div>
+      <div class="hud-help">WASD / ARROWS drive &nbsp;·&nbsp; SPACE handbrake &nbsp;·&nbsp; R reset &nbsp;·&nbsp; T time of day &nbsp;·&nbsp; M mode</div>
       <a class="hud-attrib" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">Map data © OpenStreetMap contributors</a>
     `;
     document.body.appendChild(root);
@@ -35,6 +37,8 @@ export class HUD {
       street: root.querySelector('.hud-street'),
       fps: root.querySelector('.hud-fps'),
       clock: root.querySelector('.hud-clock'),
+      mode: root.querySelector('.hud-mode'),
+      toast: root.querySelector('.hud-toast'),
       speed: root.querySelector('.hud-speed-num'),
       bar: root.querySelector('.hud-bar-fill'),
       gear: root.querySelector('.hud-gear'),
@@ -48,9 +52,25 @@ export class HUD {
     this.fpsAcc = 0;
     this.fpsFrames = 0;
     this.lastText = {};
+    this.el.mode.addEventListener('click', () => this.onModeClick?.());
     if (document.documentElement.classList.contains('touch-device'))
       this.el.help.textContent = 'LEFT THUMB: drag to steer  ·  RIGHT THUMB: drag up to go, down to brake';
     setTimeout(() => this.el.help.classList.add('fade'), 9000);
+  }
+
+  /** Corner mode button label (the button itself toggles via onModeClick). */
+  setMode(label) {
+    this.el.mode.textContent = `${label} · M`;
+  }
+
+  /** Brief centred banner (dispatch calls, takedowns). null clears it. */
+  toast(text, ms = 3000, kind = '') {
+    clearTimeout(this._toastT);
+    const el = this.el.toast;
+    if (!text) { el.classList.remove('show'); return; }
+    el.textContent = text;
+    el.className = `hud-toast outline-w show ${kind}`;
+    this._toastT = setTimeout(() => el.classList.remove('show'), ms);
   }
 
   text(key, el, value) {
@@ -208,6 +228,46 @@ export class HUD {
       g.fill();
     }
     g.restore();
+
+    // pursuit target: a pulsing blip inside the radar, an arrow on the rim pointing at it when outside
+    if (s.target) {
+      const dx = s.target.x - s.x, dz = s.target.z - s.z, d = Math.hypot(dx, dz);
+      const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 120);
+      const col = pulse > 0.5 ? '#ff3b4a' : '#3a7dff';
+      if (d < RADAR_RANGE - 12) {
+        g.save();
+        g.translate(half, half);
+        g.rotate(alpha);
+        g.scale(scale, scale);
+        g.beginPath();
+        g.arc(dx, dz, 7 + pulse * 3, 0, Math.PI * 2);
+        g.fillStyle = col;
+        g.strokeStyle = '#ffffff';
+        g.lineWidth = 3;
+        g.fill();
+        g.stroke();
+        g.restore();
+      } else {
+        const ca = Math.cos(alpha), sa = Math.sin(alpha);
+        const sx = dx * ca - dz * sa, sy = dx * sa + dz * ca, ang = Math.atan2(sy, sx);
+        const r = half - 13 * this.dpr, t = 9 * this.dpr;
+        g.save();
+        g.translate(half + Math.cos(ang) * r, half + Math.sin(ang) * r);
+        g.rotate(ang);
+        g.beginPath();
+        g.moveTo(t, 0);
+        g.lineTo(-t * 0.7, t * 0.8);
+        g.lineTo(-t * 0.35, 0);
+        g.lineTo(-t * 0.7, -t * 0.8);
+        g.closePath();
+        g.fillStyle = col;
+        g.strokeStyle = '#ffffff';
+        g.lineWidth = 2 * this.dpr;
+        g.fill();
+        g.stroke();
+        g.restore();
+      }
+    }
 
     // player arrow
     g.save();

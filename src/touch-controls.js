@@ -63,7 +63,7 @@ export class TouchControls {
 
   // --- gestures ------------------------------------------------------------------------------------
   start(e) {
-    if (e.target.closest?.('a')) return; // keep the map-data credit link tappable
+    if (e.target.closest?.('a, button')) return; // keep the map credit link and the mode button tappable
     e.preventDefault();
     this.tryLock();
     if (this.input.paused) return;

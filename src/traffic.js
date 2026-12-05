@@ -80,6 +80,7 @@ function subPolyline(pl, s0, s1) {
 
 export class TrafficSystem {
   constructor(scene, map, signals, seed = 4242) {
+    this.scene = scene;
     this.map = map;
     this.nodes = map.nodes;
     this.signals = signals;
@@ -220,6 +221,7 @@ export class TrafficSystem {
 
   chooseNext(edge, dir, node, curLane = null, fromPath = null, car = null) {
     let opts = this.out[node].filter((o) => !(o.edge === edge && o.dir === -dir) && !o.edge.closed); // closed = a parade block
+    if (!opts.length && car?.suspect) opts = this.out[node].filter((o) => !o.edge.closed); // a fleeing car U-turns
     if (car?.bus) {
       const onRoute = opts.filter((o) => BUS_ROADS.has(o.edge.cls));
       if (onRoute.length) opts = onRoute;
@@ -227,9 +229,14 @@ export class TrafficSystem {
     if (!opts.length) return null;
     const a = this._a, b = this._b;
     this.lanePath(edge, dir, 0).sample(Infinity, a);
+    const p = car?.suspect ? this.player?.pos : null;
     const weights = opts.map((o) => {
       this.lanePath(o.edge, o.dir, 0).sample(0, b);
       const dot = a.dx * b.dx + a.dz * b.dz;
+      if (p) { // the suspect flees: streets leading away from the police car win, with some unpredictability
+        const n = this.nodes[o.to], d = Math.hypot(n.x - p.x, n.z - p.z);
+        return (0.15 + (d / 120) ** 2) * (0.5 + this.rng()) * (dot > -0.3 ? 1 : 0.3);
+      }
       return dot > 0.8 ? (car?.bus ? 6 : 2.4) : dot > -0.3 ? 1 : 0.05;
     });
     let r = this.rng() * weights.reduce((s, w) => s + w, 0);
@@ -284,6 +291,37 @@ export class TrafficSystem {
   }
 
   // --- spawning -----------------------------------------------------------------------------
+  /** Police Pursuit: a fleeing car of `color`, leaving intersection `nodeId` along a random street. */
+  addSuspect(color, nodeId) {
+    const opts = (this.out[nodeId] ?? []).filter((o) => !o.edge.closed && o.edge.len > 20);
+    if (!opts.length) return null;
+    const model = buildCarModel('sedan', color);
+    this.scene.add(model.root);
+    const offsets = [1.45, 0, -1.45];
+    const car = {
+      id: 'suspect', kind: 'sedan', suspect: true, bus: false, model, half: model.length / 2, offsets,
+      cruise: 20, accel: 9, mass: 1, knock: null, soft: 0, pull: 0, dwell: 0, served: null, caught: false,
+      pos: { x: 0, z: 0, dx: 0, dz: 1 }, bump: { x: 0, z: 0, vx: 0, vz: 0 },
+      circles: offsets.map(() => ({ x: 0, z: 0, r: 1.12 })), speed: 0, stuck: 0, ghost: Infinity, path: null,
+    };
+    const o = opts[Math.floor(this.rng() * opts.length)];
+    this.enterEdge(car, o.edge, o.dir, Math.floor(this.rng() * this.lanesFor(o.edge).length), 4);
+    car.path.sample(car.s, car.pos);
+    car.speed = 8;
+    this.place(car);
+    model.root.visible = true;
+    this.cars.push(car);
+    return car;
+  }
+
+  removeSuspect(car) {
+    const i = this.cars.indexOf(car);
+    if (i >= 0) this.cars.splice(i, 1);
+    this.scene.remove(car.model.root);
+    car.model.built.geometry.dispose();
+    car.path = null;
+  }
+
   /** A street block just closed (a parade): recycle every car on it or about to turn into it. */
   clearEdges(edges) {
     const set = new Set(edges), p = this.player?.pos ?? { x: 0, z: 0 };
@@ -468,7 +506,8 @@ export class TrafficSystem {
     if (k.still > 1.6 && k.still - dt <= 1.6) this.tryRejoin(car);
     if (car.knock && k.still > 1.6) {
       const far = Math.hypot(k.x - player.pos.x, k.z - player.pos.z);
-      if (far > 55 || k.t > 30) this.spawnNear(car, player.pos.x, player.pos.z, 110, 200);
+      if (car.suspect) { if (k.t > 4) this.spawnNear(car, k.x, k.z, 0, 70); } // back on a road nearby and away
+      else if (far > 55 || k.t > 30) this.spawnNear(car, player.pos.x, player.pos.z, 110, 200);
       else if (Math.floor(k.still) !== Math.floor(k.still - dt)) this.tryRejoin(car);
     }
   }
@@ -521,6 +560,7 @@ export class TrafficSystem {
     if (this.respawnClock <= 0) {
       this.respawnClock = 0.5;
       for (const car of this.cars) {
+        if (car.suspect) continue; // the pursuit owns the suspect
         const d = car.path ? Math.hypot(car.pos.x - player.pos.x, car.pos.z - player.pos.z) : Infinity;
         if (d > 230) this.spawnNear(car, player.pos.x, player.pos.z, 110, 200);
       }
@@ -528,16 +568,17 @@ export class TrafficSystem {
   }
 
   updateCar(car, dt, player) {
+    if (car.caught) { car.speed = 0; car.model.brake.visible = true; return; } // pulled over by the police car
     if (car.knock) { this.updateKnocked(car, dt, player); return; }
     let target = car.cruise;
     car.waiting = false;
     if (car.mode === 'turn') {
-      if (car.turnKind !== 'straight') target = Math.min(target, 7);
+      if (car.turnKind !== 'straight') target = Math.min(target, car.suspect ? 11 : 7);
     } else {
       const remain = car.path.length - car.s;
       if (car.turnKind === 'end') target = Math.min(target, Math.sqrt(2 * 6 * Math.max(0, remain - 0.3)));
       else if (car.turnKind !== 'straight') target = Math.min(target, Math.sqrt(49 + 2 * 5 * remain));
-      if (car.signalized) {
+      if (car.signalized && !car.suspect) {
         const st = this.signals.state(car.axis);
         const mustStop = st === 'R' || (st === 'Y' && remain > car.speed * 1.1 + 1.5);
         if (mustStop) {
@@ -602,8 +643,9 @@ export class TrafficSystem {
     while (car.s > car.path.length && guard++ < 8) {
       if (car.mode === 'edge') {
         if (!car.next) {
-          // dead end (barricaded exit): recycle this car somewhere near the player
-          this.spawnNear(car, player.pos.x, player.pos.z, 90, 200);
+          // dead end (barricaded exit): recycle this car somewhere near the player (the suspect nearby)
+          if (car.suspect) this.spawnNear(car, car.pos.x, car.pos.z, 0, 80);
+          else this.spawnNear(car, player.pos.x, player.pos.z, 90, 200);
           return;
         }
         car.s -= car.path.length;

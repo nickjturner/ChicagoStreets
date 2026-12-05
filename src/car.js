@@ -21,7 +21,7 @@ const _c = new THREE.Color();
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _n = new THREE.Vector3();
 
 // Lamp tags for vehicle lenses (read by vehicleMaterial: they light up after dark).
-export const LAMP = { none: 0, head: 1, tail: 2, sign: 3 };
+export const LAMP = { none: 0, head: 1, tail: 2, sign: 3, policeR: 4, policeB: 5 };
 
 export class PartBuilder {
   constructor() {
@@ -202,7 +202,7 @@ function beamGeometry(length, width) {
 
 /**
  * Vehicle factory. Local +Z is forward, y = 0 is the road.
- * kinds: 'sport' (player), 'sedan', 'taxi', 'van'
+ * kinds: 'sport' (player), 'police' (player, pursuit mode), 'sedan', 'taxi', 'van', 'bus'
  */
 export function buildCarModel(kind, color, { steerable = false } = {}) {
   const pb = new PartBuilder();
@@ -289,6 +289,15 @@ export function buildCarModel(kind, color, { steerable = false } = {}) {
       pb.box(s * (width / 2 - 0.08), bodyTop - 0.2, length / 2 + 0.03, 0.14, 0.18, 0.08, '#ffb21a'); // indicators
       pb.box(s * (width / 2 - 0.4), bodyTop - 0.22, -length / 2 - 0.03, 0.56, 0.26, 0.08, '#ff3046', LAMP.tail); // tail lights
       pb.box(s * (width / 2 + 0.1), bodyTop + 0.12, low ? 0.78 : 0.92, 0.16, 0.14, 0.24, darker(color, 0.85)); // mirrors
+    }
+    if (kind === 'police') {
+      // classic black-and-white: white doors and roof, push bar, red / blue roof lightbar
+      for (const s of [-1, 1]) pb.box(s * (width / 2 + 0.012), 0.86, -0.15, 0.03, 0.56, 2.15, '#f4f4f0');
+      pb.box(0, cabTop + 0.115, -0.3, width - 0.48, 0.02, 1.5, '#f4f4f0');
+      pb.box(0, cabTop + 0.2, -0.25, 1.5, 0.12, 0.38, '#1b1c22');
+      for (const s of [-1, 1]) pb.box(s * 0.4, cabTop + 0.33, -0.25, 0.64, 0.16, 0.32, s < 0 ? '#ff3a46' : '#3a7dff', s < 0 ? LAMP.policeR : LAMP.policeB);
+      pb.box(0, 0.62, length / 2 + 0.32, width - 0.5, 0.42, 0.1, '#2a2b32');
+      for (const s of [-1, 1]) pb.box(s * (width / 2 - 0.55), 0.5, length / 2 + 0.25, 0.1, 0.6, 0.12, '#2a2b32');
     }
     if (kind === 'taxi') {
       pb.box(0, cabTop + 0.28, -0.3, 0.95, 0.36, 0.42, '#fffbe8', LAMP.sign);
@@ -380,6 +389,7 @@ const smoothstep = (a, b, x) => {
 
 export class PlayerCar {
   constructor(scene, city, effects) {
+    this.scene = scene;
     this.model = buildCarModel('sport', '#ff5626', { steerable: true }); // punchy hero orange-red
     this.xray = makeXray(this.model.built);
     this.model.shell.add(this.xray); // x-ray hull is built in shell coordinates
@@ -473,6 +483,19 @@ export class PlayerCar {
   /** R key / out-of-bounds recovery. */
   resetToRoad(map) {
     this.placeOnRoad(map, this.pos.x, this.pos.z, this.heading);
+  }
+
+  /** Swap the body (Free Drive sports car ↔ Police Pursuit cruiser) keeping position and motion. */
+  setModel(kind, color) {
+    const old = this.model;
+    this.scene.remove(old.root);
+    old.built.geometry.dispose();
+    this.model = buildCarModel(kind, color, { steerable: true });
+    this.xray = makeXray(this.model.built);
+    this.model.shell.add(this.xray);
+    this.scene.add(this.model.root);
+    this.half = this.model.length / 2;
+    this.updateVisual(0);
   }
 
   update(dt, input, traffic) {
@@ -602,6 +625,7 @@ export class PlayerCar {
    */
   carContact(nx, nz, depth, off, car, traffic, px, pz) {
     const MP = 0.4, MA = car.mass ?? 1, E = 0.5;
+    const hitSpeed = Math.hypot(this.vel.x, this.vel.y); // our speed going into the hit (pursuit takedowns)
     const share = car.knock ? MA / (MP + MA) : 1; // a free-sliding car gets shoved out of the overlap too
     this.pos.x += nx * depth * share;
     this.pos.z += nz * depth * share;
@@ -618,6 +642,7 @@ export class PlayerCar {
       this.angVel += Math.max(-1.4, Math.min(1.4, 0.028 * (oz * nx - ox * nz) * -rel * Math.min(1, MA)));
     }
     this.impact = Math.max(this.impact, -rel);
+    if (traffic.onPlayerHit?.(car, hitSpeed)) return; // a takedown stops the suspect dead instead
     traffic.impulse(car, (-J / MA) * nx, (-J / MA) * nz, px, pz);
   }
 
