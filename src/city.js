@@ -17,6 +17,7 @@ import { Polyline, offsetPolyline } from './path.js';
 import { VIEW_CEILING } from './cameraRig.js';
 import { buildMuddyWatersMural } from './mural.js';
 import { buildOldPostOffice, isPostOffice } from './post-office.js';
+import { buildShopfronts, prepShoppingStreets } from './shopfronts.js';
 import { EasterEggs, SEASON, KELLY_GREEN } from './easter-eggs.js';
 
 const UP = [0, 1, 0];
@@ -118,6 +119,7 @@ export function buildCity(map) {
     (map.landmarks ?? []).some((l) => l.outlines?.some((o) => inRing(x, z, o)));
 
   markOpenBridges(map); // the raised Ida B. Wells bascule: no paint, props or traffic on its leaves
+  prepShoppingStreets(map); // the Sullivan Center's rounded corner (its iron front comes with the shops)
   buildTerrain(ctx);
   buildBlocks(ctx);
   buildMarkings(ctx);
@@ -128,6 +130,7 @@ export function buildCity(map) {
   buildGardens(ctx);
   buildBuildings(ctx);
   ctx.postOffice = buildOldPostOffice(ctx); // the Eisenhower tunnels through it
+  ctx.shops = buildShopfronts(ctx); // State St + the Magnificent Mile: shop units along the sidewalk
   buildColliders(ctx);
   ctx.decks.build(ctx);
   buildCuts(ctx);
@@ -169,6 +172,7 @@ export function buildCity(map) {
     props,
     eggs,
     postOffice: ctx.postOffice,
+    shops: ctx.shops,
     stats: B.stats,
   };
 }
@@ -519,25 +523,25 @@ function buildElevated(ctx) {
   for (const st of E.stations) {
     const ux = st.dx, uz = st.dz, rx = -uz, rz = ux, rot = Math.atan2(ux, uz);
     const at = (a, l) => [st.x + ux * a + rx * l, st.z + uz * a + rz * l];
-    const HALF = 30;
+    const HALF = 30, ROOF = 18; // 60 m platforms; the canopy covers only the middle, both ends open to the sky
     for (const s of [-1, 1]) {
       const [px, pz] = at(0, s * 5.2);
       B.obox(px, 7.52, pz, 3.0, 1.05, HALF * 2, rot, PALETTE.platform);
       const [ex, ez] = at(0, s * 3.75);
       B.obox(ex, 8.07, ez, 0.12, 0.04, HALF * 2, rot, CTA.yellow, { cast: false }); // tactile edge strip
-      for (let a = -HALF + 2; a <= HALF - 2; a += 6.5) {
+      for (let a = -ROOF + 1.5; a <= ROOF - 1.5; a += 6.5) {
         const [cx, cz] = at(a, s * 6.2);
         B.box(cx - 0.13, 8.05, cz - 0.13, cx + 0.13, 11.2, cz + 0.13, PALETTE.canopy);
       }
       const [qx, qz] = at(0, s * 5.3);
-      B.obox(qx, 11.37, qz, 3.8, 0.34, HALF * 2 - 1, rot, PALETTE.canopy);
+      B.obox(qx, 11.37, qz, 3.8, 0.34, ROOF * 2, rot, PALETTE.canopy);
       const [rlx, rlz] = at(0, s * 6.62);
       B.obox(rlx, 8.58, rlz, 0.12, 1.05, HALF * 2, rot, PALETTE.railing);
       // fascia on the street side of the canopy: multi-line colour band + CTA name signs
       const n = st.lines.length;
       for (let k = 0; k < n; k++) {
-        const segL = (HALF * 2 - 1) / n;
-        const [fx, fz] = at(-HALF + 0.5 + segL * (k + 0.5), s * 7.24);
+        const segL = (ROOF * 2) / n;
+        const [fx, fz] = at(-ROOF + segL * (k + 0.5), s * 7.24);
         B.obox(fx, 11.66, fz, 0.06, 0.18, segL, rot, CTA[st.lines[k]], { cast: false, glow: true });
       }
       for (const a of [-14, 14]) {

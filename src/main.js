@@ -25,6 +25,11 @@ loading.id = 'loading';
 loading.textContent = 'ENTERING THE CHICAGO STREETS…';
 document.body.appendChild(loading);
 
+// offline play (production builds): sw.js caches the whole game after the first visit
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch((err) => console.warn('offline cache unavailable:', err)));
+}
+
 start()
   .then(() => loading.remove())
   .catch((err) => {

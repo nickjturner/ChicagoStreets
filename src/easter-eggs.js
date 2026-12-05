@@ -1,6 +1,7 @@
 // easter-eggs.js — little Chicago nods hidden around the map, all in the flat toy style:
 //
-//   Permanent   • two stranded holiday travellers and their luggage on the LaSalle/Van Buren 'L' platform
+//   Permanent   • two stranded holiday travellers and their luggage at the open west end of the north
+//                 platform at LaSalle/Van Buren
 //               • a scaffolded building on Dearborn St (sidewalk shed + pipe scaffold) with a giant
 //                 inflatable union rat and picket signs on the sidewalk beside it — see SCAFFOLD below
 //   Pop-ups     • a street parade on the Dearborn St block beside Federal Plaza: marching band, a float
@@ -118,42 +119,56 @@ function mesh(pb, x, z, rot, y = 0, name = 'egg') {
 const SKIN = ['#e7b48f', '#c98d63', '#8a5a3c', '#f0c6a2'];
 function person(o = {}) {
   const pb = new PartBuilder();
-  const k = o.scale ?? 1.12, w = (o.wide ? 0.74 : 0.5) * k, skin = o.skin ?? SKIN[0];
+  const k = o.scale ?? 1.12, g = o.girth ?? (o.wide ? 1.48 : 1), df = 1 + (g - 1) * 0.6; // girth: width multiplier
+  const w = 0.5 * k * g, skin = o.skin ?? SKIN[0];
   const coat = o.coat ?? '#3a3f55', legs = o.legs ?? '#2c2f3c', y0 = 0.16 * k, hip = 0.98 * k, sh = 1.6 * k;
   for (const s of [-1, 1]) {
-    pb.box(s * w * 0.24, y0 / 2, 0.04, 0.2 * k, y0, 0.32 * k, o.shoes ?? '#24222c');
-    pb.box(s * w * 0.24, (y0 + hip) / 2, 0, 0.2 * k, hip - y0, 0.24 * k, legs);
+    pb.box(s * w * 0.24, y0 / 2, 0.04, 0.2 * k * Math.min(1.4, df), y0, 0.32 * k, o.shoes ?? '#24222c');
+    pb.box(s * w * 0.24, (y0 + hip) / 2, 0, 0.2 * k * Math.min(1.5, df), hip - y0, 0.24 * k * df, legs);
   }
-  pb.box(0, (hip + sh) / 2, 0, w, sh - hip, 0.3 * k * (o.wide ? 1.3 : 1), coat); // torso
-  if (o.long) pb.box(0, hip - 0.18 * k, 0, w + 0.04, 0.36 * k, 0.31 * k, coat); // overcoat skirt
+  pb.box(0, (hip + sh) / 2, 0, w, sh - hip, 0.3 * k * df, coat); // torso
+  if (o.long) pb.box(0, hip - 0.18 * k, 0, w + 0.04, 0.36 * k, 0.31 * k * df, coat); // overcoat skirt
+  if (o.quilt) for (const y of [hip + 0.12 * k, hip + 0.32 * k, hip + 0.52 * k]) pb.box(0, y, 0, w + 0.03, 0.04 * k, 0.3 * k * df + 0.03, o.quilt); // puffy parka seams
   if (o.shirt) {
-    pb.box(0, sh - 0.14 * k, 0.155 * k * (o.wide ? 1.3 : 1), 0.14 * k, 0.24 * k, 0.02, o.shirt);
-    if (o.tie) pb.box(0, sh - 0.2 * k, 0.17 * k * (o.wide ? 1.3 : 1), 0.05 * k, 0.3 * k, 0.02, o.tie);
+    pb.box(0, sh - 0.14 * k, 0.155 * k * df, 0.14 * k, 0.24 * k, 0.02, o.shirt);
+    if (o.tie) pb.box(0, sh - 0.2 * k, 0.17 * k * df, 0.05 * k, 0.3 * k, 0.02, o.tie);
   }
+  const arm = 0.15 * k * Math.min(1.6, df);
   for (const s of [-1, 1]) {
-    pb.box(s * (w / 2 + 0.08 * k), sh - 0.3 * k, 0, 0.15 * k, 0.6 * k, 0.18 * k, coat);
-    pb.box(s * (w / 2 + 0.08 * k), sh - 0.66 * k, 0.01, 0.12 * k, 0.12 * k, 0.12 * k, skin);
+    pb.box(s * (w / 2 + arm / 2 + 0.005), sh - 0.3 * k, 0, arm, 0.6 * k, 0.18 * k * Math.min(1.5, df), coat);
+    pb.box(s * (w / 2 + arm / 2 + 0.005), sh - 0.66 * k, 0.01, 0.12 * k, 0.12 * k, 0.12 * k, skin);
   }
+  if (o.hood) pb.box(0, sh + 0.04 * k, -0.12 * k * df, w * 0.7, 0.16 * k, 0.16 * k, coat); // parka hood bunched at the collar
   pb.box(0, sh + 0.06 * k, 0, 0.12 * k, 0.1 * k, 0.12 * k, skin); // neck
-  pb.box(0, sh + 0.26 * k, 0, 0.28 * k, 0.32 * k, 0.28 * k, skin); // head
-  pb.box(0, sh + 0.44 * k, -0.02, 0.3 * k, 0.08 * k, 0.31 * k, o.hair ?? '#4a3426');
-  pb.box(0, sh + 0.32 * k, -0.13 * k, 0.3 * k, 0.2 * k, 0.06 * k, o.hair ?? '#4a3426');
+  const hw = 0.28 * k * (g > 1.2 ? 1.12 : 1);
+  pb.box(0, sh + 0.26 * k, 0, hw, 0.32 * k, 0.28 * k, skin); // head
+  if (o.trapper) { // leather trapper hat: crown, fur brim and ear flaps
+    pb.box(0, sh + 0.49 * k, -0.01, hw + 0.04, 0.16 * k, 0.32 * k, o.trapper);
+    pb.box(0, sh + 0.41 * k, 0.005, hw + 0.07, 0.07 * k, 0.335 * k, o.fur ?? '#8a6a48');
+    for (const s of [-1, 1]) pb.box(s * (hw / 2 + 0.035), sh + 0.27 * k, -0.01, 0.06 * k, 0.22 * k, 0.2 * k, o.fur ?? '#8a6a48');
+  } else {
+    pb.box(0, sh + 0.44 * k, -0.02, hw + 0.02, 0.08 * k, 0.31 * k, o.hair ?? '#4a3426');
+    pb.box(0, sh + 0.32 * k, -0.13 * k, hw + 0.02, 0.2 * k, 0.06 * k, o.hair ?? '#4a3426');
+  }
+  if (o.moustache) pb.box(0, sh + 0.2 * k, 0.145 * k, 0.15 * k, 0.035 * k, 0.02, o.moustache);
   if (o.cap) { pb.box(0, sh + 0.5 * k, 0, 0.32 * k, 0.1 * k, 0.33 * k, o.cap); pb.box(0, sh + 0.46 * k, 0.2 * k, 0.3 * k, 0.03, 0.14 * k, o.cap); }
   return pb;
 }
 
 // --- the props ---------------------------------------------------------------------------------------
-/** Two stranded holiday travellers: a slim one in a camel overcoat, a big one with an enormous trunk. */
+/**
+ * The two stranded holiday travellers from the end of the film: the buttoned-up ad man in a grey
+ * overcoat with his briefcase, and the big, cheerful salesman — about twice his width — in a bright
+ * blue quilted parka and a fur-trimmed trapper hat, with his enormous steamer trunk. Facing each other.
+ */
 function travellers() {
   const pb = new PartBuilder();
-  merge(pb, person({ coat: '#b58b57', long: true, legs: '#3a3c48', shirt: '#f2f0ea', tie: '#a3262f', hair: '#6a4a32', skin: SKIN[3] }), -0.9, 0, 0, 0.35);
-  pb.box(-1.35, 0.42, 0.3, 0.12, 0.4, 0.5, '#5a3a26'); // briefcase
-  merge(pb, person({ coat: '#6f5a3e', wide: true, legs: '#8b7a5c', shirt: '#e8e2d2', hair: '#3b2a1e', cap: '#4b3b2b', skin: SKIN[0] }), 0.9, 0, 0.1, -0.3);
-  pb.box(2.2, 0.45, -0.2, 1.1, 0.9, 0.7, '#7a4a2a'); // steamer trunk
-  for (const x of [1.8, 2.6]) pb.box(x, 0.45, -0.2, 0.08, 0.92, 0.72, '#c9a24a'); // brass straps
-  pb.box(2.2, 0.92, -0.2, 1.12, 0.06, 0.72, '#5c3820');
-  pb.box(1.55, 0.32, 0.55, 0.62, 0.62, 0.22, '#8a2f2f'); // suitcase
-  pb.box(1.55, 0.68, 0.55, 0.22, 0.06, 0.06, '#2a2a2a');
+  merge(pb, person({ coat: '#5f6370', long: true, legs: '#34363f', shirt: '#f2f0ea', tie: '#6b2433', hair: '#cfcfd4', skin: SKIN[3], shoes: '#1c1c22' }), -0.95, 0, 0, 1.05);
+  pb.box(-1.25, 0.42, -0.3, 0.12, 0.4, 0.5, '#5a3a26'); // briefcase
+  merge(pb, person({ coat: '#2f62d6', quilt: '#2550b4', hood: true, girth: 2, legs: '#3a3a48', shoes: '#4b3524', trapper: '#3b2a20', fur: '#8a6a48', moustache: '#3b2a1e', skin: SKIN[0] }), 0.85, 0, 0.05, -1.0);
+  pb.box(2.45, 0.45, -0.35, 1.2, 0.9, 0.75, '#7a4a2a'); // steamer trunk
+  pb.box(2.45, 0.92, -0.35, 1.24, 0.06, 0.79, '#4a2e1c');
+  for (const x of [1.95, 2.95]) pb.box(x, 0.45, -0.35, 0.06, 0.92, 0.8, '#c9a35a'); // brass straps
   return pb;
 }
 
@@ -534,9 +549,11 @@ export class EasterEggs {
     const E = this.ctx.map.elevated;
     const st = E.stations.find((s) => /lasalle/i.test(s.name) && /van buren/i.test(s.name)) ?? E.stations.find((s) => /van buren/i.test(s.name));
     if (!st) return false;
-    const rx = -st.dz, rz = st.dx; // across the tracks; the +side platform's centre is 5.2 m out
-    const x = st.x + st.dx * 7 + rx * 5.5, z = st.z + st.dz * 7 + rz * 5.5;
-    this.group.add(mesh(travellers(), x, z, Math.atan2(-rx, -rz), 8.05, 'egg-travellers')); // facing the tracks
+    // the north platform (its centre 5.2 m across the tracks), out past the canopy at the west end
+    const rx = -st.dz, rz = st.dx, side = rz * 5.2 < 0 ? 1 : -1, west = st.dx < 0 ? 1 : -1;
+    const a = west * 24, l = side * 5.3;
+    const x = st.x + st.dx * a + rx * l, z = st.z + st.dz * a + rz * l;
+    this.group.add(mesh(travellers(), x, z, Math.atan2(-rx * side, -rz * side), 8.05, 'egg-travellers')); // facing the tracks
     return st.name;
   }
 

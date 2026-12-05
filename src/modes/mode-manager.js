@@ -5,8 +5,8 @@
 import { PolicePursuit } from './police.js';
 
 const MODES = {
-  free: { name: 'Red Sports Car', mode: 'Free Drive', label: 'FREE DRIVE', desc: 'Cruise the Loop at your own pace — no rules, no rush.', car: ['sport', '#ff5626'] },
-  police: { name: 'Police Cruiser', mode: 'Police Pursuit', label: 'POLICE PURSUIT', desc: 'Answer dispatch calls and ram stolen cars to a stop.', car: ['police', '#1b1c22'] },
+  free: { name: 'Red Sports Car', mode: 'Free Drive', label: 'FREE DRIVE', desc: 'Cruise the Loop at your own pace — no rules, no rush.', car: ['sport', '#dd2b2b'] },
+  police: { name: 'Police Cruiser', mode: 'Police Pursuit', label: 'POLICE PURSUIT', desc: 'Answer dispatch calls and catch the stolen cars.', car: ['police', '#1b1c22'] },
 };
 
 export class ModeManager {
