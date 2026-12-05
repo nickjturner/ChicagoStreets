@@ -1,0 +1,650 @@
+// traffic.js — synchronized traffic signals + AI cars (cabs, sedans, delivery vans) driving the
+// real OSM street graph: lane-following on actual street polylines, one-way rules, stops at the
+// real signalised junctions, queueing behind each other / the player, and recycling around the
+// player so the streets always feel busy.
+import { buildCarModel } from './car.js';
+import { mulberry32 } from './mapData.js';
+import { groundAt } from './terrain.js';
+import { Polyline, quadBezier, cubicBezier, offsetPolyline } from './path.js';
+
+const TALL_ONLY = (it) => it.tag === 'tall';
+const NO_CUT = (it) => !it.tag?.cut;
+import { SIGNAL_COLORS, signalMaterials } from './materials.js';
+
+export class Signals {
+  constructor() {
+    this.phases = [
+      { NS: 'G', EW: 'R', t: 9 },
+      { NS: 'Y', EW: 'R', t: 2 },
+      { NS: 'R', EW: 'R', t: 1.2 },
+      { NS: 'R', EW: 'G', t: 9 },
+      { NS: 'R', EW: 'Y', t: 2 },
+      { NS: 'R', EW: 'R', t: 1.2 },
+    ];
+    this.i = 0;
+    this.t = 0;
+    this.apply();
+  }
+  update(dt) {
+    this.t += dt;
+    while (this.t >= this.phases[this.i].t) {
+      this.t -= this.phases[this.i].t;
+      this.i = (this.i + 1) % this.phases.length;
+      this.apply();
+    }
+  }
+  apply() {
+    const p = this.phases[this.i];
+    signalMaterials.NS.color.set(SIGNAL_COLORS[p.NS]);
+    signalMaterials.EW.color.set(SIGNAL_COLORS[p.EW]);
+  }
+  state(axis) {
+    return this.phases[this.i][axis];
+  }
+}
+
+const FLEET = [
+  // saturated toy paints: they pop against the lavender asphalt and pastel blocks
+  { kind: 'taxi', color: '#ffcc12' },
+  { kind: 'taxi', color: '#ffcc12' },
+  { kind: 'taxi', color: '#ffcc12' },
+  { kind: 'taxi', color: '#ffcc12' },
+  { kind: 'taxi', color: '#ffcc12' },
+  { kind: 'sedan', color: '#21b864' },
+  { kind: 'sedan', color: '#3a74ff' },
+  { kind: 'sedan', color: '#f7f4fb' },
+  { kind: 'sedan', color: '#9c4dff' },
+  { kind: 'sedan', color: '#ff3f7f' },
+  { kind: 'sedan', color: '#14c4e8' },
+  { kind: 'van', color: '#ff8414' },
+  { kind: 'van', color: '#3a68ff' },
+  { kind: 'van', color: '#d0462f' },
+  // CTA buses working the bus-stop avenues
+  { kind: 'bus', color: '#f4f6fa' },
+  { kind: 'bus', color: '#f4f6fa' },
+  { kind: 'bus', color: '#f4f6fa' },
+  { kind: 'bus', color: '#f4f6fa' },
+];
+const BUS_ROADS = new Set(['primary', 'secondary', 'tertiary', 'trunk']);
+
+/** Flat point list of a polyline between arc lengths s0..s1. */
+function subPolyline(pl, s0, s1) {
+  const a = {}, out = [];
+  pl.sample(s0, a);
+  out.push(a.x, a.z);
+  for (let i = 1; i < pl.n - 1; i++) if (pl.cum[i] > s0 + 0.05 && pl.cum[i] < s1 - 0.05) out.push(pl.p[i * 2], pl.p[i * 2 + 1]);
+  pl.sample(s1, a);
+  out.push(a.x, a.z);
+  return out;
+}
+
+export class TrafficSystem {
+  constructor(scene, map, signals, seed = 4242) {
+    this.map = map;
+    this.nodes = map.nodes;
+    this.signals = signals;
+    this.rng = mulberry32(seed);
+    // directed AI graph: out[node] = [{edge, dir, to}]
+    this.out = map.nodes.map(() => []);
+    this.directed = [];
+    for (const e of map.edges) {
+      if (!e.ai || e.len < 8) continue;
+      for (const dir of [1, -1]) {
+        if ((dir === 1 && e.one === -1) || (dir === -1 && e.one === 1)) continue;
+        const from = dir > 0 ? e.a : e.b, to = dir > 0 ? e.b : e.a;
+        const d = { edge: e, dir, to };
+        this.out[from].push(d);
+        this.directed.push(d);
+      }
+    }
+    this.laneCache = new Map();
+    this.cars = FLEET.map((spec, i) => {
+      const model = buildCarModel(spec.kind, spec.color);
+      model.root.visible = false;
+      scene.add(model.root);
+      const van = spec.kind === 'van', bus = spec.kind === 'bus';
+      const offsets = bus ? [4.5, 1.5, -1.5, -4.5] : van ? [1.6, -0.2, -1.9] : [1.45, 0, -1.45];
+      return {
+        id: i,
+        kind: spec.kind,
+        bus,
+        model,
+        half: model.length / 2,
+        offsets,
+        cruise: bus ? 8.5 + this.rng() * 1.5 : (spec.kind === 'taxi' ? 14 : van ? 11 : 12.5) + this.rng() * 2.5,
+        accel: bus ? 3.2 : 6.5,
+        mass: bus ? 5 : van ? 1.6 : 1,
+        knock: null, // set while a hard hit has the car sliding free of its lane
+        soft: 0,     // seconds of gentle spring while it eases back into its lane
+        pull: 0,
+        dwell: 0,
+        served: null,
+        pos: { x: 0, z: 0, dx: 0, dz: 1 },
+        bump: { x: 0, z: 0, vx: 0, vz: 0 },
+        circles: offsets.map(() => ({ x: 0, z: 0, r: bus ? 1.38 : van ? 1.2 : 1.12 })),
+        speed: 0,
+        stuck: 0,
+        ghost: 0,
+        path: null,
+      };
+    });
+    this.respawnClock = 0;
+    this._a = {};
+    this._b = {};
+  }
+
+  // --- lanes ----------------------------------------------------------------------------------
+  lanesFor(e) {
+    if (e.one) {
+      const n = Math.max(1, e.lanes), lw = Math.min(3.7, e.w / n);
+      return Array.from({ length: n }, (_, i) => (i - (n - 1) / 2) * lw);
+    }
+    const per = Math.max(1, Math.floor(e.lanes / 2)), lw = Math.min(3.7, e.w / 2 / per);
+    return Array.from({ length: per }, (_, i) => (i + 0.5) * lw);
+  }
+
+  /** Usable stretch [s0, s1] of an edge between its junction clearances. */
+  laneSpan(e, dir, len) {
+    const start = this.nodes[dir > 0 ? e.a : e.b], end = this.nodes[dir > 0 ? e.b : e.a];
+    let s0 = start.clear ? start.clear + 3.5 : 0.4;
+    let s1 = len - (end.clear ? end.clear + 6 : 0.4);
+    if (s1 - s0 < 2) {
+      s0 = len * 0.35;
+      s1 = len * 0.65;
+    }
+    return [s0, s1];
+  }
+
+  lanePath(e, dir, lane) {
+    const key = `${e.id}|${dir}|${lane}`;
+    let p = this.laneCache.get(key);
+    if (p) return p;
+    const pts = dir > 0 ? e.pts : e.pts.slice().reverse();
+    const pl = new Polyline(offsetPolyline(pts, this.lanesFor(e)[lane]).flat());
+    const [s0, s1] = this.laneSpan(e, dir, pl.length);
+    p = new Polyline(subPolyline(pl, s0, s1));
+    this.laneCache.set(key, p);
+    return p;
+  }
+
+  /**
+   * Lane change by veering: start the edge at lateral offset `fromOff` (the lane we arrived in) and
+   * ease across to `lane` over a stretch of road — never a sideways hop at the node.
+   */
+  veerPath(e, dir, fromOff, lane) {
+    const key = `${e.id}|${dir}|${lane}|v${fromOff.toFixed(2)}`;
+    let p = this.laneCache.get(key);
+    if (p) return p;
+    const pts = dir > 0 ? e.pts : e.pts.slice().reverse();
+    const centre = new Polyline(pts.flat());
+    const toOff = this.lanesFor(e)[lane];
+    const [s0, s1] = this.laneSpan(e, dir, centre.length);
+    const Lc = Math.max(8, Math.min(28, (s1 - s0) * 0.6));
+    const c = {}, out = [];
+    const ease = (t) => t * t * (3 - 2 * t);
+    const n = Math.max(2, Math.ceil((s1 - s0) / 2));
+    for (let i = 0; i <= n; i++) {
+      const sc = s0 + ((s1 - s0) * i) / n;
+      centre.sample(sc, c);
+      const off = fromOff + (toOff - fromOff) * ease(Math.min(1, (sc - s0) / Lc));
+      out.push(c.x - c.dz * off, c.z + c.dx * off);
+    }
+    p = new Polyline(out);
+    this.laneCache.set(key, p);
+    return p;
+  }
+
+  turnPath(inPath, outPath) {
+    const a = this._a, b = this._b;
+    inPath.sample(inPath.length, a);
+    outPath.sample(0, b);
+    const dot = a.dx * b.dx + a.dz * b.dz;
+    const dist = Math.hypot(b.x - a.x, b.z - a.z);
+    const kind = dot > 0.7 ? 'straight' : dot < -0.5 ? 'uturn' : 'turn';
+    if (dist < 0.2) return { kind, path: new Polyline([a.x, a.z, a.x + a.dx * 0.2, a.z + a.dz * 0.2]) };
+    const lateral = Math.abs((b.x - a.x) * -a.dz + (b.z - a.z) * a.dx);
+    if (dot > 0.97 && lateral < 0.05) return { kind, path: new Polyline([a.x, a.z, b.x, b.z]) };
+    if (dot > 0.97) {
+      const h = dist * 0.4; // gentle S between slightly offset lanes
+      return { kind, path: new Polyline(cubicBezier(a.x, a.z, a.x + a.dx * h, a.z + a.dz * h, b.x - b.dx * h, b.z - b.dz * h, b.x, b.z, 10)) };
+    }
+    const det = a.dx * b.dz - b.dx * a.dz;
+    if (Math.abs(det) > 0.08) {
+      const t = ((b.x - a.x) * b.dz - b.dx * (b.z - a.z)) / det;
+      if (t > 0.5 && t < dist * 1.6) return { kind, path: new Polyline(quadBezier(a.x, a.z, a.x + a.dx * t, a.z + a.dz * t, b.x, b.z, 10)) };
+    }
+    // control arms scale with the gap so short connectors can never overshoot into a loop
+    const h = Math.max(0.3, Math.min(dist * 0.45, 12));
+    return { kind, path: new Polyline(cubicBezier(a.x, a.z, a.x + a.dx * h, a.z + a.dz * h, b.x - b.dx * h, b.z - b.dz * h, b.x, b.z, 14)) };
+  }
+
+  chooseNext(edge, dir, node, curLane = null, fromPath = null, car = null) {
+    let opts = this.out[node].filter((o) => !(o.edge === edge && o.dir === -dir));
+    if (car?.bus) {
+      const onRoute = opts.filter((o) => BUS_ROADS.has(o.edge.cls));
+      if (onRoute.length) opts = onRoute;
+    }
+    if (!opts.length) return null;
+    const a = this._a, b = this._b;
+    this.lanePath(edge, dir, 0).sample(Infinity, a);
+    const weights = opts.map((o) => {
+      this.lanePath(o.edge, o.dir, 0).sample(0, b);
+      const dot = a.dx * b.dx + a.dz * b.dz;
+      return dot > 0.8 ? (car?.bus ? 6 : 2.4) : dot > -0.3 ? 1 : 0.05;
+    });
+    let r = this.rng() * weights.reduce((s, w) => s + w, 0);
+    let pick = opts[opts.length - 1];
+    for (let i = 0; i < opts.length; i++) {
+      r -= weights[i];
+      if (r <= 0) { pick = opts[i]; break; }
+    }
+    const lanes = this.lanesFor(pick.edge);
+    this.lanePath(pick.edge, pick.dir, 0).sample(0, b);
+    const straight = a.dx * b.dx + a.dz * b.dz > 0.7;
+    let lane = car?.bus ? lanes.length - 1 : Math.floor(this.rng() * lanes.length);
+    if (straight && curLane != null) {
+      // where the car really is, measured from the next street's centreline (lanes of consecutive
+      // segments don't always line up: widths change, carriageways jog) — the car carries on from
+      // there and veers to its lane down the road instead of hopping sideways at the node
+      const end = this._c ?? (this._c = {}), c0 = this._d ?? (this._d = {});
+      (fromPath ?? this.lanePath(edge, dir, curLane)).sample(Infinity, end);
+      const cpts = pick.dir > 0 ? pick.edge.pts : pick.edge.pts.slice().reverse();
+      new Polyline(cpts.flat()).sample(0, c0);
+      const fromOff = (end.x - c0.x) * -c0.dz + (end.z - c0.z) * c0.dx;
+      // mostly stay in lane; otherwise drift one lane over, gradually
+      const same = lanes.reduce((best, o, i) => (Math.abs(o - fromOff) < Math.abs(lanes[best] - fromOff) ? i : best), 0);
+      lane = car?.bus ? lanes.length - 1 : this.rng() < 0.8 ? same : Math.max(0, Math.min(lanes.length - 1, same + (this.rng() < 0.5 ? -1 : 1)));
+      const lo = Math.min(...lanes), hi = Math.max(...lanes);
+      const start = Math.max(lo - 0.5, Math.min(hi + 0.5, fromOff));
+      if (Math.abs(start - lanes[lane]) > 0.2) return { edge: pick.edge, dir: pick.dir, lane, path: this.veerPath(pick.edge, pick.dir, Math.round(start * 4) / 4, lane) };
+    }
+    return { edge: pick.edge, dir: pick.dir, lane };
+  }
+
+  enterEdge(car, edge, dir, lane, s, path = null) {
+    car.edge = edge;
+    car.dir = dir;
+    car.lane = lane;
+    car.mode = 'edge';
+    car.path = path ?? this.lanePath(edge, dir, lane);
+    car.s = Math.min(s, car.path.length);
+    const endNode = dir > 0 ? edge.b : edge.a;
+    car.next = this.chooseNext(edge, dir, endNode, lane, car.path, car);
+    if (car.next) {
+      const t = this.turnPath(car.path, car.next.path ?? this.lanePath(car.next.edge, car.next.dir, car.next.lane));
+      car.turn = t.path;
+      car.turnKind = t.kind;
+    } else {
+      car.turn = null;
+      car.turnKind = 'end';
+    }
+    car.path.sample(car.path.length, this._a);
+    car.axis = Math.abs(this._a.dz) > Math.abs(this._a.dx) ? 'NS' : 'EW';
+    car.signalized = this.nodes[endNode].signal;
+  }
+
+  // --- spawning -----------------------------------------------------------------------------
+  spawnNear(car, px, pz, dMin, dMax) {
+    for (let tries = 0; tries < 80; tries++) {
+      const d = this.directed[Math.floor(this.rng() * this.directed.length)];
+      if (!d) break;
+      if (car.bus && !BUS_ROADS.has(d.edge.cls)) continue;
+      const nLanes = this.lanesFor(d.edge).length;
+      const lane = car.bus ? nLanes - 1 : Math.floor(this.rng() * nLanes); // buses keep to the curb lane
+      const path = this.lanePath(d.edge, d.dir, lane);
+      if (path.length < 8) continue;
+      const s = this.rng() * path.length * 0.8;
+      path.sample(s, this._a);
+      const dist = Math.hypot(this._a.x - px, this._a.z - pz);
+      if (dist < dMin || dist > dMax) continue;
+      if (this.cars.some((o) => o !== car && o.path && Math.hypot(o.pos.x - this._a.x, o.pos.z - this._a.z) < 16)) continue;
+      this.enterEdge(car, d.edge, d.dir, lane, s);
+      car.path.sample(car.s, car.pos);
+      car.speed = car.cruise * 0.6;
+      car.stuck = 0;
+      car.dwell = 0;
+      car.pull = 0;
+      car.knock = null;
+      car.soft = 0;
+      car.bump.x = car.bump.z = car.bump.vx = car.bump.vz = 0;
+      this.place(car);
+      return true;
+    }
+    car.path = null;
+    car.model.root.visible = false;
+    return false;
+  }
+
+  /** Bus stops (from the city build): key `${edgeId}|${dir}` → distance along the travel direction. */
+  setBusStops(list) {
+    this.stops = new Map();
+    for (const b of list ?? []) if (b.edge != null) this.stops.set(`${b.edge}|${b.dir}`, b.s);
+  }
+
+  init(player) {
+    for (const car of this.cars) car.path = null;
+    for (const car of this.cars) this.spawnNear(car, player.pos.x, player.pos.z, 22, 170);
+  }
+
+  bump(car, ix, iz) {
+    car.bump.vx += Math.max(-8, Math.min(8, ix));
+    car.bump.vz += Math.max(-8, Math.min(8, iz));
+    car.speed *= 0.6;
+  }
+
+  // --- collisions: momentum exchange, cars knocked free of their lanes -------------------------------
+  /** Current velocity of a traffic car (lane motion, or its free slide when knocked). */
+  velocityOf(car, out) {
+    if (car.knock) { out.x = car.knock.vx; out.z = car.knock.vz; return out; }
+    out.x = car.pos.dx * car.speed + car.bump.vx;
+    out.z = car.pos.dz * car.speed + car.bump.vz;
+    return out;
+  }
+
+  /**
+   * Apply a velocity change (ivx, ivz) to a traffic car at contact point (px, pz). Taps just jostle it on
+   * its springs; a real hit knocks it loose: it slides and spins across the street on scrubbing tyres,
+   * bounces off walls and other cars, then pulls itself back into a lane (or is quietly recycled).
+   */
+  impulse(car, ivx, ivz, px, pz) {
+    const mag = Math.hypot(ivx, ivz);
+    if (!car.knock && mag < 2.2) { this.bump(car, ivx * 0.8, ivz * 0.8); return; }
+    if (!car.knock) {
+      const r = car.model.root;
+      car.knock = { x: r.position.x, z: r.position.z, yaw: car.yaw ?? Math.atan2(car.pos.dx, car.pos.dz), vx: car.pos.dx * car.speed, vz: car.pos.dz * car.speed, w: 0, t: 0, still: 0, roll: 0 };
+      car.bump.x = car.bump.z = car.bump.vx = car.bump.vz = 0;
+      car.speed = 0;
+    }
+    const k = car.knock;
+    k.vx += ivx;
+    k.vz += ivz;
+    // spin from an off-centre hit (yaw: +z turning towards +x); long, heavy bodies spin less
+    const rx = px - k.x, rz = pz - k.z, Lc = car.half * 2;
+    k.w += Math.max(-4, Math.min(4, (6 / (Lc * Lc)) * (rz * ivx - rx * ivz)));
+    k.still = 0;
+  }
+
+  updateKnocked(car, dt, player) {
+    const k = car.knock;
+    k.t += dt;
+    // sliding tyres scrub ~0.75 g off the motion; the spin decays as the car digs in
+    const sp = Math.hypot(k.vx, k.vz);
+    if (sp > 1e-4) {
+      const dec = Math.min(sp, (car.bus ? 5.5 : 7.4) * dt);
+      k.vx -= (k.vx / sp) * dec;
+      k.vz -= (k.vz / sp) * dec;
+    }
+    k.w *= Math.exp(-(sp > 2 ? 1.6 : 4) * dt);
+    k.x += k.vx * dt;
+    k.z += k.vz * dt;
+    k.yaw += k.w * dt;
+    let fx = Math.sin(k.yaw), fz = Math.cos(k.yaw);
+    // walls, buildings, piers (level-aware like the player)
+    const world = this.city?.world, res = this._res ?? (this._res = {});
+    const elev = car.elev ?? 0;
+    const filter = elev > 0.5 ? TALL_ONLY : null;
+    for (let i = 0; i < car.offsets.length; i++) {
+      const c = car.circles[i];
+      const cx = k.x + fx * car.offsets[i], cz = k.z + fz * car.offsets[i];
+      const hitWorld = (w, f) => {
+        w.resolveCircle(cx, cz, c.r, res, f);
+        if (!res.hit) return;
+        k.x += res.x - cx;
+        k.z += res.z - cz;
+        const vn = k.vx * res.nx + k.vz * res.nz;
+        if (vn < 0) { k.vx -= res.nx * vn * 1.3; k.vz -= res.nz * vn * 1.3; k.w *= 0.7; }
+      };
+      if (world) hitWorld(world, filter);
+      if (this.decks && elev > 0.5) hitWorld(this.decks.world, this.decks.atLevel(elev));
+    }
+    // chain reactions: a sliding car shunts the traffic it slides into
+    const va = this._va ?? (this._va = {}), vb = this._vb ?? (this._vb = {});
+    for (const o of this.cars) {
+      if (o === car || !o.path || Math.abs((o.elev ?? 0) - elev) > 2) continue;
+      const ddx = o.pos.x - k.x, ddz = o.pos.z - k.z;
+      if (ddx * ddx + ddz * ddz > 196) continue;
+      for (let i = 0; i < car.offsets.length; i++) {
+        const ax = k.x + fx * car.offsets[i], az = k.z + fz * car.offsets[i], ar = car.circles[i].r;
+        for (const oc of o.circles) {
+          const dx = ax - oc.x, dz = az - oc.z, rs = ar + oc.r, d2 = dx * dx + dz * dz;
+          if (d2 >= rs * rs) continue;
+          const d = Math.sqrt(d2) || 1e-4, nx = dx / d, nz = dz / d, depth = rs - d;
+          this.velocityOf(car, va);
+          this.velocityOf(o, vb);
+          const rel = (va.x - vb.x) * nx + (va.z - vb.z) * nz;
+          const share = o.knock ? o.mass / (o.mass + car.mass) : 1;
+          k.x += nx * depth * share;
+          k.z += nz * depth * share;
+          if (o.knock) { o.knock.x -= nx * depth * (1 - share); o.knock.z -= nz * depth * (1 - share); }
+          if (rel >= 0) continue;
+          const J = (-(1.3) * rel) / (1 / car.mass + 1 / o.mass);
+          k.vx += (J / car.mass) * nx;
+          k.vz += (J / car.mass) * nz;
+          this.impulse(o, (-J / o.mass) * nx, (-J / o.mass) * nz, oc.x, oc.z);
+        }
+      }
+    }
+    fx = Math.sin(k.yaw); fz = Math.cos(k.yaw);
+    // level: stay on the deck we were on (parapets keep us there), else the street / a dip below it
+    if (this.decks && elev > 0.3) {
+      const q = this.decks.query(k.x, k.z, this._dq ?? (this._dq = []));
+      let best = null, bd = 1.5;
+      for (const c of q) { const dd = Math.abs(c.y - elev); if (dd < bd) { bd = dd; best = c.y; } }
+      car.elev = best ?? Math.max(0, elev - 14 * dt);
+    } else {
+      const f = this.city?.surface ? this.city.surface.heightAt(k.x, k.z) : 0;
+      car.elev = f < -0.05 ? f : 0;
+      k.curb = f > 0 && f < 0.5 ? f : 0; // up on the sidewalk
+    }
+    // the rest of the traffic sees where we really are
+    car.pos.x = k.x; car.pos.z = k.z; car.pos.dx = fx; car.pos.dz = fz;
+    const r = car.model.root;
+    r.visible = true;
+    r.position.set(k.x, groundAt(k.x, k.z) + car.elev + (k.curb ?? 0), k.z);
+    r.rotation.order = 'YXZ';
+    r.rotation.y = k.yaw;
+    const lateral = k.vx * fz - k.vz * fx; // sideways slide leans the body out
+    k.roll += (Math.max(-0.12, Math.min(0.12, -lateral * 0.012)) - k.roll) * Math.min(1, dt * 10);
+    r.rotation.z = k.roll;
+    r.rotation.x = -Math.atan2(groundAt(k.x + fx * 1.6, k.z + fz * 1.6) - groundAt(k.x - fx * 1.6, k.z - fz * 1.6), 3.2);
+    car.yaw = k.yaw;
+    for (let i = 0; i < car.offsets.length; i++) {
+      car.circles[i].x = k.x + fx * car.offsets[i];
+      car.circles[i].z = k.z + fz * car.offsets[i];
+    }
+    // come to rest → pull back into a lane, or get recycled once the player has moved on
+    if (Math.hypot(k.vx, k.vz) < 0.4 && Math.abs(k.w) < 0.25) k.still += dt;
+    else k.still = 0;
+    if (k.still > 1.6 && k.still - dt <= 1.6) this.tryRejoin(car);
+    if (car.knock && k.still > 1.6) {
+      const far = Math.hypot(k.x - player.pos.x, k.z - player.pos.z);
+      if (far > 55 || k.t > 30) this.spawnNear(car, player.pos.x, player.pos.z, 110, 200);
+      else if (Math.floor(k.still) !== Math.floor(k.still - dt)) this.tryRejoin(car);
+    }
+  }
+
+  /** Find a lane we're sitting in (or right beside) heading our way and drive off along it. */
+  tryRejoin(car) {
+    const k = car.knock;
+    const fx = Math.sin(k.yaw), fz = Math.cos(k.yaw), a = this._a;
+    let best = null, bd = 3.2;
+    for (const d of this.directed) {
+      const e = d.edge;
+      const [x0, z0] = e.pts[0];
+      if (Math.abs(x0 - k.x) > e.len + 20 || Math.abs(z0 - k.z) > e.len + 20) continue;
+      const lanes = this.lanesFor(e);
+      for (let lane = 0; lane < lanes.length; lane++) {
+        if (car.bus && lane !== lanes.length - 1) continue;
+        const path = this.lanePath(e, d.dir, lane);
+        // nearest point on this lane (coarse 2 m scan is plenty)
+        for (let s = 0; s <= path.length; s += 2) {
+          path.sample(s, a);
+          const dist = Math.hypot(a.x - k.x, a.z - k.z);
+          if (dist >= bd || a.dx * fx + a.dz * fz < 0.75) continue;
+          bd = dist;
+          best = { e, dir: d.dir, lane, s, x: a.x, z: a.z };
+        }
+      }
+    }
+    if (!best || best.s > this.lanePath(best.e, best.dir, best.lane).length - 4) return false;
+    // only a lane at our own level (not the viaduct overhead or the street under it)
+    const dk = this.decks?.byEdge.get(best.e);
+    const laneY = dk ? this.decks.heightAt(dk, this.decks.nearest(dk, best.x, best.z, this._dn ?? (this._dn = {})).s) : 0;
+    if (Math.abs(laneY - (car.elev ?? 0)) > 1.2) return false;
+    const yaw = k.yaw;
+    car.knock = null;
+    this.enterEdge(car, best.e, best.dir, best.lane, best.s);
+    car.path.sample(car.s, car.pos);
+    // ease the body from where it came to rest onto the lane (soft spring) and set off again
+    car.bump.x = k.x - best.x; car.bump.z = k.z - best.z; car.bump.vx = car.bump.vz = 0;
+    car.soft = 2.5;
+    car.yaw = yaw;
+    car.speed = 0;
+    car.stuck = 0;
+    return true;
+  }
+
+  // --- simulation ---------------------------------------------------------------------------
+  update(dt, player) {
+    for (const car of this.cars) if (car.path) this.updateCar(car, dt, player);
+    this.respawnClock -= dt;
+    if (this.respawnClock <= 0) {
+      this.respawnClock = 0.5;
+      for (const car of this.cars) {
+        const d = car.path ? Math.hypot(car.pos.x - player.pos.x, car.pos.z - player.pos.z) : Infinity;
+        if (d > 230) this.spawnNear(car, player.pos.x, player.pos.z, 110, 200);
+      }
+    }
+  }
+
+  updateCar(car, dt, player) {
+    if (car.knock) { this.updateKnocked(car, dt, player); return; }
+    let target = car.cruise;
+    car.waiting = false;
+    if (car.mode === 'turn') {
+      if (car.turnKind !== 'straight') target = Math.min(target, 7);
+    } else {
+      const remain = car.path.length - car.s;
+      if (car.turnKind === 'end') target = Math.min(target, Math.sqrt(2 * 6 * Math.max(0, remain - 0.3)));
+      else if (car.turnKind !== 'straight') target = Math.min(target, Math.sqrt(49 + 2 * 5 * remain));
+      if (car.signalized) {
+        const st = this.signals.state(car.axis);
+        const mustStop = st === 'R' || (st === 'Y' && remain > car.speed * 1.1 + 1.5);
+        if (mustStop) {
+          target = Math.min(target, Math.sqrt(2 * 6.5 * Math.max(0, remain - 0.3)));
+          car.waiting = remain < 4;
+        }
+      }
+    }
+
+    // CTA buses: brake for the stop on this block, pull in to the curb, dwell, pull away
+    if (car.bus) {
+      const key = `${car.edge?.id}|${car.dir}`;
+      const sStop = car.mode === 'edge' && this.stops?.get(key);
+      if (car.dwell > 0) {
+        car.dwell -= dt;
+        target = 0;
+        car.waiting = true;
+      } else if (sStop && car.served !== key) {
+        const [s0] = this.laneSpan(car.edge, car.dir, car.edge.len);
+        const remain = sStop - s0 - car.s;
+        if (remain > -1) {
+          target = Math.min(target, Math.sqrt(2 * 2.2 * Math.max(0, remain - 0.2)) + 0.2);
+          if (remain < 0.8 && car.speed < 1.2) { car.dwell = 4.5; car.served = key; car.speed = 0; }
+        }
+        car.pullTarget = remain < 26 && remain > -1 ? 1 : 0;
+      } else car.pullTarget = car.dwell > 0 ? 1 : 0;
+      car.pull += ((car.pullTarget ?? 0) - car.pull) * Math.min(1, dt * 1.5);
+    }
+
+    if (car.ghost <= 0) {
+      const fx = car.pos.dx, fz = car.pos.dz;
+      const look = car.mode === 'turn' ? 11 : 28;
+      const consider = (ox, oz, half, oe = 0) => {
+        if (Math.abs(oe - (car.elev ?? 0)) > 2.5) return; // over / under us
+        const rx = ox - car.pos.x, rz = oz - car.pos.z;
+        const ahead = rx * fx + rz * fz;
+        if (ahead <= 0 || ahead > look) return;
+        if (Math.abs(rx * -fz + rz * fx) > 2.3) return;
+        const gap = ahead - car.half - half - 1.4;
+        target = Math.min(target, Math.sqrt(2 * 8 * Math.max(0, gap)));
+      };
+      for (const o of this.cars) if (o !== car && o.path) consider(o.pos.x, o.pos.z, o.half, o.elev ?? 0);
+      consider(player.pos.x, player.pos.z, player.half, player.elev ?? 0);
+    } else car.ghost -= dt;
+
+    if (car.speed < target) car.speed = Math.min(target, car.speed + (car.accel ?? 6.5) * dt);
+    else car.speed = Math.max(target, car.speed - 18 * dt);
+
+    if (car.speed < 0.2 && !car.waiting && car.turnKind !== 'end') {
+      car.stuck += dt;
+      if (car.stuck > 6) {
+        car.ghost = 2;
+        car.stuck = 0;
+      }
+    } else car.stuck = 0;
+
+    car.s += car.speed * dt;
+    let guard = 0;
+    while (car.s > car.path.length && guard++ < 8) {
+      if (car.mode === 'edge') {
+        if (!car.next) {
+          // dead end (barricaded exit): recycle this car somewhere near the player
+          this.spawnNear(car, player.pos.x, player.pos.z, 90, 200);
+          return;
+        }
+        car.s -= car.path.length;
+        car.mode = 'turn';
+        car.path = car.turn;
+      } else {
+        car.s -= car.path.length;
+        this.enterEdge(car, car.next.edge, car.next.dir, car.next.lane, car.s, car.next.path);
+      }
+    }
+    car.path.sample(car.s, car.pos);
+
+    const b = car.bump;
+    const K = car.soft > 0 ? 5 : 36, C = car.soft > 0 ? 4.5 : 7; // after a knock: drift back in gently
+    car.soft = Math.max(0, car.soft - dt);
+    b.vx += (-b.x * K - b.vx * C) * dt;
+    b.vz += (-b.z * K - b.vz * C) * dt;
+    b.x += b.vx * dt;
+    b.z += b.vz * dt;
+    this.place(car, dt);
+  }
+
+  place(car, dt = 0) {
+    const { x, z, dx, dz } = car.pos;
+    const r = car.model.root;
+    r.visible = true;
+    const pullIn = car.bus ? car.pull * 0.8 : 0; // ease towards the curb at a stop
+    const px = x + car.bump.x - dz * pullIn, pz = z + car.bump.z + dx * pullIn;
+    // level: follow the deck we're on (entered at its ramp foot), else street grade
+    car.elev ??= 0;
+    if (this.decks) {
+      if (car.mode === 'edge') {
+        // on an edge: its own height profile (0 for streets at grade, incl. those passing underneath)
+        const d = this.decks.byEdge.get(car.edge);
+        car.elev = d ? this.decks.heightAt(d, this.decks.nearest(d, px, pz, this._dn ?? (this._dn = {})).s) : 0;
+      } else {
+        // junction connector: carry on at whichever surface (deck or street) is nearest our height
+        const q = this.decks.query(px, pz, this._dq ?? (this._dq = []));
+        let best = 0, bd = Math.abs(car.elev);
+        for (const c of q) { const dd = Math.abs(c.y - car.elev); if (dd < bd) { bd = dd; best = c.y; } }
+        car.elev = best;
+      }
+    }
+    r.position.set(px, groundAt(px, pz) + car.elev, pz);
+    r.rotation.order = 'YXZ';
+    // steer smoothly onto the path heading (no single-frame snaps at segment joins)
+    const target = Math.atan2(dx, dz);
+    if (car.yaw == null || dt === 0) car.yaw = target;
+    else car.yaw += Math.atan2(Math.sin(target - car.yaw), Math.cos(target - car.yaw)) * Math.min(1, dt * 10);
+    r.rotation.y = car.yaw + (car.bump.vx * dz - car.bump.vz * dx) * 0.02;
+    r.rotation.x = -Math.atan2(groundAt(px + dx * 1.6, pz + dz * 1.6) - groundAt(px - dx * 1.6, pz - dz * 1.6), 3.2); // follow the grade
+    for (let i = 0; i < car.offsets.length; i++) {
+      car.circles[i].x = r.position.x + dx * car.offsets[i];
+      car.circles[i].z = r.position.z + dz * car.offsets[i];
+    }
+  }
+}

@@ -1,0 +1,550 @@
+// props.js — Chicago sidewalk life: smashable street furniture, CTA subway entrances, bus shelters and
+// manhole covers, in the outline-free flat toon style.
+//
+//   • Smashables (hydrants, newspaper boxes, mailboxes, Loop litter baskets, street-name posts, bus shelters) are drawn
+//     as one InstancedMesh per type. A spatial grid answers "what is the car touching?"; a hit hides the
+//     instance and hands the prop to a pooled physics body that tumbles under gravity and settles.
+//     Hydrants burst into a water geyser. Smashed props quietly reset once you're far away.
+//   • CTA bus shelters are smashable too, but heavy: below ~20 km/h they stop you like a wall; faster,
+//     the frame lurches off its feet and the glass bursts into shards.
+//   • Static pieces (subway stairwells, manhole covers) go into the merged city geometry and register
+//     clean colliders so the car slides past.
+import * as THREE from 'three';
+import { PartBuilder } from './car.js';
+import { GEO, place } from './builder.js';
+import { PALETTE, toon } from './materials.js';
+import { CTA, SLAB_H, inRing, mulberry32 } from './mapData.js';
+import { Polyline } from './path.js';
+import { groundAt } from './terrain.js';
+
+// --- models ---------------------------------------------------------------------------------------
+const DISC = new THREE.CylinderGeometry(1, 1, 1, 12); // manhole covers
+const IRON = '#3b3944', IRON_LIGHT = '#55525f';
+function pushGeo(pb, geo, color) {
+  const g = (geo.index ? geo.toNonIndexed() : geo).clone();
+  g.deleteAttribute('normal');
+  g.computeVertexNormals();
+  const p = g.getAttribute('position'), n = g.getAttribute('normal');
+  const c = new THREE.Color(color);
+  for (let i = 0; i < p.count; i++) {
+    pb.pos.push(p.getX(i), p.getY(i), p.getZ(i));
+    pb.nrm.push(n.getX(i), n.getY(i), n.getZ(i));
+    pb.col.push(c.r, c.g, c.b);
+  }
+}
+const cyl = (pb, x, y, z, r, h, color, seg = 8) => pushGeo(pb, new THREE.CylinderGeometry(r, r, h, seg).translate(x, y, z), color);
+
+const SILVER = '#c9ccd6', DARK = '#2a2c36';
+const MODELS = {
+  hydrant: { r: 0.32, h: 0.9, build(pb) { // Chicago red-and-silver
+    cyl(pb, 0, 0.04, 0, 0.24, 0.08, SILVER);
+    cyl(pb, 0, 0.36, 0, 0.17, 0.56, '#d8323c');
+    pb.box(0, 0.46, 0, 0.56, 0.13, 0.13, SILVER);
+    pb.box(0, 0.42, 0.16, 0.16, 0.16, 0.16, SILVER);
+    cyl(pb, 0, 0.69, 0, 0.2, 0.1, '#d8323c');
+    cyl(pb, 0, 0.78, 0, 0.12, 0.1, SILVER);
+    pb.box(0, 0.86, 0, 0.07, 0.07, 0.07, SILVER);
+  } },
+  newsBlue: { r: 0.36, h: 1.0, build: (pb) => newsbox(pb, '#2f6fd6') },
+  newsYellow: { r: 0.36, h: 1.0, build: (pb) => newsbox(pb, '#f2c21a') },
+  newsRed: { r: 0.36, h: 1.0, build: (pb) => newsbox(pb, '#d8343e') },
+  mailbox: { r: 0.36, h: 1.2, build(pb) { // USPS blue collection box
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) pb.box(sx * 0.2, 0.1, sz * 0.18, 0.06, 0.2, 0.06, DARK);
+    pb.box(0, 0.6, 0, 0.52, 0.8, 0.48, '#2a5bb8');
+    pb.taper(1.0, 1.18, { x: 0.26, z0: -0.24, z1: 0.24 }, { x: 0.26, z0: -0.1, z1: 0.1 }, '#2a5bb8');
+    pb.box(0, 0.86, 0.245, 0.4, 0.06, 0.03, '#f6f6f8');
+    pb.box(0, 0.6, 0.245, 0.16, 0.16, 0.03, '#e8384a');
+  } },
+  trash: { r: 0.36, h: 1.0, build(pb) { // dark-green Loop litter basket
+    cyl(pb, 0, 0.46, 0, 0.32, 0.86, '#2c5a3a', 10);
+    for (const y of [0.24, 0.66]) cyl(pb, 0, y, 0, 0.33, 0.06, '#3f7a52', 10);
+    cyl(pb, 0, 0.92, 0, 0.35, 0.07, '#1f3d29', 10);
+    cyl(pb, 0, 0.99, 0, 0.26, 0.08, '#1f3d29', 10);
+  } },
+  signpost: { r: 0.18, h: 3.5, build(pb) { // green Chicago street-name blades on a post
+    pb.box(0, 1.72, 0, 0.12, 3.45, 0.12, PALETTE.signalPole);
+    for (const [y, along] of [[3.28, 'z'], [3.0, 'x']]) {
+      const sx = along === 'x' ? 1.45 : 0.05, sz = along === 'z' ? 1.45 : 0.05;
+      pb.box(along === 'x' ? 0.25 : 0, y, along === 'z' ? 0.25 : 0, sx, 0.27, sz, PALETTE.streetSign);
+      for (let k = 0; k < 4; k++) {
+        const a = -0.42 + k * 0.26 + 0.25;
+        for (const s of [-1, 1]) pb.box(along === 'x' ? a : s * 0.035, y, along === 'z' ? a : s * 0.035, along === 'x' ? 0.19 : 0.02, 0.1, along === 'z' ? 0.19 : 0.02, PALETTE.signText);
+      }
+    }
+  } },
+};
+// CTA bus shelter: steel frame, tinted glass back + ends, lit ad panel, bench. Long axis = local z.
+const SHELTER = { L: 4.6, D: 1.6, H: 2.55 };
+MODELS.shelter = { r: 0.95, h: 2.7, heavy: true, circles: [-1.55, 0, 1.55], build(pb) {
+  const { L, D, H } = SHELTER, STEEL = '#59616e', GLASS = '#8fb3c9';
+  for (const z of [-L / 2, L / 2]) for (const x of [-D / 2, D / 2]) pb.box(x, H / 2, z, 0.12, H, 0.12, STEEL);
+  pb.box(0, H + 0.06, 0, D + 0.4, 0.12, L + 0.4, '#3d434e');
+  pb.box(0, H + 0.14, 0, 1.2, 0.18, 0.06, PALETTE.ctaBlue);
+  pb.box(-D / 2, 1.35, 0, 0.05, 1.9, L - 0.1, GLASS); // rear glass
+  for (const z of [-L / 2, L / 2]) pb.box(-D / 4, 1.35, z, D / 2, 1.9, 0.05, GLASS);
+  pb.box(D / 4, 1.3, L / 2 - 0.05, D / 2 - 0.1, 1.6, 0.12, '#f4efe2'); // ad panel
+  pb.box(-(D / 2 - 0.35), 0.48, 0, 0.42, 0.07, L - 1.2, '#8d97a6'); // bench
+  for (const z of [-1.2, 1.2]) pb.box(-(D / 2 - 0.35), 0.23, z, 0.08, 0.46, 0.08, STEEL);
+} };
+function newsbox(pb, color) {
+  pb.box(0, 0.06, 0, 0.42, 0.12, 0.36, DARK);
+  pb.box(0, 0.55, 0, 0.55, 0.86, 0.5, color);
+  pb.box(0, 0.73, 0.255, 0.44, 0.34, 0.03, '#cfe4f2');
+  pb.box(0, 1.0, 0, 0.58, 0.06, 0.53, DARK);
+  pb.box(0.16, 0.42, 0.26, 0.12, 0.1, 0.03, DARK);
+}
+function modelGeometry(kind) {
+  const pb = new PartBuilder();
+  MODELS[kind].build(pb);
+  return pb.build().geometry;
+}
+
+// --- static pieces: subway entrances, bus shelters, manholes -----------------------------------------
+function subwayEntrance(ctx, s) {
+  const { B, world } = ctx;
+  const ux = s.ux, uz = s.uz, rx = -uz, rz = ux;
+  const W = 2.5, LEN = 7.4, at = (a, l) => [s.x + ux * a + rx * l, s.z + uz * a + rz * l];
+  const rot = Math.atan2(ux, uz);
+  const CONC = '#bdb6a8', RAIL = '#3f5a4c', lineColor = CTA[s.line] ?? CTA.red;
+  // stairwell walls (inside the carved hole), descending steps, landing and the dark station doorway
+  for (const [a, l, sx, sz] of [[0, -W / 2 + 0.06, 0.12, LEN], [0, W / 2 - 0.06, 0.12, LEN], [LEN / 2 - 0.06, 0, W, 0.12], [-LEN / 2 + 0.06, 0, W, 0.12]]) {
+    const [cx, cz] = at(a, l);
+    B.obox(cx, (SLAB_H - 3.6) / 2, cz, sx, SLAB_H + 3.6, sz, rot, CONC, { cast: false });
+  }
+  const STEPS = 12, run = (LEN - 1.4) / STEPS;
+  for (let i = 0; i < STEPS; i++) {
+    const yTop = SLAB_H - (i + 1) * 0.28;
+    const [cx, cz] = at(-LEN / 2 + run * (i + 0.5), 0);
+    B.obox(cx, (yTop - 3.7) / 2, cz, W - 0.2, yTop + 3.7, run, rot, i % 2 ? '#cfc8b9' : '#c4bdad', { cast: false });
+  }
+  const [lx, lz] = at(LEN / 2 - 0.7, 0);
+  B.obox(lx, -3.4, lz, W - 0.2, 0.6, 1.4, rot, '#c4bdad', { cast: false });
+  const [dx, dz] = at(LEN / 2 - 0.15, 0);
+  B.obox(dx, -2.0, dz, 1.7, 2.4, 0.06, rot, '#121318', { cast: false, glow: true });
+  // perimeter guardrail (open at the stair mouth) + a light canopy over the top flight
+  for (const [a0, a1, l] of [[-LEN / 2, LEN / 2, -W / 2 - 0.12], [-LEN / 2, LEN / 2, W / 2 + 0.12]]) {
+    for (let a = a0; a <= a1 + 0.01; a += 1.23) { const [px, pz] = at(a, l); B.box(px - 0.05, SLAB_H, pz - 0.05, px + 0.05, SLAB_H + 1.05, pz + 0.05, RAIL); }
+    const [mx, mz] = at((a0 + a1) / 2, l);
+    B.obox(mx, SLAB_H + 1.05, mz, 0.08, 0.08, a1 - a0, rot, RAIL);
+    B.obox(mx, SLAB_H + 0.55, mz, 0.05, 0.05, a1 - a0, rot, RAIL);
+  }
+  const [ex, ez] = at(LEN / 2 + 0.12, 0);
+  B.obox(ex, SLAB_H + 1.05, ez, W + 0.3, 0.08, 0.08, rot, RAIL);
+  for (let l = -W / 2 - 0.12; l <= W / 2 + 0.13; l += (W + 0.24) / 2) { const [px, pz] = at(LEN / 2 + 0.12, l); B.box(px - 0.05, SLAB_H, pz - 0.05, px + 0.05, SLAB_H + 1.05, pz + 0.05, RAIL); }
+  const [qx, qz] = at(-LEN / 2 + 1.6, 0);
+  B.obox(qx, SLAB_H + 2.75, qz, W + 0.5, 0.1, 3.4, rot, '#6f95b0', { cast: false }); // tinted glass canopy
+  for (const a of [-LEN / 2 + 0.1, -LEN / 2 + 3.1]) for (const l of [-W / 2 - 0.12, W / 2 + 0.12]) { const [px, pz] = at(a, l); B.box(px - 0.06, SLAB_H, pz - 0.06, px + 0.06, SLAB_H + 2.75, pz + 0.06, RAIL); }
+  // CTA sign pylon at the mouth: logo tile, line colour, station name strip
+  const [sx, sz] = at(-LEN / 2 - 0.6, W / 2 + 0.4);
+  B.box(sx - 0.07, SLAB_H, sz - 0.07, sx + 0.07, SLAB_H + 3.3, sz + 0.07, PALETTE.ctaPost);
+  B.obox(sx, SLAB_H + 2.75, sz, 0.12, 0.9, 0.9, rot, PALETTE.ctaBlue);
+  B.obox(sx, SLAB_H + 2.9, sz, 0.14, 0.32, 0.55, rot, PALETTE.signText, { cast: false, glow: true });
+  B.obox(sx, SLAB_H + 2.42, sz, 0.14, 0.2, 0.75, rot, lineColor, { cast: false, glow: true });
+  // the car slides round it, never into the stairwell
+  const hl = LEN / 2 + 0.35, hw = W / 2 + 0.35;
+  world.addPolygon([at(-hl - 0.9, -hw), at(hl, -hw), at(hl, hw + 0.6), at(-hl - 0.9, hw + 0.6)]);
+}
+
+// --- particles ---------------------------------------------------------------------------------------
+class Particles {
+  constructor(group, max, { color, colors, gravity = 0, lift = 0, drag = 0, grow }) {
+    this.mesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), toon(color ?? '#ffffff'), max);
+    this.mesh.frustumCulled = false;
+    this.mesh.castShadow = false;
+    this.max = max;
+    this.colors = colors?.map((c) => new THREE.Color(c));
+    this.items = Array.from({ length: max }, () => ({ life: 0, age: 1 }));
+    Object.assign(this, { gravity, lift, drag, grow });
+    this.next = 0;
+    this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._p = new THREE.Vector3(); this._s = new THREE.Vector3(); this._e = new THREE.Euler();
+    this._zero = new THREE.Matrix4().makeScale(0, 0, 0);
+    for (let i = 0; i < max; i++) {
+      this.mesh.setMatrixAt(i, this._zero);
+      if (this.colors) this.mesh.setColorAt(i, this.colors[i % this.colors.length]);
+    }
+    group.add(this.mesh);
+  }
+  spawn(x, y, z, vx, vy, vz, size, life) {
+    const p = this.items[this.next];
+    this.next = (this.next + 1) % this.max;
+    Object.assign(p, { x, y, z, vx, vy, vz, size, life, age: 0, rot: Math.random() * 6.28, floor: y - 0.2 });
+  }
+  update(dt) {
+    const { _m, _q, _p, _s, _e } = this;
+    let any = false;
+    for (let i = 0; i < this.max; i++) {
+      const p = this.items[i];
+      if (p.age >= p.life) {
+        if (p.life > 0) { this.mesh.setMatrixAt(i, this._zero); p.life = 0; any = true; }
+        continue;
+      }
+      any = true;
+      p.age += dt;
+      const damp = Math.exp(-this.drag * dt);
+      p.vx *= damp; p.vz *= damp;
+      p.vy = p.vy * damp + (this.lift - this.gravity) * dt;
+      p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+      if (this.gravity && p.y < p.floor) p.age = p.life; // droplet lands
+      const t = Math.min(1, p.age / p.life);
+      const s = p.size * this.grow(t);
+      _e.set(p.rot, p.rot * 0.7 + t, 0);
+      _q.setFromEuler(_e);
+      _m.compose(_p.set(p.x, p.y, p.z), _q, _s.set(s, s, s));
+      this.mesh.setMatrixAt(i, _m);
+    }
+    if (any) this.mesh.instanceMatrix.needsUpdate = true;
+  }
+}
+
+// --- the system ----------------------------------------------------------------------------------------
+export function buildProps(ctx) {
+  const { map, world } = ctx;
+  const rng = mulberry32(31337);
+  const decks = ctx.decks;
+
+  // 1) static pieces (registered first so the smashables keep clear of them)
+  for (const s of map.subway ?? []) subwayEntrance(ctx, s);
+  // CTA bus shelters behind the stop signs on the avenues (smashable — registered with the props below)
+  const shelterSpots = [];
+  for (const bs of ctx.busStops ?? []) {
+    if (!/primary|secondary|trunk/.test(bs.cls ?? '') || rng() > 0.55) continue;
+    const off = 1.7; // behind the stop sign, away from the curb
+    const x = bs.x - bs.dz * off * bs.side, z = bs.z + bs.dx * off * bs.side;
+    const ok = [[-2.6, -1], [2.6, -1], [-2.6, 1], [2.6, 1], [0, 0]].every(([a, l]) => {
+      const px = x + bs.dx * a - bs.dz * l * bs.side * 0.9, pz = z + bs.dz * a + bs.dx * l * bs.side * 0.9;
+      return ctx.onSidewalk(px, pz, 0.3) && Math.abs(ctx.surface.heightAt(px, pz) - SLAB_H) < 0.02;
+    });
+    if (!ok) continue;
+    // local +z along the street; the glass back (local −x) faces away from the curb
+    const rot = Math.atan2(bs.dx, bs.dz) + (bs.side > 0 ? 0 : Math.PI);
+    shelterSpots.push({ x, z, rot, dx: bs.dx, dz: bs.dz });
+  }
+  // cast-iron manhole covers at Loop intersections: a dark disc with the lighter lettering ring and the
+  // waffle grid of a City of Chicago cover, kept flat and low-poly
+  const loop = map.elevated.corners;
+  const manholes = [];
+  for (const n of map.nodes) {
+    if (!n.signal || !loop || !inRing(n.x, n.z, loop) || rng() > 0.4) continue;
+    const arm = map.adjacency[n.id].find((a) => !a.edge.minor);
+    if (!arm) continue;
+    const pts = arm.atStart ? arm.edge.pts : arm.edge.pts.slice().reverse();
+    const [bx, bz] = pts[1], L = Math.hypot(bx - n.x, bz - n.z) || 1;
+    const ux = (bx - n.x) / L, uz = (bz - n.z) / L;
+    const x = n.x + ux * (n.clear * 0.55) - uz * 1.6, z = n.z + uz * (n.clear * 0.55) + ux * 1.6;
+    const rot = Math.atan2(ux, uz);
+    ctx.B.geometry(DISC, place(x, 0.02, z, 0.62, 0.02, 0.62, rot), IRON_LIGHT, { cast: false, offset: -3 }); // lettering ring
+    ctx.B.geometry(DISC, place(x, 0.03, z, 0.47, 0.02, 0.47, rot), IRON, { cast: false, offset: -4 });
+    for (const o of [-0.16, 0.16]) {
+      ctx.B.obox(x + ux * o, 0.04, z + uz * o, 0.72, 0.02, 0.09, rot, IRON_LIGHT, { cast: false, offset: -5 });
+      ctx.B.obox(x - uz * o, 0.04, z + ux * o, 0.09, 0.02, 0.72, rot, IRON_LIGHT, { cast: false, offset: -5 });
+    }
+    manholes.push({ x, z });
+  }
+
+  // 2) smashables — placed along the curbs from the road graph, clear of everything else
+  const placed = Object.fromEntries(Object.keys(MODELS).map((k) => [k, []]));
+  const spots = new Map(); // spacing grid
+  const near = (x, z, r) => {
+    const ix = Math.floor(x / 4), iz = Math.floor(z / 4);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const [px, pz] of spots.get(`${ix + a},${iz + b}`) ?? []) if ((px - x) ** 2 + (pz - z) ** 2 < r * r) return true;
+    return false;
+  };
+  const bridgeBoxes = map.bridges.map((b) => {
+    const xs = b.pts.map((q) => q[0]), zs = b.pts.map((q) => q[1]), pad = b.w / 2 + 14;
+    return { b, x0: Math.min(...xs) - pad, x1: Math.max(...xs) + pad, z0: Math.min(...zs) - pad, z1: Math.max(...zs) + pad };
+  });
+  const free = (x, z, r) =>
+    !near(x, z, 1.7) && Math.abs(ctx.surface.heightAt(x, z) - SLAB_H) < 0.02 && ctx.onSidewalk(x, z, r + 0.45) &&
+    !bridgeBoxes.some(({ b, x0, x1, z0, z1 }) => x > x0 && x < x1 && z > z0 && z < z1 && distTo(x, z, b.pts) < b.w / 2 + 14) &&
+    !map.barricades.some((b) => Math.hypot(b.x - x, b.z - z) < 8) &&
+    !(decks?.query(x, z).length);
+  const put = (kind, x, z, rot) => {
+    if (!free(x, z, MODELS[kind].r)) return false;
+    placed[kind].push({ x, z, rot });
+    const k = `${Math.floor(x / 4)},${Math.floor(z / 4)}`;
+    (spots.get(k) ?? spots.set(k, []).get(k)).push([x, z]);
+    return true;
+  };
+  for (const sp of shelterSpots) {
+    placed.shelter.push({ x: sp.x, z: sp.z, rot: sp.rot });
+    for (let a = -2.4; a <= 2.41; a += 1.2) for (const l of [-0.8, 0.8]) {
+      const px = sp.x + sp.dx * a - sp.dz * l, pz = sp.z + sp.dz * a + sp.dx * l;
+      const k = `${Math.floor(px / 4)},${Math.floor(pz / 4)}`;
+      (spots.get(k) ?? spots.set(k, []).get(k)).push([px, pz]);
+    }
+  }
+  // street-name posts collected while building the junction details
+  for (const s of ctx.signPosts ?? []) {
+    placed.signpost.push({ x: s.x, z: s.z, rot: s.rot });
+    const k = `${Math.floor(s.x / 4)},${Math.floor(s.z / 4)}`;
+    (spots.get(k) ?? spots.set(k, []).get(k)).push([s.x, s.z]);
+  }
+  const inLoop = (x, z) => loop && inRing(x, z, loop);
+  const t = {};
+  for (const e of map.edges) {
+    if (e.minor || e.bridge || e.len < 30) continue;
+    const A = map.nodes[e.a], N = map.nodes[e.b];
+    const s0 = (A.clear || 0) + 4.5, s1 = e.len - (N.clear || 0) - 4.5;
+    if (s1 - s0 < 6) continue;
+    const pl = new Polyline(e.pts.flat());
+    for (const side of [-1, 1]) {
+      const curb = (extra) => {
+        const off = side * (e.w / 2 + extra);
+        return [t.x - t.dz * off, t.z + t.dx * off, Math.atan2(t.dz * side, -t.dx * side)]; // faces the street
+      };
+      // controlled density: one "corner" slot per block side (the far-side corner of a real junction),
+      // plus a sparse sprinkle mid-block
+      const farNode = side > 0 ? N : A;
+      for (let s = s0, k = 0; s <= s1; s += 9, k++) {
+        pl.sample(s, t);
+        const corner = farNode.clear > 0 && (side > 0 ? s + 9 > s1 : k === 0);
+        const r = rng();
+        if (corner) {
+          if (r < 0.2) put('hydrant', ...curb(0.75));
+          else if (r < 0.42) put('trash', ...curb(1.25));
+          else if (r < 0.66 && inLoop(t.x, t.z)) {
+            // a cluster of 2–3 news boxes side by side, facing the street
+            const [x0, z0, rot] = curb(1.5);
+            const n = 2 + Math.floor(rng() * 2), kinds = ['newsBlue', 'newsYellow', 'newsRed'];
+            for (let i = 0; i < n; i++) put(kinds[(i + Math.floor(rng() * 3)) % 3], x0 + t.dx * (i - (n - 1) / 2) * 0.72, z0 + t.dz * (i - (n - 1) / 2) * 0.72, rot);
+          } else if (r < 0.7) put('mailbox', ...curb(1.3));
+        } else if (r < 0.02) put('hydrant', ...curb(0.75));
+        else if (r < 0.04) put('trash', ...curb(1.25));
+      }
+    }
+  }
+  // extra news boxes under the 'L' stations
+  for (const st of map.elevated.stations ?? []) {
+    for (const sd of [-1, 1]) for (const a of [-12, 12]) {
+      const rx = -st.dz, rz = st.dx, lat = 9.5;
+      const x = st.x + st.dx * a + rx * lat * sd, z = st.z + st.dz * a + rz * lat * sd;
+      const rot = Math.atan2(-rx * sd, -rz * sd);
+      for (let i = 0; i < 2; i++) put(['newsBlue', 'newsRed', 'newsYellow'][(i + (a > 0 ? 1 : 0)) % 3], x + st.dx * (i - 0.5) * 0.72, z + st.dz * (i - 0.5) * 0.72, rot);
+    }
+  }
+  return new PropSystem(ctx, placed, manholes, { shelters: shelterSpots.length });
+}
+
+class PropSystem {
+  constructor(ctx, placed, manholes, stats) {
+    this.city = ctx;
+    this.group = new THREE.Group();
+    this.group.name = 'props';
+    this.surface = ctx.surface;
+    this.world = ctx.world;
+    const mat = toon('#ffffff', { vertexColors: true });
+    this.types = {};
+    this.props = [];
+    this.grid = new Map();
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0);
+    for (const [kind, list] of Object.entries(placed)) {
+      if (!list.length) continue;
+      const geo = modelGeometry(kind);
+      const mesh = new THREE.InstancedMesh(geo, mat, list.length);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.name = `props-${kind}`;
+      list.forEach((it, i) => {
+        const y = groundAt(it.x, it.z) + SLAB_H;
+        mesh.setMatrixAt(i, m.compose(p.set(it.x, y, it.z), q.setFromAxisAngle(up, it.rot), one));
+        const M = MODELS[kind];
+        const sn = Math.sin(it.rot), cs = Math.cos(it.rot);
+        const circles = (M.circles ?? [0]).map((o) => ({ x: it.x + sn * o, z: it.z + cs * o }));
+        const prop = { kind, i, x: it.x, z: it.z, y, rot: it.rot, r: M.r, circles, heavy: !!M.heavy, smashed: false, t: 0 };
+        this.props.push(prop);
+        const key = this.key(it.x, it.z);
+        (this.grid.get(key) ?? this.grid.set(key, []).get(key)).push(prop);
+      });
+      mesh.instanceMatrix.needsUpdate = true;
+      this.group.add(mesh);
+      // pooled tumbling bodies (geometry re-centred on its middle so it spins about its centre)
+      const centred = geo.clone().translate(0, -MODELS[kind].h / 2, 0);
+      const pool = Array.from({ length: 8 }, () => {
+        const b = new THREE.Mesh(centred, mat);
+        b.castShadow = true;
+        b.visible = false;
+        this.group.add(b);
+        return { mesh: b, prop: null, vel: new THREE.Vector3(), w: new THREE.Vector3(), settled: false, t: 0 };
+      });
+      this.types[kind] = { mesh, pool, h: MODELS[kind].h };
+    }
+    this.manholes = manholes;
+    this.typeList = Object.values(this.types);
+    this.water = new Particles(this.group, 420, { colors: ['#7fd3f5', '#e9f7ff', '#4fb5e8'], gravity: 17, drag: 0.4, grow: (t) => 1 - t * 0.5 });
+    this.glass = new Particles(this.group, 160, { colors: ['#cfe8f4', '#9cc7dd', '#ffffff'], gravity: 18, drag: 0.6, grow: (t) => 1 - t * 0.6 });
+    this.geysers = [];
+    this.columns = Array.from({ length: 4 }, () => {
+      const c = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.34, 1, 8).translate(0, 0.5, 0), toon('#bfeaff'));
+      c.visible = false;
+      this.group.add(c);
+      return c;
+    });
+    this.time = 0;
+    this._zero = new THREE.Matrix4().makeScale(0, 0, 0);
+    this._m = m; this._q = q; this._p = p; this._one = one; this._up = up;
+    this._dq = new THREE.Quaternion(); this._axis = new THREE.Vector3(); this._res = {};
+    this.stats = { ...stats, smashables: this.props.length, manholes: manholes.length, subway: (ctx.map.subway ?? []).length };
+  }
+
+  key(x, z) { return this.cellKey(Math.floor(x / 10), Math.floor(z / 10)); }
+  cellKey(ix, iz) { return (ix + 4096) * 8192 + (iz + 4096); } // numeric: no per-frame string garbage
+
+  /** Compile the debris / geyser shader variants up front so the first smash never hitches. */
+  prewarm(renderer, scene, camera) {
+    const shown = [...Object.values(this.types).map((T) => T.pool[0].mesh), this.columns[0]];
+    for (const m of shown) m.visible = true;
+    renderer.compile(scene, camera);
+    for (const m of shown) m.visible = false;
+  }
+
+  /** Per frame: car hits, tumbling debris, geysers, quiet resets. Returns the number of new hits. */
+  update(dt, player) {
+    this.time += dt;
+    let hits = 0;
+    // 1) the player's car against nearby props (ignored while up on a raised deck)
+    if (player.elev < 1.5) {
+      const fx = Math.sin(player.heading), fz = Math.cos(player.heading);
+      const speed = Math.hypot(player.vel.x, player.vel.y);
+      for (const c of player.circles) {
+        const cx = player.pos.x + fx * c.off, cz = player.pos.z + fz * c.off;
+        const ix = Math.floor(cx / 10), iz = Math.floor(cz / 10);
+        for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+          const cell = this.grid.get(this.cellKey(ix + a, iz + b));
+          if (!cell) continue;
+          for (const pr of cell) {
+            if (pr.smashed) continue;
+            const rr = c.r + pr.r;
+            let hit = null, best = rr * rr;
+            for (const q of pr.circles) {
+              const dx = q.x - cx, dz = q.z - cz, d2 = dx * dx + dz * dz;
+              if (d2 < best) { best = d2; hit = q; }
+            }
+            if (!hit) continue;
+            const dx = hit.x - cx, dz = hit.z - cz;
+            if (speed > (pr.heavy ? 5.5 : 1.5)) { this.smash(pr, player, speed); hits++; }
+            else { // creeping: the prop holds — push the car back out and stop it going further in
+              const d = Math.hypot(dx, dz) || 1, nx = dx / d, nz = dz / d;
+              player.pos.x -= nx * (rr - d);
+              player.pos.z -= nz * (rr - d);
+              const vn = player.vel.x * nx + player.vel.y * nz;
+              if (vn > 0) { player.vel.x -= nx * vn; player.vel.y -= nz * vn; }
+            }
+          }
+        }
+      }
+    }
+    // 2) tumbling debris: gravity, bounces off the ground and walls, settles
+    for (const T of this.typeList) {
+      for (const b of T.pool) {
+        if (!b.prop) continue;
+        b.t += dt;
+        if (!b.settled) {
+          const m = b.mesh;
+          b.vel.y -= 20 * dt;
+          m.position.addScaledVector(b.vel, dt);
+          const wl = b.w.length();
+          if (wl > 1e-3) { this._dq.setFromAxisAngle(this._axis.copy(b.w).divideScalar(wl), wl * dt); m.quaternion.premultiply(this._dq); }
+          const floor = groundAt(m.position.x, m.position.z) + this.surface.heightAt(m.position.x, m.position.z) + Math.min(T.h / 2, b.prop.r + 0.05);
+          if (m.position.y < floor) {
+            m.position.y = floor;
+            if (b.vel.y < -1.2) { b.vel.y *= -0.3; b.vel.x *= 0.72; b.vel.z *= 0.72; b.w.multiplyScalar(0.65); }
+            else { b.vel.y = 0; const f = Math.exp(-5 * dt); b.vel.x *= f; b.vel.z *= f; b.w.multiplyScalar(Math.exp(-4 * dt)); }
+          }
+          const res = this.world.resolveCircle(m.position.x, m.position.z, b.prop.r, this._res, (it) => it.tag === 'tall');
+          if (res.hit) {
+            m.position.x = res.x; m.position.z = res.z;
+            const vn = b.vel.x * res.nx + b.vel.z * res.nz;
+            if (vn < 0) { b.vel.x -= res.nx * vn * 1.4; b.vel.z -= res.nz * vn * 1.4; }
+          }
+          if (b.t > 0.6 && b.vel.lengthSq() < 0.04 && b.w.lengthSq() < 0.05 && m.position.y <= floor + 0.01) b.settled = true;
+        }
+      }
+    }
+    // 3) hydrant geysers
+    for (const g of this.geysers) {
+      g.t += dt;
+      const strength = g.t < 0.4 ? g.t / 0.4 : g.t > g.dur - 1.5 ? Math.max(0, (g.dur - g.t) / 1.5) : 1;
+      g.acc += dt * 70 * strength;
+      while (g.acc > 1) {
+        g.acc -= 1;
+        const a = Math.random() * 6.28, sp = 0.6 + Math.random() * 1.4;
+        this.water.spawn(g.x, g.y + 0.6, g.z, Math.cos(a) * sp, 8 + Math.random() * 4 * strength, Math.sin(a) * sp, 0.14 + Math.random() * 0.14, 1.8);
+      }
+      if (g.col) {
+        g.col.visible = strength > 0.02;
+        g.col.position.set(g.x, g.y, g.z);
+        g.col.scale.set(1, 0.2 + 5.2 * strength * (0.9 + 0.1 * Math.sin(g.t * 22)), 1);
+      }
+    }
+    let live = 0; // compact in place (no per-frame allocation)
+    for (const g of this.geysers) {
+      if (g.t < g.dur) this.geysers[live++] = g;
+      else if (g.col) g.col.visible = false;
+    }
+    this.geysers.length = live;
+    this.water.update(dt);
+    this.glass.update(dt);
+    // 4) quietly reset smashed props once they are well out of view
+    for (const pr of this.props) {
+      if (!pr.smashed || this.time - pr.t < 20) continue;
+      if (Math.hypot(pr.x - player.pos.x, pr.z - player.pos.z) < 120) continue;
+      this.restore(pr);
+    }
+    return hits;
+  }
+
+  smash(pr, player, speed) {
+    const T = this.types[pr.kind];
+    pr.smashed = true;
+    pr.t = this.time;
+    T.mesh.setMatrixAt(pr.i, this._zero);
+    T.mesh.instanceMatrix.needsUpdate = true;
+    // a free tumbling body (or recycle the one that has lain longest)
+    let b = T.pool.find((q) => !q.prop) ?? T.pool.reduce((a, q) => (q.t > a.t ? q : a));
+    if (b.prop) b.prop.debris = null;
+    b.prop = pr;
+    pr.debris = b;
+    b.t = 0;
+    b.settled = false;
+    const m = b.mesh;
+    m.visible = true;
+    m.position.set(pr.x, pr.y + T.h / 2, pr.z);
+    m.quaternion.setFromAxisAngle(this._up, pr.rot);
+    // the car's momentum goes into a forward + upward kick with a lively spin; the car barely slows
+    // (a whole bus shelter is heavier: it lurches off its feet, sheds its glass and costs real speed)
+    const k = pr.heavy ? 0.6 : pr.kind === 'signpost' ? 0.8 : 1.15;
+    b.vel.set(player.vel.x * k + (Math.random() - 0.5) * 2, (pr.heavy ? 2.2 : 3.5) + speed * (pr.heavy ? 0.1 : 0.22), player.vel.y * k + (Math.random() - 0.5) * 2);
+    b.w.set(Math.random() - 0.5, (Math.random() - 0.5) * 0.6, Math.random() - 0.5).normalize().multiplyScalar((pr.heavy ? 1.6 : 4) + speed * (pr.heavy ? 0.12 : 0.35));
+    player.vel.multiplyScalar(pr.heavy ? 0.8 : pr.kind === 'signpost' ? 0.97 : 0.93);
+    if (pr.heavy) {
+      for (let n = 0; n < 70; n++) {
+        const a = (Math.random() - 0.5) * SHELTER.L, h = 0.5 + Math.random() * 1.9;
+        const sx = pr.x + Math.sin(pr.rot) * a, sz = pr.z + Math.cos(pr.rot) * a;
+        this.glass.spawn(sx, pr.y + h, sz, player.vel.x * 0.5 + (Math.random() - 0.5) * 5, 2 + Math.random() * 4, player.vel.y * 0.5 + (Math.random() - 0.5) * 5, 0.06 + Math.random() * 0.08, 1.4 + Math.random() * 0.6);
+      }
+    }
+    if (pr.kind === 'hydrant') {
+      const col = this.columns.find((c) => !c.visible && !this.geysers.some((g) => g.col === c));
+      this.geysers.push({ x: pr.x, y: pr.y, z: pr.z, t: 0, dur: 7, acc: 0, col });
+    }
+  }
+
+  restore(pr) {
+    const T = this.types[pr.kind];
+    pr.smashed = false;
+    if (pr.debris) { pr.debris.mesh.visible = false; pr.debris.prop = null; pr.debris = null; }
+    T.mesh.setMatrixAt(pr.i, this._m.compose(this._p.set(pr.x, pr.y, pr.z), this._q.setFromAxisAngle(this._up, pr.rot), this._one));
+    T.mesh.instanceMatrix.needsUpdate = true;
+  }
+}
+
+function distTo(x, z, pts) {
+  let best = Infinity;
+  for (let i = 1; i < pts.length; i++) {
+    const [ax, az] = pts[i - 1], [bx, bz] = pts[i];
+    const dx = bx - ax, dz = bz - az;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+    best = Math.min(best, Math.hypot(x - ax - dx * t, z - az - dz * t));
+  }
+  return best;
+}

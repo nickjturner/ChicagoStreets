@@ -1,0 +1,256 @@
+// boats.js — Chicago architecture tour boats cruising the river, passing under the bascule
+// bridges (the CJS2 bridge shot has one alongside: navy/red hull, tan deck, passengers).
+import { PartBuilder, assembleVehicle } from './car.js';
+import { Polyline, offsetPolyline } from './path.js';
+import { WATER_Y, mulberry32, inPoly } from './mapData.js';
+
+const HULL = '#3f3f6e', STRIPE = '#d54751', DECK = '#d69547', WHITE = '#f4f2f6', GLASS = '#a9c9ec', FOAM = '#effdff';
+const PEOPLE = ['#ef5b2e', '#ffd23f', '#4f7fd8', '#3fae6b', '#e85a8a', '#f4f2f6', '#9b6fd6'];
+
+/** Thin skewed slab from p0→p1 in the XZ plane (used for the V-shaped wake). */
+function slab(pb, x0, z0, x1, z1, width, y0, y1, color) {
+  const len = Math.hypot(x1 - x0, z1 - z0);
+  const fx = (x1 - x0) / len, fz = (z1 - z0) / len;
+  const lx = fz * width * 0.5, lz = -fx * width * 0.5; // (lateral, up, forward) right-handed like (x, y, z)
+  const c = [];
+  for (let i = 0; i < 8; i++) {
+    const [bx, bz] = i & 4 ? [x1, z1] : [x0, z0];
+    const s = i & 1 ? 1 : -1;
+    c.push([bx + lx * s, i & 2 ? y1 : y0, bz + lz * s]);
+  }
+  pb.hexa(c, color);
+}
+
+function buildBoat(rng) {
+  const pb = new PartBuilder();
+  const L = 20, W = 5.6;
+  const stern = -L / 2, bowStart = L / 2 - 4, bowTip = L / 2 + 1.2;
+  const mid = (stern + bowStart) / 2, len = bowStart - stern;
+  pb.box(0, 0.3, mid, W, 1.6, len, HULL);
+  const bow = [];
+  for (let i = 0; i < 8; i++) {
+    const front = i & 4;
+    const half = front ? 0.35 : W / 2;
+    bow.push([i & 1 ? half : -half, i & 2 ? 1.1 : -0.5, front ? bowTip : bowStart]);
+  }
+  pb.hexa(bow, HULL);
+  pb.box(0, 0.85, mid, W + 0.06, 0.32, len - 0.2, STRIPE);
+  pb.box(0, 1.16, mid + 0.6, W - 0.5, 0.12, len - 1.2, DECK);
+  // stern cabin
+  pb.box(0, 1.85, -5.2, W - 1.2, 1.3, 7.5, WHITE);
+  pb.box(0, 1.95, -5.2, W - 1.14, 0.55, 7.2, GLASS);
+  pb.box(0, 2.58, -5.2, W - 1.0, 0.16, 7.9, WHITE);
+  // passengers on the open foredeck
+  for (let row = 0; row < 3; row++)
+    for (let i = 0; i < 4; i++) {
+      if (rng() < 0.3) continue;
+      const x = -1.8 + i * 1.2, z = 0.6 + row * 2.2;
+      pb.box(x, 1.67, z, 0.45, 0.9, 0.4, PEOPLE[Math.floor(rng() * PEOPLE.length)]);
+      pb.box(x, 2.27, z, 0.32, 0.3, 0.3, '#f2c9a8');
+    }
+  // V-shaped foam wake trailing the stern
+  for (const s of [-1, 1]) slab(pb, s * (W / 2 - 0.3), stern, s * (W / 2 + 3.2), stern - 9, 0.55, 0.01, 0.04, FOAM);
+  slab(pb, 0, stern, 0, stern - 6, 1.6, 0.01, 0.04, FOAM);
+  return pb.build();
+}
+
+/** Architecture cruise boat (Chicago's First Lady / Wendella style): enclosed saloon, crowded top deck. */
+function buildCruiser(rng, { hull, band, canopy }) {
+  const pb = new PartBuilder();
+  const L = 24, W = 6.2;
+  const stern = -L / 2, bowStart = L / 2 - 4.5, bowTip = L / 2 + 1.4;
+  const mid = (stern + bowStart) / 2, len = bowStart - stern;
+  pb.box(0, 0.35, mid, W, 1.7, len, hull);
+  const bow = [];
+  for (let i = 0; i < 8; i++) {
+    const front = i & 4;
+    const half = front ? 0.4 : W / 2;
+    bow.push([i & 1 ? half : -half, i & 2 ? 1.2 : -0.5, front ? bowTip : bowStart]);
+  }
+  pb.hexa(bow, hull);
+  pb.box(0, 0.75, mid, W + 0.06, 0.34, len - 0.2, band);
+  // enclosed lower saloon with a continuous window band
+  pb.box(0, 1.95, mid - 0.6, W - 0.5, 1.7, len - 2.5, WHITE);
+  pb.box(0, 2.1, mid - 0.6, W - 0.44, 0.75, len - 3, '#3a4a70');
+  // open upper deck: railing, rows of seated passengers, canopy over the stern third
+  pb.box(0, 2.86, mid - 0.6, W - 0.3, 0.12, len - 2.2, DECK);
+  pb.box(0, 3.25, mid - 0.6, W - 0.2, 0.7, 0.08, WHITE);
+  for (const sx of [-1, 1]) pb.box(sx * (W / 2 - 0.15), 3.25, mid - 0.6, 0.08, 0.7, len - 2.2, WHITE);
+  for (let row = 0; row < 6; row++)
+    for (let i = 0; i < 4; i++) {
+      if (rng() < 0.25) continue;
+      const x = -2 + i * 1.33, z = mid - 6.5 + row * 2.1;
+      pb.box(x, 3.3, z, 0.45, 0.8, 0.4, PEOPLE[Math.floor(rng() * PEOPLE.length)]);
+      pb.box(x, 3.85, z, 0.32, 0.3, 0.3, '#f2c9a8');
+    }
+  pb.box(0, 4.7, stern + 4, W - 0.2, 0.14, 7, canopy);
+  for (const sx of [-1, 1]) for (const sz of [stern + 1, stern + 7]) pb.box(sx * (W / 2 - 0.4), 3.75, sz, 0.12, 1.8, 0.12, '#d8d6e4');
+  for (const sd of [-1, 1]) slab(pb, sd * (W / 2 - 0.3), stern, sd * (W / 2 + 3.6), stern - 10, 0.6, 0.01, 0.04, FOAM);
+  slab(pb, 0, stern, 0, stern - 7, 1.8, 0.01, 0.04, FOAM);
+  return pb.build();
+}
+
+/** River water taxi (Chicago Water Taxi yellow / Shoreline white-blue): compact, cabin with windows. */
+function buildTaxi({ hull, band, roof }) {
+  const pb = new PartBuilder();
+  const L = 14, W = 4.4;
+  const stern = -L / 2, bowStart = L / 2 - 3, bowTip = L / 2 + 0.9;
+  const mid = (stern + bowStart) / 2, len = bowStart - stern;
+  pb.box(0, 0.3, mid, W, 1.5, len, hull);
+  const bow = [];
+  for (let i = 0; i < 8; i++) {
+    const front = i & 4;
+    const half = front ? 0.3 : W / 2;
+    bow.push([i & 1 ? half : -half, i & 2 ? 1.05 : -0.45, front ? bowTip : bowStart]);
+  }
+  pb.hexa(bow, hull);
+  pb.box(0, 0.0, mid, W + 0.05, 0.4, len - 0.2, band);
+  // cabin with wraparound windows and a flat roof; small open stern deck with a rail
+  pb.box(0, 1.75, mid + 0.6, W - 0.5, 1.5, len - 3.6, WHITE);
+  pb.box(0, 1.95, mid + 0.6, W - 0.44, 0.7, len - 4, '#2f3a55');
+  pb.box(0, 2.58, mid + 0.6, W - 0.3, 0.18, len - 3.2, roof);
+  pb.box(0, 1.6, stern + 1.4, W - 0.4, 0.08, 0.08, WHITE);
+  for (const sd of [-1, 1]) slab(pb, sd * (W / 2 - 0.2), stern, sd * (W / 2 + 2.6), stern - 7, 0.45, 0.01, 0.04, FOAM);
+  return pb.build();
+}
+
+const lengthOf = (pts) => pts.slice(1).reduce((a, p, i) => a + Math.hypot(p[0] - pts[i][0], p[1] - pts[i][1]), 0);
+/** Drop `d` metres from both ends of a polyline. */
+function trim(pts, d) {
+  const L = lengthOf(pts);
+  if (L < 2 * d + 20) return pts;
+  const out = [];
+  let acc = 0;
+  for (let i = 0; i < pts.length; i++) {
+    if (i) acc += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    if (acc >= d && acc <= L - d) out.push(pts[i]);
+  }
+  return out.length >= 2 ? out : pts;
+}
+/** Chaikin smoothing so the boats glide instead of zig-zagging along the scanned centreline. */
+function smooth(pts, iterations) {
+  for (let k = 0; k < iterations; k++) {
+    const out = [pts[0]];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [ax, az] = pts[i], [bx, bz] = pts[i + 1];
+      out.push([ax * 0.75 + bx * 0.25, az * 0.75 + bz * 0.25], [ax * 0.25 + bx * 0.75, az * 0.25 + bz * 0.75]);
+    }
+    out.push(pts[pts.length - 1]);
+    pts = out;
+  }
+  return pts;
+}
+/** Closed loop: up one side of the channel, round the end, back down the other side. */
+function loopAround(pts, lane) {
+  const fwd = offsetPolyline(pts, lane), back = offsetPolyline(pts, -lane).reverse();
+  const cap = (p, q) => {
+    const L = Math.hypot(p[0] - q[0], p[1] - q[1]) || 1;
+    return [p[0] + ((p[0] - q[0]) / L) * lane * 0.8, p[1] + ((p[1] - q[1]) / L) * lane * 0.8];
+  };
+  const n = pts.length;
+  return [...fwd, cap(pts[n - 1], pts[n - 2]), ...back, cap(pts[0], pts[1])].flat();
+}
+
+export class Boats {
+  constructor(scene, map, seed = 77, docks = []) {
+    const rng = mulberry32(seed);
+    // keep each route on the longest stretch of centreline that is open water with room either side
+    // (the scanned Main Branch line runs on past the river mouth into the lock area)
+    const wet = (x, z) => map.water.some((w) => inPoly(x, z, w));
+    const onWater = (pts) => {
+      let best = [], cur = [];
+      for (let i = 0; i < pts.length; i++) {
+        const [x, z] = pts[i], [nx, nz] = pts[Math.min(pts.length - 1, i + 1)], [px, pz] = pts[Math.max(0, i - 1)];
+        const L = Math.hypot(nx - px, nz - pz) || 1, rx = -(nz - pz) / L, rz = (nx - px) / L;
+        const ok = [-17, 0, 17].every((l) => wet(x + rx * l, z + rz * l));
+        if (ok) cur.push(pts[i]);
+        else { if (cur.length > best.length) best = cur; cur = []; }
+      }
+      return cur.length > best.length ? cur : best;
+    };
+    const lines = [map.river.main, map.river.branch].filter((l) => l && l.length >= 2).map((l) => smooth(trim(onWater(smooth(l, 2)), 20), 2)).filter((p) => lengthOf(p) >= 120);
+    const tourLoops = lines.map((pts) => new Polyline(loopAround(pts, 9), true));
+    const taxiLoops = lines.map((pts) => new Polyline(loopAround(pts, 13), true));
+    const make = (built, name) => { const g = assembleVehicle(built); g.name = name; scene.add(g); return g; };
+    const CRUISE = [
+      { hull: WHITE, band: '#22305c', canopy: '#22305c' }, // Chicago's First Lady
+      { hull: '#2f63c9', band: WHITE, canopy: '#2f63c9' }, // Wendella blue
+      { hull: WHITE, band: '#1f7a5a', canopy: '#1f7a5a' }, // green-trim architecture cruise
+    ];
+    const TAXI = { yellow: { hull: '#ffcc12', band: '#1f2230', roof: '#1f2230' }, shoreline: { hull: WHITE, band: '#2f63c9', roof: '#2f63c9' } };
+    this.boats = [];
+    const add = (path, s, speed, group, taxi = false) => this.boats.push({ path, s, speed, cruise: speed, group, taxi, dwell: 0, phase: this.boats.length * 1.7, lastStop: -1 });
+    const main = tourLoops[0], branch = tourLoops[1];
+    if (main) {
+      const L = main.length;
+      add(main, 40, 4.2, make(buildBoat(rng), 'tour-boat-0'));
+      add(main, 40 + L * 0.25, 4.2, make(buildCruiser(rng, CRUISE[0]), 'cruise-first-lady'));
+      add(main, 40 + L * 0.5, 4.2, make(buildBoat(rng), 'tour-boat-1'));
+      add(main, 40 + L * 0.75, 4.2, make(buildCruiser(rng, CRUISE[1]), 'cruise-wendella'));
+    }
+    if (branch) {
+      add(branch, 30, 3.8, make(buildCruiser(rng, CRUISE[2]), 'cruise-branch'));
+      add(branch, 30 + branch.length / 2, 3.8, make(buildBoat(rng), 'tour-boat-branch'));
+    }
+    const taxiMain = taxiLoops[0], taxiBranch = taxiLoops[1];
+    if (taxiMain) {
+      const L = taxiMain.length;
+      add(taxiMain, 10, 6.5, make(buildTaxi(TAXI.yellow), 'water-taxi-0'), true);
+      add(taxiMain, 10 + L / 3, 6.5, make(buildTaxi(TAXI.shoreline), 'shoreline-taxi'), true);
+      add(taxiMain, 10 + (2 * L) / 3, 6.5, make(buildTaxi(TAXI.yellow), 'water-taxi-1'), true);
+    }
+    if (taxiBranch) add(taxiBranch, 20, 6.2, make(buildTaxi(TAXI.yellow), 'water-taxi-branch'), true);
+    // taxi stops: Riverwalk pontoons + the north-bank stop by Michigan Ave
+    const stops = [...docks];
+    const mainLine = map.river.main;
+    if (mainLine?.length) {
+      const near = mainLine.reduce((b, q) => (Math.abs(q[0] - 170) < Math.abs(b[0] - 170) ? q : b));
+      stops.push({ x: near[0] + 25, z: near[1] - 14 });
+    }
+    const tmp = {};
+    for (const loop of [taxiMain, taxiBranch].filter(Boolean)) {
+      loop.stops = [];
+      for (const d of stops) {
+        let best = 0, bd = Infinity;
+        for (let s = 0; s < loop.length; s += 2) { loop.sample(s, tmp); const dd = (tmp.x - d.x) ** 2 + (tmp.z - d.z) ** 2; if (dd < bd) { bd = dd; best = s; } }
+        if (bd < 22 * 22) loop.stops.push(best);
+      }
+    }
+    this.t = 0;
+    this._p = {};
+    this.update(0);
+  }
+
+  update(dt) {
+    this.t += dt;
+    const p = this._p;
+    for (const b of this.boats) {
+      const P = b.path.length;
+      // keep station behind the boat ahead on the same loop
+      let gap = Infinity;
+      for (const o of this.boats) if (o !== b && o.path === b.path) gap = Math.min(gap, (((o.s - b.s) % P) + P) % P);
+      let target = b.cruise;
+      if (gap < 45) target = Math.min(target, Math.max(0, (gap - 25) * 0.25));
+      // water taxis call at their stops
+      if (b.taxi && b.path.stops) {
+        if (b.dwell > 0) { b.dwell -= dt; target = 0; }
+        else for (const st of b.path.stops) {
+          const d = (((st - b.s) % P) + P) % P;
+          if (d < 35 && st !== b.lastStop) target = Math.min(target, Math.max(0.4, Math.sqrt(2 * 0.6 * d)));
+          if (d < 0.6 && st !== b.lastStop) { b.dwell = 6; b.lastStop = st; b.speed = 0; }
+        }
+      }
+      b.speed += Math.max(-1.5, Math.min(0.8, target - b.speed)) * dt * 2;
+      b.speed = Math.max(0, b.speed);
+      b.s += b.speed * dt;
+      b.path.sample(b.s, p);
+      const g = b.group;
+      g.position.set(p.x, WATER_Y, p.z);
+      g.rotation.set(Math.sin(this.t * 0.8 + b.phase) * 0.012, Math.atan2(p.dx, p.dz), Math.sin(this.t * 1.1 + b.phase) * 0.02);
+    }
+  }
+
+  positions() {
+    return this.boats.map((b) => b.group.position);
+  }
+}

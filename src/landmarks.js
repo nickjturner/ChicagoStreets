@@ -1,0 +1,1039 @@
+// landmarks.js — hand-modelled Chicago heroes and public art at their real coordinates, in the
+// same outline-free flat toon style as everything else. Positions / OSM footprints come from the
+// bake (public/chicago-loop.json → landmarks[]), which has already removed any generic OSM
+// building that overlapped them, so nothing clips.
+//
+// Colliders: big bases (buildings, fountain basins, stage, tower blocks, Chagall's wall) collide;
+// plaza sculptures only collide where their feet / pedestal actually touch the ground.
+import * as THREE from 'three';
+import { GEO, place } from './builder.js';
+import { PALETTE, toon } from './materials.js';
+import { groundAt } from './terrain.js';
+import { HEIGHT_SCALE, SLAB_H } from './mapData.js';
+
+const UP = [0, 1, 0];
+
+// --- frame helpers ---------------------------------------------------------------------------
+/** Local frame of an oriented box {cx, cz, rot, hw, hd}: a along local x, b along local z. */
+function frame(o) {
+  const ux = Math.cos(o.rot), uz = -Math.sin(o.rot), vx = Math.sin(o.rot), vz = Math.cos(o.rot);
+  return {
+    at: (a, b) => [o.cx + a * ux + b * vx, o.cz + a * uz + b * vz],
+    /** Face whose outward normal points most along world direction (dx, dz). */
+    face(dx, dz) {
+      const du = ux * dx + uz * dz, dv = vx * dx + vz * dz;
+      if (Math.abs(du) >= Math.abs(dv)) {
+        const s = Math.sign(du) || 1;
+        return { a: s * o.hw, b: 0, nx: ux * s, nz: uz * s, tx: vx, tz: vz, half: o.hd, depth: o.hw };
+      }
+      const s = Math.sign(dv) || 1;
+      return { a: 0, b: s * o.hd, nx: vx * s, nz: vz * s, tx: ux, tz: uz, half: o.hw, depth: o.hd };
+    },
+    corners: () => [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sa, sb]) => [o.cx + sa * o.hw * ux + sb * o.hd * vx, o.cz + sa * o.hw * uz + sb * o.hd * vz]),
+  };
+}
+const rectRing = (cx, cz, w, d, rot) => {
+  const o = { cx, cz, rot, hw: w / 2, hd: d / 2 };
+  return frame(o).corners();
+};
+/** Matrix whose local x = tangent (tx,tz), y = up, z = outward normal (nx,nz), origin (x,y,z). */
+function faceMatrix(x, y, z, tx, tz, nx, nz) {
+  return new THREE.Matrix4().makeBasis(new THREE.Vector3(tx, 0, tz), new THREE.Vector3(0, 1, 0), new THREE.Vector3(nx, 0, nz)).setPosition(x, y, z);
+}
+/** Box given in a face frame: offset (t, y, n) from the face origin, size (st, sy, sn). */
+function faceBox(B, F, t, y, n, st, sy, sn, color, opts) {
+  const m = faceMatrix(F.x + F.tx * t + F.nx * n, y, F.z + F.tz * t + F.nz * n, F.tx, F.tz, F.nx, F.nz);
+  B.mbox(m, st, sy, sn, color, opts);
+}
+function occlude(occluders, rings, top) {
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (const r of rings) for (const [x, z] of r) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+  occluders.push({ minX: x0, maxX: x1, minY: 0, maxY: top, minZ: z0, maxZ: z1 });
+}
+const stone = (glass = '#7d8aa3') => ({ style: 1, color: glass });
+
+/**
+ * The real street frontage of a footprint: among edges whose outward normal faces (dx, dz), the one
+ * furthest out in that direction (e.g. the Chicago Theatre's State St front, not an inner wall).
+ */
+function inside(x, z, ring) {
+  let s = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, zi] = ring[i], [xj, zj] = ring[j];
+    if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) s = !s;
+  }
+  return s;
+}
+function frontEdge(ring, dx, dz) {
+  let best = null;
+  for (let i = 0; i < ring.length; i++) {
+    const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length];
+    const L = Math.hypot(bx - ax, bz - az);
+    if (L < 6) continue;
+    const mx = (ax + bx) / 2, mz = (az + bz) / 2;
+    let nx = (bz - az) / L, nz = -(bx - ax) / L;
+    if (inside(mx + nx * 0.5, mz + nz * 0.5, ring)) { nx = -nx; nz = -nz; } // make it point outward
+    if (nx * dx + nz * dz < 0.85) continue;
+    const reach = mx * dx + mz * dz;
+    if (!best || reach > best.reach + 0.5) best = { x: mx, z: mz, nx, nz, tx: -nz, tz: nx, half: L / 2, reach };
+  }
+  return best;
+}
+
+/** Long edges of a footprint with outward normals: [{x, z, nx, nz, tx, tz, half}]. */
+function outerEdges(ring, minLen = 10) {
+  const out = [];
+  for (let i = 0; i < ring.length; i++) {
+    const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length];
+    const L = Math.hypot(bx - ax, bz - az);
+    if (L < minLen) continue;
+    const mx = (ax + bx) / 2, mz = (az + bz) / 2;
+    let nx = (bz - az) / L, nz = -(bx - ax) / L;
+    if (inside(mx + nx * 0.5, mz + nz * 0.5, ring)) { nx = -nx; nz = -nz; }
+    out.push({ x: mx, z: mz, nx, nz, tx: -nz, tz: nx, half: L / 2 });
+  }
+  return out;
+}
+/** Footprint shrunk inward by d (mitred; fine for the blocky landmark outlines). */
+function insetRing(ring, d) {
+  let a2 = 0;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) a2 += (ring[j][0] + ring[i][0]) * (ring[j][1] - ring[i][1]);
+  const n = ring.length, out = [];
+  for (let i = 0; i < n; i++) {
+    const p = ring[(i - 1 + n) % n], c = ring[i], q = ring[(i + 1) % n];
+    const n1 = [-(c[1] - p[1]), c[0] - p[0]], n2 = [-(q[1] - c[1]), q[0] - c[0]];
+    const l1 = Math.hypot(...n1) || 1, l2 = Math.hypot(...n2) || 1;
+    let mx = n1[0] / l1 + n2[0] / l2, mz = n1[1] / l1 + n2[1] / l2;
+    const ml = Math.hypot(mx, mz) || 1;
+    mx /= ml; mz /= ml;
+    const cos = Math.max(0.35, mx * (n1[0] / l1) + mz * (n1[1] / l1));
+    const s = (a2 > 0 ? -1 : 1) * (d / cos);
+    out.push([c[0] + mx * s, c[1] + mz * s]);
+  }
+  // make sure we went inward (flip if the probe says otherwise)
+  const [cx, cz] = out[0];
+  return inside(cx, cz, ring) ? out : insetRing.flip(ring, d);
+}
+insetRing.flip = (ring, d) => insetRing(ring.slice().reverse(), d);
+
+let petalGeo = null;
+/** Marina City's scalloped "corncob" balcony slab (outer radius 10.4, inner cusp 8.3). */
+function petalGeometry() {
+  if (petalGeo) return petalGeo;
+  const shape = new THREE.Shape();
+  const N = 16, K = 6;
+  for (let i = 0; i < N * K; i++) {
+    const a = (i / (N * K)) * Math.PI * 2;
+    const rad = 8.3 + 2.1 * Math.sqrt(Math.sin(((i % K) / K) * Math.PI));
+    if (i === 0) shape.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
+    else shape.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+  }
+  shape.closePath();
+  petalGeo = new THREE.ExtrudeGeometry(shape, { depth: 0.34, bevelEnabled: false, curveSegments: 1 }).rotateX(-Math.PI / 2);
+  petalGeo.clearGroups();
+  return petalGeo;
+}
+
+let beanGeo = null;
+/** Cloud Gate: a faceted bean with the omphalos arch scooped out of its belly. */
+function beanGeometry() {
+  if (beanGeo) return beanGeo;
+  const g = new THREE.IcosahedronGeometry(1, 2);
+  const p = g.getAttribute('position');
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i);
+    if (y < 0) {
+      const t = Math.min(1, Math.max(0, (Math.abs(x) - 0.12) / 0.38));
+      p.setY(i, y * t * t * (3 - 2 * t));
+    }
+  }
+  beanGeo = g;
+  return g;
+}
+
+let starGeo = null;
+function starGeometry() {
+  if (starGeo) return starGeo;
+  const s = new THREE.Shape();
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2 + Math.PI / 2, r = i % 2 ? 0.42 : 1;
+    if (i === 0) s.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+    else s.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+  }
+  s.closePath();
+  starGeo = new THREE.ExtrudeGeometry(s, { depth: 0.3, bevelEnabled: false });
+  starGeo.clearGroups();
+  return starGeo;
+}
+
+// --- blocky low-poly lettering (geometry, no textures) ------------------------------------------
+const FONT = {
+  C: ['.###', '#...', '#...', '#...', '.###'],
+  H: ['#..#', '#..#', '####', '#..#', '#..#'],
+  I: ['###', '.#.', '.#.', '.#.', '###'],
+  A: ['.##.', '#..#', '####', '#..#', '#..#'],
+  G: ['.###', '#...', '#.##', '#..#', '.###'],
+  O: ['.##.', '#..#', '#..#', '#..#', '.##.'],
+  E: ['####', '#...', '###.', '#...', '####'],
+  N: ['#..#', '##.#', '#.##', '#..#', '#..#'],
+  F: ['####', '#...', '###.', '#...', '#...'],
+  D: ['###.', '#..#', '#..#', '#..#', '###.'],
+  1: ['.#.', '##.', '.#.', '.#.', '###'],
+  2: ['###.', '...#', '.##.', '#...', '####'],
+  3: ['###.', '...#', '.##.', '...#', '###.'],
+  4: ['#..#', '#..#', '####', '...#', '...#'],
+};
+/**
+ * One glyph as flat quads on a vertical plane. (cx, cy, cz) = glyph centre, (nx, nz) = the face's
+ * outward normal; columns run to the viewer's right, which for that face is (nz, -nx).
+ */
+function glyph(B, ch, cx, cy, cz, nx, nz, cell, color, opts) {
+  const rows = FONT[ch];
+  if (!rows) return;
+  const rx = nz, rz = -nx, w = rows[0].length;
+  rows.forEach((row, r) => {
+    for (let c = 0; c < w; c++) {
+      if (row[c] !== '#') continue;
+      let e = c;
+      while (e + 1 < w && row[e + 1] === '#') e++;
+      const a0 = (c - w / 2) * cell, a1 = (e + 1 - w / 2) * cell;
+      const y1 = cy + (rows.length / 2 - r) * cell, y0 = y1 - cell;
+      B.face([cx + rx * a0, y0, cz + rz * a0], [cx + rx * a1, y0, cz + rz * a1], [cx + rx * a1, y1, cz + rz * a1], [cx + rx * a0, y1, cz + rz * a0], [nx, 0, nz], color, opts);
+      c = e;
+    }
+  });
+}
+const BULB = '#fff4d2';
+
+function arch(B, ax, az, bx, bz, y0, h, w, color) {
+  let px = ax, py = y0, pz = az;
+  for (let i = 1; i <= 9; i++) {
+    const t = i / 9;
+    const x = ax + (bx - ax) * t, z = az + (bz - az) * t, y = y0 + 4 * h * t * (1 - t);
+    B.beam(px, py, pz, x, y, z, w, color);
+    px = x; py = y; pz = z;
+  }
+}
+
+// =================================================================================================
+const BUILDERS = {
+  // Willis Tower: nine bundled square tubes stepping back at floors 50 / 66 / 90 / 108.
+  willis({ B, world, occluders }, w) {
+    const T = w.size / 3, FL = (442 / 108) * HEIGHT_SCALE;
+    const F = frame({ cx: w.x, cz: w.z, rot: w.rot ?? 0, hw: w.size / 2, hd: w.size / 2 });
+    const floors = [[50, 90, 66], [108, 108, 90], [66, 90, 50]];
+    for (let row = 0; row < 3; row++)
+      for (let col = 0; col < 3; col++) {
+        const h = floors[row][col] * FL;
+        const [cx, cz] = F.at((col - 1) * T, (row - 1) * T);
+        B.obox(cx, h / 2, cz, T, h, T, w.rot ?? 0, '#5f5b8c');
+        for (let y = 6; y < h - 2; y += 6) B.obox(cx, y, cz, T + 0.16, 0.55, T + 0.16, w.rot ?? 0, '#8e8ac0', { cast: false });
+        for (const f of [29, 65, 88, 104]) if ((f + 2) * FL < h) B.obox(cx, (f + 1) * FL, cz, T + 0.2, 2 * FL, T + 0.2, w.rot ?? 0, '#46426e', { cast: false });
+      }
+    const topY = 108 * FL;
+    for (const lx of [-T / 2 - 6, -T / 2 + 6]) {
+      const [bx, bz] = F.at(lx, 0);
+      B.box(bx - 0.7, topY, bz - 0.7, bx + 0.7, topY + 50, bz + 0.7, '#f1f1f1');
+      B.box(bx - 0.9, topY + 48, bz - 0.9, bx + 0.9, topY + 51, bz + 0.9, '#ef5a48');
+    }
+    const ring = F.corners();
+    world.addPolygon(ring);
+    occlude(occluders, [ring], topY);
+  },
+
+  // Marina City: twin corncobs — 19 floors of open parking spiral, then scalloped balconies.
+  marina({ B, world, occluders }, m) {
+    const H = 179 * HEIGHT_SCALE, FH = H / 61, s = m.r / 10.4;
+    const petal = petalGeometry();
+    B.geometry(GEO.cyl16, place(m.x, H / 2, m.z, 6.4 * s, H, 6.4 * s), '#d8d0e6');
+    for (let f = 0; f < 19; f++) B.geometry(GEO.cyl16, place(m.x, (f + 1) * FH - 0.2, m.z, 9.4 * s, 0.4, 9.4 * s), '#c2bcd8');
+    for (let f = 19; f < 60; f++) B.geometry(petal, place(m.x, (f + 1) * FH - 0.55, m.z, s, 0.55 / 0.34, s), '#faf6fb');
+    B.geometry(GEO.cyl16, place(m.x, H + 0.5, m.z, 9 * s, 1, 9 * s), '#faf6fb');
+    B.box(m.x - 2.5 * s, H + 1, m.z - 2.5 * s, m.x + 2.5 * s, H + 3, m.z + 2.5 * s, PALETTE.hvac2);
+    world.addCircle(m.x, m.z, m.r);
+    occluders.push({ minX: m.x - m.r, maxX: m.x + m.r, minY: 0, maxY: H + 3, minZ: m.z - m.r, maxZ: m.z + m.r });
+  },
+
+  // Macy's on State (Marshall Field's): full-block granite store, show windows, cornice and the
+  // two great bronze clocks hanging over the State Street corners.
+  macys({ B, occluders }, lm) {
+    const H = (lm.H ?? 50) * HEIGHT_SCALE;
+    const wall = '#d9cdb6', bronze = '#3f5f52', face = '#f4ecd6';
+    for (const o of lm.outlines) B.building({ outer: o, holes: [] }, 0, H, wall, stone('#6d7a92'), '#c9bfa9');
+    const ob = lm.obb ?? lm.obbs.reduce((a, b) => (a.hw * a.hd > b.hw * b.hd ? a : b));
+    B.obox(ob.cx, H - 0.7, ob.cz, ob.hw * 2 + 1.4, 1.4, ob.hd * 2 + 1.4, ob.rot, '#cbbf9f'); // cornice
+    B.obox(ob.cx, 2.1, ob.cz, ob.hw * 2 + 0.12, 3, ob.hd * 2 + 0.12, ob.rot, '#5e6a80', { cast: false }); // show windows
+    B.obox(ob.cx, 3.85, ob.cz, ob.hw * 2 + 1.6, 0.25, ob.hd * 2 + 1.6, ob.rot, '#4d7464', { cast: false }); // awning line
+    const corners = frame(ob).corners().sort((a, b) => a[0] - b[0]).slice(0, 2); // State St = west side
+    for (const [x, z] of corners) {
+      const dx = x - ob.cx, dz = z - ob.cz, L = Math.hypot(dx, dz) || 1;
+      const cx = x + (dx / L) * 2.2, cz = z + (dz / L) * 2.2, cy = 6.2;
+      B.beam(x + (dx / L) * 0.2, cy + 0.2, z + (dz / L) * 0.2, cx, cy + 0.2, cz, 0.35, bronze);
+      B.box(cx - 0.85, cy - 1.1, cz - 0.85, cx + 0.85, cy + 1.1, cz + 0.85, bronze);
+      B.geometry(GEO.pyramid, place(cx, cy + 1.5, cz, 1.9, 0.8, 1.9), bronze);
+      for (let k = 0; k < 4; k++) {
+        const a = (k * Math.PI) / 2, fx = Math.sin(a), fz = Math.cos(a);
+        B.geometry(GEO.cyl16, place(cx + fx * 0.88, cy, cz + fz * 0.88, 0.68, 0.06, 0.68, a, Math.PI / 2), face);
+        B.beam(cx + fx * 0.93, cy, cz + fz * 0.93, cx + fx * 0.93, cy + 0.5, cz + fz * 0.93, 0.06, '#2b2b2e', { cast: false });
+      }
+    }
+    occlude(occluders, lm.outlines, H + 1);
+  },
+
+  // The Chicago Theatre: Palladian arch facade + the vertical red-and-gold C-H-I-C-A-G-O sign and
+  // marquee over the State Street sidewalk.
+  theatre({ B, occluders }, lm) {
+    const H = Math.max(24, (lm.H ?? 24) * HEIGHT_SCALE);
+    const wall = '#e8d9bc', red = '#d8343a', gold = '#f2c14e';
+    for (const o of lm.outlines) B.building({ outer: o, holes: [] }, 0, H, wall, stone(), '#cdbf9f');
+    // the State St frontage (westernmost west-facing wall of the theatre's own footprint)
+    const ob = lm.obb ?? lm.obbs[0];
+    const fe = lm.outlines.map((o) => frontEdge(o, -1, 0)).filter(Boolean).sort((a, b) => b.reach - a.reach)[0];
+    const f = fe ?? (() => {
+      const fr = frame(ob), q = fr.face(-1, 0), [x, z] = fr.at(q.a, q.b);
+      return { x, z, nx: q.nx, nz: q.nz, tx: q.tx, tz: q.tz };
+    })();
+    const fx = f.x, fz = f.z;
+    const F = { x: fx, z: fz, nx: f.nx, nz: f.nz, tx: f.tx, tz: f.tz };
+    // Palladian arch: gold frame, glazed infill
+    const archShape = (w, h) => {
+      const s = new THREE.Shape();
+      s.moveTo(-w / 2, 0);
+      s.lineTo(w / 2, 0);
+      s.lineTo(w / 2, h);
+      s.absarc(0, h, w / 2, 0, Math.PI, false);
+      s.closePath();
+      return new THREE.ShapeGeometry(s, 8);
+    };
+    B.geometry(archShape(13, 8), faceMatrix(fx + f.nx * 0.12, 7, fz + f.nz * 0.12, f.tx, f.tz, f.nx, f.nz), gold, { cast: false });
+    B.geometry(archShape(11, 7.2), faceMatrix(fx + f.nx * 0.2, 7.6, fz + f.nz * 0.2, f.tx, f.tz, f.nx, f.nz), '#8a96ad', { cast: false });
+    // marquee canopy over the sidewalk, CHICAGO in bulbs across its street face
+    faceBox(B, F, 0, 5.9, 2.6, 17, 1.2, 5.2, red);
+    faceBox(B, F, 0, 5.35, 5.25, 17.2, 0.3, 0.12, gold, { cast: false });
+    const mq = { x: fx + f.nx * 5.24, z: fz + f.nz * 5.24 };
+    const mRight = [f.nz, -f.nx]; // viewer's right when facing the marquee from the street
+    'CHICAGO'.split('').forEach((ch, i) => {
+      const off = (i - 3) * 1.05;
+      glyph(B, ch, mq.x + mRight[0] * off, 5.95, mq.z + mRight[1] * off, f.nx, f.nz, 0.18, BULB, { glow: true });
+    });
+    for (let t = -8.2; t <= 8.21; t += 0.82) faceBox(B, F, t, 6.62, 5.3, 0.22, 0.22, 0.1, BULB, { glow: true });
+    // the vertical blade sign: red field, gold frame, C-H-I-C-A-G-O top to bottom on both faces
+    const top = 27.6, pitch = 2.75, depth = 3.2, thick = 1.2;
+    faceBox(B, F, 0, top - 9.9, 0.4 + depth / 2, thick, 20.2, depth, red);
+    for (const side of [-1, 1]) {
+      faceBox(B, F, side * (thick / 2 + 0.03), top - 9.9, 0.4 + depth / 2, 0.06, 20.6, depth + 0.4, gold, { cast: false });
+      faceBox(B, F, side * (thick / 2 + 0.05), top - 9.9, 0.4 + depth / 2, 0.05, 19.6, depth - 0.4, red, { cast: false });
+      const nx = f.tx * side, nz = f.tz * side; // this face looks up / down State St
+      const px = fx + nx * (thick / 2 + 0.09) + f.nx * (0.4 + depth / 2), pz = fz + nz * (thick / 2 + 0.09) + f.nz * (0.4 + depth / 2);
+      'CHICAGO'.split('').forEach((ch, k) => glyph(B, ch, px, top - 1.55 - k * pitch, pz, nx, nz, 0.46, BULB, { glow: true }));
+      // chaser bulbs down both edges
+      for (let y = top - 19.4; y <= top - 0.4; y += 0.9)
+        for (const e of [-1, 1]) {
+          const ox = fx + nx * (thick / 2 + 0.09) + f.nx * (0.4 + depth / 2 + e * (depth / 2 - 0.25));
+          const oz = fz + nz * (thick / 2 + 0.09) + f.nz * (0.4 + depth / 2 + e * (depth / 2 - 0.25));
+          B.face([ox - nz * 0.1, y - 0.1, oz + nx * 0.1], [ox + nz * 0.1, y - 0.1, oz - nx * 0.1], [ox + nz * 0.1, y + 0.1, oz - nx * 0.1], [ox - nz * 0.1, y + 0.1, oz + nx * 0.1], [nx, 0, nz], BULB, { glow: true });
+        }
+    }
+    faceBox(B, F, 0, top + 0.7, 0.4 + depth / 2, thick + 0.4, 1.4, depth + 0.6, gold);
+    occlude(occluders, lm.outlines, 28);
+  },
+
+  // Chicago Board of Trade: Art Deco limestone base, stepped central tower on the Jackson Blvd
+  // front (closing the vista down LaSalle), copper pyramid roof and Ceres on top.
+  cbot({ B, occluders }, lm) {
+    const H = (lm.H ?? 184) * HEIGHT_SCALE, k = H / 184;
+    const wall = '#cfc8b8', copper = '#5f8f7e';
+    const ob = lm.obb ?? lm.obbs.reduce((a, b) => (a.hw * a.hd > b.hw * b.hd ? a : b));
+    const baseTop = 52 * k;
+    for (const o of lm.outlines) B.building({ outer: o, holes: [] }, 0, baseTop, wall, stone(), '#c3bba8');
+    const fr = frame(ob);
+    const n = fr.face(0, -1); // north face → Jackson Blvd / LaSalle St
+    const W = Math.min(40, n.half * 1.6), D = Math.min(32, n.depth * 1.2);
+    const [nx, nz] = fr.at(n.a, n.b);
+    const tcx = nx - n.nx * (D / 2 + 2), tcz = nz - n.nz * (D / 2 + 2);
+    const rot = ob.rot;
+    const tiers = [[baseTop, 120 * k, 1], [120 * k, 148 * k, 0.82], [148 * k, 163 * k, 0.64]];
+    let ring = null;
+    for (const [y0, y1, sc] of tiers) {
+      ring = rectRing(tcx, tcz, W * sc, D * sc, rot);
+      B.building({ outer: ring, holes: [] }, y0, y1, wall, { style: 2, color: '#7d889e' }, '#c3bba8');
+    }
+    B.roof(rectRing(tcx, tcz, W * 0.6, D * 0.6, rot), 163 * k, 15 * k, copper);
+    B.box(tcx - 0.9, 178 * k, tcz - 0.9, tcx + 0.9, 179 * k, tcz + 0.9, '#b9b6a8');
+    B.geometry(GEO.cone6, place(tcx, 179 * k + 2.4, tcz, 0.9, 4.8, 0.9), '#cfd3da'); // Ceres
+    occlude(occluders, lm.outlines, H);
+  },
+
+  // Wrigley Building: glazed white terracotta twins and the clock tower facing the river.
+  wrigley({ B, occluders }, lm) {
+    const white = '#f6f3ec';
+    const H = (lm.H ?? 100) * HEIGHT_SCALE;
+    const roofY = H * 0.8;
+    lm.outlines.forEach((o) => B.building({ outer: o, holes: [] }, 0, roofY, white, stone('#7d8aa3'), '#e6e0d4'));
+    const ob = lm.obbs.reduce((a, b) => (a.cz > b.cz ? a : b)); // southern (river-side) tower
+    const fr = frame(ob);
+    const s = fr.face(0, 1);
+    const [sx, sz] = fr.at(s.a * 0.55, s.b * 0.55);
+    const T = Math.min(15, ob.hw * 1.2, ob.hd * 1.2);
+    let y = roofY;
+    for (const [h, w] of [[16, T], [8, T * 0.86], [6, T * 0.62]]) {
+      B.building({ outer: rectRing(sx, sz, w, w, ob.rot), holes: [] }, y, y + h, white, stone('#7d8aa3'), '#e6e0d4');
+      y += h;
+    }
+    // four clock faces on the shaft
+    const cy = roofY + 11;
+    for (let k = 0; k < 4; k++) {
+      const a = ob.rot + (k * Math.PI) / 2, fx = Math.sin(a), fz = Math.cos(a);
+      const r = T / 2 + 0.08;
+      B.geometry(GEO.cyl16, place(sx + fx * r, cy, sz + fz * r, 3, 0.12, 3, a, Math.PI / 2), '#fbf8ee');
+      B.beam(sx + fx * (r + 0.1), cy, sz + fz * (r + 0.1), sx + fx * (r + 0.1), cy + 2.2, sz + fz * (r + 0.1), 0.22, '#2b2b2e', { cast: false });
+    }
+    B.geometry(GEO.cyl8, place(sx, y + 3, sz, T * 0.22, 6, T * 0.22), white);
+    B.geometry(GEO.cone6, place(sx, y + 9, sz, T * 0.2, 6, T * 0.2), '#e7c46a');
+    occlude(occluders, lm.outlines, y + 12);
+  },
+
+  // London Guarantee Building: limestone block with its domed temple cupola on the river corner.
+  london({ B, occluders }, lm) {
+    const H = (lm.H ?? 97) * HEIGHT_SCALE;
+    const roofY = H * 0.86;
+    for (const o of lm.outlines) B.building({ outer: o, holes: [] }, 0, roofY, '#e3d7bf', stone(), '#cfc4ad');
+    const ob = lm.obbs[0];
+    const corner = frame(ob).corners().reduce((a, b) => (a[0] + a[1] < b[0] + b[1] ? a : b)); // north-west corner
+    const dx = ob.cx - corner[0], dz = ob.cz - corner[1], L = Math.hypot(dx, dz) || 1;
+    const cx = corner[0] + (dx / L) * 9, cz = corner[1] + (dz / L) * 9;
+    const R = 6;
+    B.geometry(GEO.cyl16, place(cx, roofY + 1.5, cz, R + 0.6, 3, R + 0.6), '#e3d7bf');
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      B.beam(cx + Math.cos(a) * R, roofY + 3, cz + Math.sin(a) * R, cx + Math.cos(a) * R, roofY + 11, cz + Math.sin(a) * R, 0.55, '#f2ece0');
+    }
+    B.geometry(GEO.cyl16, place(cx, roofY + 11.6, cz, R + 0.5, 1.2, R + 0.5), '#e3d7bf');
+    B.geometry(GEO.dome, place(cx, roofY + 12.2, cz, R, R * 0.8, R), '#7aa190');
+    B.geometry(GEO.cyl8, place(cx, roofY + 12.2 + R * 0.8 + 1, cz, 0.8, 2, 0.8), '#7aa190');
+    occlude(occluders, lm.outlines, roofY + 20);
+  },
+
+  // Merchandise Mart: the Art Deco limestone riverside colossus — a wide 18-storey block with corner
+  // pavilions, a set-back attic storey and the central tower rising over the river frontage.
+  mart({ B, occluders }, lm) {
+    // OSM's height is the 18-storey main block; the central tower tops out at 105 m (343 ft)
+    const blockH = (lm.H && lm.H > 40 && lm.H < 95 ? lm.H : 70) * HEIGHT_SCALE, H = 105 * HEIGHT_SCALE, k = blockH / 70;
+    const lime = '#dccaa6', limeDark = '#c4b18c', roofC = '#cbbd9f';
+    const ob = lm.obb;
+    const fr = frame(ob);
+    const BASE = 6 * k, MAIN = blockH - 5 * k, ATTIC = blockH + 3 * k;
+    for (const o of lm.outlines) {
+      B.building({ outer: o, holes: [] }, 0, BASE, limeDark, stone('#5f6a80'), limeDark);
+      B.building({ outer: o, holes: [] }, BASE, MAIN, lime, stone('#6f7b91'), roofC);
+    }
+    // vertical Art Deco piers + cornice band along the real street / river walls
+    const ring = lm.outlines.reduce((a, b) => (b.length > a.length ? b : a));
+    for (const E of outerEdges(ring, 12)) {
+      for (let t = -E.half + 3; t <= E.half - 3; t += 6.5) faceBox(B, E, t, (BASE + MAIN) / 2, 0.35, 0.9, MAIN - BASE, 0.7, lime);
+      faceBox(B, E, 0, MAIN + 0.6, 0.5, E.half * 2 + 1, 1.2, 1.0, limeDark);
+    }
+    // set-back attic storey + stepped corner pavilions (only where they stand on the block)
+    const ok = (x, z) => inside(x, z, ring);
+    B.building({ outer: insetRing(ring, 5), holes: [] }, MAIN, ATTIC, lime, stone('#6f7b91'), roofC);
+    for (const [sa, sb] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      const [cx, cz] = fr.at(sa * (ob.hw - 9), sb * (ob.hd - 9));
+      if (!ok(cx, cz) || !ok(cx + 6, cz + 6) || !ok(cx - 6, cz - 6) || !ok(cx + 6, cz - 6) || !ok(cx - 6, cz + 6)) continue;
+      let y = MAIN, w = 12;
+      for (const [h, sc] of [[ATTIC + 6 * k - MAIN, 1], [4 * k, 0.75], [3 * k, 0.5]]) {
+        B.building({ outer: rectRing(cx, cz, w * sc, w * sc, ob.rot), holes: [] }, y, y + h, lime, stone('#6f7b91'), roofC);
+        y += h;
+      }
+    }
+    // central tower over the river frontage
+    const river = fr.face(0, 1);
+    let [rx, rz] = fr.at(river.a * 0.3, river.b * 0.3);
+    if (!ok(rx, rz)) [rx, rz] = fr.at(0, 0);
+    const TW = Math.min(46, river.half * 0.42), TD = Math.min(30, river.depth * 0.55);
+    let y = ATTIC;
+    for (const [h, sc] of [[(H - 12 * k) - ATTIC, 1], [6 * k, 0.8], [4 * k, 0.62], [2 * k, 0.4]]) {
+      B.building({ outer: rectRing(rx, rz, TW * sc, TD * sc, ob.rot), holes: [] }, y, y + h, lime, { style: 2, color: '#6f7b91' }, roofC);
+      y += h;
+    }
+    occlude(occluders, lm.outlines, H);
+  },
+
+  // Civic Opera House: Wacker Drive's "armchair" — symmetrical Art Deco limestone with a long arcade to
+  // the river, 22-storey wings to the north and south and the 45-storey tower between them.
+  opera({ B, occluders }, lm) {
+    const H = (lm.H && lm.H > 100 ? lm.H : 169) * HEIGHT_SCALE, k = H / 169;
+    const lime = '#e3d8c1', trim = '#cdbf9f', roofC = '#d2c7ae';
+    const ob = lm.obb;
+    const fr = frame(ob);
+    const POD = 20 * k, WING = 86 * k;
+    for (const o of lm.outlines) B.building({ outer: o, holes: [] }, 0, POD, lime, stone('#6c7890'), roofC);
+    // the arcade along Wacker (river side = west): piers with dark recesses and an entablature
+    const w = fr.face(-1, 0);
+    const [wx, wz] = fr.at(w.a, w.b);
+    const F = { x: wx, z: wz, nx: w.nx, nz: w.nz, tx: w.tx, tz: w.tz };
+    faceBox(B, F, 0, 4.5, 0.06, w.half * 2 - 4, 8.4, 0.1, '#3d3a46', { cast: false });
+    for (let t = -w.half + 2; t <= w.half - 2; t += 4.6) faceBox(B, F, t, 4.5, 0.55, 1.2, 9, 1.0, lime);
+    faceBox(B, F, 0, 9.6, 0.7, w.half * 2, 1.4, 1.4, trim);
+    // wings + tower along the long (Wacker) axis
+    const alongA = ob.hd >= ob.hw; // long axis is the frame's b axis?
+    const L = alongA ? ob.hd : ob.hw, D = alongA ? ob.hw : ob.hd;
+    const block = (c0, c1, d0, d1) => {
+      [c0, c1] = [Math.min(c0, c1), Math.max(c0, c1)];
+      [d0, d1] = [Math.min(d0, d1), Math.max(d0, d1)];
+      const ca = (c0 + c1) / 2, da = (d0 + d1) / 2;
+      const [cx, cz] = alongA ? fr.at(da, ca) : fr.at(ca, da);
+      const wa = alongA ? d1 - d0 : c1 - c0, wb = alongA ? c1 - c0 : d1 - d0;
+      return rectRing(cx, cz, wa, wb, ob.rot);
+    };
+    for (const s of [-1, 1]) B.building({ outer: block(s * L * 0.34, s * L * 0.98, -D * 0.95, D * 0.95), holes: [] }, POD, WING, lime, stone('#6c7890'), roofC);
+    const TT = [[POD, H * 0.86, 1], [H * 0.86, H * 0.93, 0.82], [H * 0.93, H * 0.98, 0.62]];
+    for (const [y0, y1, sc] of TT) B.building({ outer: block(-L * 0.33 * sc, L * 0.33 * sc, -D * 0.8 * sc, D * 0.85 * sc), holes: [] }, y0, y1, lime, { style: 2, color: '#6c7890' }, roofC);
+    const [tx, tz] = fr.at(0, 0);
+    B.roof(rectRing(tx, tz, (alongA ? D : L) * 0.9, (alongA ? L : D) * 0.38, ob.rot), H * 0.98, H * 0.02 + 2, trim);
+    occlude(occluders, lm.outlines, H);
+  },
+
+  // Harold Washington Library Center: red granite base with grand arched bays, brick piano nobile with
+  // tall arched windows, heavy cornice tiers and a glass-and-steel pedimented roof with green acroteria.
+  library({ B, occluders }, lm) {
+    const granite = '#9b4636', graniteLt = '#c98a6b', brick = '#ad5c45', cornice = '#d7b897', glass = '#6f9399', steel = '#5f6e76', patina = '#5e9c85';
+    const ob = lm.obb;
+    const fr = frame(ob);
+    const G1 = 17, M1 = 44, R0 = 47;
+    for (const o of lm.outlines) {
+      B.building({ outer: o, holes: [] }, 0, G1, granite, { style: 0, color: granite }, granite);
+      B.building({ outer: o, holes: [] }, G1 + 1.2, M1, brick, stone('#36404f'), brick);
+    }
+    const faces = [fr.face(1, 0), fr.face(-1, 0), fr.face(0, 1), fr.face(0, -1)];
+    for (const f of faces) {
+      const [fx, fz] = fr.at(f.a, f.b);
+      const F = { x: fx, z: fz, nx: f.nx, nz: f.nz, tx: f.tx, tz: f.tz };
+      // grand arched street-level bays: dark recess with a stepped round head and a light granite surround
+      const bays = Math.max(3, Math.floor((f.half * 2 - 6) / 9));
+      const pitch = (f.half * 2 - 6) / bays;
+      for (let i = 0; i < bays; i++) {
+        const t = -f.half + 3 + pitch * (i + 0.5);
+        faceBox(B, F, t, 4.3, 0.05, 5, 7.4, 0.1, '#2e2328', { cast: false });
+        faceBox(B, F, t, 8.35, 0.05, 4.4, 0.7, 0.1, '#2e2328', { cast: false });
+        faceBox(B, F, t, 8.95, 0.05, 3.4, 0.5, 0.1, '#2e2328', { cast: false });
+        faceBox(B, F, t, 9.35, 0.05, 2.0, 0.3, 0.1, '#2e2328', { cast: false });
+        faceBox(B, F, t - 2.9, 5, 0.3, 0.8, 10, 0.6, graniteLt);
+        faceBox(B, F, t + 2.9, 5, 0.3, 0.8, 10, 0.6, graniteLt);
+        faceBox(B, F, t, 10.1, 0.3, 4.2, 0.8, 0.6, graniteLt); // keystone band
+      }
+      // cornice tiers
+      faceBox(B, F, 0, G1 + 0.6, 0.6, f.half * 2 + 1.2, 1.2, 1.2, cornice);
+      faceBox(B, F, 0, M1 + 0.5, 0.9, f.half * 2 + 1.8, 1.4, 1.8, cornice);
+      faceBox(B, F, 0, M1 + 1.9, 0.5, f.half * 2 + 1.0, 1.4, 1.0, granite);
+      // glass-and-steel pediment on each face (triangle + slopes), crowned by a green acroterion
+      const pw = Math.min(f.half * 1.2, 34), ph = Math.min(12, pw * 0.38);
+      const P = (t, y, n) => [F.x + F.tx * t + F.nx * n, y, F.z + F.tz * t + F.nz * n];
+      B.face(P(-pw / 2, R0, 0.2), P(pw / 2, R0, 0.2), P(0, R0 + ph, 0.2), P(0, R0 + ph, 0.2), [F.nx, 0, F.nz], steel);
+      B.face(P(-pw / 2 + 1.2, R0 + 0.6, 0.3), P(pw / 2 - 1.2, R0 + 0.6, 0.3), P(0, R0 + ph - 1.1, 0.3), P(0, R0 + ph - 1.1, 0.3), [F.nx, 0, F.nz], glass, { cast: false });
+      B.geometry(GEO.ico, place(...P(0, R0 + ph + 1.6, 0.2), 1.5, 2.2, 1.5), patina);
+      B.geometry(GEO.cone6, place(...P(0, R0 + ph + 3.6, 0.2), 0.8, 2.2, 0.8), patina);
+    }
+    // glazed mansard crown with a vaulted ridge
+    const [cx, cz] = fr.at(0, 0);
+    B.building({ outer: rectRing(cx, cz, ob.hw * 2 - 2, ob.hd * 2 - 2, ob.rot), holes: [] }, M1 + 2.6, R0, glass, { style: 3, color: '#a9c3c7' }, glass);
+    B.roof(rectRing(cx, cz, ob.hw * 2 - 4, ob.hd * 2 - 4, ob.rot), R0, Math.min(ob.hw, ob.hd) * 0.42, glass);
+    // corner acroteria (the Library's famous owls and seed pods)
+    for (const [ax, az] of fr.corners()) {
+      B.geometry(GEO.ico, place(ax, M1 + 4.6, az, 1.4, 1.8, 1.4), patina);
+      B.geometry(GEO.cone6, place(ax, M1 + 7, az, 0.7, 2.4, 0.7), patina);
+    }
+    occlude(occluders, lm.outlines, R0 + 14);
+  },
+
+  // Jay Pritzker Pavilion: the stage house fills the OSM pavilion strip on the north side (backed by
+  // the Harris Theater) and faces SOUTH — raised stage inside a silver proscenium, stainless ribbons
+  // bursting off the frame, fixed seating, then the steel trellis vaulting south over the Great Lawn.
+  pritzker({ B, world, surface, overheads, keepClear }, lm) {
+    let x0 = lm.x - 46, x1 = lm.x + 46, z0 = lm.z - 11, z1 = lm.z + 11;
+    if (lm.outlines?.length) {
+      const pts = lm.outlines.flat();
+      x0 = Math.min(...pts.map((p) => p[0])); x1 = Math.max(...pts.map((p) => p[0]));
+      z0 = Math.min(...pts.map((p) => p[1])); z1 = Math.max(...pts.map((p) => p[1]));
+    }
+    const cx = (x0 + x1) / 2, FZ = z1; // proscenium plane = the footprint's south face
+    const y0 = surface.heightAt(cx, FZ + 30);
+    const steel = '#d6dbe4', concrete = '#bfc3cc', house = '#aeb4c0', wood = '#b08458';
+    const OPEN = 15, FRAME = 18.5, TOP = y0 + 21, HOUSE = y0 + 16;
+    const BACK = Math.max(z0 + 2, FZ - 11); // back wall of the open stage box
+    // backstage wings fill the rest of the footprint; the fly tower sits in the middle
+    B.box(x0, y0, z0, cx - 19, y0 + 8, z1, house);
+    B.box(cx + 19, y0, z0, x1, y0 + 8, z1, house);
+    B.box(cx - 19, y0, z0, cx + 19, HOUSE, BACK, house);
+    for (const sx of [-1, 1]) B.box(Math.min(cx + sx * OPEN, cx + sx * 19), y0, BACK, Math.max(cx + sx * OPEN, cx + sx * 19), HOUSE, FZ - 1, house);
+    B.box(cx - OPEN, HOUSE - 1, BACK, cx + OPEN, HOUSE, FZ - 1, house); // stage-box ceiling
+    // wood acoustic shell lining the stage box
+    B.box(cx - OPEN, y0 + 1.6, BACK, cx + OPEN, HOUSE - 1, BACK + 0.4, wood, { cast: false });
+    for (const sx of [-1, 1]) B.box(Math.min(cx + sx * (OPEN - 0.4), cx + sx * OPEN), y0 + 1.6, BACK, Math.max(cx + sx * (OPEN - 0.4), cx + sx * OPEN), HOUSE - 1, FZ - 1, wood, { cast: false });
+    // proscenium frame: two pillars + header
+    for (const sx of [-1, 1]) B.box(Math.min(cx + sx * OPEN, cx + sx * FRAME), y0, FZ - 3, Math.max(cx + sx * OPEN, cx + sx * FRAME), TOP, FZ + 1, steel);
+    B.box(cx - FRAME, HOUSE, FZ - 3, cx + FRAME, TOP, FZ + 1, steel);
+    // raised stage from the shell out toward the audience
+    const APRON = FZ + 14;
+    B.box(cx - OPEN, y0, BACK, cx + OPEN, y0 + 1.6, APRON, '#6f7586');
+    B.box(cx - OPEN + 0.4, y0 + 1.6, BACK + 0.4, cx + OPEN - 0.4, y0 + 1.75, APRON - 0.4, '#c29a6a', { cast: false });
+    // headdress: big brushed-stainless ribbons rooted on the frame, peeling outward and curling
+    // back over the stage house (every third one leans forward toward the lawn)
+    const ribbon = '#eef1f6';
+    const roots = [];
+    for (let i = 0; i <= 8; i++) roots.push({ x: cx - FRAME + (i / 8) * FRAME * 2, y: TOP - 1.5, ox: ((i - 4) / 4) * 0.9, oy: 1 });
+    for (const sx of [-1, 1]) for (const [y, oy] of [[TOP - 5, 0.55], [TOP - 10, 0.2], [TOP - 15, -0.1]]) roots.push({ x: cx + sx * (FRAME - 0.5), y, ox: sx, oy });
+    roots.forEach((r, i) => {
+      let px = r.x, py = r.y, pz = FZ + (i % 2 ? 0.6 : -1.6);
+      const ol = Math.hypot(r.ox, r.oy) || 1;
+      const ox = r.ox / ol, oy = r.oy / ol;
+      const len = [13, 17, 14.5, 18.5, 12.5, 16][i % 6];
+      const curl = i % 3 === 1 ? 1 : -1; // +z = toward the audience, −z = back over the stage house
+      const width = 5.2 - (i % 2) * 1.2;
+      const across = new THREE.Vector3(oy, -ox, 0).normalize();
+      for (let k = 0; k < 4; k++) {
+        const phi = 0.12 + k * 0.34 + (i % 4) * 0.05;
+        const along = new THREE.Vector3(ox * Math.cos(phi), oy * Math.cos(phi), curl * Math.sin(phi)).normalize();
+        const seg = len * [0.32, 0.27, 0.23, 0.18][k];
+        const ex = px + along.x * seg, ey = Math.max(py + along.y * seg, y0 + 4), ez = pz + along.z * seg;
+        const normal = new THREE.Vector3().crossVectors(across, along).normalize();
+        const m = new THREE.Matrix4().makeBasis(across, along, normal).setPosition((px + ex) / 2, (py + ey) / 2, (pz + ez) / 2);
+        B.mbox(m, width * (1 - k * 0.16), seg + 0.4, 0.4, ribbon);
+        px = ex; py = ey; pz = ez;
+      }
+    });
+    // fixed seating stepping up toward the lawn
+    const SEATS0 = APRON + 2, ROWS = 6, ROW = 5.5;
+    for (let r = 0; r < ROWS; r++) B.box(cx - 26, y0, SEATS0 + r * ROW, cx + 26, y0 + 0.35 * (r + 1), SEATS0 + (r + 1) * ROW, r % 2 ? '#8f95a8' : '#9aa1b3');
+    world.addBox(cx - 19, FZ - 1, cx + 19, APRON); // stage (the footprint itself already collides)
+    world.addBox(cx - 26, SEATS0, cx + 26, SEATS0 + ROWS * ROW);
+    // trellis: crisscrossing steel pipes vaulted over seats and lawn, springing from the frame top
+    const L0 = FZ + 1, L1 = FZ + 168, W = 48;
+    const yAt = (pz) => TOP - 1 + 3 * Math.sin((Math.PI * (pz - L0)) / (L1 - L0)) - 4 * ((pz - L0) / (L1 - L0));
+    const pipe = '#c9ced8';
+    for (const dir of [1, -1]) {
+      for (let c = -W - (L1 - L0); c <= W + (L1 - L0); c += 13) {
+        let prev = null;
+        for (let pz = L0; pz <= L1 + 0.1; pz += 6.5) {
+          const px = cx + dir * (pz - L0) + c;
+          const cur = Math.abs(px - cx) <= W ? [px, yAt(pz), pz] : null;
+          if (prev && cur) B.beam(prev[0], prev[1], prev[2], cur[0], cur[1], cur[2], 0.42, pipe, { cast: false });
+          prev = cur;
+        }
+      }
+    }
+    // perimeter ring beam ties the lattice together and onto the frame header
+    for (let pz = L0; pz < L1; pz += 6.5) {
+      const nz = Math.min(L1, pz + 6.5);
+      for (const sx of [-1, 1]) B.beam(cx + sx * W, yAt(pz), pz, cx + sx * W, yAt(nz), nz, 0.6, pipe);
+    }
+    for (const sx of [-1, 1]) B.beam(cx + sx * FRAME, yAt(L0), L0, cx + sx * W, yAt(L0), L0, 0.6, pipe);
+    B.beam(cx - W, yAt(L1), L1, cx + W, yAt(L1), L1, 0.6, pipe);
+    // concrete pylons carrying the ring
+    const pylon = (px, pz) => {
+      B.beam(px, y0, pz, px, yAt(pz) - 0.3, pz, 1.1, concrete);
+      world.addCircle(px, pz, 0.8);
+    };
+    for (let pz = L0 + 18; pz <= L1; pz += 22) for (const sx of [-1, 1]) pylon(cx + sx * W, pz);
+    for (let px = cx - W + 24; px < cx + W - 10; px += 24) pylon(px, L1);
+    overheads.push({ minX: cx - W, maxX: cx + W, minY: y0 + 14, maxY: TOP + 3, minZ: L0, maxZ: L1 });
+    keepClear.push({ x0: cx - W - 2, x1: cx + W + 2, z0: z0 - 2, z1: L1 + 2 }); // the Great Lawn stays open
+  },
+
+  // Buckingham Fountain: tiered pink Georgia-marble fountain in Grant Park.
+  buckingham({ B, world, surface, keepClear }, lm) {
+    const { x, z } = lm;
+    keepClear.push({ x, z, r: 23 });
+    let y = surface.heightAt(x, z);
+    for (const [rad, h] of [[20, 0.9], [8.5, 2.4], [5, 1.8], [2.6, 1.5]]) {
+      B.geometry(GEO.cyl16, place(x, y + h / 2, z, rad, h, rad), '#f0c9b4');
+      B.geometry(GEO.cyl16, place(x, y + h + 0.02, z, rad * 0.9, 0.04, rad * 0.9), PALETTE.water, { cast: false });
+      y += h;
+    }
+    B.geometry(GEO.cyl8, place(x, y + 6, z, 0.5, 12, 0.5), PALETTE.glint);
+    B.geometry(GEO.ico, place(x, y + 12.5, z, 1.6, 1.6, 1.6), PALETTE.glint);
+    world.addCircle(x, z, 20.3); // the basin rim
+  },
+
+  // Calder's Flamingo (Federal Plaza): vermilion steel arches — collide only at the feet.
+  flamingo({ B, world, surface, keepClear }, lm) {
+    const { x, z } = lm, y0 = surface.heightAt(x, z), red = '#e5502f';
+    keepClear.push({ x, z, r: 11 });
+    const legs = [[-8, 5, 7, 7, 16], [-5, -8, 2, 8, 18], [1, -6, 8, -1, 10]];
+    for (const [ax, az, bx, bz, h] of legs) {
+      arch(B, x + ax, z + az, x + bx, z + bz, y0, h, 1, red);
+      world.addCircle(x + ax, z + az, 0.7);
+      world.addCircle(x + bx, z + bz, 0.7);
+    }
+  },
+
+  // The Chicago Picasso (Daley Plaza): angular Cor-ten figure on a low granite pedestal.
+  picasso({ B, world, surface, keepClear }, lm) {
+    const { x: px, z: pz } = lm, y0 = surface.heightAt(px, pz), rust = '#6b4a36';
+    keepClear.push({ x: px, z: pz, r: 7 });
+    B.box(px - 3, y0, pz - 2.2, px + 3, y0 + 1, pz + 2.2, '#b4aed0');
+    B.mbox(place(px, y0 + 8.5, pz - 0.2, 1, 1, 1, 0.35, -0.25), 5.5, 8, 0.4, rust);
+    B.mbox(place(px - 2.8, y0 + 6.5, pz + 1.1, 1, 1, 1, -0.5, 0.1, 0.15), 0.35, 8.5, 3.2, rust);
+    B.mbox(place(px + 2.8, y0 + 6.5, pz + 1.1, 1, 1, 1, 0.5, 0.1, -0.15), 0.35, 8.5, 3.2, rust);
+    B.beam(px - 1.5, y0 + 1, pz + 1.5, px - 0.4, y0 + 5.5, pz + 0.2, 0.55, rust);
+    B.beam(px + 1.5, y0 + 1, pz + 1.5, px + 0.4, y0 + 5.5, pz + 0.2, 0.55, rust);
+    world.addBox(px - 3, pz - 2.2, px + 3, pz + 2.2); // the pedestal, nothing more
+  },
+
+  // Cloud Gate ("the Bean"): faceted silver bean on its plaza pad; drive under the omphalos.
+  bean({ B, world, surface, keepClear }, lm) {
+    const { x, z } = lm, y0 = surface.heightAt(x, z);
+    keepClear.push({ x, z, r: 17 });
+    B.geometry(GEO.cyl16, place(x, y0 + 0.03, z, 16, 0.06, 16), PALETTE.plaza, { cast: false });
+    // long axis north–south (rotated 90°), the omphalos arch opening east–west
+    B.geometry(beanGeometry(), place(x, y0 + 4.9, z, 10, 5.1, 6.5, Math.PI / 2), '#e3e7ef');
+    for (const s of [-1, 1]) world.addCircle(x, z + s * 7.4, 3); // the two "feet"
+  },
+
+  // Miró's "Chicago" (Brunswick Plaza): tall figure with a ring head-dress, star and moon.
+  miro({ B, world, surface, keepClear }, lm) {
+    const { x, z } = lm, y0 = surface.heightAt(x, z);
+    keepClear.push({ x, z, r: 4 });
+    B.geometry(GEO.cyl16, place(x, y0 + 0.3, z, 1.5, 0.6, 1.5), '#b4aed0');
+    B.geometry(GEO.cone12, place(x, y0 + 0.6 + 4.6, z, 2.3, 9.2, 2.3), '#e2b13c');
+    B.geometry(GEO.ico, place(x, y0 + 10.1, z, 1.1, 1.1, 1.1), '#e2b13c');
+    B.geometry(GEO.torus, place(x, y0 + 12.3, z, 1.5, 1.5, 1.5), '#d8343a');
+    B.geometry(starGeometry(), place(x + 1.9, y0 + 7.2, z - 0.15, 1.2, 1.2, 1, Math.PI / 2), '#2e5aa8');
+    B.geometry(GEO.cyl16, place(x - 1.8, y0 + 8.3, z, 0.65, 0.25, 0.65, 0, 0, Math.PI / 2), '#2b2b2e');
+    world.addCircle(x, z, 1.6);
+  },
+
+  // Chagall's "Four Seasons" (Chase Tower Plaza): long mosaic box, every face tiled in colour.
+  chagall({ B, world, surface, keepClear }, lm) {
+    const { x, z } = lm, y0 = surface.heightAt(x, z);
+    const L = 21, D = 3, H = 4.3;
+    keepClear.push({ x0: x - L / 2 - 2, x1: x + L / 2 + 2, z0: z - D / 2 - 2, z1: z + D / 2 + 2 });
+    const tiles = ['#3b66b0', '#5c8fd6', '#2f4f86', '#5aa36b', '#e8c64f', '#d9584a', '#ece7dc', '#8a6fbf'];
+    B.box(x - L / 2 - 0.4, y0, z - D / 2 - 0.4, x + L / 2 + 0.4, y0 + 0.45, z + D / 2 + 0.4, '#8d8a96');
+    B.box(x - L / 2, y0 + 0.45, z - D / 2, x + L / 2, y0 + 0.45 + H, z + D / 2, '#3b66b0');
+    let k = 7;
+    const tile = (p0, p1, p2, p3, n) => {
+      k = (Math.imul(k, 1103515245) + 12345) >>> 0; // 32-bit LCG (plain JS multiply loses the low bits)
+      B.face(p0, p1, p2, p3, n, tiles[(k >>> 16) % tiles.length]);
+    };
+    const cw = 1.5, ch = 1.075, yb = y0 + 0.45;
+    for (let a = -L / 2; a < L / 2 - 0.01; a += cw)
+      for (let yy = 0; yy < H - 0.01; yy += ch)
+        for (const s of [-1, 1]) {
+          const zz = z + s * (D / 2 + 0.03);
+          tile([x + a, yb + yy, zz], [x + a + cw, yb + yy, zz], [x + a + cw, yb + yy + ch, zz], [x + a, yb + yy + ch, zz], [0, 0, s]);
+        }
+    for (let b = -D / 2; b < D / 2 - 0.01; b += cw)
+      for (let yy = 0; yy < H - 0.01; yy += ch)
+        for (const s of [-1, 1]) {
+          const xx = x + s * (L / 2 + 0.03);
+          const b1 = Math.min(D / 2, b + cw);
+          tile([xx, yb + yy, z + b], [xx, yb + yy, z + b1], [xx, yb + yy + ch, z + b1], [xx, yb + yy + ch, z + b], [s, 0, 0]);
+        }
+    B.box(x - L / 2 - 0.15, yb + H, z - D / 2 - 0.15, x + L / 2 + 0.15, yb + H + 0.35, z + D / 2 + 0.15, '#8d8a96');
+    world.addBox(x - L / 2 - 0.4, z - D / 2 - 0.4, x + L / 2 + 0.4, z + D / 2 + 0.4);
+  },
+
+  // Plensa's Crown Fountain: two glass-block towers (with their giant faces) either end of a
+  // shallow black-granite reflecting pool you can splash straight through.
+  crown({ B, world, surface, keepClear }, lm) {
+    const { x, z } = lm, y0 = surface.heightAt(x, z);
+    const half = 35;
+    keepClear.push({ x0: x - 10, x1: x + 10, z0: z - half - 7, z1: z + half + 7 });
+    B.box(x - 7.5, y0, z - half, x + 7.5, y0 + 0.06, z + half, '#3a3a44', { cast: false });
+    B.box(x - 7.1, y0 + 0.06, z - half + 0.4, x + 7.1, y0 + 0.09, z + half - 0.4, PALETTE.water, { cast: false });
+    for (const s of [-1, 1]) {
+      const tz = z + s * (half + 2.6);
+      B.box(x - 3.5, y0, tz - 2.45, x + 3.5, y0 + 15.2, tz + 2.45, '#e4ecf3');
+      const fz = tz - s * 2.48, n = [0, 0, -s];
+      const q = (x0, y1, x1, y2, c) => B.face([x + x0, y0 + y1, fz], [x + x1, y0 + y1, fz], [x + x1, y0 + y2, fz], [x + x0, y0 + y2, fz], n, c);
+      q(-2.9, 3, 2.9, 13.6, '#e8b893'); // the face on the screen
+      q(-1.6, 10, -0.7, 10.8, '#2b2b2e');
+      q(0.7, 10, 1.6, 10.8, '#2b2b2e');
+      q(-1.1, 5.6, 1.1, 6.6, '#c2504a');
+      world.addBox(x - 3.5, tz - 2.45, x + 3.5, tz + 2.45);
+    }
+  },
+
+  // The Art Institute of Chicago: the 1893 Beaux-Arts Allerton Building on Michigan Ave — limestone,
+  // arched windows, a columned entrance pavilion up a flight of steps between the two bronze lions —
+  // with the galleries behind and Renzo Piano's Modern Wing under its floating "flying carpet" roof.
+  artinst({ B, world, occluders }, lm) {
+    const lime = '#ddd4c0', limeDark = '#c7bda7', roofC = '#cfc5b0', bronze = '#58705f', banner = ['#c8323c', '#e0782f', '#c8323c'];
+    const ring = lm.outlines.reduce((a, b) => (b.length > a.length ? b : a));
+    for (const o of lm.outlines) B.building({ outer: o, holes: [] }, 0, 13, lime, stone('#6d7890'), roofC);
+    const f = lm.outlines.map((o) => frontEdge(o, -1, 0)).filter(Boolean).sort((a, b) => b.reach - a.reach)[0];
+    if (f) {
+      const F = { x: f.x, z: f.z, nx: f.nx, nz: f.nz, tx: f.tx, tz: f.tz };
+      const W = Math.min(f.half * 2 - 2, 96), D = 44;
+      // the Allerton block: taller limestone mass along Michigan Ave
+      const [bx, bz] = [f.x - f.nx * (D / 2 - 0.2), f.z - f.nz * (D / 2 - 0.2)];
+      const rot = Math.atan2(f.tx, f.tz);
+      B.building({ outer: rectRing(bx, bz, W, D, Math.atan2(f.nx, f.nz)), holes: [] }, 0, 20, lime, stone('#5e6a80'), roofC);
+      faceBox(B, F, 0, 20.6, 0.3, W + 1.2, 1.2, 1.4, limeDark); // cornice
+      faceBox(B, F, 0, 1.6, 0.15, W, 3.2, 0.5, limeDark); // rusticated base
+      // arched window rhythm on the piano nobile
+      for (let t = -W / 2 + 5; t <= W / 2 - 5; t += 5.2) {
+        if (Math.abs(t) < 14) continue;
+        faceBox(B, F, t, 11.5, 0.06, 2.6, 6, 0.1, '#46506a', { cast: false });
+        faceBox(B, F, t, 14.8, 0.06, 1.8, 0.7, 0.1, '#46506a', { cast: false });
+      }
+      // entrance pavilion: projecting bay, attic, six columns before a dark portico, banners between them
+      faceBox(B, F, 0, 11.5, 2.2, 26, 23, 4.4, lime);
+      faceBox(B, F, 0, 23.4, 2.4, 27, 1.4, 4.8, limeDark);
+      faceBox(B, F, 0, 25.2, 2.2, 18, 2.4, 4.0, lime); // attic
+      faceBox(B, F, 0, 7.5, 4.45, 20, 12, 0.1, '#3a3442', { cast: false });
+      for (let i = 0; i < 6; i++) {
+        const t = -9 + i * 3.6, x = f.x + f.tx * t + f.nx * 5.4, z = f.z + f.tz * t + f.nz * 5.4;
+        B.geometry(GEO.cyl8, place(x, 7.6, z, 0.65, 12.4, 0.65), '#ece5d4');
+        B.box(x - 0.85, 13.8, z - 0.85, x + 0.85, 14.4, z + 0.85, limeDark);
+        if (i < 5) faceBox(B, F, t + 1.8, 9.5, 4.6, 1.5, 6.5, 0.06, banner[i % 3], { cast: false });
+      }
+      faceBox(B, F, 0, 14.9, 5.4, 22, 1.0, 1.6, limeDark); // entablature over the columns
+      // the grand stair out onto the Michigan Ave forecourt, flanked by the two bronze lions
+      for (let k = 0; k < 4; k++) faceBox(B, F, 0, 0.1 + k * 0.22, 6.6 + (3 - k) * 0.55 + 0.3, 24 - k * 0.6, 0.22 * (k + 1) * 2 - 0.22 * k * 2 + 0.22, 0.55, '#e4ddcc');
+      for (const sd of [-1, 1]) {
+        const t = sd * 14.5, px = f.x + f.tx * t + f.nx * 7.6, pz = f.z + f.tz * t + f.nz * 7.6;
+        B.obox(px, 1.0, pz, 4.4, 2.0, 2.0, rot, '#d6cfbe'); // plinth, long side towards the street
+        // a standing lion facing the street (local x = towards the street): body, legs, maned head, tail
+        const L = (a, l, y, sx, sy, sz, c = bronze) => B.obox(px + f.nx * a + f.tx * l, y, pz + f.nz * a + f.tz * l, sx, sy, sz, rot, c);
+        L(-0.2, 0, 3.15, 2.6, 0.95, 1.0);
+        for (const a of [-1.2, 0.9]) for (const l of [-0.32, 0.32]) L(a, l, 2.4, 0.32, 0.9, 0.3);
+        L(1.35, 0, 3.55, 0.9, 1.25, 1.25); // mane
+        L(1.85, 0, 3.45, 0.55, 0.6, 0.62); // muzzle
+        L(-1.6, 0, 3.3, 0.7, 0.14, 0.14); // tail
+        world.addBox(Math.min(px - 1.3, px + 1.3), Math.min(pz - 2.3, pz + 2.3), Math.max(px - 1.3, px + 1.3), Math.max(pz - 2.3, pz + 2.3));
+      }
+      void ring;
+    }
+    // Modern Wing: white glass pavilions under a thin floating sunshade roof on slender columns
+    const wing = lm.parts?.find((q) => /modern wing/i.test(q.name));
+    if (wing) {
+      B.building({ outer: wing.o, holes: [] }, 0, 15, '#eef1f4', { style: 3, color: '#9fb4c6' }, '#f4f6f8');
+      const xs = wing.o.map((p) => p[0]), zs = wing.o.map((p) => p[1]);
+      const x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
+      B.box(x0 - 3, 19.2, z0 - 3, x1 + 3, 19.6, z1 + 3, '#f7f8fa');
+      for (let x = x0 - 2.5; x <= x1 + 2.6; x += 3) B.box(x - 0.05, 19.0, z0 - 3, x + 0.05, 19.2, z1 + 3, '#dfe3e8', { cast: false }); // louvres
+      for (const [cx, cz] of [[x0 + 2, z0 + 2], [x1 - 2, z0 + 2], [x0 + 2, z1 - 2], [x1 - 2, z1 - 2]]) B.box(cx - 0.15, 15, cz - 0.15, cx + 0.15, 19.2, cz + 0.15, '#e9ecf0');
+    }
+    occlude(occluders, lm.outlines, 26);
+  },
+
+  // Tribune Tower (1925): neo-Gothic limestone shaft with buttressed piers, crowned by an octagonal
+  // lantern ringed with flying buttresses — on Michigan Ave beside the river.
+  tribune({ B, occluders }, lm) {
+    const lime = '#ddd6c6', limeDark = '#c4bcaa', roofC = '#cbc3b2';
+    const H = 141 * HEIGHT_SCALE;
+    for (const o of lm.outlines) B.building({ outer: o, holes: [] }, 0, 22, lime, stone('#66718a'), roofC);
+    // the tower stands on the Michigan Ave front of the site
+    const f = lm.outlines.map((o) => frontEdge(o, -1, 0)).filter(Boolean).sort((a, b) => b.reach - a.reach)[0];
+    const ob = lm.obb;
+    const T = Math.min(30, Math.max(18, Math.min(ob.hw, ob.hd) * 1.3));
+    const cx = f ? f.x - f.nx * (T / 2 + 0.5) : ob.cx, cz = f ? f.z - f.nz * (T / 2 + 0.5) : ob.cz;
+    const rot = f ? Math.atan2(f.nx, f.nz) : ob.rot;
+    const shaftTop = H * 0.74, lanternTop = H * 0.9;
+    B.building({ outer: rectRing(cx, cz, T, T, rot), holes: [] }, 0, shaftTop, lime, { style: 2, color: '#66718a' }, roofC);
+    // buttressed piers running up every face (vertical Gothic ribs) + setback band
+    const fr = frame({ cx, cz, rot, hw: T / 2, hd: T / 2 });
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const q = fr.face(dx, dz), [fx, fz] = fr.at(q.a, q.b);
+      const F = { x: fx, z: fz, nx: q.nx, nz: q.nz, tx: q.tx, tz: q.tz };
+      for (let t = -T / 2 + 1.2; t <= T / 2 - 1.1; t += (T - 2.4) / 6) faceBox(B, F, t, shaftTop / 2, 0.35, 0.8, shaftTop, 0.7, limeDark);
+      faceBox(B, F, 0, shaftTop - 0.6, 0.6, T + 1.2, 1.2, 1.2, limeDark);
+    }
+    // corner piers continue up as pinnacled buttress towers
+    const corners = fr.corners();
+    for (const [px, pz] of corners) {
+      B.box(px - 1.4, shaftTop, pz - 1.4, px + 1.4, shaftTop + 14, pz + 1.4, lime);
+      B.geometry(GEO.cone6, place(px, shaftTop + 17, pz, 1.2, 6, 1.2), limeDark);
+    }
+    // octagonal lantern + crown, with flying buttresses springing from the corner towers
+    const R = T * 0.3;
+    B.geometry(new THREE.CylinderGeometry(R, R, lanternTop - shaftTop, 8), place(cx, (shaftTop + lanternTop) / 2, cz, 1, 1, 1, rot + Math.PI / 8), lime);
+    for (let i = 0; i < 8; i++) {
+      const a = rot + Math.PI / 8 + (i * Math.PI) / 4;
+      const ox = cx + Math.sin(a) * R, oz = cz + Math.cos(a) * R;
+      B.beam(ox, shaftTop + 2, oz, ox, lanternTop + 3, oz, 0.7, limeDark); // lantern ribs
+      B.geometry(GEO.cone6, place(ox, lanternTop + 5, oz, 0.6, 4, 0.6), limeDark); // crown pinnacles
+    }
+    for (const [px, pz] of corners) {
+      const dx = cx - px, dz = cz - pz, L = Math.hypot(dx, dz) || 1;
+      const ex = cx - (dx / L) * R, ez = cz - (dz / L) * R;
+      // the flying buttress: an arched strut from the corner tower up onto the lantern
+      let ax = px, ay = shaftTop + 12, az = pz;
+      for (let k = 1; k <= 5; k++) {
+        const t = k / 5, x = px + (ex - px) * t, z = pz + (ez - pz) * t, y = shaftTop + 12 + (lanternTop - 4 - shaftTop - 12) * t + Math.sin(t * Math.PI) * 2.5;
+        B.beam(ax, ay, az, x, y, z, 0.8, lime);
+        ax = x; ay = y; az = z;
+      }
+    }
+    B.geometry(new THREE.CylinderGeometry(R * 0.82, R, 3, 8), place(cx, lanternTop + 1.5, cz, 1, 1, 1, rot + Math.PI / 8), limeDark);
+    occlude(occluders, [rectRing(cx, cz, T, T, rot)], lanternTop + 8);
+  },
+
+  // Chicago Fire Department firehouse: red brick, limestone trim, big red bay doors onto the street
+  // with the company lettered above, the CFD Maltese cross, and an engine parked out front.
+  firehouse(ctx, lm) {
+    const { B, world, occluders, map } = ctx;
+    const brick = '#a9493b', trim = '#ddd2bd', door = '#cc2f37', red = '#d7363c';
+    const ring = lm.outlines[0];
+    const H = Math.min(13, Math.max(9, lm.H && lm.H < 20 ? lm.H : 11));
+    B.building({ outer: ring, holes: [] }, 0, H, brick, stone('#3c4558'), '#8c4a3e');
+    // the street front: the long wall whose outward side is closest to a real street
+    const near = (x, z) => Math.min(...map.edges.filter((e) => !e.minor).map((e) => {
+      let best = Infinity;
+      for (let i = 1; i < e.pts.length; i++) {
+        const [ax, az] = e.pts[i - 1], [bx, bz] = e.pts[i], dx = bx - ax, dz = bz - az;
+        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+        best = Math.min(best, Math.hypot(x - ax - dx * t, z - az - dz * t) - e.w / 2);
+      }
+      return best;
+    }));
+    const edges = outerEdges(ring, 6);
+    const f = edges.map((e) => ({ e, d: near(e.x + e.nx * 4, e.z + e.nz * 4) })).sort((a, b) => a.d - b.d)[0]?.e;
+    if (f) {
+      const F = { x: f.x, z: f.z, nx: f.nx, nz: f.nz, tx: f.tx, tz: f.tz };
+      const W = f.half * 2;
+      faceBox(B, F, 0, H - 0.5, 0.25, W + 0.6, 1.0, 0.8, trim); // cornice
+      faceBox(B, F, 0, 5.1, 0.12, W, 0.5, 0.4, trim); // stone belt course over the doors
+      const bays = Math.max(1, Math.min(3, Math.floor((W - 2) / 5.2)));
+      const pitch = Math.min(5.6, (W - 2) / bays);
+      for (let i = 0; i < bays; i++) {
+        const t = (i - (bays - 1) / 2) * pitch;
+        faceBox(B, F, t, 2.25, 0.04, 4.4, 4.5, 0.12, '#2c2a33', { cast: false }); // frame
+        faceBox(B, F, t, 2.2, 0.1, 4.0, 4.3, 0.1, door, { cast: false });
+        for (let y = 0.7; y < 4.3; y += 0.72) faceBox(B, F, t, y, 0.16, 3.9, 0.06, 0.04, '#f0e4e0', { cast: false }); // door panels
+        faceBox(B, F, t, 3.5, 0.17, 3.2, 0.5, 0.03, '#9fc2d8', { cast: false }); // glazed panel row
+      }
+      // company lettering on a white band + the Maltese cross
+      const label = (lm.name ?? 'CFD').replace(/\s+/g, ' ');
+      const cell = 0.15, glyphW = 5 * cell;
+      faceBox(B, F, 0, 6.15, 0.18, label.length * glyphW + 1.2, 1.2, 0.08, '#f4efe4', { cast: false });
+      const right = [f.nz, -f.nx]; // viewer's right facing the front
+      [...label].forEach((ch, i) => {
+        const off = (i - (label.length - 1) / 2) * glyphW;
+        glyph(B, ch, f.x + f.nx * 0.24 + right[0] * off, 6.15, f.z + f.nz * 0.24 + right[1] * off, f.nx, f.nz, cell, red, { cast: false });
+      });
+      const ex = f.x + f.nx * 0.2, ez = f.z + f.nz * 0.2;
+      B.geometry(GEO.cyl16, place(ex, H - 2.6, ez, 1.0, 0.1, 1.0, Math.atan2(f.nx, f.nz), Math.PI / 2), '#f6f2ea', { cast: false });
+      faceBox(B, F, 0, H - 2.6, 0.32, 1.5, 0.42, 0.06, red, { cast: false }); // the Maltese cross: two broad bars
+      faceBox(B, F, 0, H - 2.6, 0.32, 0.42, 1.5, 0.06, red, { cast: false });
+      // apron + a red engine nosed out of the first bay towards the street
+      const ax = f.x + f.nx * 3.5, az = f.z + f.nz * 3.5;
+      B.obox(ax, SLAB_H + 0.012, az, 6, 0.02, W - 1, Math.atan2(f.tx, f.tz), '#d8d4cc', { cast: false, offset: -2 });
+      // the engine noses out of the first bay — only where the apron really is sidewalk (never in the street)
+      const t0 = bays > 1 ? -((bays - 1) / 2) * pitch : 0;
+      for (const out of [3.4, 2.4, 1.4]) {
+        const tx = f.x + f.tx * t0 + f.nx * out, tz = f.z + f.tz * t0 + f.nz * out;
+        const nose = [tx + f.nx * 4.8, tz + f.nz * 4.8];
+        if (ctx.surface.heightAt(nose[0], nose[1]) < SLAB_H - 0.01) continue;
+        fireEngine(B, tx, SLAB_H, tz, f.nx, f.nz);
+        world.addPolygon(rectRing(tx, tz, 2.6, 9.6, Math.atan2(f.nx, f.nz)));
+        break;
+      }
+    }
+    occlude(occluders, [ring], H);
+  },
+
+  // Navy Pier's Centennial Wheel: two white A-frame legs carry the axle; the rim, spokes and 42
+  // gondolas turn slowly (animated), gondolas hanging level.
+  wheel(ctx, lm) {
+    const { B, world } = ctx;
+    const white = '#f3f5f9';
+    const R = 27, HUB = 31, gy = groundAt(lm.x, lm.z);
+    // boarding platform + A-frame legs either side of the wheel plane (axle runs east–west)
+    B.box(lm.x - 6, SLAB_H, lm.z - 9, lm.x + 6, SLAB_H + 1.2, lm.z + 9, '#d9dde6');
+    for (const sx of [-3.2, 3.2]) {
+      for (const sz of [-15, 15]) B.beam(lm.x + sx * 2.2, SLAB_H, lm.z + sz, lm.x + sx, HUB, lm.z, 1.3, white);
+      B.beam(lm.x + sx * 1.7, 12, lm.z - 9.6, lm.x + sx * 1.7, 12, lm.z + 9.6, 0.8, white); // cross brace
+      for (const sz of [-15, 15]) world.addCircle(lm.x + sx * 2.2, lm.z + sz, 1.0);
+    }
+    world.addBox(lm.x - 6, lm.z - 9, lm.x + 6, lm.z + 9);
+    const group = new THREE.Group();
+    group.position.set(lm.x, gy + HUB, lm.z);
+    const mat = toon(white);
+    const rotor = new THREE.Group();
+    for (const sx of [-1.6, 1.6]) {
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(R, 0.45, 6, 72).rotateY(Math.PI / 2).translate(sx, 0, 0), mat);
+      rotor.add(rim);
+    }
+    const spokes = [];
+    for (let i = 0; i < 21; i++) {
+      const a = (i / 21) * Math.PI * 2;
+      for (const sx of [-1.6, 1.6]) {
+        const g = new THREE.CylinderGeometry(0.12, 0.12, R, 4).translate(0, R / 2, 0).rotateX(a).translate(sx * 0.4, 0, 0);
+        spokes.push(g);
+      }
+    }
+    const hub = new THREE.CylinderGeometry(1.4, 1.4, 4.2, 12).rotateZ(Math.PI / 2);
+    const merged = mergeGeos([...spokes, hub]);
+    rotor.add(new THREE.Mesh(merged, mat));
+    group.add(rotor);
+    // gondolas: instanced, re-placed each frame so they hang level as the wheel turns
+    const N = 42;
+    const cabin = mergeGeos([
+      new THREE.BoxGeometry(2.2, 2.0, 2.6).translate(0, -1.4, 0),
+      new THREE.BoxGeometry(2.4, 0.3, 2.8).translate(0, -0.25, 0),
+      new THREE.BoxGeometry(0.2, 0.6, 0.2).translate(0, 0.1, 0),
+    ]);
+    const gond = new THREE.InstancedMesh(cabin, toon('#8cc3e3'), N);
+    gond.frustumCulled = false;
+    group.add(gond);
+    for (const m of group.children) { m.castShadow = true; }
+    const M = new THREE.Matrix4();
+    let angle = 0;
+    const update = (dt) => {
+      angle += dt * 0.07; // one turn every ~90 s
+      rotor.rotation.x = angle;
+      for (let i = 0; i < N; i++) {
+        const a = angle + (i / N) * Math.PI * 2;
+        M.makeTranslation(0, Math.cos(a) * (R + 0.4), Math.sin(a) * (R + 0.4));
+        gond.setMatrixAt(i, M);
+      }
+      gond.instanceMatrix.needsUpdate = true;
+    };
+    update(0);
+    (ctx.dynamic ??= []).push(group);
+    (ctx.animated ??= []).push({ update });
+  },
+};
+
+/** A CFD engine parked at (x, y, z), nose pointing along (nx, nz): red body, white band, chrome, ladder. */
+function fireEngine(B, x, y, z, nx, nz) {
+  const rot = Math.atan2(nx, nz), rx = nz, rz = -nx;
+  const at = (a, l, h) => [x + nx * a + rx * l, y + h, z + nz * a + rz * l];
+  const box = (a, l, h, sx, sy, sz, c, o) => { const [px, py, pz] = at(a, l, h); B.obox(px, py, pz, sx, sy, sz, rot, c, o); };
+  box(3.3, 0, 1.75, 2.45, 2.3, 2.2, '#d7363c'); // cab
+  box(4.45, 0, 2.15, 2.3, 0.9, 0.06, '#9fc2d8', { cast: false }); // windscreen
+  box(-1.0, 0, 1.6, 2.45, 2.0, 6.4, '#d7363c'); // body
+  box(-1.0, 0, 1.25, 2.5, 0.25, 9.3, '#f4f1ea', { cast: false }); // white band
+  box(4.45, 0, 0.8, 2.3, 0.5, 0.2, '#c9ccd6'); // chrome bumper
+  box(-1.4, 0, 3.0, 1.2, 0.18, 7.6, '#c9ccd6'); // ladder rails
+  for (let a = -4.8; a <= 2.2; a += 0.6) box(a, 0, 3.12, 1.2, 0.08, 0.1, '#c9ccd6', { cast: false });
+  box(3.3, 0, 3.0, 1.2, 0.2, 0.4, '#e83a3a', { glow: true, cast: false }); // light bar
+  for (const a of [3.2, -0.8, -2.6]) for (const l of [-1.1, 1.1]) {
+    const [px, py, pz] = at(a, l, 0.55);
+    B.geometry(GEO.cyl8, place(px, py, pz, 0.55, 0.4, 0.55, rot + Math.PI / 2, 0, Math.PI / 2), '#2a2c36');
+  }
+}
+
+function mergeGeos(list) {
+  const geos = list.map((g) => (g.index ? g.toNonIndexed() : g));
+  let n = 0;
+  for (const g of geos) n += g.attributes.position.count;
+  const pos = new Float32Array(n * 3), nrm = new Float32Array(n * 3);
+  let o = 0;
+  for (const g of geos) {
+    if (!g.attributes.normal) g.computeVertexNormals();
+    pos.set(g.attributes.position.array, o * 3);
+    nrm.set(g.attributes.normal.array, o * 3);
+    o += g.attributes.position.count;
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+  return out;
+}
+
+export function buildLandmarks(ctx) {
+  for (const lm of ctx.map.landmarks ?? []) BUILDERS[lm.kind]?.(ctx, lm);
+}

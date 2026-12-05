@@ -1,0 +1,198 @@
+// main.js — loads the baked Chicago Loop map, then bootstraps the renderer, lighting, city,
+// player, traffic, the L, boats, camera and HUD.
+import './style.css';
+import * as THREE from 'three';
+import { loadChicagoMap } from './mapData.js';
+import { buildCity } from './city.js';
+import { PALETTE, updateBeacons, SKY, skyDome, surfaceTime } from './materials.js';
+import { PlayerCar } from './car.js';
+import { TrafficSystem, Signals } from './traffic.js';
+import { LTrains } from './train.js';
+import { groundAt } from './terrain.js';
+import { Boats } from './boats.js';
+import { SkidMarks, Smoke } from './effects.js';
+import { CameraRig } from './cameraRig.js';
+import { HUD } from './hud.js';
+import { Input } from './input.js';
+import { segmentHitsBox } from './collision.js';
+
+const loading = document.createElement('div');
+loading.id = 'loading';
+loading.textContent = 'ENTERING THE CHICAGO STREETS…';
+document.body.appendChild(loading);
+
+start()
+  .then(() => loading.remove())
+  .catch((err) => {
+    console.error(err);
+    loading.classList.add('error');
+    loading.textContent = `Couldn't start: ${err.message}`;
+  });
+
+async function start() {
+  const map = await loadChicagoMap('./chicago-loop.json');
+
+  // --- renderer / scene --------------------------------------------------------------------
+  const DPR = Math.min(window.devicePixelRatio || 1, 2);
+  const renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(DPR);
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  document.getElementById('app').appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  // hazy toy-diorama atmosphere: gradient sky, fog matched to the horizon so far blocks recede
+  scene.background = new THREE.Color(SKY.fog);
+  scene.fog = new THREE.Fog(SKY.fog, 380, 2000);
+  const sky = skyDome();
+  scene.add(sky);
+  const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 1, 3200);
+
+  // Calibrated against CJS2 footage: lit tops come out at ~1.0x their base colour, while shadowed
+  // surfaces keep ~30% red/green and ~45% blue — the cool violet shadows of the reference shots.
+  //   ambient = 1.41/π · lavender sky ≈ (0.30, 0.31, 0.45);  sun = 2.2/π · near-white ≈ (0.70, 0.69, 0.55)
+  scene.add(new THREE.HemisphereLight('#d5d8ff', '#b9a9c4', 1.41));
+  const SUN_DIR = new THREE.Vector3(-0.55, 0.66, 0.5).normalize();
+  const sun = new THREE.DirectionalLight('#fffee6', 2.2);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(4096, 4096);
+  const SHADOW_HALF = 170;
+  Object.assign(sun.shadow.camera, { left: -SHADOW_HALF, right: SHADOW_HALF, top: SHADOW_HALF, bottom: -SHADOW_HALF, near: 10, far: 2600 });
+  sun.shadow.camera.updateProjectionMatrix();
+  sun.shadow.bias = -0.0004;
+  sun.shadow.normalBias = 0.4;
+  scene.add(sun, sun.target);
+
+  // --- world ---------------------------------------------------------------------------------
+  const city = buildCity(map);
+  scene.add(city.group);
+
+  const signals = new Signals();
+  const effects = { skids: new SkidMarks(scene), smoke: new Smoke(scene) };
+  const player = new PlayerCar(scene, city, effects);
+  // Start northbound on Dearborn by Daley Plaza, heading for the L, the river and Marina City.
+  const st = map.streets;
+  player.placeOnRoad(map, st.Dearborn?.x ?? 0, (st.Washington?.z ?? -140) + 25, Math.PI);
+  // Start parked at the State St curb outside the Chicago Theatre's marquee, facing north.
+  const theatre = (map.landmarks ?? []).find((l) => l.kind === 'theatre');
+  if (theatre) {
+    // the marquee hangs off the middle of the theatre's west (State St) wall
+    const pts = theatre.outlines.flat(), minX = Math.min(...pts.map((p) => p[0]));
+    const front = pts.filter((p) => p[0] < minX + 2), mz = front.reduce((a, p) => a + p[1], 0) / front.length;
+    let best = null;
+    for (const e of map.edges) {
+      if (e.minor || !/State/.test(e.name ?? '')) continue;
+      for (let i = 1; i < e.pts.length; i++) {
+        const [ax, az] = e.pts[i - 1], [bx, bz] = e.pts[i], dx = bx - ax, dz = bz - az;
+        const t = Math.max(0, Math.min(1, ((minX - ax) * dx + (mz - az) * dz) / (dx * dx + dz * dz || 1)));
+        const x = ax + dx * t, z = az + dz * t, d = Math.hypot(minX - x, mz - z);
+        if (!best || d < best.d) best = { d, x, z, w: e.w };
+      }
+    }
+    if (best) player.reset(best.x + best.w / 2 - 1.25, mz + 7, Math.PI); // east curb, northbound, marquee just ahead
+  }
+
+  const traffic = new TrafficSystem(scene, map, signals);
+  traffic.decks = city.decks;
+  traffic.city = city; // collisions + surface heights for cars knocked loose
+  traffic.setBusStops(city.busStops);
+  traffic.init(player);
+  const train = new LTrains(scene, map);
+  const boats = new Boats(scene, map, 77, city.taxiDocks);
+
+  const rig = new CameraRig(camera, city.occluders);
+  city.props.prewarm(renderer, scene, camera);
+  rig.snap(player);
+
+  const hud = new HUD(map);
+  const input = new Input();
+  input.on('KeyR', () => player.resetToRoad(map));
+
+  function resize() {
+    const w = window.innerWidth, h = window.innerHeight;
+    renderer.setSize(w, h);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  // Shadow frustum follows the camera target, snapped to whole shadow texels (no shimmering).
+  const lightFwd = SUN_DIR.clone().negate();
+  const lightRight = new THREE.Vector3().crossVectors(lightFwd, new THREE.Vector3(0, 1, 0)).normalize();
+  const lightUp = new THREE.Vector3().crossVectors(lightRight, lightFwd).normalize();
+  const TEXEL = (SHADOW_HALF * 2) / sun.shadow.mapSize.x;
+  const focus = new THREE.Vector3();
+  function updateSun() {
+    focus.copy(rig.target);
+    const r = Math.round(focus.dot(lightRight) / TEXEL) * TEXEL;
+    const u = Math.round(focus.dot(lightUp) / TEXEL) * TEXEL;
+    const f = focus.dot(lightFwd);
+    focus.copy(lightRight).multiplyScalar(r).addScaledVector(lightUp, u).addScaledVector(lightFwd, f);
+    sun.target.position.copy(focus);
+    sun.position.copy(focus).addScaledVector(SUN_DIR, 1100); // above even Willis' antennas
+    sun.target.updateMatrixWorld();
+  }
+
+  // If something still hides the car (the L overhead, or towers the camera can't dodge),
+  // show the player's yellow x-ray outline instead of cutting through the scene.
+  const blockers = [...city.occluders, ...city.overheads];
+  const probe = new THREE.Vector3();
+  function carHidden() {
+    const c = camera.position, p = player.pos;
+    const fx = Math.sin(player.heading), fz = Math.cos(player.heading);
+    for (const [ox, oy, oz] of [[0, 1.2, 0], [fx * 2.1, 0.9, fz * 2.1], [-fx * 2.1, 0.9, -fz * 2.1]]) {
+      probe.set(p.x + ox, p.y + oy, p.z + oz);
+      const minX = Math.min(c.x, probe.x), maxX = Math.max(c.x, probe.x), minZ = Math.min(c.z, probe.z), maxZ = Math.max(c.z, probe.z);
+      for (const o of blockers) {
+        if (o.maxX < minX || o.minX > maxX || o.maxZ < minZ || o.minZ > maxZ) continue;
+        if (segmentHitsBox(c.x, c.y, c.z, probe.x, probe.y, probe.z, o)) return true;
+      }
+    }
+    return false;
+  }
+
+  // --- main loop -----------------------------------------------------------------------------
+  let last = performance.now(), clock = 0;
+  renderer.setAnimationLoop((now) => {
+    const dt = Math.min(Math.max((now - last) / 1000, 0), 1 / 20);
+    last = now;
+    clock += dt;
+
+    signals.update(dt);
+    updateBeacons(clock);
+    surfaceTime.value = clock;
+    sky.position.copy(camera.position);
+    traffic.update(dt, player);
+    player.update(dt, input, traffic);
+    if (player.impact > 6) rig.addShake(Math.min(1.2, player.impact * 0.06));
+    if (city.props.update(dt, player)) rig.addShake(0.18); // smashed some street furniture
+    for (const a of city.animated) a.update(dt);
+    train.update(dt);
+    boats.update(dt);
+    effects.smoke.update(dt);
+    effects.skids.flush();
+    city.glints.update(dt);
+
+    rig.update(dt, player);
+    camera.updateMatrixWorld();
+    updateSun();
+    player.xray.visible = carHidden();
+
+    hud.update(dt, {
+      speed: player.speed,
+      x: player.pos.x,
+      z: player.pos.z,
+      heading: player.heading,
+      camYaw: rig.yaw,
+      traffic: traffic.cars,
+      train: train.positions(),
+      boats: boats.positions(),
+    });
+    renderer.render(scene, camera);
+  });
+
+  // Dev handle for debugging / automated checks.
+  if (import.meta.env.DEV) window.__chicago = { THREE, map, city, player, traffic, train, boats, rig, renderer, input, scene, groundAt };
+}

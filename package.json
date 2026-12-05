@@ -1,0 +1,19 @@
+{
+  "name": "chicago-streets",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "fetch-map": "node scripts/fetch-chicago.js"
+  },
+  "dependencies": {
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "clipper-lib": "^6.4.2",
+    "vite": "^8.4.1"
+  }
+}

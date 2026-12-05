@@ -1,0 +1,1125 @@
+// city.js — turns the baked OpenStreetMap snapshot into merged, cel-shaded CJS2-style diorama
+// geometry (one mesh per material colour), plus collision footprints, ride-height surfaces and
+// camera occluders.
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { StaticBuilder, GEO, place } from './builder.js';
+import { buildLandmarks } from './landmarks.js';
+import { buildBridges, L_DECK } from './bridges.js';
+import { initTerrain, drapeGeometry, liftBox } from './terrain.js';
+import { Decks } from './roads.js';
+import { buildRiverwalk, RW_Y } from './riverwalk.js';
+import { buildProps } from './props.js';
+import { PALETTE, signalMaterials, beaconMaterials } from './materials.js';
+import { CollisionWorld, SurfaceMap } from './collision.js';
+import { SLAB_H, WATER_Y, HEIGHT_SCALE, CTA, mulberry32, inRing, inPoly, distToL } from './mapData.js';
+import { Polyline, offsetPolyline } from './path.js';
+import { VIEW_CEILING } from './cameraRig.js';
+
+const UP = [0, 1, 0];
+
+// --- small helpers -------------------------------------------------------------------------
+const flat = (pts) => pts.flat();
+const pick = (arr, rng) => arr[Math.floor(rng() * arr.length) % arr.length];
+function distToPolyline(x, z, pts) {
+  let best = Infinity;
+  for (let i = 1; i < pts.length; i++) {
+    const [ax, az] = pts[i - 1], [bx, bz] = pts[i];
+    const dx = bx - ax, dz = bz - az;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+    best = Math.min(best, Math.hypot(x - ax - dx * t, z - az - dz * t));
+  }
+  return best;
+}
+/** Thin oriented rectangle around segment a→b. */
+function segmentRect(ax, az, bx, bz, half) {
+  const L = Math.hypot(bx - ax, bz - az) || 1;
+  const rx = (-(bz - az) / L) * half, rz = ((bx - ax) / L) * half;
+  return [[ax + rx, az + rz], [bx + rx, bz + rz], [bx - rx, bz - rz], [ax - rx, az - rz]];
+}
+
+// Grounded Chicago palette, kept flat and outline-free for the CJS2 toy look:
+//   stone  — warm limestone / cream / tan (classic Loop, Michigan Ave, River North)
+//   tower  — muted slate / steel blue-grey / sand (mid- and high-rise glass & steel)
+//   brick  — brick / terracotta (lower, older structures)
+// Each family carries its window-glass colour, flat-roof colour and window treatment (shader style).
+const FAMILIES = {
+  stone: { walls: ['#e6dac3', '#efe5d0', '#d8c6a3', '#cdb994', '#e2d3b4'], glass: '#7f8ba3', roof: '#cfc6b3', style: 1 },
+  tower: { walls: ['#8e99aa', '#a3b1c2', '#b9c3cd', '#7c8798', '#d2c5a7', '#c6beaf'], glass: '#c9d4e0', roof: '#9da3ae', style: 3 },
+  brick: { walls: ['#b8705a', '#c48266', '#a8644f', '#9d5d4a', '#c98f70'], glass: '#5f6a80', roof: '#a69389', style: 1 },
+  // only reached via OSM building:colour — Mies-black steel towers and Cor-ten rust (Daley Center)
+  dark: { walls: ['#565d6c', '#7a4e3e'], glass: '#8d98ac', roof: '#7d818c', style: 3 },
+};
+// a small fixed set of trims per family (cornice slab, parapet wall, light coping rim, penthouse)
+const TRIMS = {
+  stone: { cornice: '#efe6d2', parapet: '#ddd0b6', coping: '#f6f0e3', penthouse: '#b8ae9a' },
+  tower: { cornice: '#c9cfda', parapet: '#aab2c0', coping: '#e2e6ee', penthouse: '#7d8597' },
+  brick: { cornice: '#e4d6ba', parapet: '#a8685a', coping: '#efe5d1', penthouse: '#8f6458' },
+  dark: { cornice: '#8b919e', parapet: '#626a79', coping: '#a3a9b5', penthouse: '#4f5663' },
+};
+const ALL_WALLS = Object.entries(FAMILIES).flatMap(([fam, f]) => f.walls.map((hex) => ({ fam, hex, c: new THREE.Color(hex) })));
+/** Snap an OSM building:colour to the nearest palette wall so tagged buildings stay on-palette. */
+function nearestWall(hex) {
+  const c = new THREE.Color(hex);
+  let best = ALL_WALLS[0], bd = Infinity;
+  for (const w of ALL_WALLS) {
+    const d = (w.c.r - c.r) ** 2 + (w.c.g - c.g) ** 2 + (w.c.b - c.b) ** 2;
+    if (d < bd) { bd = d; best = w; }
+  }
+  return best;
+}
+function paletteFor(b, rng) {
+  if (b.c) {
+    const w = nearestWall(b.c);
+    return { fam: FAMILIES[w.fam], wall: w.hex };
+  }
+  const H = b.H;
+  let fam;
+  if (b.mat === 'glass' || b.mat === 'metal') fam = 'tower';
+  else if (b.mat === 'brick') fam = 'brick';
+  else if (b.mat === 'stone' || b.mat === 'concrete') fam = 'stone';
+  else if (H >= 110) fam = rng() < 0.72 ? 'tower' : 'stone';
+  else if (H >= 45) fam = rng() < 0.45 ? 'stone' : rng() < 0.65 ? 'tower' : 'brick';
+  else fam = rng() < 0.55 ? 'brick' : 'stone';
+  return { fam: FAMILIES[fam], wall: pick(FAMILIES[fam].walls, rng) };
+}
+
+// ===========================================================================================
+export function buildCity(map) {
+  const terrain = initTerrain(map); // must exist before anything is draped
+  const B = new StaticBuilder();
+  const ctx = {
+    map,
+    B,
+    world: new CollisionWorld(24),
+    surface: new SurfaceMap(32),
+    occluders: [], // solid volumes the chase camera steers around
+    overheads: [], // open structures overhead (the L) — trigger the x-ray outline only
+    keepClear: [], // landmark plazas / pools / lawns where no tree, lamp or pole may be placed
+    busStops: [],
+    signPosts: [],
+  };
+  ctx.decks = new Decks(map); // raised streets (grade separations) — geometry built after the colliders
+  const cleared = (x, z) =>
+    ctx.keepClear.some((c) => (c.r ? Math.hypot(x - c.x, z - c.z) < c.r : x > c.x0 && x < c.x1 && z > c.z0 && z < c.z1));
+  ctx.onSidewalk = (x, z, r = 0.45) => ctx.surface.heightAt(x, z) >= SLAB_H - 0.01 && !cleared(x, z) && !ctx.world.hits(x, z, r);
+  // building footprints are only turned into colliders later, so query the data directly
+  const bBoxes = map.buildings.map((b) => {
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const [x, z] of b.o) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+    return { b, x0, x1, z0, z1 };
+  });
+  ctx.insideBuilding = (x, z, r = 0) =>
+    bBoxes.some(({ b, x0, x1, z0, z1 }) => x > x0 - r && x < x1 + r && z > z0 - r && z < z1 + r &&
+      [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]].some(([dx, dz]) => inRing(x + dx, z + dz, b.o))) ||
+    (map.landmarks ?? []).some((l) => l.outlines?.some((o) => inRing(x, z, o)));
+
+  buildTerrain(ctx);
+  buildBlocks(ctx);
+  buildMarkings(ctx);
+  buildBridges(ctx);
+  buildRailings(ctx);
+  buildLandmarks(ctx);
+  buildRiverwalk(ctx);
+  buildGardens(ctx);
+  buildBuildings(ctx);
+  buildColliders(ctx);
+  ctx.decks.build(ctx);
+  buildCuts(ctx);
+  buildElevated(ctx);
+  buildRamps(ctx);
+  const beacons = buildBarricades(ctx);
+  const signalGroup = buildSignals(ctx);
+  buildFurniture(ctx);
+  buildStreetDetails(ctx);
+  buildBounds(ctx);
+  const props = buildProps(ctx); // subway entrances, shelters, manholes (static) + smashables (instanced)
+
+  const group = B.build();
+  group.add(props.group);
+  // camera occluders / overhead boxes were authored flat: lift them onto the ground relief
+  ctx.occluders.forEach(liftBox);
+  ctx.overheads.forEach(liftBox);
+  group.add(signalGroup, beacons);
+  for (const g of ctx.dynamic ?? []) group.add(g); // moving landmark parts (the Centennial Wheel)
+  const glints = new WaterGlints(map);
+  group.add(glints.mesh);
+  return {
+    group,
+    map,
+    bounds: map.bounds,
+    world: ctx.world,
+    surface: ctx.surface,
+    occluders: ctx.occluders,
+    overheads: ctx.overheads,
+    glints,
+    terrain,
+    busStops: ctx.busStops,
+    decks: ctx.decks,
+    taxiDocks: ctx.taxiDocks ?? [],
+    animated: ctx.animated ?? [],
+    props,
+    stats: B.stats,
+  };
+}
+
+// --- ground ------------------------------------------------------------------------------------
+function buildTerrain({ map, B }) {
+  const { minX, maxX, minZ, maxZ } = map.bounds;
+  B.box(minX - 900, -14, minZ - 900, maxX + 900, -13, maxZ + 900, PALETTE.table, { cast: false }); // the table it sits on
+  B.box(minX - 6, -13, minZ - 6, maxX + 6, -8, maxZ + 6, PALETTE.dioramaBase, { cast: false }); // diorama plinth
+  // matte toned asphalt on top; plain river walls down the sides
+  for (const p of map.land) B.extrude(p, -8, 0, PALETTE.asphalt, PALETTE.landBody, { cast: false, surface: 'asphalt' }, { cast: false });
+  for (const p of map.water) {
+    const c = p.kind === 'lake' ? PALETTE.lake : PALETTE.water;
+    B.extrude(p, -8, WATER_Y, c, c, { cast: false }); // plain toon water (no flow pattern)
+  }
+}
+
+function buildBlocks({ map, B, surface }) {
+  for (const p of map.blocks) {
+    B.extrude(p, 0, SLAB_H, PALETTE.sidewalk, PALETTE.sidewalk, { surface: 'paving' }); // concrete slabs + joints
+    surface.addPolygon(p, SLAB_H);
+  }
+  for (const p of map.parks) {
+    // manicured turf block (mowing stripes) with a crisp stone edging; the framing walkway around it
+    // is the sidewalk paving it sits on
+    B.extrude(p, SLAB_H, SLAB_H + 0.1, PALETTE.grass, PALETTE.grass, { cast: false, surface: 'lawn' }, { cast: false });
+    surface.addPolygon(p, SLAB_H + 0.1);
+    const ring = p.outer;
+    if (ring.length >= 3 && ring.length < 400) {
+      const right = (() => {
+        const [ax, az] = ring[0], [bx, bz] = ring[1], L = Math.hypot(bx - ax, bz - az) || 1;
+        return inPoly((ax + bx) / 2 - ((bz - az) / L) * 0.4, (az + bz) / 2 + ((bx - ax) / L) * 0.4, p);
+      })();
+      B.sweep(ring.flat(), true, right ? 0 : -0.32, right ? 0.32 : 0, SLAB_H + 0.115, SLAB_H + 0.115, PALETTE.curb, { cast: false, sides: false, offset: -1 });
+    }
+  }
+  for (const p of map.plazas ?? []) B.extrude(p, SLAB_H, SLAB_H + 0.05, PALETTE.plaza, PALETTE.plaza, { cast: false, surface: 'paving' });
+}
+
+// --- road paint ----------------------------------------------------------------------------------
+function buildMarkings({ map, B, decks }) {
+  const Y = 0.02;
+  const a = {}, b = {};
+  let lift = () => 0; // paint rides up onto raised decks
+  const strip = (pl, s0, s1, l0, l1, color) => {
+    for (let s = s0; s < s1 - 0.05; s += 4) {
+      const e = Math.min(s1, s + 4);
+      pl.sample(s, a);
+      pl.sample(e, b);
+      const ya = Y + lift(s), yb = Y + lift(e);
+      B.face(
+        [a.x - a.dz * l0, ya, a.z + a.dx * l0], [a.x - a.dz * l1, ya, a.z + a.dx * l1],
+        [b.x - b.dz * l1, yb, b.z + b.dx * l1], [b.x - b.dz * l0, yb, b.z + b.dx * l0],
+        UP, color, { offset: -2, sunk: Math.min(ya, yb) < -1 }
+      );
+    }
+  };
+  const dashes = (pl, s0, s1, l, color) => {
+    for (let s = s0 + 1; s + 3 <= s1 - 1; s += 7.5) strip(pl, s, s + 3, l - 0.08, l + 0.08, color);
+  };
+  for (const e of map.edges) {
+    if (e.minor || e.len < 6) continue;
+    lift = (s) => decks.edgeY(e, s);
+    const pl = new Polyline(flat(e.pts));
+    const A = map.nodes[e.a], N = map.nodes[e.b];
+    const s0 = A.clear ? A.clear + 3.5 : 0, s1 = e.len - (N.clear ? N.clear + 3.5 : 0);
+    if (s1 - s0 < 4) continue;
+    const hw = e.w / 2;
+    if (!e.one) {
+      for (const off of [-0.24, 0.24]) strip(pl, s0, s1, off - 0.09, off + 0.09, PALETTE.laneYellow);
+      const per = Math.max(1, Math.floor(e.lanes / 2));
+      for (let k = 1; k < per; k++) for (const sg of [-1, 1]) dashes(pl, s0, s1, (sg * k * hw) / per, PALETTE.laneWhite);
+    } else {
+      const lw = e.w / Math.max(1, e.lanes);
+      for (let k = 1; k < e.lanes; k++) dashes(pl, s0, s1, -hw + k * lw, PALETTE.laneWhite);
+    }
+    // stop bars across the lanes arriving at a junction
+    if (N.clear && e.one !== -1) strip(pl, s1 - 0.6, s1, e.one ? -hw + 0.4 : 0.3, hw - 0.4, PALETTE.laneWhite);
+    if (A.clear && e.one !== 1) strip(pl, s0, s0 + 0.6, -hw + 0.4, e.one ? hw - 0.4 : -0.3, PALETTE.laneWhite);
+  }
+  // zebra crosswalks on every approach of every junction
+  for (const n of map.nodes) {
+    if (!n.clear) continue;
+    for (const { edge: e, atStart } of map.adjacency[n.id]) {
+      if (e.minor || e.len < n.clear + 7) continue;
+      lift = (s) => decks.edgeY(e, s);
+      const pl = new Polyline(flat(e.pts));
+      const s = atStart ? n.clear + 0.3 : e.len - n.clear - 3.1;
+      const hw = e.w / 2;
+      for (let l = -hw + 1; l <= hw - 0.99; l += 1.6) strip(pl, s, s + 2.8, l - 0.4, l + 0.4, PALETTE.laneWhite);
+    }
+  }
+}
+
+function buildRailings({ map, B }) {
+  for (const p of map.railings) B.extrude(p, 0, 1.15, PALETTE.railing);
+}
+
+/** Colliders straight from the bake's cleaned, merged, deduplicated rings. */
+function buildColliders({ map, world }) {
+  for (const ring of map.colliders?.buildings ?? []) world.addPolygon(ring, 'tall'); // blocks at every level
+  for (const ring of map.colliders?.water ?? []) world.addPolygon(ring);
+}
+
+// --- buildings -------------------------------------------------------------------------------
+/**
+ * Mitred offset of a simple ring: d > 0 grows it outward, d < 0 shrinks it. Returns null when the
+ * result would fold over (insets on thin / complex footprints).
+ */
+function offsetRing(ring, d) {
+  const n = ring.length;
+  if (n < 3) return null;
+  // which side of the first edge is outside?
+  const [ax, az] = ring[0], [bx, bz] = ring[1];
+  const el = Math.hypot(bx - ax, bz - az) || 1;
+  const lx = -(bz - az) / el, lz = (bx - ax) / el;
+  const out = inRing((ax + bx) / 2 + lx * 0.05, (az + bz) / 2 + lz * 0.05, ring) ? -1 : 1;
+  const res = [];
+  for (let i = 0; i < n; i++) {
+    const p = ring[(i - 1 + n) % n], c = ring[i], q = ring[(i + 1) % n];
+    const l1 = Math.hypot(c[0] - p[0], c[1] - p[1]) || 1, l2 = Math.hypot(q[0] - c[0], q[1] - c[1]) || 1;
+    const n1x = (-(c[1] - p[1]) / l1) * out, n1z = ((c[0] - p[0]) / l1) * out;
+    const n2x = (-(q[1] - c[1]) / l2) * out, n2z = ((q[0] - c[0]) / l2) * out;
+    let mx = n1x + n2x, mz = n1z + n2z;
+    const ml = Math.hypot(mx, mz) || 1;
+    mx /= ml; mz /= ml;
+    const cos = Math.max(0.35, mx * n1x + mz * n1z);
+    res.push([c[0] + (mx * d) / cos, c[1] + (mz * d) / cos]);
+  }
+  if (d < 0 && res.some(([x, z]) => !inRing(x, z, ring))) return null;
+  return res;
+}
+const ringArea = (r) => {
+  let a = 0;
+  for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += (r[j][0] + r[i][0]) * (r[j][1] - r[i][1]);
+  return Math.abs(a / 2);
+};
+const shade = (hex, k, add = 0) => {
+  const c = new THREE.Color(hex);
+  c.r = Math.min(1, c.r * k + add); c.g = Math.min(1, c.g * k + add); c.b = Math.min(1, c.b * k + add);
+  return `#${c.getHexString()}`;
+};
+
+/**
+ * Roofline: a projecting cornice slab under the roof edge and a parapet rim around the roof (its top
+ * a lighter coping, like the light roof rims in the CJS2 footage). Returns the new top height.
+ */
+function roofline(B, ring, top, wall, trim) { // eslint-disable-line no-unused-vars
+  if (ring.length > 40 || ringArea(ring) < 40 || top > VIEW_CEILING) return top; // tower tops are never on screen
+  const corn = offsetRing(ring, 0.45), outer = offsetRing(ring, 0.22), inner = offsetRing(ring, -0.28);
+  if (!corn || !outer || !inner) return top;
+  if (ringArea(corn) < ringArea(ring)) return top; // folded
+  B.extrude({ outer: corn, holes: [] }, top - 0.75, top - 0.05, trim.cornice, trim.cornice);
+  B.extrude({ outer, holes: [inner] }, top - 0.05, top + 0.85, trim.coping, trim.parapet);
+  return top + 0.85;
+}
+
+function buildBuildings({ map, B, occluders }) {
+  for (const b of map.buildings) {
+    const rng = mulberry32((b.id % 2147483646) + 1);
+    const { fam, wall } = paletteFor(b, rng);
+    const style = fam.style === 3 && b.H < 110 ? 2 : fam.style; // mid-rise modern → ribbon windows
+    const facade = { style, color: fam.glass };
+    const masonry = fam.style === 1;
+    const trim = TRIMS[Object.keys(FAMILIES).find((k) => FAMILIES[k] === fam)] ?? TRIMS.stone;
+    const H = Math.max(4, b.H * HEIGHT_SCALE);
+    const minH = (b.m ?? 0) * HEIGHT_SCALE;
+    let topY = H;
+    if (b.parts) {
+      // real OSM building:part massing (setbacks, crowns, podiums) — gains rooflines, keeps its shape
+      for (const p of b.parts) {
+        const pWall = p.c ? nearestWall(p.c).hex : wall;
+        const roofH = (p.roof?.h ?? 0) * HEIGHT_SCALE;
+        const y0 = (p.m ?? 0) * HEIGHT_SCALE, y1 = Math.max(y0 + 1, p.H * HEIGHT_SCALE - roofH);
+        B.building({ outer: p.o, holes: p.h ?? [] }, y0, y1, pWall, facade, fam.roof);
+        if (roofH > 0.5) B.roof(p.o, y1, roofH, fam.roof);
+        else if (y1 - y0 > 6) topY = Math.max(topY, roofline(B, p.o, y1, pWall, trim));
+      }
+    } else {
+      const roofH = (b.roof?.h ?? 0) * HEIGHT_SCALE;
+      let top = Math.max(minH + 1.5, H - roofH);
+      const ring = b.o, area = ringArea(ring);
+      if (roofH > 0.5) {
+        B.building({ outer: ring, holes: b.h ?? [] }, minH, top, wall, facade, fam.roof);
+        B.roof(ring, top, roofH, fam.roof);
+      } else if (minH <= 0 && masonry && H >= 45 && area >= 450 && !b.h?.length) {
+        // traditional Loop masonry: a set-back crown tier with its own cornice
+        const xs = ring.map((q) => q[0]), zs = ring.map((q) => q[1]);
+        const inset = Math.max(2.5, Math.min(7, 0.1 * Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs))));
+        const crown = offsetRing(ring, -inset);
+        const split = top * 0.84;
+        if (crown && ringArea(crown) > area * 0.3) {
+          B.building({ outer: ring, holes: [] }, 0, split, wall, facade, fam.roof);
+          roofline(B, ring, split, wall, trim);
+          B.building({ outer: crown, holes: [] }, split, top, wall, facade, fam.roof);
+          topY = roofline(B, crown, top, wall, trim);
+          roofDetails(B, crown, top, H, rng);
+        } else {
+          B.building({ outer: ring, holes: [] }, 0, top, wall, facade, fam.roof);
+          topY = roofline(B, ring, top, wall, trim);
+          roofDetails(B, ring, top, H, rng);
+        }
+      } else {
+        B.building({ outer: ring, holes: b.h ?? [] }, minH, top, wall, facade, fam.roof);
+        if (minH <= 0) {
+          topY = roofline(B, ring, top, wall, trim);
+          // glass towers: a darker mechanical penthouse crowning the shaft
+          const pent = !masonry && H >= 80 && area >= 400 ? offsetRing(ring, -Math.max(3, Math.sqrt(area) * 0.18)) : null;
+          if (pent && ringArea(pent) > area * 0.2) {
+            B.building({ outer: pent, holes: [] }, top, top + 6.5, trim.penthouse, { style: 0, color: fam.glass }, fam.roof);
+            topY = Math.max(topY, roofline(B, pent, top + 6.5, trim.penthouse, trim));
+          } else roofDetails(B, ring, top, H, rng);
+        }
+      }
+    }
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const [x, z] of b.o) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+    occluders.push({ minX: x0, maxX: x1, minY: minH, maxY: Math.max(H, topY), minZ: z0, maxZ: z1 });
+  }
+}
+
+function roofDetails(B, ring, y, H, rng) {
+  if (y > VIEW_CEILING) return; // above anything the chase camera can show
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity, cx = 0, cz = 0;
+  for (const [x, z] of ring) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); cx += x; cz += z; }
+  cx /= ring.length;
+  cz /= ring.length;
+  const fits = (x, z, hw, hd) => [[-1, -1], [1, -1], [1, 1], [-1, 1], [0, 0]].every(([sx, sz]) => inRing(x + sx * (hw + 1), z + sz * (hd + 1), ring));
+  const n = 1 + Math.floor(rng() * 3);
+  for (let k = 0; k < n; k++) {
+    const hw = 1 + rng() * 1.8, hd = 1 + rng() * 1.5, h = 1 + rng() * 1.4;
+    const x = cx + (rng() - 0.5) * (x1 - x0) * 0.5, z = cz + (rng() - 0.5) * (z1 - z0) * 0.5;
+    if (!fits(x, z, hw, hd)) continue;
+    B.box(x - hw, y, z - hd, x + hw, y + h, z + hd, rng() < 0.6 ? PALETTE.hvac : PALETTE.hvac2);
+    B.geometry(GEO.cyl8, place(x, y + h + 0.08, z, 0.6, 0.16, 0.6), '#7c77a8', { cast: false });
+  }
+  if (H < 26 && rng() < 0.3) {
+    const x = cx + (x1 - x0) * 0.2, z = cz - (z1 - z0) * 0.2;
+    if (fits(x, z, 1.8, 1.8)) {
+      for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]])
+        B.box(x + dx * 1.1 - 0.12, y, z + dz * 1.1 - 0.12, x + dx * 1.1 + 0.12, y + 2.3, z + dz * 1.1 + 0.12, PALETTE.waterTowerRoof);
+      B.geometry(GEO.cyl8, place(x, y + 3.6, z, 1.6, 2.6, 1.6), PALETTE.waterTower);
+      B.geometry(GEO.cone6, place(x, y + 5.5, z, 1.85, 1.2, 1.85), PALETTE.waterTowerRoof);
+    }
+  }
+  if (H > 110 && rng() < 0.5 && inRing(cx, cz, ring)) {
+    const h = 10 + rng() * 14;
+    B.box(cx - 0.35, y, cz - 0.35, cx + 0.35, y + h, cz + 0.35, '#f2f2f2');
+    B.box(cx - 0.45, y + h - 0.9, cz - 0.45, cx + 0.45, y + h + 0.1, cz + 0.45, '#ef5a48');
+  }
+}
+
+// --- the 'L' ---------------------------------------------------------------------------------
+// The Loop's riveted steel structure, kept to what reads from the chase camera: plain green columns on
+// concrete footings at the curbs, knee-braced into transverse girders that carry the twin track girders.
+const L_STEEL = '#546a66', L_STEEL_DARK = '#43554f', L_FOOT = '#c3bcae';
+
+/** One column at (x, z): u = along the track, (ix, iz) = towards the track centreline. */
+function lColumn(B, x, z, ux, uz, ix, iz, top) {
+  const rot = Math.atan2(ux, uz);
+  const at = (a, l) => [x + ux * a + ix * l, z + uz * a + iz * l];
+  B.obox(x, 0.2, z, 1.1, 0.4, 1.1, rot, L_FOOT, { cast: false }); // concrete footing
+  B.obox(x, (0.4 + top) / 2, z, 0.62, top - 0.4, 0.62, rot, L_STEEL); // column shaft
+  B.obox(x, top - 0.15, z, 0.85, 0.3, 0.85, rot, L_STEEL_DARK); // capital
+  // knee braces: one into the cross girder, one each way along the track girders
+  const [sx, sz] = at(0, 0.25), [kx, kz] = at(0, 1.7);
+  B.beam(sx, top - 1.8, sz, kx, top, kz, 0.16, L_STEEL);
+  for (const a of [-1.3, 1.3]) {
+    const [ex, ez] = at(a, 0);
+    B.beam(x + ux * a * 0.15, top - 1.5, z + uz * a * 0.15, ex, top, ez, 0.13, L_STEEL);
+  }
+}
+
+/** Transverse plate girder between a pair of columns: web with a bottom flange. */
+function lCrossGirder(B, x, z, ux, uz, half, y0, y1) {
+  const rot = Math.atan2(ux, uz), span = half * 2 + 0.8;
+  B.obox(x, (y0 + y1) / 2, z, span, y1 - y0, 0.22, rot, L_STEEL); // web (local x = across the street)
+  B.obox(x, y0 + 0.07, z, span, 0.14, 0.55, rot, L_STEEL_DARK, { cast: false }); // bottom flange
+}
+
+function buildElevated(ctx) {
+  const { map, B, world, overheads } = ctx;
+  const E = map.elevated;
+  const Y_COL = L_DECK.beamBottom, Y_BEAM = L_DECK.beamTop, Y_GIRDER = 7.4, Y_TIE = 7.62, Y_RAIL = E.railTop;
+  const tmp = {};
+  // --- track structure: twin girders, ties and rails for both tracks of every piece ----------------
+  for (const piece of E.pieces) {
+    const pts = piece.kind === 'junction' ? piece.pts.slice(1, -1) : piece.pts; // junctions: just the curve
+    if (pts.length < 2) continue;
+    for (const off of [-E.trackOffset, E.trackOffset]) {
+      const line = offsetPolyline(pts, off).flat();
+      // plate girders under each rail
+      B.sweep(line, false, -1.25, -0.88, Y_BEAM, Y_GIRDER, L_STEEL);
+      B.sweep(line, false, 0.88, 1.25, Y_BEAM, Y_GIRDER, L_STEEL);
+      B.sweep(line, false, -0.84, -0.68, Y_TIE, Y_RAIL, PALETTE.rail, { cast: false });
+      B.sweep(line, false, 0.68, 0.84, Y_TIE, Y_RAIL, PALETTE.rail, { cast: false });
+      const path = new Polyline(line);
+      for (let d = 0.6; d < path.length; d += 1.3) {
+        path.sample(d, tmp);
+        B.obox(tmp.x, (Y_GIRDER + Y_TIE) / 2, tmp.z, 2.6, Y_TIE - Y_GIRDER, 0.45, Math.atan2(tmp.dx, tmp.dz), PALETTE.tie);
+      }
+    }
+    // camera x-ray volumes, in ~40 m chunks so the boxes hug the structure
+    for (let i = 0; i < pts.length - 1; ) {
+      let j = i + 1, len = 0;
+      while (j < pts.length - 1 && len < 40) { len += Math.hypot(pts[j][0] - pts[j - 1][0], pts[j][1] - pts[j - 1][1]); j++; }
+      const xs = pts.slice(i, j + 1).map((p) => p[0]), zs = pts.slice(i, j + 1).map((p) => p[1]);
+      overheads.push({ minX: Math.min(...xs) - 4, maxX: Math.max(...xs) + 4, minY: Y_BEAM - 0.1, maxY: 7.9, minZ: Math.min(...zs) - 4, maxZ: Math.max(...zs) + 4 });
+      i = j;
+    }
+  }
+
+  // --- columns at the curbs + cross beams (never in a cross street, the river or a building) --------
+  const edgeBoxes = map.edges.filter((e) => !e.minor).map((e) => {
+    const xs = e.pts.map((p) => p[0]), zs = e.pts.map((p) => p[1]);
+    return { e, x0: Math.min(...xs) - e.w, x1: Math.max(...xs) + e.w, z0: Math.min(...zs) - e.w, z1: Math.max(...zs) + e.w };
+  });
+  const nearEdges = (x, z) => edgeBoxes.filter((b) => x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1).map((b) => b.e);
+  const edgeDir = (e) => { const [ax, az] = e.pts[0], [bx, bz] = e.pts[e.pts.length - 1]; const L = Math.hypot(bx - ax, bz - az) || 1; return [(bx - ax) / L, (bz - az) / L]; };
+  const wet = (x, z) => map.water.some((w) => inPoly(x, z, w)) || (map.riverwalk?.polys ?? []).some((w) => inPoly(x, z, w));
+  const onBridge = (x, z) => map.bridges.some((b) => distToPolyline(x, z, b.pts) < b.w / 2 + 6);
+  for (const piece of E.pieces) {
+    if (piece.kind === 'junction') continue; // Tower 18 sits over the intersection
+    const centre = new Polyline(piece.pts.flat());
+    for (let d = 12; d < centre.length - 4; d += 15) {
+      centre.sample(d, tmp);
+      const ux = tmp.dx, uz = tmp.dz, rx = -uz, rz = ux;
+      if (wet(tmp.x, tmp.z) || onBridge(tmp.x, tmp.z)) continue;
+      const roads = nearEdges(tmp.x, tmp.z);
+      const crossing = (x, z) => roads.some((e) => { const [ex, ez] = edgeDir(e); return Math.abs(ex * ux + ez * uz) < 0.5 && distToPolyline(x, z, e.pts) < e.w / 2 + 1.5; });
+      if (crossing(tmp.x, tmp.z)) continue;
+      // the street the L runs along → its curb line
+      let street = null, sd = Infinity;
+      for (const e of roads) { const [ex, ez] = edgeDir(e); if (Math.abs(ex * ux + ez * uz) < 0.8) continue; const dd = distToPolyline(tmp.x, tmp.z, e.pts); if (dd < sd) { sd = dd; street = e; } }
+      const LAT = Math.max(6, Math.min(10, (street ? street.w / 2 : 6.7) + 0.9));
+      let placed = 0;
+      for (const l of [-LAT, LAT]) {
+        const x = tmp.x + rx * l, z = tmp.z + rz * l;
+        if (wet(x, z) || crossing(x, z) || world.hits(x, z, 0.6)) continue;
+        if (roads.some((e) => distToPolyline(x, z, e.pts) < e.w / 2 - 1)) continue; // stay at the curb
+        lColumn(B, x, z, ux, uz, -Math.sign(l) * rx, -Math.sign(l) * rz, Y_COL);
+        world.addCircle(x, z, 0.55);
+        placed++;
+      }
+      if (placed) lCrossGirder(B, tmp.x, tmp.z, ux, uz, LAT, Y_COL, Y_BEAM);
+    }
+  }
+
+  // --- stations: side platforms, canopies, CTA name signs with line-colour dots, street pylons -------
+  for (const st of E.stations) {
+    const ux = st.dx, uz = st.dz, rx = -uz, rz = ux, rot = Math.atan2(ux, uz);
+    const at = (a, l) => [st.x + ux * a + rx * l, st.z + uz * a + rz * l];
+    const HALF = 30;
+    for (const s of [-1, 1]) {
+      const [px, pz] = at(0, s * 5.2);
+      B.obox(px, 7.52, pz, 3.0, 1.05, HALF * 2, rot, PALETTE.platform);
+      const [ex, ez] = at(0, s * 3.75);
+      B.obox(ex, 8.07, ez, 0.12, 0.04, HALF * 2, rot, CTA.yellow, { cast: false }); // tactile edge strip
+      for (let a = -HALF + 2; a <= HALF - 2; a += 6.5) {
+        const [cx, cz] = at(a, s * 6.2);
+        B.box(cx - 0.13, 8.05, cz - 0.13, cx + 0.13, 11.2, cz + 0.13, PALETTE.canopy);
+      }
+      const [qx, qz] = at(0, s * 5.3);
+      B.obox(qx, 11.37, qz, 3.8, 0.34, HALF * 2 - 1, rot, PALETTE.canopy);
+      const [rlx, rlz] = at(0, s * 6.62);
+      B.obox(rlx, 8.58, rlz, 0.12, 1.05, HALF * 2, rot, PALETTE.railing);
+      // fascia on the street side of the canopy: multi-line colour band + CTA name signs
+      const n = st.lines.length;
+      for (let k = 0; k < n; k++) {
+        const segL = (HALF * 2 - 1) / n;
+        const [fx, fz] = at(-HALF + 0.5 + segL * (k + 0.5), s * 7.24);
+        B.obox(fx, 11.66, fz, 0.06, 0.18, segL, rot, CTA[st.lines[k]], { cast: false, glow: true });
+      }
+      for (const a of [-14, 14]) {
+        const [sx, sz] = at(a, s * 7.26);
+        B.obox(sx, 10.75, sz, 0.08, 0.72, 7.2, rot, PALETTE.ctaDark, { cast: false });
+        // white "station name" lettering block + a row of route-colour dots under it
+        const [tx, tz] = at(a - 0.6, s * 7.31);
+        B.obox(tx, 10.92, tz, 0.03, 0.2, 4.6, rot, PALETTE.signText, { cast: false, glow: true });
+        st.lines.forEach((line, k) => {
+          const [dx, dz] = at(a - 2.6 + k * 0.62, s * 7.31);
+          B.obox(dx, 10.6, dz, 0.03, 0.22, 0.42, rot, CTA[line], { cast: false, glow: true });
+        });
+        const [lx, lz] = at(a + 2.75, s * 7.31); // CTA logo tile
+        B.obox(lx, 10.75, lz, 0.03, 0.5, 0.9, rot, PALETTE.ctaBlue, { cast: false, glow: true });
+        const [wx, wz] = at(a + 2.75, s * 7.33);
+        B.obox(wx, 10.75, wz, 0.03, 0.14, 0.6, rot, PALETTE.signText, { cast: false, glow: true });
+      }
+      overheads.push((() => {
+        const pts = [at(-HALF, s * 3.4), at(HALF, s * 3.4), at(-HALF, s * 7.4), at(HALF, s * 7.4)];
+        const xs = pts.map((p) => p[0]), zs = pts.map((p) => p[1]);
+        return { minX: Math.min(...xs), maxX: Math.max(...xs), minY: 7, maxY: 11.8, minZ: Math.min(...zs), maxZ: Math.max(...zs) };
+      })());
+      // street-level entrance pylon (CTA blue, line dots) on the sidewalk under the platform end
+      for (const a of [-HALF + 6, HALF - 6]) {
+        for (const lat of [9.5, 11, 12.5]) {
+          const [px2, pz2] = at(a, s * lat);
+          if (!ctx.onSidewalk(px2, pz2, 0.8)) continue;
+          B.box(px2 - 0.09, SLAB_H, pz2 - 0.09, px2 + 0.09, SLAB_H + 4.6, pz2 + 0.09, PALETTE.ctaPost);
+          B.obox(px2, SLAB_H + 3.7, pz2, 0.16, 1.6, 0.8, rot + Math.PI / 2, PALETTE.ctaBlue);
+          for (const side of [-1, 1]) {
+            const ox = px2 + rx * side * 0.09, oz = pz2 + rz * side * 0.09;
+            B.obox(ox, SLAB_H + 4.15, oz, 0.03, 0.42, 0.56, rot + Math.PI / 2, PALETTE.signText, { cast: false, glow: true });
+            st.lines.slice(0, 5).forEach((line, k) => B.obox(ox, SLAB_H + 3.6 - k * 0.2, oz, 0.03, 0.14, 0.5, rot + Math.PI / 2, CTA[line], { cast: false, glow: true }));
+          }
+          world.addCircle(px2, pz2, 0.25);
+          break;
+        }
+      }
+    }
+  }
+}
+
+// --- underpass dips: a street sinking under a viaduct runs in a clad trench, with railings on the
+// sidewalks above. The floor is a sloped strip in the surface map, so the car simply drives down it.
+function buildCuts({ map, B, world, surface, decks }) {
+  const WALL = '#c3bcae', BAND = '#a9a293', CAP = '#ddd7ca', RAIL = '#55606e';
+  const P = {}, Q = {};
+  const Lp = (p, l, y) => [p.x - p.dz * l, y, p.z + p.dx * l];
+  for (const e of map.edges) {
+    if (!e.prof || Math.min(...e.prof) > -5) continue;
+    const pl = new Polyline(flat(e.pts)), L = pl.length, hw = e.w / 2;
+    for (let s = 0; s < L - 1e-3; s += 2) {
+      const s1 = Math.min(L, s + 2);
+      const ya = Math.min(0, decks.edgeY(e, s)), yb = Math.min(0, decks.edgeY(e, s1));
+      if (ya > -0.03 && yb > -0.03) continue;
+      pl.sample(s, P);
+      pl.sample(s1, Q);
+      B.face(Lp(P, -hw, ya), Lp(P, hw, ya), Lp(Q, hw, yb), Lp(Q, -hw, yb), UP, PALETTE.asphalt, { cast: false, surface: 'asphalt', sunk: true });
+      surface.addSlope(P.x, P.z, Q.x, Q.z, hw, ya, yb);
+      for (const sd of [-1, 1]) {
+        const nx = P.dz * sd, nz = -P.dx * sd; // faces into the trench
+        B.face(Lp(P, sd * hw, ya), Lp(Q, sd * hw, yb), Lp(Q, sd * hw, 0.02), Lp(P, sd * hw, 0.02), [nx, 0, nz], WALL, { sunk: true });
+        const band = (y0a, y0b, y1a, y1b) => B.face(Lp(P, sd * (hw - 0.02), y0a), Lp(Q, sd * (hw - 0.02), y0b), Lp(Q, sd * (hw - 0.02), y1b), Lp(P, sd * (hw - 0.02), y1a), [nx, 0, nz], BAND, { sunk: true });
+        band(ya, yb, Math.min(0, ya + 0.6), Math.min(0, yb + 0.6)); // darker kerb course along the floor
+        const deep = Math.min(ya, yb) < -0.35;
+        if (deep) {
+          // capping stone + a steel railing on the sidewalk edge above the drop
+          const mx = (P.x + Q.x) / 2 - P.dz * sd * (hw + 0.2), mz = (P.z + Q.z) / 2 + P.dx * sd * (hw + 0.2);
+          const len = Math.hypot(Q.x - P.x, Q.z - P.z) + 0.04, rot = Math.atan2(P.dx, P.dz);
+          B.obox(mx, SLAB_H + 0.12, mz, 0.4, 0.24, len, rot, CAP);
+          B.obox(mx, SLAB_H + 1.1, mz, 0.09, 0.09, len, rot, RAIL);
+          B.obox(mx, SLAB_H + 0.65, mz, 0.05, 0.05, len, rot, RAIL);
+          B.box(mx - 0.05, SLAB_H + 0.24, mz - 0.05, mx + 0.05, SLAB_H + 1.1, mz + 0.05, RAIL);
+          // one wall line stops you both up on the sidewalk and down in the trench (ignored up on a deck)
+          const ax = P.x - P.dz * sd * (hw + 0.15), az = P.z + P.dx * sd * (hw + 0.15), bx = Q.x - Q.dz * sd * (hw + 0.15), bz = Q.z + Q.dx * sd * (hw + 0.15);
+          world.addPolygon(segmentRect(ax, az, bx, bz, 0.18), { cut: true });
+        }
+      }
+    }
+  }
+}
+
+// --- Lower Wacker: ramps dipping below the street into dark tunnel mouths ---------------------------
+function buildRamps({ map, B, world, surface }) {
+  const stoneC = '#cfc6b4', wallC = '#b4aec4', dark = '#121318';
+  const ease = (t) => t * t * (3 - 2 * t);
+  for (const r of map.ramps ?? []) {
+    if (r.pts.length < 2) continue;
+    const pl = new Polyline(r.pts.flat());
+    const L = pl.length, hw = r.w / 2 + 0.8, D = r.depth;
+    const yAt = (s) => -D * (0.15 * ease(Math.min(1, s / (L * 0.3))) + 0.85 * Math.max(0, (s - L * 0.15) / (L * 0.85)));
+    const a = {}, b = {};
+    for (let s = 0; s < L - 0.01; s += 2) {
+      const s1 = Math.min(L, s + 2);
+      pl.sample(s, a);
+      pl.sample(s1, b);
+      const ya = yAt(s), yb = yAt(s1);
+      B.face(
+        [a.x + a.dz * hw, ya, a.z - a.dx * hw], [a.x - a.dz * hw, ya, a.z + a.dx * hw],
+        [b.x - b.dz * hw, yb, b.z + b.dx * hw], [b.x + b.dz * hw, yb, b.z - b.dx * hw],
+        UP, PALETTE.asphalt, { cast: false, surface: 'asphalt', sunk: true }
+      );
+      surface.addSlope(a.x, a.z, b.x, b.z, hw, ya, yb, r.poly.outer); // drivable — down as far as the barricade
+      if (Math.floor(s / 2) % 2 === 0) {
+        const w = 0.12;
+        B.face(
+          [a.x + a.dz * w, ya + 0.02, a.z - a.dx * w], [a.x - a.dz * w, ya + 0.02, a.z + a.dx * w],
+          [b.x - b.dz * w, yb + 0.02, b.z + b.dx * w], [b.x + b.dz * w, yb + 0.02, b.z - b.dx * w],
+          UP, PALETTE.laneYellow, { cast: false, offset: -2, sunk: true }
+        );
+      }
+    }
+    // concrete retaining walls lining the pit + a stone parapet at street level (not across the entry)
+    const ring = r.poly.outer;
+    const [sx, sz] = r.pts[0];
+    for (let i = 0; i < ring.length; i++) {
+      const [x0, z0] = ring[i], [x1, z1] = ring[(i + 1) % ring.length];
+      const len = Math.hypot(x1 - x0, z1 - z0);
+      if (len < 0.3) continue;
+      const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2, rot = Math.atan2(x1 - x0, z1 - z0);
+      B.obox(mx, -D / 2 - 0.4, mz, 0.3, D + 0.8, len, rot, wallC, { cast: false, sunk: true });
+      if (Math.hypot(mx - sx, mz - sz) > r.w * 0.6) {
+        B.obox(mx, 0.45, mz, 0.4, 0.9, len + 0.2, rot, stoneC);
+        // the side walls keep you out of the pit from the street and on the ramp once you're in it
+        // (kept just inside the pit edge so they never reach into the neighbouring lanes)
+        let nx = -(z1 - z0) / len, nz = (x1 - x0) / len;
+        if (!inRing(mx + nx * 0.4, mz + nz * 0.4, ring)) { nx = -nx; nz = -nz; }
+        world.addPolygon(segmentRect(x0 + nx * 0.22, z0 + nz * 0.22, x1 + nx * 0.22, z1 + nz * 0.22, 0.2), { cut: true });
+      }
+    }
+    // the CPD sawhorses stand halfway down the ramp (buildBarricades moves the portal line here)
+    {
+      const m = {};
+      pl.sample(L * 0.5, m);
+      // span exactly the pit's width there (never out into the neighbouring lanes)
+      let lo = Infinity, hi = -Infinity;
+      for (let t = -r.w; t <= r.w; t += 0.1) if (inRing(m.x - m.dz * t, m.z + m.dx * t, ring)) { lo = Math.min(lo, t); hi = Math.max(hi, t); }
+      if (hi > lo) {
+        const c = (lo + hi) / 2;
+        r.mid = { x: m.x - m.dz * c, z: m.z + m.dx * c, ax: -m.dz, az: m.dx, y: yAt(L * 0.5), len: Math.max(2, hi - lo - 0.5) };
+      }
+    }
+    // tunnel mouth: stone portal frame around a dark opening, with a green LOWER WACKER sign
+    pl.sample(L, b);
+    const ux = b.dx, uz = b.dz, rx = -uz, rz = ux, rot = Math.atan2(ux, uz), yF = yAt(L);
+    const at = (along, lat) => [b.x + ux * along + rx * lat, b.z + uz * along + rz * lat];
+    const H = -yF;
+    let [ox, oz] = at(0.6, 0);
+    B.obox(ox, yF + (H - 0.7) / 2, oz, r.w - 0.4, H - 0.7, 0.4, rot, dark, { cast: false, glow: true, sunk: true });
+    for (const s of [-1, 1]) {
+      const [jx, jz] = at(0.1, s * (r.w / 2 + 0.15));
+      B.obox(jx, yF + H / 2, jz, 1.0, H, 1.0, rot, stoneC, { sunk: true });
+    }
+    [ox, oz] = at(0.1, 0);
+    B.obox(ox, -0.2, oz, r.w + 2.2, 1.2, 1.2, rot, stoneC);
+    [ox, oz] = at(-0.52, 0);
+    B.obox(ox, -0.25, oz, Math.min(r.w - 1, 5.5), 0.55, 0.05, rot, PALETTE.streetSign, { cast: false });
+    for (let k = -2; k <= 2; k++) {
+      const [tx, tz] = at(-0.56, k * 0.85);
+      B.obox(tx, -0.22, tz, 0.6, 0.16, 0.03, rot, PALETTE.signText, { cast: false });
+    }
+  }
+}
+
+// --- CPD "Blues Brothers" sawhorse barricades ------------------------------------------------
+function buildBarricades({ map, B, world }) {
+  const beacons = { A: [], B: [] }; // (no flashing lights — kept empty)
+  for (const src of map.barricades) {
+    const mid = src.ramp != null ? map.ramps?.[src.ramp]?.mid : null;
+    const bar = mid ? { ...src, ...mid } : src;
+    const y0 = bar.y ?? 0, sunk = y0 < -1;
+    const n = Math.max(1, Math.round(bar.len / 2.7));
+    const spacing = bar.len / n;
+    const rot = Math.atan2(bar.ax, bar.az); // local +z runs along the barricade line
+    const cs = Math.cos(rot), sn = Math.sin(rot);
+    for (let i = 0; i < n; i++) {
+      const d = -bar.len / 2 + spacing * (i + 0.5);
+      const cx = bar.x + bar.ax * d, cz = bar.z + bar.az * d;
+      const W = (lx, ly, lz) => [cx + lx * cs + lz * sn, ly, cz - lx * sn + lz * cs];
+      const len = Math.min(2.45, spacing - 0.3); // ~0.3 m gaps between sawhorses — far narrower than a car
+      // blue top rail with white "POLICE LINE – DO NOT CROSS" bands, plus a lower rail
+      B.obox(cx, y0 + 1.02, cz, 0.12, 0.34, len, rot, PALETTE.cpdBlue, { sunk });
+      for (let s = -len / 2 + 0.25; s < len / 2 - 0.2; s += 0.5) {
+        const [sx, , sz] = W(0, 0, s + 0.12);
+        B.obox(sx, y0 + 1.02, sz, 0.14, 0.26, 0.22, rot, PALETTE.policeWhite, { cast: false, sunk });
+      }
+      B.obox(cx, y0 + 0.55, cz, 0.1, 0.16, len * 0.9, rot, PALETTE.cpdBlue, { sunk });
+      // A-frame legs at both ends
+      for (const end of [-1, 1]) {
+        const z = end * (len / 2 - 0.15);
+        for (const side of [-1, 1]) B.beam(...W(0, y0 + 1.0, z), ...W(side * 0.42, y0, z), 0.09, PALETTE.sawhorseWood, { sunk });
+      }
+    }
+    const hx = bar.ax * (bar.len / 2), hz = bar.az * (bar.len / 2);
+    world.addPolygon(segmentRect(bar.x - hx, bar.z - hz, bar.x + hx, bar.z + hz, 0.45), mid ? { cut: true } : undefined);
+  }
+  const group = new THREE.Group();
+  group.name = 'barricade-beacons';
+  for (const key of ['A', 'B']) {
+    if (!beacons[key].length) continue;
+    const mesh = new THREE.Mesh(drapeGeometry(mergeGeometries(beacons[key], false)), beaconMaterials[key]);
+    beacons[key].forEach((g) => g.dispose());
+    mesh.matrixAutoUpdate = false;
+    group.add(mesh);
+  }
+  return group;
+}
+
+// --- traffic signals ---------------------------------------------------------------------------
+function buildSignals(ctx) {
+  const { map, B, world } = ctx;
+  const lamps = { NS: [], EW: [] };
+  const lampBox = (list, x, y, z) => list.push(new THREE.BoxGeometry(0.5, 0.36, 0.5).translate(x, y, z));
+  for (const n of map.nodes) {
+    if (!n.signal || n.major < 3) continue;
+    let hwNS = 0, hwEW = 0;
+    for (const { edge: e } of map.adjacency[n.id]) {
+      if (e.minor) continue;
+      const [ax, az] = e.pts[0], [bx, bz] = e.pts[e.pts.length - 1];
+      if (Math.abs(bz - az) > Math.abs(bx - ax)) hwNS = Math.max(hwNS, e.w / 2);
+      else hwEW = Math.max(hwEW, e.w / 2);
+    }
+    hwNS ||= hwEW;
+    hwEW ||= hwNS;
+    for (const [sx, sz] of [[1, -1], [-1, 1]]) {
+      const px = n.x + sx * (hwNS + 1.4), pz = n.z + sz * (hwEW + 1.4);
+      if (!ctx.onSidewalk(px, pz, 0.6)) continue;
+      B.box(px - 0.16, 0, pz - 0.16, px + 0.16, 6.1, pz + 0.16, PALETTE.signalPole);
+      world.addCircle(px, pz, 0.35);
+      const ax = px - sx * Math.min(6.5, hwNS + 1);
+      B.box(Math.min(px, ax), 5.85, pz - 0.1, Math.max(px, ax), 6.1, pz + 0.1, PALETTE.signalPole);
+      // Chicago's green street-name blade riding on the mast arm
+      const mx = (px + ax) / 2;
+      B.box(mx - 1.15, 6.16, pz - 0.03, mx + 1.15, 6.5, pz + 0.03, PALETTE.streetSign, { cast: false });
+      for (const s of [-1, 1]) for (let k = 0; k < 5; k++) {
+        const lx = mx - 0.82 + k * 0.41;
+        B.box(lx - 0.15, 6.27, pz + s * 0.035 - 0.01, lx + 0.15, 6.4, pz + s * 0.035 + 0.01, PALETTE.signText, { cast: false });
+      }
+      B.box(ax - 0.32, 4.6, pz - 0.32, ax + 0.32, 5.45, pz + 0.32, '#3d385e');
+      lampBox(lamps.NS, ax, 5.63, pz);
+      const hx = px + sx * 0.5;
+      B.box(hx - 0.32, 3.6, pz - 0.32, hx + 0.32, 4.45, pz + 0.32, '#3d385e');
+      lampBox(lamps.EW, hx, 4.63, pz);
+    }
+  }
+  const group = new THREE.Group();
+  group.name = 'signal-lamps';
+  for (const axis of ['NS', 'EW']) {
+    if (!lamps[axis].length) continue;
+    const mesh = new THREE.Mesh(drapeGeometry(mergeGeometries(lamps[axis], false)), signalMaterials[axis]);
+    lamps[axis].forEach((g) => g.dispose());
+    mesh.matrixAutoUpdate = false;
+    group.add(mesh);
+  }
+  return group;
+}
+
+// --- lamp posts & trees --------------------------------------------------------------------------
+function buildFurniture(ctx) {
+  const { map, B, world } = ctx;
+  const nearL = (x, z) => distToL(map.elevated, x, z) < 10;
+  // tall cream lamp posts, swan-neck arm reaching over the road (every ~32 m along real streets)
+  const t = {};
+  const placed = [];
+  for (const e of map.edges) {
+    if (!e.ai) continue;
+    const A = map.nodes[e.a], N = map.nodes[e.b];
+    const pl = new Polyline(flat(e.pts));
+    for (let s = A.clear + 9; s < e.len - N.clear - 9; s += 32) {
+      pl.sample(s, t);
+      for (const side of [-1, 1]) {
+        const off = side * (e.w / 2 + 0.8);
+        const x = t.x - t.dz * off, z = t.z + t.dx * off;
+        if (nearL(x, z) || placed.some(([px, pz]) => Math.abs(px - x) < 7 && Math.abs(pz - z) < 7)) continue;
+        if (!ctx.onSidewalk(x, z, 0.5)) continue;
+        placed.push([x, z]);
+        const dx = t.dz * side, dz = -t.dx * side; // arm points back toward the road centre
+        const top = 7.2, armY = 7.75;
+        B.box(x - 0.14, 0, z - 0.14, x + 0.14, top, z + 0.14, PALETTE.lampPost);
+        B.beam(x, top - 0.1, z, x + dx * 0.9, armY, z + dz * 0.9, 0.16, PALETTE.lampPost);
+        B.beam(x + dx * 0.9, armY, z + dz * 0.9, x + dx * 3.5, armY, z + dz * 3.5, 0.16, PALETTE.lampPost);
+        B.obox(x + dx * 3.1, armY - 0.17, z + dz * 3.1, 0.48, 0.3, 1.3, Math.atan2(dx, dz), PALETTE.lampHead);
+        world.addCircle(x, z, 0.3);
+      }
+    }
+  }
+  // Park trees only: a controlled, low-density scatter of stylised clusters inside park / garden lawns
+  // (no OSM street trees), kept clear of lawn edges (so never on roads or sidewalks), landmarks,
+  // plazas, water and buildings, with a minimum spacing between trunks.
+  const rng = mulberry32(99);
+  const CELL = 34, EDGE = 5, MIN_GAP = 4.5;
+  const trunks = new SpatialGrid(MIN_GAP);
+  const edgeDist = (x, z, p) => {
+    let best = Infinity;
+    for (const ring of [p.outer, ...p.holes]) {
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const [ax, az] = ring[j], [bx, bz] = ring[i];
+        const dx = bx - ax, dz = bz - az;
+        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+        best = Math.min(best, Math.hypot(x - ax - dx * t, z - az - dz * t));
+      }
+    }
+    return best;
+  };
+  const free = (x, z, lawn) =>
+    inPoly(x, z, lawn) && edgeDist(x, z, lawn) > EDGE && ctx.onSidewalk(x, z, 2.2) &&
+    !(map.plazas ?? []).some((p) => inPoly(x, z, p)) && !map.water.some((w) => inPoly(x, z, w)) && !trunks.near(x, z, MIN_GAP);
+  let i = 0;
+  const tree = (x, z) => {
+    const r = 1.5 + rng() * 1.0;
+    const y = ctx.surface.heightAt(x, z);
+    const h = r * 2.0;
+    B.box(x - 0.17, y, z - 0.17, x + 0.17, y + h + 0.6, z + 0.17, PALETTE.trunk);
+    if (rng() < 0.22) B.geometry(GEO.cone6, place(x, y + h + r * 1.3, z, r, r * 3, r, i), PALETTE.pine);
+    else B.geometry(GEO.ico, place(x, y + h + r * 0.8, z, r, r * 1.05, r, (i * 1.7) % 6.28), i % 3 ? PALETTE.leaf : PALETTE.leaf2);
+    world.addCircle(x, z, 0.4);
+    trunks.add(x, z);
+    i++;
+  };
+  for (const lawn of map.parks) {
+    const xs = lawn.outer.map((p) => p[0]), zs = lawn.outer.map((p) => p[1]);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
+    if ((x1 - x0) * (z1 - z0) < 250) continue; // slivers / tiny verges stay bare
+    for (let gx = x0 + CELL / 2; gx < x1; gx += CELL) {
+      for (let gz = z0 + CELL / 2; gz < z1; gz += CELL) {
+        if (rng() < 0.6) continue; // open lawn between clusters
+        const cx = gx + (rng() - 0.5) * CELL * 0.6, cz = gz + (rng() - 0.5) * CELL * 0.6;
+        if (!free(cx, cz, lawn)) continue;
+        tree(cx, cz);
+        const extra = 1 + Math.floor(rng() * 2); // 2–3 trees per cluster
+        for (let k = 0; k < extra; k++) {
+          const a = rng() * Math.PI * 2, d = MIN_GAP + rng() * 2.5;
+          const tx = cx + Math.cos(a) * d, tz = cz + Math.sin(a) * d;
+          if (free(tx, tz, lawn)) tree(tx, tz);
+        }
+      }
+    }
+  }
+  ctx.treeCount = i;
+}
+
+/** Tiny uniform grid for minimum-spacing checks. */
+class SpatialGrid {
+  constructor(cell) { this.cell = cell; this.map = new Map(); }
+  key(ix, iz) { return ix * 73856093 ^ iz * 19349663; }
+  add(x, z) {
+    const k = this.key(Math.floor(x / this.cell), Math.floor(z / this.cell));
+    if (!this.map.has(k)) this.map.set(k, []);
+    this.map.get(k).push([x, z]);
+  }
+  near(x, z, r) {
+    const ix = Math.floor(x / this.cell), iz = Math.floor(z / this.cell);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+      for (const [px, pz] of this.map.get(this.key(ix + a, iz + b)) ?? []) if ((px - x) ** 2 + (pz - z) ** 2 < r * r) return true;
+    }
+    return false;
+  }
+}
+
+// --- designed park pieces: raised garden beds (OSM gardens) and stone-rimmed fountains / basins ------
+function buildGardens(ctx) {
+  const { map, B, world } = ctx;
+  const cleared = (x, z) => ctx.keepClear.some((c) => (c.r ? Math.hypot(x - c.x, z - c.z) < c.r : x > c.x0 && x < c.x1 && z > c.z0 && z < c.z1));
+  const centre = (ring) => ring.reduce((a, q) => [a[0] + q[0] / ring.length, a[1] + q[1] / ring.length], [0, 0]);
+  const rng = mulberry32(2024);
+  const FLOWERS = ['#e86fb0', '#9b72e8', '#f2d04a', '#f08a4b', '#fbf7ff', '#e8505b'];
+  const edgeDist = (x, z, ring) => {
+    let best = Infinity;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [ax, az] = ring[j], [bx, bz] = ring[i], dx = bx - ax, dz = bz - az;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+      best = Math.min(best, Math.hypot(x - ax - dx * t, z - az - dz * t));
+    }
+    return best;
+  };
+  for (const g of map.gardens ?? []) {
+    const [cx, cz] = centre(g.outer);
+    if (cleared(cx, cz) || ringArea(g.outer) < 20) continue;
+    const y0 = SLAB_H, y1 = SLAB_H + 0.42;
+    B.extrude(g, y0, y1, '#5f8c3a', '#c9bfa8'); // raised bed: planting on top, stone planter walls
+    const big = ringArea(g.outer) > 120;
+    if (g.outer.length < 400) {
+      // low clipped hedge on the rim
+      const ring = g.outer;
+      const [ax, az] = ring[0], [bx, bz] = ring[1], L = Math.hypot(bx - ax, bz - az) || 1;
+      const right = inPoly((ax + bx) / 2 - ((bz - az) / L) * 0.4, (az + bz) / 2 + ((bx - ax) / L) * 0.4, g);
+      B.sweep(ring.flat(), true, right ? 0.05 : -0.55, right ? 0.55 : -0.05, y1, y1 + (big ? 0.55 : 0.32), '#3f6b33', { cast: big });
+    }
+    // planting: shrubs and flower clumps on a loose grid
+    const xs = g.outer.map((q) => q[0]), zs = g.outer.map((q) => q[1]);
+    const cell = big ? 2.6 : 1.6;
+    for (let x = Math.min(...xs) + cell / 2; x < Math.max(...xs); x += cell) {
+      for (let z = Math.min(...zs) + cell / 2; z < Math.max(...zs); z += cell) {
+        if (rng() > 0.5) continue;
+        const px = x + (rng() - 0.5) * cell * 0.6, pz = z + (rng() - 0.5) * cell * 0.6;
+        if (!inPoly(px, pz, g) || edgeDist(px, pz, g.outer) < 0.8) continue;
+        // perennial drifts: the flower colour follows big soft patches, not per-plant noise
+        const drift = Math.floor((Math.sin(px * 0.09 + pz * 0.05) + Math.sin(px * 0.04 - pz * 0.11) + 2) * 1.6) % (FLOWERS.length + 2);
+        if (drift >= FLOWERS.length || rng() < 0.35) B.geometry(GEO.ico, place(px, y1 + 0.3, pz, 0.6 + rng() * 0.3, 0.4, 0.6 + rng() * 0.3, rng() * 6), rng() < 0.5 ? '#4f7f36' : '#6a9a3e');
+        else B.box(px - 0.45, y1, pz - 0.45, px + 0.45, y1 + 0.28, pz + 0.45, FLOWERS[drift], { cast: false });
+      }
+    }
+    if (ringArea(g.outer) >= 25) world.addPolygon(g.outer);
+  }
+  // fountains / basins: stone rim, light water, jets on the fountains
+  const rw = map.riverwalk?.polys ?? [];
+  for (const b of map.basins ?? []) {
+    const [cx, cz] = centre(b.outer);
+    if (cleared(cx, cz)) continue;
+    const onRw = rw.some((p) => inPoly(cx, cz, p));
+    if (!onRw && map.water.some((w) => inPoly(cx, cz, w))) continue;
+    const y0 = onRw ? RW_Y : SLAB_H;
+    const rim = offsetRing(b.outer, 0.45);
+    if (rim && ringArea(rim) > ringArea(b.outer)) B.extrude({ outer: rim, holes: [b.outer] }, y0, y0 + 0.5, '#ece5d3', '#d8cfba');
+    B.extrude({ outer: b.outer, holes: [] }, y0, y0 + 0.34, '#8fe3ef', '#8fe3ef', { cast: false });
+    if (b.kind === 'fountain') {
+      const n = ringArea(b.outer) > 120 ? 3 : 1;
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2, r = n > 1 ? Math.sqrt(ringArea(b.outer)) * 0.18 : 0;
+        const fx = cx + Math.cos(a) * r, fz = cz + Math.sin(a) * r;
+        if (!inPoly(fx, fz, b)) continue;
+        B.geometry(GEO.cone6, place(fx, y0 + 1.1, fz, 0.32, 1.6, 0.32), '#f4fdff', { cast: false });
+        B.geometry(GEO.cyl8, place(fx, y0 + 0.36, fz, 0.9, 0.04, 0.9), '#f4fdff', { cast: false });
+      }
+    }
+    if (!onRw) world.addPolygon(rim ?? b.outer);
+  }
+}
+
+// --- Chicago street details: curb caps, green street-name blades, CTA bus stops ------------------
+function buildStreetDetails(ctx) {
+  const { map, B, world } = ctx;
+  // light concrete curb cap along every sidewalk edge (flat ribbon on the sidewalk side of the edge)
+  for (const p of map.blocks) {
+    for (const raw of [p.outer, ...p.holes]) {
+      const ring = [];
+      for (const q of raw) {
+        const last = ring[ring.length - 1];
+        if (!last || Math.hypot(q[0] - last[0], q[1] - last[1]) > 0.6) ring.push(q);
+      }
+      while (ring.length > 3 && Math.hypot(ring[0][0] - ring.at(-1)[0], ring[0][1] - ring.at(-1)[1]) < 0.6) ring.pop();
+      if (ring.length < 3) continue;
+      // which side of travel is sidewalk? probe just right of the longest edge
+      let k = 0, best = 0;
+      for (let i = 0; i < ring.length; i++) {
+        const a = ring[i], b = ring[(i + 1) % ring.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (L > best) { best = L; k = i; }
+      }
+      const a = ring[k], b = ring[(k + 1) % ring.length];
+      const ux = (b[0] - a[0]) / best, uz = (b[1] - a[1]) / best;
+      const right = inPoly((a[0] + b[0]) / 2 - uz * 0.5, (a[1] + b[1]) / 2 + ux * 0.5, p);
+      B.sweep(ring.flat(), true, right ? 0.02 : -0.34, right ? 0.34 : -0.02, SLAB_H + 0.012, SLAB_H + 0.012, PALETTE.curb, { cast: false, sides: false, offset: -1 });
+    }
+  }
+
+  const rng = mulberry32(4242);
+  const nodeDir = (n, e) => {
+    const pts = e.a === n.id ? e.pts : e.pts.slice().reverse();
+    const [ax, az] = pts[0], [bx, bz] = pts[Math.min(pts.length - 1, 1)];
+    const L = Math.hypot(bx - ax, bz - az) || 1;
+    return [(bx - ax) / L, (bz - az) / L];
+  };
+  // Chicago street-name signs: green blades crossing on a corner post at every real intersection
+  for (const n of map.nodes) {
+    if (n.major < 3) continue;
+    const arms = map.adjacency[n.id].filter((x) => !x.edge.minor);
+    const [d1] = arms.map((a) => nodeDir(n, a.edge));
+    if (!d1) continue;
+    const d2 = arms.map((a) => nodeDir(n, a.edge)).find((d) => Math.abs(d[0] * d1[0] + d[1] * d1[1]) < 0.6);
+    if (!d2) continue;
+    const hw = Math.max(...arms.map((a) => a.edge.w)) / 2 + 1.6;
+    // a corner between the two arms
+    let cx = d1[0] + d2[0], cz = d1[1] + d2[1];
+    const cl = Math.hypot(cx, cz) || 1;
+    cx /= cl; cz /= cl;
+    let px = n.x + cx * hw * 1.42, pz = n.z + cz * hw * 1.42;
+    if (!ctx.onSidewalk(px, pz, 0.5)) {
+      px = n.x - cx * hw * 1.42; pz = n.z - cz * hw * 1.42;
+      if (!ctx.onSidewalk(px, pz, 0.5)) continue;
+    }
+    // the post itself is a smashable prop (props.js)
+    ctx.signPosts.push({ x: px, z: pz, rot: Math.atan2(d1[0], d1[1]) });
+  }
+  // green blades on the signal mast arms too (handled in buildSignals' coordinates)
+  // CTA bus stops: blue-and-white sign on a pole at the curb, on the far side of busy junctions
+  const stops = [];
+  const BUS = new Set(['primary', 'secondary', 'tertiary', 'trunk']);
+  for (const e of map.edges) {
+    if (!e.ai || !BUS.has(e.cls) || e.len < 70 || e.bridge) continue;
+    const dirs = e.one === 1 ? [1] : e.one === -1 ? [-1] : [1, -1];
+    for (const dir of dirs) {
+      if (rng() > 0.55) continue;
+      const pts = dir > 0 ? e.pts : e.pts.slice().reverse();
+      const pl = new Polyline(pts.flat());
+      const far = map.nodes[dir > 0 ? e.b : e.a];
+      const t = {};
+      const sStop = Math.max(8, pl.length - far.clear - 10);
+      pl.sample(sStop, t);
+      const off = e.w / 2 + 0.75; // right-hand curb
+      const x = t.x - t.dz * off, z = t.z + t.dx * off;
+      if (stops.some(([sx, sz]) => Math.hypot(sx - x, sz - z) < 70)) continue;
+      if (!ctx.onSidewalk(x, z, 0.6) || distToL(map.elevated, x, z) < 4) continue;
+      stops.push([x, z]);
+      ctx.busStops.push({ x, z, dx: t.dx, dz: t.dz, side: 1, cls: e.cls, edge: e.id, dir, s: sStop });
+      const rot = Math.atan2(t.dx, t.dz);
+      B.box(x - 0.05, SLAB_H, z - 0.05, x + 0.05, SLAB_H + 3.0, z + 0.05, PALETTE.ctaPost);
+      // sign faces up/down the street: white body, CTA-blue header band, red route strip
+      B.obox(x, SLAB_H + 2.55, z, 0.05, 0.85, 0.5, rot, PALETTE.signText);
+      B.obox(x, SLAB_H + 2.86, z, 0.07, 0.22, 0.52, rot, PALETTE.ctaBlue, { cast: false });
+      B.obox(x, SLAB_H + 2.32, z, 0.07, 0.12, 0.52, rot, CTA.red, { cast: false });
+      for (const r of [0, 1]) B.obox(x, SLAB_H + 2.6 - r * 0.16, z, 0.07, 0.09, 0.3, rot, PALETTE.ctaDark, { cast: false });
+      world.addCircle(x, z, 0.15);
+    }
+  }
+}
+
+function buildBounds({ map, world }) {
+  const { minX, maxX, minZ, maxZ } = map.bounds;
+  const T = 30;
+  // the diorama's edge holds you at every level (on a viaduct too)
+  world.addBox(minX - T, minZ - T, maxX + T, minZ + 1, 'tall');
+  world.addBox(minX - T, maxZ - 1, maxX + T, maxZ + T, 'tall');
+  world.addBox(minX - T, minZ - T, minX + 1, maxZ + T, 'tall');
+  world.addBox(maxX - 1, minZ - T, maxX + T, maxZ + T, 'tall');
+}
+
+// --- animated water sparkle ----------------------------------------------------------------------
+class WaterGlints {
+  constructor(map, count = 360) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 1.5, 0.24, 0, 0, 0, 0, -1.5, 0, 0, 1.5, 0, 0, -1.5, -0.24, 0, 0], 3));
+    this.mesh = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ color: PALETTE.glint, side: THREE.DoubleSide }), count);
+    this.mesh.frustumCulled = false;
+    this.mesh.name = 'water-glints';
+    this.water = map.water;
+    this.boxes = map.water.map((p) => {
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      for (const [x, z] of p.outer) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+      return { x0, x1, z0, z1 };
+    });
+    this.flow = [map.river.main, map.river.branch].filter((l) => l.length > 1);
+    this.rng = mulberry32(7);
+    this._m = new THREE.Matrix4();
+    this._q = new THREE.Quaternion();
+    this._p = new THREE.Vector3();
+    this._s = new THREE.Vector3();
+    this._y = new THREE.Vector3(0, 1, 0);
+    this.items = Array.from({ length: count }, () => this.spawn({}, true));
+    this.update(0);
+  }
+
+  spawn(g, initial = false) {
+    const rnd = this.rng;
+    for (let tries = 0; tries < 30 && this.water.length; tries++) {
+      const k = Math.floor(rnd() * this.water.length);
+      const bb = this.boxes[k];
+      const x = bb.x0 + rnd() * (bb.x1 - bb.x0), z = bb.z0 + rnd() * (bb.z1 - bb.z0);
+      if (!inPoly(x, z, this.water[k])) continue;
+      if (this.water[k].kind === 'lake') return Object.assign(g, { x, z, fx: 0.5, fz: 0.3, age: initial ? rnd() * 4 : 0, life: 2.5 + rnd() * 2.5 });
+      // drift along the nearest river centreline (the Chicago River runs backwards: lake → west/south)
+      let fx = -1, fz = 0, bd = Infinity;
+      this.flow.forEach((line, li) => {
+        for (let i = 1; i < line.length; i++) {
+          const d = Math.hypot(line[i][0] - x, line[i][1] - z);
+          if (d >= bd) continue;
+          bd = d;
+          const L = Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]) || 1;
+          const sgn = li === 0 ? -1 : 1;
+          fx = (sgn * (line[i][0] - line[i - 1][0])) / L;
+          fz = (sgn * (line[i][1] - line[i - 1][1])) / L;
+        }
+      });
+      return Object.assign(g, { x, z, fx, fz, age: initial ? rnd() * 4 : 0, life: 2.5 + rnd() * 2.5 });
+    }
+    return Object.assign(g, { x: 0, z: 0, fx: 0, fz: 0, age: 0, life: 0.1 });
+  }
+
+  update(dt) {
+    const { _m, _q, _p, _s, _y } = this;
+    for (let i = 0; i < this.items.length; i++) {
+      const g = this.items[i];
+      g.age += dt;
+      if (g.age >= g.life) this.spawn(g);
+      g.x += g.fx * dt * 1.6;
+      g.z += g.fz * dt * 1.6;
+      const s = Math.sin((g.age / g.life) * Math.PI);
+      _q.setFromAxisAngle(_y, Math.atan2(g.fx, g.fz));
+      _m.compose(_p.set(g.x, WATER_Y + 0.03, g.z), _q, _s.set(s, 1, s));
+      this.mesh.setMatrixAt(i, _m);
+    }
+    this.mesh.instanceMatrix.needsUpdate = true;
+  }
+}

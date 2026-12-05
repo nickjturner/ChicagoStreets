@@ -1,0 +1,412 @@
+// materials.js — the CJS2 "toy diorama" look: flat pastel colours, MeshToonMaterial with a hard
+// 3-step ramp, and cool violet shadows. No textures anywhere, no outlines (the game has none).
+import * as THREE from 'three';
+
+// Palette k-means-sampled from Car Jack Streets 2 footage (~/Desktop/CJS): pastel facades, lavender-grey asphalt,
+// pale lilac sidewalks, olive-lime greenery, cyan water, red steel — and cool violet shadows
+// (the violet comes from the lavender sky light filling everything the sun can't reach).
+export const PALETTE = {
+  sky: '#cfc9e6',
+  asphalt: '#7c7ca0',
+  asphaltDark: '#6d6d92',
+  sidewalk: '#b5afcb',
+  landBody: '#9893bd',
+  dioramaBase: '#5f5888',
+  water: '#5fd0e2',
+  lake: '#58c8e0',
+  glint: '#effdff',
+  grass: '#9da830',
+  leaf: '#9fb63a',
+  leaf2: '#7fa232',
+  pine: '#86a83a',
+  trunk: '#6b4a3a',
+  laneYellow: '#e3c24a',
+  laneWhite: '#eceaf4',
+  skid: '#36334f',
+  smoke: '#f3f1f8',
+  elevated: '#6f7fa3',
+  rail: '#d4d6e4',
+  tie: '#5f4b55',
+  platform: '#c9c3dd',
+  canopy: '#4f9cba',
+  bridgeSteel: '#d84a4c',
+  bridgeHouse: '#ecd0b8',
+  bridgeRoof: '#c94448',
+  railing: '#dcd8ea',
+  hvac: '#e6e2ee',
+  hvac2: '#aeaacb',
+  waterTower: '#c08a6c',
+  waterTowerRoof: '#7f5a50',
+  lampPost: '#f6dfe2',
+  lampHead: '#fff4ea',
+  signalPole: '#4d4870',
+  // Chicago street furniture
+  curb: '#ddd8ea',
+  sawhorseWood: '#b88a5c',
+  treeGrate: '#5d5874',
+  streetSign: '#1f6e45', // Chicago's green street-name blades
+  signText: '#f6f7f2',
+  ctaBlue: '#1d5aa8',
+  ctaDark: '#23262f',
+  ctaPost: '#7d8492',
+  stall: '#e6e4ef',
+  window: '#d6d4e4',
+  plaza: '#c9c3dc',
+  table: '#b7b0d4',
+  path: '#ddd3bd',
+  cpdBlue: '#2c55c4',
+  policeWhite: '#f4f6fb',
+};
+
+// ---------------------------------------------------------------------------
+// Cel-shading ramp: 3 hard steps. Step 0 = sun contributes nothing, so faces turned away
+// from the sun read exactly like cast shadows (lavender ambient only) — as in CJS2.
+let gradientMap = null;
+export function getGradientMap() {
+  if (!gradientMap) {
+    const data = new Uint8Array([0, 150, 255]); // away / grazing / facing the sun
+    gradientMap = new THREE.DataTexture(data, data.length, 1, THREE.RedFormat);
+    gradientMap.minFilter = THREE.NearestFilter;
+    gradientMap.magFilter = THREE.NearestFilter;
+    gradientMap.generateMipmaps = false;
+    gradientMap.needsUpdate = true;
+  }
+  return gradientMap;
+}
+
+// ---------------------------------------------------------------------------
+const unlitCache = new Map();
+/** Unlit flat colour (sign bulbs, neon) — reads the same in sun or shadow. */
+export function unlit(color) {
+  let m = unlitCache.get(color);
+  if (!m) unlitCache.set(color, (m = new THREE.MeshBasicMaterial({ color })));
+  return m;
+}
+
+// ---------------------------------------------------------------------------
+// Chicago bascule-bridge grating: fine steel bars running with the traffic and heavier cross-bars,
+// with genuinely open gaps (the girders and the river show through). Openness is drawn with
+// antialiased alpha-to-coverage (MSAA) rather than a hard discard, and wherever the bars become too
+// fine to resolve (measured per pixel with fwidth — no distance switch) the deck settles smoothly to
+// a solid average tone. So it reads the same at the chase camera as up close, with no pop or shimmer.
+const grateCache = new Map();
+export function grateMaterial(color, gap = '#3a6478') {
+  const key = `${color}|${gap}`;
+  let m = grateCache.get(key);
+  if (m) return m;
+  m = new THREE.MeshToonMaterial({ color, gradientMap: getGradientMap() });
+  m.alphaToCoverage = true;
+  const gapColor = new THREE.Color(gap);
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.gapColor = { value: gapColor };
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec2 grate;\nvarying vec2 vGrate;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGrate = grate;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec2 vGrate;
+        uniform vec3 gapColor;
+        // 1 on a bar of width frac (fraction of the period), edges antialiased over the pixel footprint fw
+        float grateBar(float x, float frac, float fw) {
+          float t = fract(x);
+          float d = min(t, 1.0 - t);
+          float h = frac * 0.5;
+          return 1.0 - smoothstep(h - fw, h + fw, d);
+        }`
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        {
+          vec2 q = vGrate / vec2(1.7, 0.34);            // cross-bars every 1.7 m, bars every 0.34 m
+          vec2 fw = fwidth(q);
+          float bar = grateBar(q.y, 0.42, fw.y);
+          float cross = grateBar(q.x, 0.16, fw.x);
+          float steel = max(bar, cross);
+          float blur = smoothstep(0.22, 0.48, fw.y);   // bars smaller than ~2–3 px → average tone
+          vec3 c = mix(diffuseColor.rgb, diffuseColor.rgb * 0.62, cross);
+          vec3 avg = mix(gapColor, diffuseColor.rgb * 0.85, 0.5);
+          diffuseColor.rgb = mix(c, avg, blur);
+          diffuseColor.a = mix(steel, 1.0, blur);       // open gaps (alpha-to-coverage), solid far away
+        }`
+      );
+  };
+  m.customProgramCacheKey = () => 'cjs2-grate-v3';
+  grateCache.set(key, m);
+  return m;
+}
+
+const toonCache = new Map();
+/**
+ * Cached cel-shaded material.
+ * @param {string} color hex
+ * @param {{offset?:number, vertexColors?:boolean}} opts  offset < 0 pulls decals (road paint) forward.
+ */
+export function toon(color, { offset = 0, vertexColors = false } = {}) {
+  const key = `${color}|${offset}|${vertexColors}`;
+  let m = toonCache.get(key);
+  if (m) return m;
+  m = new THREE.MeshToonMaterial({ color, gradientMap: getGradientMap(), vertexColors });
+  if (offset !== 0) {
+    m.polygonOffset = true;
+    m.polygonOffsetFactor = offset;
+    m.polygonOffsetUnits = offset;
+  }
+  toonCache.set(key, m);
+  return m;
+}
+
+// ---------------------------------------------------------------------------
+// X-ray silhouette for the player car when something blocks the view: pass 1 stamps the
+// hidden part of the body into the stencil buffer, pass 2 draws an inflated hull only where
+// it is hidden AND outside that stamp — leaving just a yellow outline ring.
+export const XRAY_COLOR = '#ffd84a';
+export function xrayMaterials() {
+  const mask = new THREE.MeshBasicMaterial({
+    colorWrite: false,
+    depthWrite: false,
+    depthFunc: THREE.GreaterDepth,
+    transparent: true,
+    stencilWrite: true,
+    stencilRef: 1,
+    stencilFunc: THREE.AlwaysStencilFunc,
+    stencilZPass: THREE.ReplaceStencilOp,
+  });
+  const ring = new THREE.MeshBasicMaterial({
+    color: XRAY_COLOR,
+    depthWrite: false,
+    depthFunc: THREE.GreaterDepth,
+    transparent: true,
+    stencilWrite: true,
+    stencilRef: 1,
+    stencilFunc: THREE.NotEqualStencilFunc,
+    stencilZPass: THREE.KeepStencilOp,
+  });
+  return { mask, ring };
+}
+
+// Traffic-signal lamps (unlit so they pop). Colors are driven by traffic.js Signals.
+export const SIGNAL_COLORS = { G: '#3ae374', Y: '#ffc312', R: '#ff3b30' };
+export const signalMaterials = {
+  NS: new THREE.MeshBasicMaterial({ color: SIGNAL_COLORS.G }),
+  EW: new THREE.MeshBasicMaterial({ color: SIGNAL_COLORS.R }),
+};
+
+// ---------------------------------------------------------------------------
+// Facade patterns for real OSM buildings. Per-vertex `facade` = (style, topY, baseY, 0) and
+// `facadeColor` (window glass). The fragment shader paints window grids on vertical faces from world
+// position — no textures, no extra geometry:
+//   1 = punched windows (limestone / brick), 2 = ribbon windows (mid-rise), 3 = glass curtain wall (towers).
+// Far away the grid fades to its average tone so big facades never shimmer.
+const FACADE_VERT = /* glsl */ `
+attribute vec4 facade;
+attribute vec3 facadeColor;
+varying vec4 vFacade;
+varying vec3 vFacadeColor;
+varying vec3 vFacadeW;
+varying vec3 vFacadeN;
+`;
+const FACADE_FRAG = /* glsl */ `
+varying vec4 vFacade;
+varying vec3 vFacadeColor;
+varying vec3 vFacadeW;
+varying vec3 vFacadeN;
+float facadePulse( float x, float a, float b, float w ) {
+  return smoothstep( a - w, a + w, x ) - smoothstep( b - w, b + w, x );
+}
+`;
+const FACADE_APPLY = /* glsl */ `
+  if ( vFacade.x > 0.5 && abs( vFacadeN.y ) < 0.5 ) {
+    vec2 tang = normalize( vec2( -vFacadeN.z, vFacadeN.x ) + 1e-5 );
+    float u = dot( vFacadeW.xz, tang );
+    float h = vFacadeW.y - vFacade.z;
+    float top = vFacade.y - vFacade.z;
+    vec3 wall = diffuseColor.rgb;
+    // cell size (m) and glazed fraction per style
+    vec2 cell = vFacade.x < 1.5 ? vec2( 3.6, 3.9 ) : vFacade.x < 2.5 ? vec2( 4.0, 3.9 ) : vec2( 3.0, 3.9 );
+    vec2 glaze = vFacade.x < 1.5 ? vec2( 0.46, 0.55 ) : vFacade.x < 2.5 ? vec2( 0.9, 0.5 ) : vec2( 0.88, 0.78 );
+    vec2 g = vec2( u, h - 1.2 ) / cell;
+    vec2 w = fwidth( g );
+    float far = smoothstep( 0.18, 0.45, max( w.x, w.y ) );
+    float m = facadePulse( fract( g.x ), 0.5 - glaze.x * 0.5, 0.5 + glaze.x * 0.5, w.x * 0.75 )
+            * facadePulse( fract( g.y ), 0.5 - glaze.y * 0.5, 0.5 + glaze.y * 0.5, w.y * 0.75 );
+    m = mix( m, glaze.x * glaze.y, far );
+    float body = step( 5.6, h ) * step( h, top - 1.4 );
+    // masonry: bold vertical pilasters between window pairs (the CJS2 stripe), lighter than the wall
+    if ( vFacade.x < 1.5 ) {
+      float pil = facadePulse( fract( g.x * 0.5 ), 0.0, 0.11, w.x * 0.4 ) + facadePulse( fract( g.x * 0.5 ), 0.89, 1.0, w.x * 0.4 );
+      wall = mix( wall, wall * 1.13 + 0.02, clamp( pil, 0.0, 1.0 ) * body * ( 1.0 - far * 0.6 ) );
+    }
+    // modern: darker spandrel bands between floors, light mullion lines on curtain walls
+    if ( vFacade.x > 1.5 ) {
+      float sp = facadePulse( fract( g.y ), 0.9, 1.0, w.y * 0.6 ) + facadePulse( fract( g.y ), 0.0, 0.08, w.y * 0.6 );
+      wall = mix( wall, wall * 0.86, clamp( sp, 0.0, 1.0 ) * body * ( 1.0 - far ) );
+    }
+    // two-tone glass: the upper part of every pane catches the sky
+    float pane = fract( g.y );
+    vec3 glass = mix( vFacadeColor, vFacadeColor * 0.78 + vec3( 0.26, 0.27, 0.3 ), step( 0.5 + glaze.y * 0.12, pane ) * ( 1.0 - far ) );
+    diffuseColor.rgb = mix( wall, glass, clamp( m * body, 0.0, 1.0 ) * 0.92 );
+    // podium: storefront glazing in a darker frame, a sign / cornice band above it
+    float shop = step( 0.6, h ) * step( h, 4.4 );
+    float shopWin = facadePulse( fract( u / 4.2 ), 0.12, 0.88, fwidth( u / 4.2 ) * 0.75 );
+    diffuseColor.rgb = mix( diffuseColor.rgb, mix( wall * 0.72, vFacadeColor * 0.7, shopWin ), shop * ( 1.0 - far * 0.5 ) );
+    diffuseColor.rgb = mix( diffuseColor.rgb, wall * 0.74, step( 4.4, h ) * step( h, 5.3 ) );
+    // crown line just under the roof
+    diffuseColor.rgb = mix( diffuseColor.rgb, wall * 1.08 + 0.02, step( top - 1.1, h ) * step( h, top - 0.35 ) );
+  }
+`;
+const facadeCache = new Map();
+/** Toon material for building shells carrying facade attributes. */
+export function toonFacade(color) {
+  let m = facadeCache.get(color);
+  if (m) return m;
+  m = new THREE.MeshToonMaterial({ color, gradientMap: getGradientMap() });
+  m.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\n' + FACADE_VERT)
+      .replace(
+        '#include <project_vertex>',
+        `#include <project_vertex>
+        vFacade = facade;
+        vFacadeColor = facadeColor;
+        vFacadeW = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;
+        vFacadeN = normalize( mat3( modelMatrix ) * objectNormal );`
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\n' + FACADE_FRAG)
+      .replace('#include <color_fragment>', '#include <color_fragment>\n' + FACADE_APPLY);
+  };
+  m.customProgramCacheKey = () => 'cjs2-facade-v3';
+  facadeCache.set(color, m);
+  return m;
+}
+
+// ---------------------------------------------------------------------------
+// Ground surfaces with personality (world-space, no textures, antialiased + distance-settled):
+//   asphalt — matte, low-frequency patching and a fine aggregate grain
+//   paving  — sidewalk concrete: slab joints, a slightly varied slab tone
+//   water   — toon river / lake: drifting lighter wave bands
+export const surfaceTime = { value: 0 };
+const SURFACE_COMMON = /* glsl */ `
+varying vec3 vSurfW;
+varying vec3 vSurfN;
+uniform float uTime;
+float sHash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
+float sNoise( vec2 p ) {
+  vec2 i = floor( p ), f = fract( p );
+  f = f * f * ( 3.0 - 2.0 * f );
+  return mix( mix( sHash( i ), sHash( i + vec2( 1.0, 0.0 ) ), f.x ), mix( sHash( i + vec2( 0.0, 1.0 ) ), sHash( i + 1.0 ), f.x ), f.y );
+}
+`;
+const SURFACE_APPLY = {
+  asphalt: /* glsl */ `
+    if ( vSurfN.y > 0.5 ) {
+      vec2 p = vSurfW.xz;
+      float patchy = sNoise( p / 23.0 ) * 0.6 + sNoise( p / 7.0 ) * 0.4;
+      float grain = sNoise( p * 1.7 );
+      float fw = fwidth( p.x * 1.7 );
+      float g = mix( grain, 0.5, smoothstep( 0.3, 0.9, fw ) );
+      diffuseColor.rgb *= 0.95 + patchy * 0.08 + ( g - 0.5 ) * 0.05;
+    }
+  `,
+  paving: /* glsl */ `
+    if ( vSurfN.y > 0.5 ) {
+      vec2 q = vSurfW.xz / 1.8;
+      vec2 fw = fwidth( q );
+      vec2 d = abs( fract( q ) - 0.5 );
+      float joint = 1.0 - smoothstep( 0.5 - 0.035 - fw.x, 0.5 - 0.035 + fw.x, max( d.x, d.y ) );
+      joint = 1.0 - joint;
+      float settle = smoothstep( 0.12, 0.4, max( fw.x, fw.y ) );
+      float slab = sHash( floor( q ) );
+      diffuseColor.rgb *= mix( ( 0.97 + slab * 0.05 ) * ( 1.0 - joint * 0.1 ), 0.985, settle );
+    }
+  `,
+  lawn: /* glsl */ `
+    if ( vSurfN.y > 0.5 ) {
+      // manicured turf: soft mowing stripes (world-aligned), settling to flat far away
+      float q = vSurfW.x / 5.5;
+      float fw = fwidth( q );
+      float st = smoothstep( 0.5 - fw, 0.5 + fw, fract( q ) );
+      st = mix( st, 0.5, smoothstep( 0.2, 0.5, fw ) );
+      diffuseColor.rgb *= 0.965 + st * 0.07;
+    }
+  `,
+  water: /* glsl */ `
+    if ( vSurfN.y > 0.5 ) {
+      vec2 p = vSurfW.xz;
+      float t = uTime;
+      // two crossing swell trains, warped by noise → drifting toon ripple bands
+      float a = sin( p.x * 0.11 + p.y * 0.06 + t * 0.8 + sNoise( p / 26.0 ) * 5.0 );
+      float b = sin( p.x * -0.05 + p.y * 0.13 - t * 0.6 + sNoise( p / 41.0 + 7.0 ) * 5.0 );
+      float wave = max( a, b ) * 0.5 + 0.5;
+      float fw = fwidth( p.x * 0.12 ) + fwidth( p.y * 0.12 );
+      float band = smoothstep( 0.8 - fw, 0.86 + fw, wave ) * ( 1.0 - smoothstep( 0.4, 1.0, fw ) );
+      vec3 deep = diffuseColor.rgb * ( 0.9 + sNoise( p / 70.0 ) * 0.1 );
+      diffuseColor.rgb = mix( deep, diffuseColor.rgb * 1.18 + vec3( 0.07, 0.08, 0.08 ), band * 0.85 );
+    }
+  `,
+};
+const surfaceCache = new Map();
+/** Toon material for ground surfaces (asphalt / paving / water). */
+export function toonSurface(color, kind, { offset = 0 } = {}) {
+  const key = `${color}|${kind}|${offset}`;
+  let m = surfaceCache.get(key);
+  if (m) return m;
+  m = new THREE.MeshToonMaterial({ color, gradientMap: getGradientMap() });
+  if (offset !== 0) {
+    m.polygonOffset = true;
+    m.polygonOffsetFactor = offset;
+    m.polygonOffsetUnits = offset;
+  }
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = surfaceTime;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSurfW;\nvarying vec3 vSurfN;')
+      .replace('#include <project_vertex>', `#include <project_vertex>
+        vSurfW = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;
+        vSurfN = normalize( mat3( modelMatrix ) * objectNormal );`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\n' + SURFACE_COMMON)
+      .replace('#include <color_fragment>', '#include <color_fragment>\n' + SURFACE_APPLY[kind]);
+  };
+  m.customProgramCacheKey = () => `cjs2-surface-${kind}`;
+  surfaceCache.set(key, m);
+  return m;
+}
+
+// ---------------------------------------------------------------------------
+// Sky dome: soft vertical gradient (warm hazy horizon → clear lavender-blue zenith); the fog colour
+// matches the horizon so distant blocks melt into the haze.
+export const SKY = { horizon: '#e4dcef', zenith: '#a9b0e6', fog: '#dcd5ec' };
+export function skyDome(radius = 2900) {
+  const geo = new THREE.SphereGeometry(radius, 32, 16);
+  const mat = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+    uniforms: { horizon: { value: new THREE.Color(SKY.horizon) }, zenith: { value: new THREE.Color(SKY.zenith) } },
+    vertexShader: `varying vec3 vDir; void main() { vDir = normalize( position ); gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }`,
+    fragmentShader: `uniform vec3 horizon; uniform vec3 zenith; varying vec3 vDir;
+      void main() { float t = clamp( vDir.y * 2.2, 0.0, 1.0 ); gl_FragColor = vec4( mix( horizon, zenith, t * t * ( 3.0 - 2.0 * t ) ), 1.0 ); }`,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.renderOrder = -1;
+  mesh.frustumCulled = false;
+  mesh.name = 'sky';
+  return mesh;
+}
+
+// Flashing amber beacons on the CPD barricades (two groups blink in alternation).
+export const BEACON_ON = '#ffb21a';
+export const BEACON_OFF = '#6b4a2a';
+export const beaconMaterials = {
+  A: new THREE.MeshBasicMaterial({ color: BEACON_ON }),
+  B: new THREE.MeshBasicMaterial({ color: BEACON_OFF }),
+};
+export function updateBeacons(t) {
+  const on = Math.floor(t * 2.4) % 2 === 0;
+  beaconMaterials.A.color.set(on ? BEACON_ON : BEACON_OFF);
+  beaconMaterials.B.color.set(on ? BEACON_OFF : BEACON_ON);
+}

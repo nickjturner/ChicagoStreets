@@ -1,0 +1,1971 @@
+#!/usr/bin/env node
+/**
+ * One-time map bake: OpenStreetMap (Overpass API) → public/chicago-loop.json
+ *
+ *   npm run fetch-map                         # reuse cached Overpass responses if present
+ *   npm run fetch-map -- --refresh            # force fresh downloads
+ *   npm run fetch-map -- --bbox=S,W,N,E       # bake a different / bigger area
+ *
+ * Default area: Chicago Ave (north) → Ida B. Wells Dr (south), Chicago River (west) → Lake Michigan (east).
+ * All heavy geometry (road buffers, sidewalk blocks, river + lake clipping, parks, railings,
+ * building:part massing, cleaned colliders, road graph, bridge spans, barricade spots) happens
+ * here so the app only extrudes. Output: metres, +x east, +z south, origin = fixed Loop datum (41.88575, −87.62625).
+ *
+ * Map data © OpenStreetMap contributors, available under the Open Database License (ODbL).
+ */
+import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import ClipperLib from 'clipper-lib';
+import { filletPolyline } from '../src/path.js';
+
+const { Clipper, ClipperOffset, PolyTree, PolyType, ClipType, PolyFillType, JoinType, EndType } = ClipperLib;
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const OUT_FILE = path.join(ROOT, 'public', 'chicago-loop.json');
+const CACHE_DIR = path.join(ROOT, 'scripts', '.cache');
+
+const argv = Object.fromEntries(
+  process.argv.slice(2).map((a) => {
+    const [k, v] = a.replace(/^--/, '').split('=');
+    return [k, v ?? true];
+  })
+);
+// east edge reaches past the end of Navy Pier (−87.5985) so the whole pier + Centennial Wheel are in
+const [S, W, N, E] = argv.bbox ? String(argv.bbox).split(',').map(Number) : [41.8745, -87.64, 41.897, -87.5955];
+
+// --- projection: local tangent plane around a FIXED origin (the original Loop bake's centre), so
+// growing the map never shifts existing world coordinates (spawn points, tests, tuning notes)
+const [LAT0, LON0] = argv.origin ? String(argv.origin).split(',').map(Number) : [41.88575, -87.62625];
+const RAD = Math.PI / 180;
+const M_LAT = 111132.92 - 559.82 * Math.cos(2 * LAT0 * RAD) + 1.175 * Math.cos(4 * LAT0 * RAD);
+const M_LON = 111412.84 * Math.cos(LAT0 * RAD) - 93.5 * Math.cos(3 * LAT0 * RAD);
+const proj = (lon, lat) => [(lon - LON0) * M_LON, (LAT0 - lat) * M_LAT];
+const [minX, maxZ] = proj(W, S);
+const [maxX, minZ] = proj(E, N);
+const r1 = (v) => Math.round(v * 10) / 10;
+const rp = (pts) => pts.map(([x, z]) => [r1(x), r1(z)]);
+const inBounds = (x, z) => x >= minX && x <= maxX && z >= minZ && z <= maxZ;
+
+// --- Overpass (several small cached queries — gentler on the public servers) ---------------
+const bb = `${S},${W},${N},${E}`;
+const crop = `${S - 0.012},${W},${N + 0.012},${E + 0.02}`; // shoreline ways past the map edge
+const QUERIES = {
+  buildings: `[out:json][timeout:180];(way["building"](${bb});relation["building"](${bb});way["building:part"](${bb});relation["building:part"](${bb}););out body;>;out skel qt;`,
+  roads: `[out:json][timeout:180];(way["highway"](${bb});node["highway"="traffic_signals"](${bb}););out body;>;out skel qt;`,
+  open: `[out:json][timeout:180];(way["leisure"~"^(park|garden)$"](${bb});relation["leisure"~"^(park|garden)$"](${bb});way["landuse"~"^(grass|recreation_ground|meadow)$"](${bb});relation["landuse"~"^(grass|recreation_ground|meadow)$"](${bb});way["place"="square"](${bb});way["natural"="water"](${bb});relation["natural"="water"]["name"!="Lake Michigan"](${bb});way["waterway"="riverbank"](${bb});relation["waterway"="riverbank"](${bb}););out body;>;out skel qt;`,
+  trees: `[out:json][timeout:90];node["natural"="tree"](${bb});out body;`,
+  // Lake Michigan is one enormous relation: take only its shoreline ways near us, with inline geometry.
+  lake: `[out:json][timeout:120];relation["natural"="water"]["name"="Lake Michigan"](${bb})->.lake;way(r.lake)(${crop});out geom;`,
+};
+const ENDPOINTS = [
+  'https://overpass-api.de/api/interpreter',
+  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter',
+  'https://overpass.private.coffee/api/interpreter',
+];
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Returns [json, fromCache]. */
+async function overpass(name, query) {
+  const hash = createHash('sha1').update(query).digest('hex').slice(0, 12);
+  const cacheFile = path.join(CACHE_DIR, `overpass-${name}-${hash}.json`);
+  if (!argv.refresh && existsSync(cacheFile)) return [JSON.parse(await readFile(cacheFile, 'utf8')), true];
+  for (const url of ENDPOINTS) {
+    for (let attempt = 1; attempt <= 4; attempt++) {
+      try {
+        console.log(`• ${name}: querying ${new URL(url).host} (attempt ${attempt}) …`);
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'chicago-streets-prototype/0.3 (static map bake)' },
+          body: 'data=' + encodeURIComponent(query),
+        });
+        const text = await res.text();
+        if (res.ok && text.trimStart().startsWith('{')) {
+          const json = JSON.parse(text);
+          if (json.remark) throw Object.assign(new Error(`server remark: ${json.remark}`), { retry: true });
+          await mkdir(CACHE_DIR, { recursive: true });
+          await writeFile(cacheFile, text);
+          return [json, false];
+        }
+        const msg = text.match(/<strong[^>]*>Error<\/strong>:([^<]+)/i)?.[1]?.trim() ?? text.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 160);
+        throw Object.assign(new Error(`${res.status}: ${msg}`), { retry: [429, 502, 503, 504].includes(res.status) || /timeout|too busy|rate_limited/i.test(msg) });
+      } catch (e) {
+        console.warn(`  ✗ ${e.message}`);
+        if (!e.retry || attempt === 4) break;
+        await sleep(attempt * 12000);
+      }
+    }
+  }
+  throw new Error(`Overpass query "${name}" failed on all endpoints`);
+}
+
+// --- small geometry kit --------------------------------------------------------------------
+const area = (ring) => {
+  let a = 0;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) a += (ring[j][0] + ring[i][0]) * (ring[j][1] - ring[i][1]);
+  return a / 2;
+};
+const centroid = (ring) => {
+  let x = 0, z = 0;
+  for (const p of ring) { x += p[0]; z += p[1]; }
+  return [x / ring.length, z / ring.length];
+};
+const inRing = (x, z, ring) => {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, zi] = ring[i], [xj, zj] = ring[j];
+    if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+  }
+  return inside;
+};
+const inPoly = (x, z, p) => inRing(x, z, p.outer) && !p.holes.some((h) => inRing(x, z, h));
+const bboxOf = (ring) => {
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (const [x, z] of ring) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+  return { x0, x1, z0, z1 };
+};
+function simplify(pts, tol) {
+  if (pts.length < 4) return pts;
+  const keep = new Uint8Array(pts.length);
+  keep[0] = keep[pts.length - 1] = 1;
+  const stack = [[0, pts.length - 1]];
+  while (stack.length) {
+    const [a, b] = stack.pop();
+    const [ax, az] = pts[a], [bx, bz] = pts[b];
+    const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz);
+    let best = -1, bd = tol;
+    for (let i = a + 1; i < b; i++) {
+      // distance to the chord (or to the point itself when the chord is degenerate, e.g. closed rings)
+      const d = L < 1e-6 ? Math.hypot(pts[i][0] - ax, pts[i][1] - az) : Math.abs((pts[i][0] - ax) * dz - (pts[i][1] - az) * dx) / L;
+      if (d > bd) { bd = d; best = i; }
+    }
+    if (best > 0) { keep[best] = 1; stack.push([a, best], [best, b]); }
+  }
+  return pts.filter((_, i) => keep[i]);
+}
+const simplifyRing = (ring, tol) => simplify(ring.concat([ring[0]]), tol).slice(0, -1);
+const plLength = (pts) => pts.slice(1).reduce((s, p, i) => s + Math.hypot(p[0] - pts[i][0], p[1] - pts[i][1]), 0);
+function plSample(pts, s) {
+  let acc = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const L = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    if (acc + L >= s || i === pts.length - 1) {
+      const t = L ? Math.max(0, Math.min(1, (s - acc) / L)) : 0;
+      return [pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * t, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t];
+    }
+    acc += L;
+  }
+  return pts[pts.length - 1];
+}
+function plSub(pts, s0, s1) {
+  const out = [plSample(pts, s0)];
+  let acc = 0;
+  for (let i = 1; i < pts.length; i++) {
+    acc += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    if (acc > s0 && acc < s1) out.push(pts[i]);
+  }
+  out.push(plSample(pts, s1));
+  return out;
+}
+/** Liang–Barsky clip of a polyline to the bbox; returns inside pieces with cut flags. */
+function clipPolyline(pts) {
+  const pieces = [];
+  let cur = null;
+  for (let i = 1; i < pts.length; i++) {
+    const [x0, z0] = pts[i - 1], [x1, z1] = pts[i];
+    let t0 = 0, t1 = 1, ok = true;
+    const dx = x1 - x0, dz = z1 - z0;
+    for (const [p, q] of [[-dx, x0 - minX], [dx, maxX - x0], [-dz, z0 - minZ], [dz, maxZ - z0]]) {
+      if (p === 0) { if (q < 0) ok = false; }
+      else {
+        const r = q / p;
+        if (p < 0) { if (r > t1) ok = false; else if (r > t0) t0 = r; }
+        else { if (r < t0) ok = false; else if (r < t1) t1 = r; }
+      }
+    }
+    if (!ok) { if (cur) { pieces.push(cur); cur = null; } continue; }
+    const a = [x0 + dx * t0, z0 + dz * t0], b = [x0 + dx * t1, z0 + dz * t1];
+    if (!cur) cur = { pts: [a], startIdx: t0 === 0 ? i - 1 : -1, endIdx: -1 };
+    cur.pts.push(b);
+    cur.endIdx = t1 === 1 ? i : -1;
+    if (t1 < 1) { pieces.push(cur); cur = null; }
+  }
+  if (cur) pieces.push(cur);
+  return pieces.filter((p) => plLength(p.pts) > 1);
+}
+
+function convexHull(points) {
+  const p = points.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  if (p.length < 3) return p;
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lo = [], hi = [];
+  for (const q of p) { while (lo.length >= 2 && cross(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }
+  for (const q of p.slice().reverse()) { while (hi.length >= 2 && cross(hi[hi.length - 2], hi[hi.length - 1], q) <= 0) hi.pop(); hi.push(q); }
+  return lo.slice(0, -1).concat(hi.slice(0, -1));
+}
+
+// --- clipper wrappers (integer centimetres) ------------------------------------------------
+const SC = 100;
+const toPath = (ring) => ring.map(([x, z]) => ({ X: Math.round(x * SC), Y: Math.round(z * SC) }));
+const fromPath = (p) => p.map((q) => [q.X / SC, q.Y / SC]);
+const pathsOf = (polys) => polys.flatMap((p) => [toPath(p.outer), ...p.holes.map(toPath)]);
+const oriented = (ring, ccw) => (Clipper.Orientation(toPath(ring)) === ccw ? ring : ring.slice().reverse());
+const normPaths = (polys) => polys.flatMap((p) => [toPath(oriented(p.outer, true)), ...p.holes.map((h) => toPath(oriented(h, false)))]);
+function treeToPolys(tree) {
+  const out = [];
+  const visit = (node) => {
+    const poly = { outer: fromPath(node.Contour()), holes: [] };
+    for (const h of node.Childs()) {
+      poly.holes.push(fromPath(h.Contour()));
+      for (const o of h.Childs()) visit(o);
+    }
+    out.push(poly);
+  };
+  for (const n of tree.Childs()) visit(n);
+  return out;
+}
+function boolOp(type, subj, clipPaths, fill = PolyFillType.pftNonZero) {
+  const c = new Clipper();
+  c.AddPaths(subj, PolyType.ptSubject, true);
+  if (clipPaths?.length) c.AddPaths(clipPaths, PolyType.ptClip, true);
+  const tree = new PolyTree();
+  c.Execute(type, tree, fill, fill);
+  return treeToPolys(tree);
+}
+function offsetPolys(polys, delta) {
+  const co = new ClipperOffset(2, 0.2 * SC);
+  co.AddPaths(pathsOf(polys), JoinType.jtRound, EndType.etClosedPolygon);
+  const tree = new PolyTree();
+  co.Execute(tree, delta * SC);
+  return treeToPolys(tree);
+}
+function bufferLines(lines, endType = EndType.etOpenRound) {
+  const groups = new Map();
+  for (const l of lines) {
+    const k = l.half.toFixed(1);
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(toPath(l.pts));
+  }
+  const all = [];
+  for (const [k, paths] of groups) {
+    const co = new ClipperOffset(2, 0.2 * SC);
+    co.AddPaths(paths, JoinType.jtRound, endType);
+    const sol = [];
+    co.Execute(sol, Number(k) * SC);
+    all.push(...sol);
+  }
+  return boolOp(ClipType.ctUnion, all, null);
+}
+const bigEnough = (min) => (p) => Math.abs(area(p.outer)) >= min;
+const roundPoly = (p) => ({ outer: rp(p.outer), holes: p.holes.map(rp) });
+const BBOX_POLY = { outer: [[minX, minZ], [maxX, minZ], [maxX, maxZ], [minX, maxZ]], holes: [] };
+const BBOX_PATHS = pathsOf([BBOX_POLY]);
+
+// --- tag helpers -----------------------------------------------------------------------------
+const DRIVE = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'unclassified', 'residential', 'living_street', 'service', 'motorway_link', 'trunk_link', 'primary_link', 'secondary_link', 'tertiary_link']);
+const AI_CLASSES = new Set(['trunk', 'primary', 'secondary', 'tertiary', 'unclassified', 'residential', 'trunk_link', 'primary_link', 'secondary_link', 'tertiary_link']);
+const PATHS = { footway: 2.4, path: 2.4, cycleway: 3, pedestrian: 5, bridleway: 2.4 };
+const DEFAULT_W = { motorway: 14, trunk: 14, primary: 16, secondary: 14, tertiary: 12, unclassified: 10, residential: 10, living_street: 7, service: 6 };
+// Below-grade / lower-deck roads (Lower Wacker, Lower Michigan, …) never render on the surface.
+const underground = (t) =>
+  (t.tunnel && t.tunnel !== 'no' && t.tunnel !== 'building_passage') || (Number(t.layer) < 0 && t.tunnel !== 'building_passage') || Number(t.level) < 0 || t.location === 'underground' || t.indoor === 'yes' ||
+  /^((north|south|east|west) )?lower /i.test(t.name ?? '');
+const parseLen = (v) => {
+  if (v == null) return null;
+  const m = String(v).trim().match(/^(-?[\d.]+)\s*(m|ft|')?/i);
+  if (!m) return null;
+  const n = parseFloat(m[1]);
+  return /ft|'/i.test(m[2] ?? '') ? n * 0.3048 : n;
+};
+function roadWidth(t, oneway) {
+  const w = parseLen(t.width);
+  if (w > 3 && w < 40) return w;
+  const lanes = parseInt(t.lanes, 10);
+  if (lanes > 0) return Math.min(24, lanes * 3.4 + (oneway ? 1 : 2));
+  if (t.highway === 'service') return t.service === 'alley' ? 5 : 6;
+  return DEFAULT_W[t.highway.replace('_link', '')] ?? (t.highway.endsWith('_link') ? 7 : 9);
+}
+const onewayDir = (t) => {
+  const o = t.oneway;
+  if (o === 'yes' || o === 'true' || o === '1') return 1;
+  if (o === '-1' || o === 'reverse') return -1;
+  if (t.junction === 'roundabout' || t.highway === 'motorway') return 1;
+  return 0;
+};
+const shortName = (n) =>
+  n
+    ? n
+        .replace(/^North /, 'N ').replace(/^South /, 'S ').replace(/^East /, 'E ').replace(/^West /, 'W ')
+        .replace(/ Street$/, ' St').replace(/ Avenue$/, ' Ave').replace(/ Drive$/, ' Dr').replace(/ Boulevard$/, ' Blvd')
+        .replace(/ Parkway$/, ' Pkwy').replace(/ Court$/, ' Ct').replace(/ Place$/, ' Pl').replace(/ Road$/, ' Rd')
+    : '';
+const baseName = (n) => shortName(n).replace(/^[NSEW] /, '').replace(/ (St|Ave|Dr|Blvd|Pkwy|Ct|Pl|Rd)$/, '');
+const NAMED_COLOURS = {
+  white: '#f2f2f0', black: '#2b2b2e', grey: '#8a8a8a', gray: '#8a8a8a', lightgrey: '#c8c8c8', lightgray: '#c8c8c8', darkgrey: '#5a5a5a',
+  darkgray: '#5a5a5a', silver: '#c0c0c0', beige: '#e0cfa9', tan: '#d2b48c', brown: '#8a5a3c', red: '#a8463a', maroon: '#7a3328',
+  orange: '#c9763c', yellow: '#e0c35a', cream: '#efe4c8', ivory: '#f2ecd8', sandybrown: '#d9a66b', blue: '#5c7a9c', lightblue: '#a9c3d9',
+  green: '#5f8a5a', darkslategray: '#3c4b4f', slategray: '#6d7a88', gold: '#d4b052',
+};
+const colourOf = (v) => {
+  if (!v) return null;
+  const s = String(v).trim().toLowerCase();
+  if (/^#[0-9a-f]{6}$/.test(s)) return s;
+  if (/^#[0-9a-f]{3}$/.test(s)) return '#' + [...s.slice(1)].map((c) => c + c).join('');
+  return NAMED_COLOURS[s.replace(/[\s_-]/g, '')] ?? null;
+};
+const materialOf = (v) => {
+  const s = String(v ?? '').toLowerCase();
+  if (/glass|mirror/.test(s)) return 'glass';
+  if (/metal|steel|alumin/.test(s)) return 'metal';
+  if (/brick|terracotta|clay/.test(s)) return 'brick';
+  if (/stone|lime|marble|granite|sand|plaster/.test(s)) return 'stone';
+  if (/concrete|cement|block/.test(s)) return 'concrete';
+  return null;
+};
+
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// ==========================================================================================
+const t0 = Date.now();
+const raw = {};
+for (const [name, q] of Object.entries(QUERIES)) {
+  const [json, cached] = await overpass(name, q);
+  raw[name] = json;
+  if (!cached) await sleep(2500); // be polite between live queries
+}
+const nodes = new Map(), ways = new Map(), rels = new Map();
+for (const name of ['buildings', 'roads', 'open', 'trees']) {
+  for (const el of raw[name].elements) {
+    if (el.type === 'node') {
+      const prev = nodes.get(el.id);
+      nodes.set(el.id, { lon: el.lon, lat: el.lat, tags: el.tags ?? prev?.tags });
+    } else if (el.type === 'way') {
+      const prev = ways.get(el.id);
+      ways.set(el.id, { id: el.id, nodes: el.nodes, tags: el.tags ?? prev?.tags ?? {} });
+    } else if (el.type === 'relation' && el.tags) rels.set(el.id, el);
+  }
+}
+console.log(`• OSM: ${nodes.size} nodes, ${ways.size} ways, ${rels.size} relations (+ ${raw.lake.elements.length} lake shoreline ways)`);
+
+const P = (id) => {
+  const n = nodes.get(id);
+  return n ? proj(n.lon, n.lat) : null;
+};
+const wayPts = (w) => w.nodes.map(P).filter(Boolean);
+const closed = (w) => w.nodes.length >= 4 && w.nodes[0] === w.nodes[w.nodes.length - 1];
+
+/** Join multipolygon member ways into closed rings. */
+function assembleRings(wayIds) {
+  const segs = wayIds.map((id) => ways.get(id)?.nodes).filter((a) => a && a.length > 1).map((a) => a.slice());
+  const rings = [];
+  while (segs.length) {
+    let ring = segs.pop();
+    let guard = 0;
+    while (ring[0] !== ring[ring.length - 1] && guard++ < 50000) {
+      const end = ring[ring.length - 1];
+      const i = segs.findIndex((s) => s[0] === end || s[s.length - 1] === end);
+      if (i < 0) break;
+      let s = segs.splice(i, 1)[0];
+      if (s[0] !== end) s = s.reverse();
+      ring = ring.concat(s.slice(1));
+    }
+    if (ring[0] === ring[ring.length - 1] && ring.length >= 4) rings.push(ring.map(P).filter(Boolean));
+  }
+  return rings;
+}
+function featurePolys(test) {
+  const out = [];
+  for (const w of ways.values()) if (test(w.tags) && closed(w)) out.push({ outer: wayPts(w).slice(0, -1), holes: [], tags: w.tags, id: w.id });
+  for (const r of rels.values()) {
+    if (!test(r.tags)) continue;
+    const outers = assembleRings(r.members.filter((m) => m.type === 'way' && m.role !== 'inner').map((m) => m.ref));
+    const inners = assembleRings(r.members.filter((m) => m.type === 'way' && m.role === 'inner').map((m) => m.ref));
+    for (const o of outers) {
+      const ring = o.slice(0, -1);
+      out.push({ outer: ring, holes: inners.map((h) => h.slice(0, -1)).filter((h) => h.length >= 3 && inRing(h[0][0], h[0][1], ring)), tags: r.tags, id: r.id });
+    }
+  }
+  return out.filter((p) => p.outer.length >= 3);
+}
+
+// --- water: Chicago River + Lake Michigan --------------------------------------------------
+const riverFeatures = featurePolys((t) => t.natural === 'water' || t.waterway === 'riverbank').filter(
+  (p) => /river|slip/i.test(`${p.tags.water ?? ''} ${p.tags.name ?? ''}`) || p.tags.waterway === 'riverbank' || Math.abs(area(p.outer)) > 15000
+);
+let river = boolOp(ClipType.ctIntersection, normPaths(riverFeatures), BBOX_PATHS).filter(bigEnough(200));
+
+// Lake: chain the nearby shoreline ways, then close the chain far to the east (the lake side).
+const shoreWays = raw.lake.elements.filter((e) => e.type === 'way' && e.geometry?.length > 1).map((e) => e.geometry.map((g) => [g.lon, g.lat]));
+const ptKey = ([lon, lat]) => `${lon.toFixed(7)},${lat.toFixed(7)}`;
+const chains = [];
+{
+  const segs = shoreWays.map((s) => s.slice());
+  while (segs.length) {
+    let chain = segs.pop();
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (let i = 0; i < segs.length; i++) {
+        const s = segs[i];
+        const [cs, ce, ss, se] = [ptKey(chain[0]), ptKey(chain[chain.length - 1]), ptKey(s[0]), ptKey(s[s.length - 1])];
+        if (ce === ss) chain = chain.concat(s.slice(1));
+        else if (ce === se) chain = chain.concat(s.slice().reverse().slice(1));
+        else if (cs === se) chain = s.concat(chain.slice(1));
+        else if (cs === ss) chain = s.slice().reverse().concat(chain.slice(1));
+        else continue;
+        segs.splice(i, 1);
+        grew = true;
+        break;
+      }
+    }
+    chains.push(chain);
+  }
+}
+const spanning = chains.filter((c) => Math.min(...c.map((p) => p[1])) < S && Math.max(...c.map((p) => p[1])) > N);
+let lake = [];
+if (spanning.length) {
+  const chain = spanning.sort((a, b) => b.length - a.length)[0].map(([lon, lat]) => proj(lon, lat));
+  const farX = Math.max(...chain.map((p) => p[0])) + 5000;
+  const ring = [...chain, [farX, chain[chain.length - 1][1]], [farX, chain[0][1]]];
+  lake = boolOp(ClipType.ctIntersection, [toPath(ring)], BBOX_PATHS, PolyFillType.pftEvenOdd).filter(bigEnough(500));
+  // sanity: Millennium Park must be dry — if not, we closed the wrong side
+  const [px, pz] = proj(-87.6226, 41.8826);
+  if (lake.some((p) => inPoly(px, pz, p))) lake = boolOp(ClipType.ctDifference, BBOX_PATHS, pathsOf(lake)).filter(bigEnough(500));
+}
+river = boolOp(ClipType.ctDifference, pathsOf(river), pathsOf(lake)).filter(bigEnough(200));
+const water = [...river.map((p) => ({ ...p, kind: 'river' })), ...lake.map((p) => ({ ...p, kind: 'lake' }))];
+let land = boolOp(ClipType.ctDifference, BBOX_PATHS, pathsOf(water)).filter(bigEnough(50));
+const inWater = (x, z) => water.some((p) => inPoly(x, z, p));
+const inRiver = (x, z) => river.some((p) => inPoly(x, z, p));
+console.log(`• water: ${river.length} river + ${lake.length} lake polygon(s) (${shoreWays.length} shoreline ways → ${chains.length} chains, ${spanning.length} spanning); land: ${land.length}`);
+
+// --- roads ---------------------------------------------------------------------------------
+const roads = [];
+const footpaths = [];
+const lowerWays = []; // level −1: Lower Wacker, Lower Michigan, tunnels (hidden below the street deck)
+const undergroundNodes = new Map();
+for (const w of ways.values()) {
+  let t = w.tags;
+  if (!t.highway || t.area === 'yes') continue;
+  // streets under reconstruction (e.g. the Lake St bascule bridge) render and drive as their real class
+  if (t.highway === 'construction' && DRIVE.has(t.construction)) t = { ...t, highway: t.construction, construction_site: 'yes' };
+  if (PATHS[t.highway]) {
+    if (underground(t)) continue;
+    const pts = wayPts(w);
+    const wTag = parseLen(t.width);
+    if (pts.length >= 2) footpaths.push({ pts, w: wTag > 1 && wTag < 12 ? wTag : PATHS[t.highway], layer: parseInt(t.layer, 10) || 0, bridge: !!(t.bridge && t.bridge !== 'no') });
+    continue;
+  }
+  if (!DRIVE.has(t.highway)) continue;
+  if (t.highway === 'service' && /parking_aisle|driveway|drive-through/.test(t.service ?? '')) continue;
+  if (t.access === 'private' || t.access === 'no') continue;
+  if (underground(t)) {
+    // only real streets diving below grade get barricaded (not garage ramps / alleys / driveways)
+    if (t.highway !== 'service') for (const id of w.nodes) undergroundNodes.set(id, w);
+    const lp = wayPts(w);
+    if (lp.length >= 2 && t.highway !== 'service') lowerWays.push({ way: w.id, name: shortName(t.name) ?? '', cls: t.highway, layer: parseInt(t.layer, 10) || -1, lvl: -1, w: r1(roadWidth(t, onewayDir(t) !== 0)), pts: rp(lp) });
+    continue;
+  }
+  const one = onewayDir(t);
+  const width = roadWidth(t, one !== 0);
+  const ptsAll = w.nodes.map((id) => [id, P(id)]).filter(([, p]) => p);
+  if (ptsAll.length < 2) continue;
+  // a street running along (or just outside) the map edge would only show as a sliver hugging the wall
+  const edgeHugger = ptsAll.every(([, [x, z]]) => x - minX < 10 || maxX - x < 10 || z - minZ < 10 || maxZ - z < 10);
+  if (edgeHugger) continue;
+  const lanesTag = parseInt(t.lanes, 10);
+  roads.push({
+    id: w.id,
+    ids: ptsAll.map(([id]) => id),
+    pts: ptsAll.map(([, p]) => p),
+    name: shortName(t.name),
+    cls: t.highway,
+    w: width,
+    lanes: lanesTag > 0 ? lanesTag : Math.max(one ? 1 : 2, Math.round(width / 3.6)),
+    one,
+    bridge: t.bridge && t.bridge !== 'no' ? 1 : 0,
+    layer: parseInt(t.layer, 10) || 0,
+    ai: AI_CLASSES.has(t.highway) && !t.construction_site ? 1 : 0,
+  });
+}
+// --- stacked decks: a bridge / raised way that runs *under* a higher drivable deck for most of its
+// length is a lower level (the Outer Drive Bridge's lower roadway, its service ways and the Lakefront
+// Trail under Lake Shore Drive). Only the top deck exists on the surface of the diorama.
+const segDist = (x, z, pts) => {
+  let best = Infinity;
+  for (let i = 1; i < pts.length; i++) {
+    const [ax, az] = pts[i - 1], [bx, bz] = pts[i];
+    const dx = bx - ax, dz = bz - az;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+    best = Math.min(best, Math.hypot(x - ax - dx * t, z - az - dz * t));
+  }
+  return best;
+};
+const ptsBox = (pts, pad) => { const b = bboxOf(pts); return { x0: b.x0 - pad, x1: b.x1 + pad, z0: b.z0 - pad, z1: b.z1 + pad }; };
+function underHigherDeck(way) {
+  if (!way.bridge && !(way.layer > 0)) return false;
+  const bb = ptsBox(way.pts, 30);
+  const higher = roads.filter((o) => o !== way && o.layer > way.layer && o.pts.some(([x, z]) => x > bb.x0 && x < bb.x1 && z > bb.z0 && z < bb.z1));
+  if (!higher.length) return false;
+  const L = plLength(way.pts);
+  let n = 0, under = 0;
+  for (let s = 0; s <= L; s += 2) {
+    const [x, z] = plSample(way.pts, Math.min(s, L));
+    n++;
+    // truly stacked = our centreline runs inside the higher carriageway; service roads / links tucked
+    // into the slot between twin upper decks count too (side-by-side streets never do)
+    const minor = !way.cls || way.cls === 'service' || /_link$/.test(way.cls);
+    if (higher.some((o) => segDist(x, z, o.pts) < (minor ? o.w / 2 + way.w / 2 + 2 : o.w / 2 * 0.8))) under++;
+  }
+  return under / n >= 0.6;
+}
+const stacked = roads.filter(underHigherDeck);
+for (const r of stacked) roads.splice(roads.indexOf(r), 1);
+const stackedPaths = footpaths.filter(underHigherDeck);
+for (const f of stackedPaths) footpaths.splice(footpaths.indexOf(f), 1);
+if (argv.verbose) for (const r of stacked) console.log(`    hidden: ${r.name || "(unnamed)"} ${r.cls} layer ${r.layer} at (${r.pts[0].map(Math.round)})`);
+console.log(`• stacked decks: ${stacked.length} lower-level roads + ${stackedPaths.length} paths hidden under upper decks`);
+const refs = new Map();
+for (const r of roads) r.ids.forEach((id, i) => refs.set(id, (refs.get(id) ?? 0) + (i === 0 || i === r.ids.length - 1 ? 2 : 1)));
+const isGraphNode = (id) => (refs.get(id) ?? 0) >= 2;
+const nodeIndex = new Map();
+const gNodes = [];
+const nodeFor = (k, x, z, extra = {}) => {
+  if (nodeIndex.has(k)) return nodeIndex.get(k);
+  const i = gNodes.length;
+  gNodes.push({ x, z, ...extra });
+  nodeIndex.set(k, i);
+  return i;
+};
+const edges = [];
+const exits = [];
+let cutCounter = 0;
+for (const r of roads) {
+  let start = 0;
+  for (let i = 1; i < r.ids.length; i++) {
+    if (!isGraphNode(r.ids[i]) && i !== r.ids.length - 1) continue;
+    const ids = r.ids.slice(start, i + 1), pts = r.pts.slice(start, i + 1);
+    start = i;
+    for (const piece of clipPolyline(pts)) {
+      const kA = piece.startIdx >= 0 ? ids[piece.startIdx] : `cut${cutCounter++}`;
+      const kB = piece.endIdx >= 0 ? ids[piece.endIdx] : `cut${cutCounter++}`;
+      const pa = piece.pts[0], pb = piece.pts[piece.pts.length - 1];
+      const a = nodeFor(kA, pa[0], pa[1], { boundary: piece.startIdx < 0 });
+      const b = nodeFor(kB, pb[0], pb[1], { boundary: piece.endIdx < 0 });
+      if (a === b) continue;
+      const e = { a, b, pts: simplify(piece.pts, 0.25), road: r };
+      edges.push(e);
+      if (piece.startIdx < 0) exits.push({ edge: e, atStart: true });
+      if (piece.endIdx < 0) exits.push({ edge: e, atStart: false });
+    }
+  }
+}
+// prune short dead-end stubs (not map exits, not below-grade portals): they only make odd road nubs
+{
+  const portalNode = new Set();
+  for (const [k, i] of nodeIndex) if (undergroundNodes.has(k)) portalNode.add(i);
+  let pruned = 0;
+  for (let pass = 0; pass < 4; pass++) {
+    const deg = new Array(gNodes.length).fill(0);
+    for (const e of edges) { deg[e.a]++; deg[e.b]++; }
+    const kill = edges.filter((e) => {
+      if (plLength(e.pts) >= 15) return false;
+      return [e.a, e.b].some((n) => deg[n] === 1 && !gNodes[n].boundary && !portalNode.has(n)) && deg[e.a] + deg[e.b] > 1;
+    });
+    if (!kill.length) break;
+    for (const e of kill) { edges.splice(edges.indexOf(e), 1); const x = exits.findIndex((q) => q.edge === e); if (x >= 0) exits.splice(x, 1); }
+    pruned += kill.length;
+  }
+  console.log(`• road stubs: pruned ${pruned} short dead-end nubs`);
+}
+const degree = new Array(gNodes.length).fill(0);
+for (const e of edges) { degree[e.a]++; degree[e.b]++; }
+let signalCount = 0;
+for (const n of nodes.values()) {
+  if (n.tags?.highway !== 'traffic_signals') continue;
+  const [x, z] = proj(n.lon, n.lat);
+  let best = -1, bd = 14;
+  gNodes.forEach((g, i) => {
+    if (degree[i] < 3) return;
+    const d = Math.hypot(g.x - x, g.z - z);
+    if (d < bd) { bd = d; best = i; }
+  });
+  if (best >= 0 && !gNodes[best].signal) { gNodes[best].signal = 1; signalCount++; }
+}
+console.log(`• roads: ${roads.length} ways → ${edges.length} edges, ${gNodes.length} nodes, ${signalCount} signalised junctions`);
+
+// --- bridges (over-water spans of bridge=* roads) --------------------------------------------
+const bridges = [];
+for (const e of edges) {
+  if (!e.road.bridge) continue;
+  const L = plLength(e.pts);
+  let s0 = null;
+  for (let s = 0; s <= L + 0.5; s += 1) {
+    const [x, z] = plSample(e.pts, Math.min(s, L));
+    const wet = s <= L && inWater(x, z);
+    if (wet && s0 === null) s0 = s;
+    if (!wet && s0 !== null) {
+      if (s - s0 >= 4) bridges.push({ e, s0: Math.max(0, s0 - 4), s1: Math.min(L, s + 3) });
+      s0 = null;
+    }
+  }
+}
+// Dual carriageways are mapped as two side-by-side one-way bridges: the sides facing each other get
+// no truss / walkway, so the pair reads (and drives) as one wide bridge.
+const distTo = (x, z, pts) => {
+  let best = Infinity;
+  for (let i = 1; i < pts.length; i++) {
+    const [ax, az] = pts[i - 1], [bx, bz] = pts[i];
+    const dx = bx - ax, dz = bz - az;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+    best = Math.min(best, Math.hypot(x - ax - dx * t, z - az - dz * t));
+  }
+  return best;
+};
+for (const b of bridges) b.pts = plSub(b.e.pts, b.s0, b.s1);
+for (const b of bridges) {
+  const L = plLength(b.pts);
+  b.sides = [-1, 1].map((sgn) => {
+    let shared = 0;
+    for (const f of [0.25, 0.5, 0.75]) {
+      const [x0, z0] = plSample(b.pts, L * f - 0.5), [x1, z1] = plSample(b.pts, L * f + 0.5);
+      const ux = x1 - x0, uz = z1 - z0, ul = Math.hypot(ux, uz) || 1;
+      const off = sgn * (b.e.road.w / 2 + 3.4);
+      const px = (x0 + x1) / 2 - (uz / ul) * off, pz = (z0 + z1) / 2 + (ux / ul) * off;
+      if (bridges.some((o) => o !== b && distTo(px, pz, o.pts) < o.e.road.w / 2 + 3.4)) shared++;
+    }
+    return shared >= 2 ? 0 : 1;
+  });
+}
+console.log(`• bridges: ${bridges.length} spans (${bridges.filter((b) => b.sides.includes(0)).length} paired into dual-carriageway decks)`);
+console.log(`  crossings: ${[...new Set(bridges.map((b) => b.e.road.name).filter(Boolean))].join(', ')}`);
+
+// --- vertical levels & grade separations -------------------------------------------------------------
+// OSM level per way: tunnel / layer < 0 → −1 (hidden lower level), bridge / layer ≥ 1 → +1 / +2, else 0.
+// Layers are *relative* in OSM (Upper Wacker is layer 1 yet meets its cross streets at grade), so a way
+// only physically rises where it really passes over another rendered street without a shared node —
+// there it rides a deck CLEAR m up, ramping at ≤ GRADE, and it stays at street grade wherever it meets
+// an at-grade street (those junction nodes are pinned) or lands on a river bridge.
+for (const r of roads) r.lvl = r.layer < 0 ? -1 : r.bridge || r.layer > 0 ? Math.min(2, Math.max(1, r.layer || 1)) : 0;
+// Real Chicago viaducts climb at ~4–6 %. A crossing that sits close to junctions can't get a full deck
+// height at that grade from the upper road alone, so (like the real city's underpasses) the street below
+// dips to share the separation: first the deck rises at ≤ MAX_GRADE, then the lower street sinks at
+// ≤ MAX_GRADE for the rest (≤ DIP_MAX), and only if both are boxed in by junctions does the deck steepen.
+const CLEAR = 5.0;      // deck top over the street below: 4.1 m headroom under the 0.9 m slab (a CTA bus fits)
+const GRADE = 0.055;    // the grade ramps aim for
+const MAX_GRADE = 0.07; // first-choice ceiling for both the rise and the dip
+const STEEP = 0.12;     // last resort only
+const DIP_MAX = 3.2;    // deepest underpass dip
+const RANK = { motorway: 7, trunk: 6, primary: 5, secondary: 4, tertiary: 3, unclassified: 2, residential: 2, motorway_link: 6, trunk_link: 5, primary_link: 4, secondary_link: 3, tertiary_link: 2 };
+const elevatable = (e) => e.road.lvl >= 1 || /_link$/.test(e.road.cls);
+const waterBridgeEdges = new Set(bridges.map((b) => b.e));
+const edgeLen = new Map(edges.map((e) => [e, plLength(e.pts)]));
+const gradeX = [];
+{
+  const main = edges.filter((e) => e.road.cls !== 'service');
+  const bxs = main.map((e) => { const b = bboxOf(e.pts); return b; });
+  for (let i = 0; i < main.length; i++) for (let j = i + 1; j < main.length; j++) {
+    const A = bxs[i], Bq = bxs[j];
+    if (A.x1 < Bq.x0 || Bq.x1 < A.x0 || A.z1 < Bq.z0 || Bq.z1 < A.z0) continue;
+    const e1 = main[i], e2 = main[j];
+    if (e1.a === e2.a || e1.a === e2.b || e1.b === e2.a || e1.b === e2.b) continue;
+    let s1 = 0;
+    for (let p = 1; p < e1.pts.length; p++) {
+      const [ax, az] = e1.pts[p - 1], [bx, bz] = e1.pts[p];
+      const l1 = Math.hypot(bx - ax, bz - az);
+      let s2 = 0;
+      for (let q = 1; q < e2.pts.length; q++) {
+        const [cx, cz] = e2.pts[q - 1], [dx, dz] = e2.pts[q];
+        const l2 = Math.hypot(dx - cx, dz - cz);
+        const d1x = bx - ax, d1z = bz - az, d2x = dx - cx, d2z = dz - cz, den = d1x * d2z - d1z * d2x;
+        if (Math.abs(den) > 1e-9) {
+          const t = ((cx - ax) * d2z - (cz - az) * d2x) / den, u = ((cx - ax) * d1z - (cz - az) * d1x) / den;
+          if (t > 0.01 && t < 0.99 && u > 0.01 && u < 0.99) {
+            const key = (e) => [e.road.lvl, e.road.layer, e.road.bridge, RANK[e.road.cls] ?? 1];
+            const k1 = key(e1), k2 = key(e2);
+            let up = 0;
+            for (let k = 0; k < 4 && !up; k++) up = Math.sign(k1[k] - k2[k]);
+            const [U, Lo, sU, sL] = up >= 0 ? [e1, e2, s1 + l1 * t, s2 + l2 * u] : [e2, e1, s2 + l2 * u, s1 + l1 * t];
+            gradeX.push({ upper: U, lower: Lo, sU, sL, x: ax + d1x * t, z: az + d1z * t });
+          }
+        }
+        s2 += l2;
+      }
+      s1 += l1;
+    }
+  }
+}
+// pinned at street grade: real junctions with at-grade streets. OSM tags only the structure itself as a
+// bridge, so where a viaduct simply carries on as the same road (a plain two-way node) its approach ramp may
+// run on down that road — the embankment beyond the bridge way, as in the real city.
+const pinned = new Uint8Array(gNodes.length);
+{
+  const deg = new Array(gNodes.length).fill(0), sig = (n) => !!gNodes[n].signal;
+  for (const e of edges) { deg[e.a]++; deg[e.b]++; }
+  for (const e of edges) {
+    if (elevatable(e)) continue;
+    for (const n of [e.a, e.b]) if (deg[n] >= 3 || sig(n)) pinned[n] = 1;
+  }
+}
+// river spans stay on their bascule decks (at grade): the deck may only rise before / after the water
+const wetRanges = new Map();
+for (const b of bridges) (wetRanges.get(b.e) ?? wetRanges.set(b.e, []).get(b.e)).push([b.s0, b.s1]);
+const wetDist = (e, s) => (wetRanges.get(e) ?? []).reduce((m, [a, b]) => Math.min(m, s < a ? a - s : s > b ? s - b : 0), Infinity);
+// (map-edge nodes are free: a viaduct simply runs on off the edge of the diorama)
+const edgeIdx = new Map(edges.map((e, i) => [e, i]));
+const sampleN = (e) => Math.max(2, Math.ceil(edgeLen.get(e) / 4));
+const profAt = (ys, L, s) => {
+  if (!ys) return 0;
+  const n = ys.length - 1, f = Math.max(0, Math.min(n, (s / L) * n)), i = Math.min(n - 1, Math.floor(f));
+  return ys[i] + (ys[i + 1] - ys[i]) * (f - i);
+};
+/**
+ * Deck profiles for crossing targets T(c), ramps clamped to `steep`, standing on `base` (≤ 0: the street
+ * level, which may itself be sunk in an underpass). Returns Map(edge → ys) + nodeH (absolute heights).
+ */
+function upProfiles(T, steep, base = () => null, nodeBase = () => 0, final = false) {
+  let nodeH;
+  const adj = gNodes.map(() => []);
+  for (const e of edges) { adj[e.a].push([e, e.b]); adj[e.b].push([e, e.a]); } // ramps may run on through plain continuations
+  // pseudo-crossings: a river span with one approach already high stays high (the Outer Drive Bridge) and
+  // the other approach ramps up to it at the normal grade, rather than the deck diving onto a bascule
+  const extra = [];
+  const upsOf = (e) => [...gradeX.filter((c) => c.upper === e).map((c) => ({ s: c.sU, T: T(c) })), ...extra.filter((x) => x.e === e)];
+  const rawFn = (e) => {
+    const L = edgeLen.get(e), hA = nodeH[e.a], hB = nodeH[e.b];
+    const ups = upsOf(e), downs = gradeX.filter((c) => c.lower === e).map((c) => c.sL);
+    const b = base(e); // floor profile (≤ 0) or null for plain grade
+    const floorAt = (s) => (b ? profAt(b, L, s) : 0);
+    const raw = (s) => {
+      const f = floorAt(s);
+      let y = Math.max(f, hA + (hB - hA) * (s / L));
+      for (const c of ups) y = Math.max(y, c.T - GRADE * Math.abs(s - c.s));
+      y = Math.min(y, hA + steep * s, hB + steep * (L - s)); // always lands on its end nodes
+      for (const sc of downs) y = Math.min(y, floorAt(sc) + steep * Math.abs(s - sc)); // never over its own underpass
+      return Math.max(f, y);
+    };
+    return { raw, floorAt, ups, hA, hB, L };
+  };
+  for (let pass = 0; pass < 2; pass++) {
+    nodeH = Float64Array.from(gNodes, (_, i) => nodeBase(i));
+    const queue = [];
+    const seed = (n, h) => { if (!pinned[n] && h > nodeH[n]) { nodeH[n] = h; queue.push(n); } };
+    for (const c of gradeX) {
+      seed(c.upper.a, T(c) - GRADE * c.sU);
+      seed(c.upper.b, T(c) - GRADE * (edgeLen.get(c.upper) - c.sU));
+    }
+    for (const x of extra) { seed(x.e.a, x.T - GRADE * x.s); seed(x.e.b, x.T - GRADE * (edgeLen.get(x.e) - x.s)); }
+    while (queue.length) {
+      queue.sort((a, b) => nodeH[a] - nodeH[b]);
+      const n = queue.pop();
+      for (const [e, m] of adj[n]) seed(m, nodeH[n] - GRADE * edgeLen.get(e));
+    }
+    if (pass > 0) break;
+    for (const [e, ranges] of wetRanges) {
+      if (!/^(motorway|trunk)/.test(e.road.cls)) continue;
+      const { raw } = rawFn(e);
+      for (const [a, b] of ranges) {
+        const ra = raw(a), rb = raw(b), H = Math.max(ra, rb);
+        if (H > 3 && Math.min(ra, rb) < H - 0.3) extra.push({ e, s: a, T: H }, { e, s: b, T: H });
+      }
+    }
+    if (!extra.length) break;
+  }
+  const out = new Map();
+  for (const e of edges) {
+    const { raw, floorAt, ups, hA, hB, L } = rawFn(e);
+    if (!ups.length && hA <= 0.05 && hB <= 0.05) continue;
+    // a river / slip span between two raised stretches becomes a high bridge (flat at the lower of the two
+    // ends) instead of dipping down to the water; otherwise the road comes down onto the bascule deck
+    const spans = (wetRanges.get(e) ?? []).map(([a, b2]) => {
+      const H = Math.min(raw(a), raw(b2));
+      const br = bridges.find((q) => q.e === e && q.s0 === a && q.s1 === b2);
+      if (final && H > 3 && br) br.h = H;
+      return { a, b: b2, H: H > 3 ? H : 0 };
+    });
+    const n = sampleN(e), ys = [];
+    for (let k = 0; k <= n; k++) {
+      const s = (L * k) / n;
+      let y = raw(s);
+      for (const sp of spans) {
+        const dist = s < sp.a ? sp.a - s : s > sp.b ? s - sp.b : 0;
+        y = sp.H ? (dist === 0 ? sp.H : y) : Math.min(y, steep * dist);
+      }
+      ys.push(Math.max(floorAt(s), y));
+    }
+    out.set(e, ys);
+  }
+  return { out, nodeH };
+}
+// 1) the deck alone, at real-world grades
+const up1 = upProfiles(() => CLEAR, MAX_GRADE).out;
+const reach1 = new Map(gradeX.map((c) => [c, profAt(up1.get(c.upper), edgeLen.get(c.upper), c.sU)]));
+// 2) the street below dips for what's left: plain at-grade streets away from the river and its bridges.
+//    A dip may carry through a junction when every street meeting there can sink with it (ramps then
+//    simply start from the lower level) — the way Grand, Illinois and Randolph drop beneath the Drive.
+const bridgeEnds = bridges.flatMap((b) => [b.pts?.[0], b.pts?.[b.pts.length - 1]]).filter(Boolean);
+const dippable = (e) => !elevatable(e) && !wetRanges.has(e) && !e.road.bridge && e.road.lvl === 0 &&
+  !e.pts.some(([x, z]) => bridgeEnds.some(([bx, bz]) => Math.hypot(x - bx, z - bz) < 30));
+const nodeEdges = gNodes.map(() => []);
+for (const e of edges) { nodeEdges[e.a].push(e); nodeEdges[e.b].push(e); }
+const dipFree = Uint8Array.from(gNodes, (_, n) => (nodeEdges[n].length && nodeEdges[n].every((e) => dippable(e) || elevatable(e)) && nodeEdges[n].some(dippable) ? 1 : 0));
+const nodeClr = Float64Array.from(gNodes, (_, n) => Math.max(0, ...nodeEdges[n].map((e) => e.road.w / 2 + 2.5)));
+const need = new Map(gradeX.map((c) => [c, Math.max(0, CLEAR - reach1.get(c))]));
+const nodeD = new Float64Array(gNodes.length);
+{
+  const adj = gNodes.map(() => []);
+  for (const e of edges) if (dippable(e)) { adj[e.a].push([e, e.b]); adj[e.b].push([e, e.a]); }
+  const queue = [];
+  const seed = (n, d) => { if (dipFree[n] && d > nodeD[n]) { nodeD[n] = d; queue.push(n); } };
+  for (const c of gradeX) {
+    if (need.get(c) < 0.2 || !dippable(c.lower)) continue;
+    const D = Math.min(DIP_MAX, need.get(c));
+    seed(c.lower.a, D - GRADE * c.sL);
+    seed(c.lower.b, D - GRADE * (edgeLen.get(c.lower) - c.sL));
+  }
+  while (queue.length) {
+    queue.sort((a, b) => nodeD[a] - nodeD[b]);
+    const n = queue.pop();
+    for (const [e, m] of adj[n]) seed(m, nodeD[n] - GRADE * edgeLen.get(e));
+  }
+}
+const dips = new Map(); // edge → depth profile (≥ 0)
+for (const e of edges) {
+  const L = edgeLen.get(e), dA = nodeD[e.a], dB = nodeD[e.b];
+  const lows = dippable(e) ? gradeX.filter((c) => c.lower === e && need.get(c) >= 0.2) : [];
+  if (!lows.length && dA <= 0.05 && dB <= 0.05) continue;
+  const cA = dipFree[e.a] ? 0 : nodeClr[e.a], cB = dipFree[e.b] ? 0 : nodeClr[e.b];
+  const n = sampleN(e), ys = [];
+  for (let k = 0; k <= n; k++) {
+    const s = (L * k) / n;
+    let d;
+    if (dippable(e)) {
+      d = Math.max(0, dA + (dB - dA) * (s / L));
+      for (const c of lows) d = Math.max(d, Math.min(DIP_MAX, need.get(c)) - GRADE * Math.abs(s - c.sL));
+      d = Math.min(d, dA + MAX_GRADE * Math.max(0, s - cA), dB + MAX_GRADE * Math.max(0, L - s - cB));
+    } else d = Math.max(0, dA - MAX_GRADE * s, dB - MAX_GRADE * (L - s)); // a ramp climbing out of a sunk junction
+    ys.push(Math.max(0, d));
+  }
+  if (Math.max(...ys) > 0.05) dips.set(e, ys);
+}
+const dipAt = (c) => profAt(dips.get(c.lower), edgeLen.get(c.lower), c.sL);
+const gradeOf = (ys, L) => { let g = 0; for (let k = 1; k < ys.length; k++) g = Math.max(g, Math.abs(ys[k] - ys[k - 1]) / (L / (ys.length - 1))); return g; };
+// 3) final decks, standing on the (possibly sunk) street level: whatever the dip didn't cover, steepening
+//    only where both roads are boxed in
+const baseOf = new Map([...dips].map(([e, ys]) => [e, ys.map((d) => -d)]));
+const { out: up2, nodeH } = upProfiles((c) => CLEAR - dipAt(c), STEEP, (e) => baseOf.get(e) ?? null, (n) => -nodeD[n], true);
+if (argv.verbose || argv.grades) for (const c of gradeX) {
+  const u = profAt(up2.get(c.upper), edgeLen.get(c.upper), c.sU), d = dipAt(c);
+  const gu = up2.get(c.upper) ? gradeOf(up2.get(c.upper), edgeLen.get(c.upper)) : 0;
+  console.log(`    ${(c.upper.road.name || c.upper.road.cls).padEnd(34)} over ${(c.lower.road.name || c.lower.road.cls).padEnd(28)} deck ${u.toFixed(1)} − dip ${d.toFixed(1)}  (deck grade ${(gu * 100).toFixed(1)} %, lower len ${edgeLen.get(c.lower).toFixed(0)} at ${c.sL.toFixed(0)}, ends free ${dipFree[c.lower.a]}/${dipFree[c.lower.b]}) @ ${c.x.toFixed(0)},${c.z.toFixed(0)}`);
+}
+if (argv.grades) for (const [e, ys] of up2) {
+  const g = gradeOf(ys, edgeLen.get(e));
+  if (g <= MAX_GRADE + 0.003) continue;
+  const why = (n) => pinned[n] ? `pinned by ${nodeEdges[n].filter((q) => !elevatable(q)).map((q) => `${q.road.name || ''}(${q.road.cls}${q.road.lvl ? ' lvl' + q.road.lvl : ''}${dippable(q) ? '' : ' fixed'})`).join(',')} d=${nodeD[n].toFixed(1)}` : `free h=${nodeH[n].toFixed(1)}`;
+  console.log(`  STEEP ${(e.road.name || e.road.cls).padEnd(30)} L=${edgeLen.get(e).toFixed(0)} g=${(g * 100).toFixed(1)}% max=${Math.max(...ys).toFixed(1)} A[${why(e.a)}] B[${why(e.b)}] @ ${e.pts[0].map(Math.round)}`);
+}
+let raisedEdges = 0, dippedEdges = 0, maxGrade = 0, steepRamps = 0;
+const cuts = [];
+const cutPieces = [];
+for (const e of edges) {
+  const u = up2.get(e), b = baseOf.get(e);
+  if (!u && !b) continue;
+  const L = edgeLen.get(e), n = (u ?? b).length - 1;
+  const ys = [];
+  for (let k = 0; k <= n; k++) ys.push(u ? u[k] : b[k]);
+  const g = gradeOf(ys, L);
+  maxGrade = Math.max(maxGrade, g);
+  if (g > MAX_GRADE + 0.003) steepRamps++;
+  if (Math.max(...ys) > 0.05) raisedEdges++;
+  if (Math.min(...ys) < -0.05) {
+    dippedEdges++;
+    // carve the sunk stretch out of the ground (the trench floor + walls are drawn by the app)
+    let s0 = null;
+    for (let k = 0; k <= n + 1; k++) {
+      const low = k <= n && ys[k] < -0.03;
+      if (low && s0 === null) s0 = Math.max(0, k - 1);
+      if (!low && s0 !== null) {
+        const a = (L * s0) / n, b2 = (L * Math.min(n, k)) / n;
+        const piece = plSub(e.pts, a, b2);
+        if (piece.length >= 2) cutPieces.push({ pts: piece, half: e.road.w / 2 });
+        s0 = null;
+      }
+    }
+  }
+  if (Math.max(...ys.map(Math.abs)) > 0.05) e.prof = ys.map((y) => Math.round(y * 100));
+}
+// sunk junctions: the whole intersection box goes down with its streets
+const sunkNodes = [];
+gNodes.forEach((g, i) => {
+  if (nodeD[i] <= 0.05) return;
+  const arms = nodeEdges[i];
+  const hwMax = Math.max(...arms.map((e) => e.road.w / 2));
+  const pts = [];
+  for (const e of arms) {
+    const P = e.a === i ? e.pts : e.pts.slice().reverse();
+    const [bx, bz] = P[1], L = Math.hypot(bx - g.x, bz - g.z) || 1, ux = (bx - g.x) / L, uz = (bz - g.z) / L;
+    const hw = e.road.w / 2, reach = Math.min(hwMax, L);
+    for (const sd of [-1, 1]) pts.push([g.x + ux * reach - uz * hw * sd, g.z + uz * reach + ux * hw * sd]);
+  }
+  const hull = convexHull(pts);
+  if (hull.length >= 3) { cuts.push({ outer: hull, holes: [] }); sunkNodes.push({ n: i, d: r1(nodeD[i]), ring: rp(hull) }); }
+});
+if (cutPieces.length) cuts.push(...bufferLines(cutPieces, EndType.etOpenButt));
+const cutsUnion = cuts.length ? boolOp(ClipType.ctUnion, normPaths(cuts), null) : [];
+cuts.length = 0;
+cuts.push(...cutsUnion);
+if (cuts.length) land = boolOp(ClipType.ctDifference, pathsOf(land), normPaths(cuts)).filter(bigEnough(50));
+const shortfall = gradeX.filter((c) => profAt(up2.get(c.upper), edgeLen.get(c.upper), c.sU) + dipAt(c) < CLEAR - 0.3).length;
+const sunkJunctions = sunkNodes.length;
+console.log(`• levels: ${gradeX.length} grade-separated crossings → ${raisedEdges} raised deck segments + ${dippedEdges} underpass dips, ${sunkNodes.length} sunk junctions (max grade ${(maxGrade * 100).toFixed(1)} %, ${steepRamps} segments over ${Math.round(MAX_GRADE * 100)} %, ${shortfall} crossings short of full clearance); ${lowerWays.length} lower-level ways kept as hidden level −1`);
+
+// --- blocks (raised sidewalks) = land − road buffers, curb corners rounded --------------------
+const roadBuf = bufferLines(roads.map((r) => ({ pts: r.pts, half: r.w / 2 })));
+let blocks = boolOp(ClipType.ctDifference, pathsOf(land), pathsOf(roadBuf));
+blocks = offsetPolys(offsetPolys(blocks, -1.5), 1.5).filter(bigEnough(25));
+
+// --- parks, lawns, plazas, park paths -------------------------------------------------------
+const rooftop = (t) => Number(t.layer) > 0 || Number(t.level) > 0 || /roof/i.test(`${t.location ?? ''} ${t['garden:type'] ?? ''} ${t.name ?? ''}`);
+const greenFeatures = featurePolys(
+  (t) => (/^(park|garden)$/.test(t.leisure ?? '') || /^(grass|recreation_ground|meadow)$/.test(t.landuse ?? '')) && !rooftop(t)
+);
+const byName = new Map();
+for (const f of greenFeatures) {
+  const k = f.tags.leisure === 'park' && f.tags.name ? f.tags.name : '';
+  if (!byName.has(k)) byName.set(k, []);
+  byName.get(k).push(f);
+}
+const parks = []; // lawn surfaces, clipped to the sidewalk blocks (roads cut through parks)
+const parkAreas = []; // named park outlines, for building exclusion + HUD names
+for (const [name, feats] of byName) {
+  const union = boolOp(ClipType.ctIntersection, normPaths(feats), BBOX_PATHS);
+  if (name) parkAreas.push(...union.map((p) => ({ ...p, name })));
+  for (const p of boolOp(ClipType.ctIntersection, pathsOf(union), pathsOf(blocks)).flatMap((q) => offsetPolys([q], -1.2)).filter(bigEnough(40)))
+    parks.push({ ...p, name });
+}
+const parkland = boolOp(ClipType.ctUnion, normPaths(greenFeatures.filter((f) => f.tags.leisure === 'park' || /^(grass|recreation_ground|meadow)$/.test(f.tags.landuse ?? ''))), null);
+const parklandBoxes = parkland.map((p) => bboxOf(p.outer));
+const inParkland = (x, z) => parkland.some((p, i) => {
+  const b = parklandBoxes[i];
+  return x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1 && inPoly(x, z, p);
+});
+const plazaFeatures = featurePolys((t) => t.place === 'square' || (t.highway === 'pedestrian' && t.area === 'yes'));
+const plazas = boolOp(ClipType.ctIntersection, normPaths(plazaFeatures), pathsOf(blocks)).filter(bigEnough(30));
+const parkPaths = [];
+/** Open polylines minus polygons (Clipper open-path difference). */
+function linesOutside(lines, polys) {
+  if (!lines.length) return [];
+  const c = new Clipper();
+  for (const l of lines) c.AddPath(toPath(l), PolyType.ptSubject, false);
+  c.AddPaths(normPaths(polys), PolyType.ptClip, true);
+  const tree = new PolyTree();
+  c.Execute(ClipType.ctDifference, tree, PolyFillType.pftNonZero, PolyFillType.pftNonZero);
+  return Clipper.OpenPathsFromPolyTree(tree).map(fromPath);
+}
+const carriageway = bufferLines(roads.filter((r) => r.cls !== 'service').map((r) => ({ pts: r.pts, half: r.w / 2 - 0.3 })));
+let pathsClipped = 0;
+for (const fp of footpaths) {
+  const [mx, mz] = plSample(fp.pts, plLength(fp.pts) / 2);
+  if (!inBounds(mx, mz) || !parks.some((p) => inPoly(mx, mz, p))) continue;
+  for (const piece of clipPolyline(fp.pts)) {
+    const kept = linesOutside([piece.pts], carriageway).filter((q) => plLength(q) > 1.5);
+    if (kept.length !== 1 || Math.abs(plLength(kept[0]) - plLength(piece.pts)) > 0.5) pathsClipped++;
+    for (const q of kept) {
+      const [qx, qz] = plSample(q, plLength(q) / 2);
+      if (!parks.some((p) => inPoly(qx, qz, p)) && !plazas.some((p) => inPoly(qx, qz, p))) continue; // scraps in medians etc.
+      parkPaths.push({ pts: rp(simplify(q, 0.3)), w: fp.w });
+    }
+  }
+}
+console.log(`• park paths: ${pathsClipped} trimmed where they would have crossed a carriageway`);
+console.log(`• sidewalk blocks: ${blocks.length}; lawns: ${parks.length} (${parkAreas.length} named park areas); plazas: ${plazas.length}; park paths: ${parkPaths.length}`);
+
+// --- riverbank / lakefront railings with gaps where bridges land ----------------------------
+const bridgeCut = bufferLines(bridges.map((b) => ({ pts: plSub(b.e.pts, Math.max(0, b.s0 - 3), b.s1 + 3), half: b.e.road.w / 2 + 4 })));
+let railings = boolOp(ClipType.ctDifference, pathsOf(offsetPolys(water, 0.9)), pathsOf(water));
+railings = boolOp(ClipType.ctIntersection, pathsOf(railings), pathsOf(land));
+railings = boolOp(ClipType.ctDifference, pathsOf(railings), pathsOf(bridgeCut)).filter(bigEnough(1.5));
+
+// --- bridge clearance: decks (+ walkways, trusses, the slot between twin decks) and ~60 m of every
+// approach road stay free of buildings (e.g. the Outer Drive Bridge's "Bridge Powerhouse" blocks)
+const approachLines = [];
+for (const b of bridges) {
+  for (const n of [b.e.a, b.e.b]) for (const f of edges) {
+    if (f === b.e || (f.a !== n && f.b !== n) || f.road.cls === 'service') continue;
+    const pts = f.a === n ? f.pts : f.pts.slice().reverse();
+    approachLines.push({ pts: plSub(pts, 0, Math.min(60, plLength(pts))), half: f.road.w / 2 + 1 });
+  }
+}
+const bridgeClear = bufferLines([...bridges.map((b) => ({ pts: b.pts, half: b.e.road.w / 2 + 4.5 })), ...approachLines]);
+// every drivable street corridor (minus a 0.3 m tolerance for estimated widths): no building inside it
+const roadClearPaths = pathsOf(bufferLines(roads.filter((r) => r.cls !== 'service').map((r) => ({ pts: r.pts, half: Math.max(1, r.w / 2 - 0.3) }))));
+const roadStats = { trimmed: 0, dropped: 0, area: 0 };
+function clearOfRoads(poly) {
+  const rest = boolOp(ClipType.ctDifference, normPaths([poly]), roadClearPaths).filter(bigEnough(12));
+  const A0 = Math.abs(area(poly.outer)), A1 = rest.reduce((s, p) => s + Math.abs(area(p.outer)), 0);
+  if (A0 - A1 < 1) return null;
+  roadStats.area += A0 - A1;
+  if (A1 < A0 * 0.3) { roadStats.dropped++; return []; }
+  roadStats.trimmed++;
+  return rest;
+}
+const bridgeClearPaths = pathsOf(bridgeClear);
+const bridgeStats = { trimmed: 0, dropped: 0 };
+function clearOfBridges(poly) {
+  const rest = boolOp(ClipType.ctDifference, normPaths([poly]), bridgeClearPaths).filter(bigEnough(12));
+  const A0 = Math.abs(area(poly.outer)), A1 = rest.reduce((s, p) => s + Math.abs(area(p.outer)), 0);
+  if (A0 - A1 < 0.5) return null;
+  if (A1 < A0 * 0.3) { bridgeStats.dropped++; return []; }
+  bridgeStats.trimmed++;
+  return rest;
+}
+
+// --- buildings: outlines + building:part massing ---------------------------------------------
+const HEROES = {
+  willis: { re: /^(willis|sears) tower$/i, at: proj(-87.635915, 41.878876), size: 68.6 },
+  marina: { re: /marina city/i, fallback: [proj(-87.62927, 41.88807), proj(-87.62875, 41.88801)] },
+};
+const SKIP = new Set(['roof', 'no', 'canopy', 'carport', 'construction_site', 'bridge']);
+const ROOFS = new Set(['pyramidal', 'hipped', 'gabled', 'dome', 'onion', 'cone', 'round', 'mansard']);
+const orphanable = () => false; // parts are judged after attachment
+function massing(t, A) {
+  const lv = parseFloat(t['building:levels']);
+  let H = parseLen(t.height);
+  if (!(H > 0) && lv > 0) H = lv * 3.8 + 1;
+  if (H > 0 && lv > 0 && H < lv * 2) H = lv * 3.8 + 1; // tagged height far below the floor count → mapping slip
+  let m = parseLen(t.min_height);
+  const minLv = parseFloat(t['building:min_level']);
+  if (!(m > 0) && minLv > 0) m = minLv * 3.8;
+  const shape = (t['roof:shape'] ?? '').toLowerCase();
+  let roof = null;
+  if (ROOFS.has(shape) && H > 0) {
+    const rh = parseLen(t['roof:height']) ?? (parseFloat(t['roof:levels']) > 0 ? parseFloat(t['roof:levels']) * 3 : Math.min(Math.sqrt(A) * 0.35, H * 0.3));
+    const h = Math.min(rh, H - (m || 0) - 1);
+    if (h > 0.5) roof = { shape: /dome|onion|round/.test(shape) ? 'dome' : 'pyramid', h: r1(h) };
+  }
+  return { H: H > 0 ? H : null, m: m > 0 ? m : 0, roof };
+}
+// Street furniture & transit boxes (bus shelters, kiosks, booths, subway/elevator headhouses, utility
+// cabinets, L platform shelters mapped at street level) and tiny slivers never become buildings or colliders.
+const FURNITURE_BUILDING = new Set(['kiosk', 'shelter', 'booth', 'security_booth', 'toilets', 'transportation', 'elevator', 'stairs', 'entrance', 'ticket_booth', 'hut', 'cabin', 'gatehouse', 'guardhouse', 'shed', 'bus_stop']);
+const FURNITURE_AMENITY = new Set(['shelter', 'toilets', 'atm', 'telephone', 'vending_machine', 'bicycle_parking', 'bicycle_rental', 'parking_entrance', 'ticket_validator', 'post_box', 'kiosk', 'bench', 'waste_basket']);
+const MIN_BUILDING_AREA = 45, MIN_BUILDING_SIDE = 3.5;
+const furnitureDrops = {};
+function furnitureReason(t, A, minSide) {
+  if ((t.tourism === 'artwork' || t.historic || t.memorial) && A >= 12) return null; // public art / monuments stay
+  if (t.shelter_type || t.highway === 'bus_stop' || t.highway === 'elevator' || /^(platform|stop_position)$/.test(t.public_transport ?? '') ||
+      /^(subway_entrance|train_station_entrance|platform|signal_box)$/.test(t.railway ?? '')) return 'transit stop / shelter / entrance';
+  if ((t.building === 'train_station' || t.public_transport === 'station') && A < 600) return 'L platform shelter';
+  if (FURNITURE_AMENITY.has(t.amenity) || t.shop === 'kiosk' || FURNITURE_BUILDING.has(t.building)) return 'kiosk / booth / street furniture';
+  if (t.building === 'service' && A < 80) return 'utility cabinet';
+  if (A < MIN_BUILDING_AREA) return `tiny (< ${MIN_BUILDING_AREA} m²)`;
+  if (minSide < MIN_BUILDING_SIDE) return `sliver (< ${MIN_BUILDING_SIDE} m wide)`;
+  return null;
+}
+const heroFound = { willis: false, marina: [] };
+const outlines = [], parts = [];
+for (const f of featurePolys((t) => t.building || (t['building:part'] && t['building:part'] !== 'no'))) {
+  const t = f.tags;
+  const isPart = !!t['building:part'] && !t.building;
+  if (!isPart && SKIP.has(t.building)) continue;
+  if (underground(t)) continue;
+  const outer = simplifyRing(f.outer, 0.35);
+  if (outer.length < 3) continue;
+  const A = Math.abs(area(outer));
+  if (A < 12) continue;
+  const [cx, cz] = centroid(outer);
+  const name = t.name ?? '';
+  if (!isPart || !orphanable(t)) {
+    const ob = obbOf(outer);
+    const why = isPart ? (FURNITURE_BUILDING.has(t['building:part']) || t.shelter_type ? 'kiosk / booth / street furniture' : null) : furnitureReason(t, A, 2 * Math.min(ob.hw, ob.hd));
+    if (why) { furnitureDrops[why] = (furnitureDrops[why] ?? 0) + 1; continue; }
+  }
+  if (!isPart && HEROES.willis.re.test(name) && A > 2000) { heroFound.willis = true; continue; }
+  if (!isPart && HEROES.marina.re.test(name)) {
+    const rMax = Math.max(...outer.map(([x, z]) => Math.hypot(x - cx, z - cz)));
+    if (A / (Math.PI * rMax * rMax) > 0.6 && rMax < 30) { heroFound.marina.push({ x: cx, z: cz, r: rMax }); continue; }
+  }
+  const rec = {
+    id: f.id, outer, holes: f.holes.map((h) => simplifyRing(h, 0.35)).filter((h) => h.length >= 3), A, cx, cz, name,
+    ...massing(t, A), colour: colourOf(t['building:colour']), material: materialOf(t['building:material']),
+    ...(!isPart && (t.amenity === 'fire_station' || (t.building === 'fire_station' && !t['disused:amenity'])) ? { fire: true } : {}),
+  };
+  (isPart ? parts : outlines).push(rec);
+}
+console.log(`• street furniture filtered: ${Object.entries(furnitureDrops).map(([k, v]) => `${v} ${k}`).join(', ') || 'none'}`);
+const willis = { x: HEROES.willis.at[0], z: HEROES.willis.at[1], size: HEROES.willis.size };
+const marina = heroFound.marina.length >= 2 ? heroFound.marina.slice(0, 2) : HEROES.marina.fallback.map(([x, z]) => ({ x, z, r: 16.5 }));
+const nearHero = (x, z) =>
+  (Math.abs(x - willis.x) < willis.size / 2 + 6 && Math.abs(z - willis.z) < willis.size / 2 + 6) || marina.some((m) => Math.hypot(x - m.x, z - m.z) < m.r + 4);
+
+// attach parts to the smallest outline that contains them (OSM Simple 3D Buildings)
+const outlineBoxes = outlines.map((o) => bboxOf(o.outer));
+const orphanParts = [];
+for (const p of parts) {
+  let best = -1, bestA = Infinity;
+  outlines.forEach((o, i) => {
+    const b = outlineBoxes[i];
+    if (p.cx < b.x0 || p.cx > b.x1 || p.cz < b.z0 || p.cz > b.z1 || o.A >= bestA) return;
+    if (inRing(p.cx, p.cz, o.outer)) { best = i; bestA = o.A; }
+  });
+  if (best >= 0) (outlines[best].parts ??= []).push(p);
+  else if (p.A >= MIN_BUILDING_AREA) orphanParts.push(p);
+  else furnitureDrops.orphan = (furnitureDrops.orphan ?? 0) + 1;
+}
+// Narrow "lane core" of every real street (not alleys/service): no collider may block it, and
+// buildings whose ground footprint crosses it are split into a ground piece + an elevated span.
+const roadCore = bufferLines(roads.filter((r) => r.cls !== 'service').map((r) => ({ pts: r.pts, half: r.w * 0.3 })));
+const roadFull = bufferLines(roads.filter((r) => r.cls !== 'service').map((r) => ({ pts: r.pts, half: r.w / 2 })));
+const coreBoxes = roadCore.map((p) => bboxOf(p.outer));
+const overlapsCore = (poly) => {
+  const b = bboxOf(poly.outer);
+  const near = roadCore.filter((_, i) => coreBoxes[i].x1 >= b.x0 && coreBoxes[i].x0 <= b.x1 && coreBoxes[i].z1 >= b.z0 && coreBoxes[i].z0 <= b.z1);
+  if (!near.length) return 0;
+  return boolOp(ClipType.ctIntersection, normPaths([poly]), pathsOf(near)).reduce((a, p) => a + Math.abs(area(p.outer)), 0);
+};
+const SPAN_CLEARANCE = 6.5;
+// --- signature landmarks & public art --------------------------------------------------------
+// osm: true  → reuse the real OSM footprint (found at the coordinate), styled by src/landmarks.js
+// clear: r   → custom model; any generic building whose centroid is within r metres is removed
+const LANDMARK_SPECS = [
+  { id: 'macys', kind: 'macys', at: [-87.6276, 41.8834], osm: true, name: /macy|marshall field/i, reach: 110 },
+  { id: 'chicago-theatre', kind: 'theatre', at: [-87.6278, 41.8855], osm: true, name: /chicago theat/i, reach: 80 },
+  { id: 'cbot', kind: 'cbot', at: [-87.6322, 41.8782], osm: true, name: /board of trade/i, reach: 120 },
+  { id: 'wrigley', kind: 'wrigley', at: [-87.6249, 41.8897], osm: true, name: /wrigley/i, reach: 90 },
+  { id: 'london-guarantee', kind: 'london', at: [-87.6242, 41.888], osm: true, name: /london guarantee|360 north michigan/i, reach: 80 },
+  // stage house = the OSM pavilion strip on the north side; the trellis runs south over the Great Lawn
+  { id: 'pritzker', kind: 'pritzker', at: [-87.6219, 41.8835], osm: true, name: /jay pritzker pavilion/i, reach: 150 },
+  { id: 'merchandise-mart', kind: 'mart', at: [-87.636, 41.8884], osm: true, name: /merchandise mart/i, reach: 180 },
+  { id: 'civic-opera', kind: 'opera', at: [-87.6373, 41.8823], osm: true, name: /civic opera|lyric opera|opera house/i, reach: 120 },
+  { id: 'hw-library', kind: 'library', at: [-87.6282, 41.8763], osm: true, name: /harold washington library/i, reach: 110 },
+  { id: 'art-institute', kind: 'artinst', at: [-87.6237, 41.8796], osm: true, name: /art institute/i, reach: 170 },
+  { id: 'tribune-tower', kind: 'tribune', at: [-87.6236, 41.8905], osm: true, name: /tribune tower/i, reach: 90 },
+  // Navy Pier's Centennial Wheel (2016, 60 m): OSM maps its rim as a north–south line at −87.60747
+  { id: 'centennial-wheel', kind: 'wheel', at: [-87.60747, 41.89171], clear: 34 },
+  { id: 'buckingham', kind: 'buckingham', at: [-87.6189, 41.8758], clear: 26 },
+  { id: 'flamingo', kind: 'flamingo', at: [-87.6297, 41.8788], clear: 10 },
+  { id: 'picasso', kind: 'picasso', at: [-87.6303, 41.8837], clear: 8 },
+  { id: 'bean', kind: 'bean', at: [-87.6233, 41.8827], clear: 14 },
+  { id: 'miro', kind: 'miro', at: [-87.6297, 41.8833], clear: 6 },
+  { id: 'chagall', kind: 'chagall', at: [-87.6298, 41.8813], clear: 13 },
+  { id: 'crown-fountain', kind: 'crown', at: [-87.6236, 41.8821], clear: 42 },
+];
+/** Oriented bounding box (rot like obox: local z runs along the longest edge). */
+function obbOf(ring) {
+  let longest = 0, rot = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i], b = ring[(i + 1) % ring.length];
+    const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (L > longest) { longest = L; rot = Math.atan2(b[0] - a[0], b[1] - a[1]); }
+  }
+  while (rot > Math.PI / 4) rot -= Math.PI / 2;
+  while (rot < -Math.PI / 4) rot += Math.PI / 2;
+  const ux = Math.cos(rot), uz = -Math.sin(rot), vx = Math.sin(rot), vz = Math.cos(rot);
+  let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+  for (const [x, z] of ring) {
+    const a = x * ux + z * uz, b = x * vx + z * vz;
+    a0 = Math.min(a0, a); a1 = Math.max(a1, a); b0 = Math.min(b0, b); b1 = Math.max(b1, b);
+  }
+  const ca = (a0 + a1) / 2, cb = (b0 + b1) / 2;
+  return { cx: r1(ux * ca + vx * cb), cz: r1(uz * ca + vz * cb), rot: +rot.toFixed(4), hw: r1((a1 - a0) / 2), hd: r1((b1 - b0) / 2) };
+}
+const landmarks = [];
+const landmarkOutlines = []; // OSM footprints now owned by a landmark
+const clearZones = [];
+for (const spec of LANDMARK_SPECS) {
+  const [x, z] = proj(...spec.at);
+  if (!inBounds(x, z)) continue;
+  const rec = { id: spec.id, kind: spec.kind, x: r1(x), z: r1(z) };
+  if (spec.osm) {
+    // named footprints nearby; if none, whatever stands at / right beside the coordinate
+    const ringDist = (ring) => {
+      let best = Infinity;
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const [ax, az] = ring[j], [bx, bz] = ring[i];
+        const dx = bx - ax, dz = bz - az;
+        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+        best = Math.min(best, Math.hypot(x - ax - dx * t, z - az - dz * t));
+      }
+      return inRing(x, z, ring) ? 0 : best;
+    };
+    const chosenSet = new Set(spec.name ? outlines.filter((o) => spec.name.test(o.name) && Math.hypot(o.cx - x, o.cz - z) < spec.reach) : []);
+    const atPoint = outlines
+      .map((o, i) => ({ o, i }))
+      .filter(({ i }) => { const b = outlineBoxes[i]; return x > b.x0 - 15 && x < b.x1 + 15 && z > b.z0 - 15 && z < b.z1 + 15; })
+      .map(({ o }) => ({ o, d: ringDist(o.outer) }))
+      .filter(({ d }) => d < 12)
+      .sort((a, b) => a.d - b.d || a.o.A - b.o.A)[0]?.o;
+    if (atPoint && !chosenSet.size) chosenSet.add(atPoint); // fallback only: never annex a named landmark's neighbours
+    let chosen = [...chosenSet];
+    if (!chosen.length) { console.warn(`  ! landmark ${spec.id}: no OSM footprint at the coordinate — skipped`); continue; }
+    for (const o of chosen) { o.landmark = spec.id; landmarkOutlines.push(o); }
+    const H = Math.max(...chosen.map((o) => o.H ?? Math.max(0, ...(o.parts ?? []).map((p) => p.H ?? 0)) ?? 0));
+    console.log(`  ${spec.id} ← ${chosen.map((o) => `"${o.name || 'unnamed'}" ${Math.round(o.A)} m² H=${o.H ?? '?'}`).join(', ')}`);
+    rec.outlines = chosen.map((o) => rp(o.outer));
+    rec.obbs = chosen.map((o) => obbOf(o.outer));
+    rec.obb = obbOf(chosen.flatMap((o) => o.outer)); // the whole landmark (all its footprints)
+    if (H > 0) rec.H = r1(H);
+    // named building:parts the model wants (the Art Institute's Modern Wing)
+    const named = chosen.flatMap((o) => (o.parts ?? []).filter((q) => q.name)).map((q) => ({ name: q.name, o: rp(q.outer), ...(q.H ? { H: r1(q.H) } : {}) }));
+    if (spec.kind === 'artinst' && named.length) rec.parts = named;
+  } else clearZones.push({ x, z, r: spec.clear });
+  landmarks.push(rec);
+}
+// Chicago Fire Department firehouses at their real addresses (OSM amenity=fire_station footprints)
+for (const o of outlines) {
+  if (!o.fire || o.landmark || !inBounds(o.cx, o.cz)) continue;
+  const company = o.name.match(/(engine|truck|squad)\s+(company\s+)?(\d+)/i);
+  const id = `cfd-${company ? `${company[1].toLowerCase()}-${company[3]}` : o.id}`;
+  o.landmark = id;
+  landmarkOutlines.push(o);
+  landmarks.push({ id, kind: 'firehouse', x: r1(o.cx), z: r1(o.cz), name: company ? `${company[1].toUpperCase()} ${company[3]}` : 'CFD', outlines: [rp(o.outer)], obb: obbOf(o.outer), A: Math.round(o.A), ...(o.H ? { H: r1(o.H) } : {}) });
+  console.log(`  ${id} ← "${o.name}" ${Math.round(o.A)} m² H=${o.H ?? '?'}`);
+}
+landmarks.push({ id: 'willis', kind: 'willis', x: r1(willis.x), z: r1(willis.z), size: willis.size, rot: 0 });
+marina.forEach((m, i) => landmarks.push({ id: `marina-${i + 1}`, kind: 'marina', x: r1(m.x), z: r1(m.z), r: r1(m.r) }));
+// Marina City's two corncob towers own a clean circle each: podium / plaza buildings are cut back from it
+for (const m of marina) {
+  const ring = Array.from({ length: 36 }, (_, i) => [m.x + Math.cos((i / 36) * Math.PI * 2) * (m.r + 1.2), m.z + Math.sin((i / 36) * Math.PI * 2) * (m.r + 1.2)]);
+  landmarkOutlines.push({ outer: ring, holes: [], marina: true });
+}
+/** Generic buildings never overlap a landmark: owned footprints, anything centred inside them, custom clear zones. */
+const claimedByLandmark = (o) =>
+  !!o.landmark ||
+  clearZones.some((c) => Math.hypot(o.cx - c.x, o.cz - c.z) < c.r) ||
+  landmarkOutlines.some((l) => l !== o && inRing(o.cx, o.cz, l.outer));
+const landmarkBoxes = landmarkOutlines.map((l) => bboxOf(l.outer));
+/** Generic footprint minus any landmark footprint it overlaps (null = untouched, [] = nothing left). */
+function yieldToLandmarks(poly) {
+  const b = bboxOf(poly.outer);
+  const hits = landmarkOutlines.filter((l, i) => {
+    const lb = landmarkBoxes[i];
+    return l !== poly.src && lb.x1 > b.x0 && lb.x0 < b.x1 && lb.z1 > b.z0 && lb.z0 < b.z1;
+  });
+  if (!hits.length) return null;
+  const rest = boolOp(ClipType.ctDifference, normPaths([poly]), normPaths(hits.map((l) => ({ outer: l.outer, holes: [] })))).filter(bigEnough(12));
+  const A0 = Math.abs(area(poly.outer));
+  const A1 = rest.reduce((a, p) => a + Math.abs(area(p.outer)), 0);
+  if (A1 > A0 - 1) return null; // only touching
+  return A1 < A0 * 0.3 ? [] : rest;
+}
+console.log(`• landmarks: ${landmarks.map((l) => l.id).join(', ')}`);
+
+const rngH = mulberry32(1871);
+// untagged footprints: kiosks / subway entrances stay kiosk-sized, everything else mid-rise-ish
+const estimateH = (A) => (A < 60 ? 3.5 : A < 150 ? 6 + rngH() * 4 : A < 300 ? 12 + rngH() * 8 : A < 1500 ? 18 + rngH() * 22 : A < 5000 ? 25 + rngH() * 35 : 30 + rngH() * 50);
+const clipToMap = (poly) => {
+  const b = bboxOf(poly.outer);
+  if (b.x0 >= minX && b.x1 <= maxX && b.z0 >= minZ && b.z1 <= maxZ) return [poly];
+  return boolOp(ClipType.ctIntersection, normPaths([poly]), BBOX_PATHS).filter(bigEnough(12));
+};
+// --- street axes (the 'L' rectangle, stations, HUD) ----------------------------------------------
+const axes = {};
+for (const r of roads) {
+  const k = baseName(r.name);
+  if (!k) continue;
+  const inside = r.pts.filter(([x, z]) => inBounds(x, z));
+  if (inside.length < 2) continue;
+  const dx = Math.abs(inside.at(-1)[0] - inside[0][0]), dz = Math.abs(inside.at(-1)[1] - inside[0][1]);
+  const axis = dz > dx ? 'ns' : 'ew';
+  (axes[k] ??= { ns: [], ew: [] })[axis].push(...inside.map((p) => (axis === 'ns' ? p[0] : p[1])));
+}
+const median = (a) => a.slice().sort((x, y) => x - y)[Math.floor(a.length / 2)];
+const streets = {};
+for (const [k, v] of Object.entries(axes)) {
+  if (Math.max(v.ns.length, v.ew.length) < 4) continue;
+  streets[k] = v.ns.length >= v.ew.length ? { axis: 'ns', x: r1(median(v.ns)) } : { axis: 'ew', z: r1(median(v.ew)) };
+}
+
+// --- the 'L': Loop rectangle over Lake / Wabash / Van Buren / Wells, plus the Wells St (Brown/Purple)
+// and Lake St (Green) legs that leave the Loop at Tower 18 and cross the river on the bridges.
+// Buildings are trimmed back from this corridor so the structure and trains never slice through them.
+const L_RADIUS = 16, L_TRACK = 2.5, L_HALF = 3.75, L_MARGIN = 1.5;
+const lAxis = (k, key, fb) => streets[k]?.[key] ?? fb;
+// The Loop is a quadrilateral, not a rectangle: the street grid sits ~1.1° off our projection, so each
+// side is a least-squares line through its own street *inside the Loop* (a whole-map median of Wabash
+// lands ~40 m west of it — straight through Macy's).
+const L_STREETS = { w: /\bwells\b/i, e: /\bwabash\b/i, n: /\blake st/i, s: /\bvan buren\b/i };
+/** key 'x': x = a + b·z over z∈(lo,hi); key 'z': z = a + b·x over x∈(lo,hi). */
+function fitStreet(re, key, lo, hi) {
+  let n = 0, st = 0, sv = 0, stt = 0, stv = 0;
+  for (const r of roads) {
+    if (r.cls === 'service' || !re.test(r.name ?? '')) continue;
+    for (const [x, z] of r.pts) {
+      const t = key === 'x' ? z : x, v = key === 'x' ? x : z;
+      if (t <= lo || t >= hi) continue;
+      n++; st += t; sv += v; stt += t * t; stv += t * v;
+    }
+  }
+  if (n < 3) return null;
+  const den = n * stt - st * st;
+  const b = Math.abs(den) < 1e-9 ? 0 : (n * stv - st * sv) / den;
+  return { a: (sv - b * st) / n, b };
+}
+const meet = (xl, zl) => { const x = (xl.a + xl.b * zl.a) / (1 - xl.b * zl.b); return [x, zl.a + zl.b * x]; };
+let lLines = {
+  w: { a: lAxis('Wells', 'x', -640), b: 0 }, e: { a: lAxis('Wabash', 'x', 0), b: 0 },
+  n: { a: lAxis('Lake', 'z', 0), b: 0 }, s: { a: lAxis('Van Buren', 'z', 985), b: 0 },
+};
+let lCorners;
+for (let it = 0; it < 4; it++) {
+  lCorners = [meet(lLines.w, lLines.n), meet(lLines.e, lLines.n), meet(lLines.e, lLines.s), meet(lLines.w, lLines.s)]; // NW NE SE SW
+  const zSpan = [Math.max(lCorners[0][1], lCorners[1][1]) + 30, Math.min(lCorners[2][1], lCorners[3][1]) - 30];
+  const xSpan = [Math.max(lCorners[0][0], lCorners[3][0]) + 30, Math.min(lCorners[1][0], lCorners[2][0]) - 30];
+  lLines = {
+    w: fitStreet(L_STREETS.w, 'x', ...zSpan) ?? lLines.w, e: fitStreet(L_STREETS.e, 'x', ...zSpan) ?? lLines.e,
+    n: fitStreet(L_STREETS.n, 'z', ...xSpan) ?? lLines.n, s: fitStreet(L_STREETS.s, 'z', ...xSpan) ?? lLines.s,
+  };
+}
+lCorners = [meet(lLines.w, lLines.n), meet(lLines.e, lLines.n), meet(lLines.e, lLines.s), meet(lLines.w, lLines.s)].map(([x, z]) => [r1(x), r1(z)]);
+const lRect = { x0: lCorners[0][0], x1: lCorners[1][0], z0: lCorners[0][1], z1: lCorners[3][1] };
+const pairs = (flatPts) => { const o = []; for (let i = 0; i < flatPts.length; i += 2) o.push([flatPts[i], flatPts[i + 1]]); return o; };
+/** March along a named street (over its bridge) from `from` in direction `dir` to the map edge, centred between carriageways. */
+function followStreet(from, dir, re) {
+  const cands = roads.filter((r) => r.cls !== 'service' && re.test(r.name ?? ''));
+  const nearestOn = (q, pts) => {
+    let best = null, bd = Infinity;
+    for (let i = 1; i < pts.length; i++) {
+      const [ax, az] = pts[i - 1], [bx, bz] = pts[i];
+      const dx = bx - ax, dz = bz - az;
+      const t = Math.max(0, Math.min(1, ((q[0] - ax) * dx + (q[1] - az) * dz) / (dx * dx + dz * dz || 1)));
+      const px = ax + dx * t, pz = az + dz * t, d = Math.hypot(q[0] - px, q[1] - pz);
+      if (d < bd) { bd = d; best = [px, pz]; }
+    }
+    return { p: best, d: bd };
+  };
+  const pts = [from];
+  let p = from, d = dir;
+  for (let i = 0; i < 400; i++) {
+    let q = [p[0] + d[0] * 12, p[1] + d[1] * 12];
+    const hits = cands.map((r) => nearestOn(q, r.pts)).filter((h) => h.d < 14);
+    if (hits.length) {
+      const cx = hits.reduce((s, h) => s + h.p[0], 0) / hits.length, cz = hits.reduce((s, h) => s + h.p[1], 0) / hits.length;
+      q = [q[0] * 0.3 + cx * 0.7, q[1] * 0.3 + cz * 0.7];
+    }
+    const nl = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
+    d = [d[0] * 0.5 + ((q[0] - p[0]) / nl) * 0.5, d[1] * 0.5 + ((q[1] - p[1]) / nl) * 0.5];
+    const dl = Math.hypot(d[0], d[1]) || 1;
+    d = [d[0] / dl, d[1] / dl];
+    const out = q[0] < minX + 4 || q[0] > maxX - 4 || q[1] < minZ + 4 || q[1] > maxZ - 4;
+    if (out) {
+      const tx = d[0] > 1e-6 ? (maxX - 4 - p[0]) / d[0] : d[0] < -1e-6 ? (minX + 4 - p[0]) / d[0] : Infinity;
+      const tz = d[1] > 1e-6 ? (maxZ - 4 - p[1]) / d[1] : d[1] < -1e-6 ? (minZ + 4 - p[1]) / d[1] : Infinity;
+      const t = Math.max(0, Math.min(tx, tz));
+      pts.push([p[0] + d[0] * t, p[1] + d[1] * t]);
+      break;
+    }
+    pts.push(q);
+    p = q;
+  }
+  return simplify(pts, 0.6);
+}
+const [NW, NE, , SW] = lCorners;
+const unit = (p, q) => { const L = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1; return [(q[0] - p[0]) / L, (q[1] - p[1]) / L]; };
+const along = (p, d, t) => [p[0] + d[0] * t, p[1] + d[1] * t];
+const legBridge = (re) => bridges.some((b) => re.test(b.e.road.name ?? '') && Math.hypot(b.pts[0][0] - NW[0], b.pts[0][1] - NW[1]) < 500);
+const wellsLeg = legBridge(L_STREETS.w) ? rp(followStreet(NW, unit(SW, NW), L_STREETS.w)) : null; // north from Tower 18
+const lakeLeg = legBridge(L_STREETS.n) ? rp(followStreet(NW, unit(NE, NW), L_STREETS.n)) : null; // west from Tower 18
+const lLoop = filletPolyline(lCorners, L_RADIUS, true);
+// structure pieces: loop, each leg (stubbed back onto its Loop side), and the two Tower 18 curves
+const legOut = (leg) => { let i = 1; while (i < leg.length - 1 && Math.hypot(leg[i][0] - NW[0], leg[i][1] - NW[1]) < 30) i++; return leg[i]; };
+const lCentres = [[...lLoop, lLoop[0]]];
+if (wellsLeg) lCentres.push([along(NW, unit(NW, SW), L_RADIUS + 4), ...wellsLeg]);
+if (lakeLeg) lCentres.push([along(NW, unit(NW, NE), L_RADIUS + 4), ...lakeLeg]);
+if (wellsLeg && lakeLeg) {
+  lCentres.push(filletPolyline([along(NW, unit(NW, NE), 30), NW, legOut(wellsLeg)], L_RADIUS)); // Lake westbound → Wells northbound
+  lCentres.push(filletPolyline([along(NW, unit(NW, SW), 30), NW, legOut(lakeLeg)], L_RADIUS)); // Wells northbound → Lake westbound
+}
+const lCorridor = bufferLines(lCentres.map((pts) => ({ pts, half: L_HALF + L_MARGIN })));
+const lCorridorPaths = pathsOf(lCorridor);
+const lStats = { pieces: 0, parts: 0, area: 0, dropped: 0 };
+/** Footprint minus the 'L' corridor (null = untouched). */
+function clearOfL(poly) {
+  const rest = boolOp(ClipType.ctDifference, normPaths([poly]), lCorridorPaths).filter(bigEnough(12));
+  const A0 = Math.abs(area(poly.outer)) - poly.holes.reduce((s, h) => s + Math.abs(area(h)), 0);
+  const A1 = rest.reduce((s, p) => s + Math.abs(area(p.outer)) - p.holes.reduce((t, h) => t + Math.abs(area(h)), 0), 0);
+  if (A0 - A1 < 0.5) return null;
+  lStats.area += A0 - A1;
+  if (!rest.length) lStats.dropped++;
+  return rest;
+}
+console.log(`• 'L': Loop corners ${lCorners.map((c) => `(${c.join(', ')})`).join(' ')} · grid skew ${r1((Math.atan(lLines.w.b) * 180) / Math.PI)}° · legs: ${[wellsLeg && 'Wells', lakeLeg && 'Lake'].filter(Boolean).join(' + ') || 'none'}`);
+
+const buildings = [];
+const footprints = []; // ground-level footprints → colliders
+let inParkDropped = 0, clipped = 0, estimated = 0, withParts = 0, spans = 0;
+for (const o of [...outlines, ...orphanParts]) {
+  if (!inBounds(o.cx, o.cz) || nearHero(o.cx, o.cz)) continue;
+  if (claimedByLandmark(o)) {
+    if (o.landmark) footprints.push(...clipToMap({ outer: o.outer, holes: [] })); // landmark bodies still collide
+    continue;
+  }
+  const partH = o.parts ? Math.max(0, ...o.parts.map((p) => p.H ?? 0)) : 0;
+  const H = o.H ?? (partH || null);
+  if (inParkland(o.cx, o.cz) && !(H >= 30)) { inParkDropped++; continue; } // pavilions / garage stair-houses in parkland
+  let pieces = clipToMap({ outer: o.outer, holes: o.holes });
+  // neighbours that overlap a landmark footprint are cut back so nothing clips into the hero model
+  let yielded = false;
+  pieces = pieces.flatMap((q) => {
+    const r = yieldToLandmarks(q);
+    if (r === null) return [q];
+    yielded = true;
+    return r;
+  });
+  // nothing stands on a bridge deck or its approach
+  pieces = pieces.flatMap((q) => {
+    const r = clearOfBridges(q);
+    if (r === null) return [q];
+    yielded = true;
+    return r;
+  });
+  // the 'L' passes over the street: nothing may stand in its corridor
+  pieces = pieces.flatMap((q) => {
+    const r = clearOfL(q);
+    if (r === null) return [q];
+    lStats.pieces++;
+    yielded = true;
+    return r;
+  });
+  if (!pieces.length) continue;
+  if (yielded) o.parts = null;
+  if (pieces.length > 1 || pieces[0].outer.length !== o.outer.length) clipped++;
+  const est = !(H > 0);
+  if (est) estimated++;
+  const height = est ? estimateH(o.A) : H;
+  const base = { id: o.id, H: r1(height) };
+  if (est) base.est = 1;
+  if (o.colour) base.c = o.colour;
+  if (o.material) base.mat = o.material;
+  let partList = null;
+  if (o.parts?.length) {
+    partList = o.parts
+      .filter((p) => !nearHero(p.cx, p.cz))
+      .flatMap((p) =>
+        clipToMap({ outer: p.outer, holes: p.holes }).flatMap((q) => { const r = clearOfL(q); if (r) lStats.parts++; return r ?? [q]; }).map((q) => ({
+          o: rp(q.outer), ...(q.holes.length ? { h: q.holes.map(rp) } : {}),
+          H: r1(p.H ?? height), ...(p.m ? { m: r1(p.m) } : {}), ...(p.roof ? { roof: p.roof } : {}), ...(p.colour ? { c: p.colour } : {}),
+        }))
+      );
+    if (partList.length) withParts++;
+    else partList = null;
+  }
+  pieces.forEach((q, i) => {
+    // a street really passes through this footprint → ground piece + elevated span over the road
+    if (!partList && !(o.m >= 3) && height > SPAN_CLEARANCE + 3 && overlapsCore(q) > 15) {
+      const ground = boolOp(ClipType.ctDifference, normPaths([q]), pathsOf(roadFull)).filter(bigEnough(12));
+      const air = boolOp(ClipType.ctIntersection, normPaths([q]), pathsOf(roadFull)).filter(bigEnough(12));
+      for (const g of ground) {
+        buildings.push({ ...base, o: rp(g.outer), ...(g.holes.length ? { h: g.holes.map(rp) } : {}) });
+        footprints.push(g);
+      }
+      for (const a of air) buildings.push({ ...base, o: rp(a.outer), ...(a.holes.length ? { h: a.holes.map(rp) } : {}), m: SPAN_CLEARANCE });
+      spans++;
+      return;
+    }
+    // ground-standing footprints are cut back out of every street corridor
+    const cut = o.m >= 3 ? null : clearOfRoads(q);
+    const qs = cut === null ? [q] : cut;
+    qs.forEach((qq, j) => {
+      const b = { ...base, o: rp(qq.outer) };
+      if (qq.holes.length) b.h = qq.holes.map(rp);
+      if (o.m) b.m = r1(o.m);
+      if (partList && i === 0 && j === 0 && cut === null) b.parts = partList;
+      else if (o.roof && !partList) b.roof = o.roof;
+      buildings.push(b);
+      if (!(o.m >= 3)) footprints.push(qq);
+    });
+  });
+  for (const p of o.parts ?? []) if (!(p.m >= 3) && !nearHero(p.cx, p.cz) && !claimedByLandmark(p)) footprints.push(...clipToMap({ outer: p.outer, holes: [] }).flatMap((q) => clearOfL(q) ?? [q]));
+}
+console.log(`• road corridors: ${roadStats.trimmed} building footprints trimmed back to the curb, ${roadStats.dropped} removed (${Math.round(roadStats.area)} m²)`);
+console.log(`• bridge clearance: ${bridgeStats.dropped} buildings removed from decks/approaches, ${bridgeStats.trimmed} trimmed back`);
+console.log(`• 'L' clearance: trimmed ${lStats.pieces} footprints + ${lStats.parts} building parts (${Math.round(lStats.area)} m² removed, ${lStats.dropped} dropped entirely)`);
+// audit: landmark bodies the 'L' would pass through (they keep their hero models, so just report)
+for (const l of landmarks) for (const o of l.outlines ?? []) {
+  const hit = boolOp(ClipType.ctIntersection, normPaths([{ outer: o, holes: [] }]), lCorridorPaths).reduce((s, p) => s + Math.abs(area(p.outer)), 0);
+  if (hit > 1) console.warn(`  ! landmark ${l.id} overlaps the 'L' corridor by ${Math.round(hit)} m²`);
+}
+console.log(`• buildings: ${buildings.length} (${withParts} with real building:part massing, ${estimated} height-estimated, ${inParkDropped} dropped from parkland, ${clipped} clipped at the map edge, ${spans} split where a street passes under); Willis: ${heroFound.willis ? 'osm' : 'fallback'}, Marina City: ${heroFound.marina.length >= 2 ? 'osm' : 'fallback'}`);
+
+// --- colliders: cleaned union of footprints + water edges -------------------------------------
+const cleanRings = (polys, minA, keepClear = null) => {
+  const paths = Clipper.CleanPolygons(Clipper.SimplifyPolygons(normPaths(polys.map((p) => ({ outer: p.outer, holes: [] }))), PolyFillType.pftNonZero), 0.15 * SC);
+  const merged = boolOp(ClipType.ctUnion, paths, null);
+  return (keepClear ? boolOp(ClipType.ctDifference, pathsOf(merged.map((p) => ({ outer: p.outer, holes: [] }))), pathsOf(keepClear)) : merged)
+    .map((p) => simplifyRing(p.outer, 0.2)) // courtyards are unreachable: collide with the outer ring only
+    .filter((r) => r.length >= 3 && Math.abs(area(r)) >= minA)
+    .map(rp);
+};
+const colliders = { buildings: cleanRings(footprints, 4, roadCore), water: cleanRings(railings, 1) };
+console.log(`• colliders: ${colliders.buildings.length} building rings (from ${footprints.length} footprints), ${colliders.water.length} waterfront rings`);
+
+// --- barricades: Lower Wacker portals + map-boundary exits -------------------------------------
+const barricades = [];
+const addBarricade = (x, z, ax, az, length, kind) => {
+  if (x < minX + 2 || x > maxX - 2 || z < minZ + 2 || z > maxZ - 2) return;
+  if (barricades.some((b) => Math.hypot(b.x - x, b.z - z) < 12)) return;
+  const L = Math.hypot(ax, az) || 1;
+  const rec = { x: r1(x), z: r1(z), ax: +(ax / L).toFixed(3), az: +(az / L).toFixed(3), len: r1(length), kind };
+  barricades.push(rec);
+  return rec;
+};
+/** Shorten a barricade so it never reaches into another street's lanes (e.g. a ramp forking off LSD). */
+function trimBarricade(rec, feeder) {
+  const others = roads.filter((o) => o !== feeder && o.cls !== 'service' && o.pts.some(([x, z]) => Math.hypot(x - rec.x, z - rec.z) < 80));
+  const blocked = (x, z) => others.some((o) => segDist(x, z, o.pts) < o.w / 2 - 0.3);
+  let lo = 0, hi = 0;
+  while (lo < rec.len / 2 && !blocked(rec.x - rec.ax * (lo + 0.5), rec.z - rec.az * (lo + 0.5))) lo += 0.5;
+  while (hi < rec.len / 2 && !blocked(rec.x + rec.ax * (hi + 0.5), rec.z + rec.az * (hi + 0.5))) hi += 0.5;
+  if (lo + hi < 1.5) { rec.drop = 1; return; } // it would stand in another street's lanes
+  if (lo + hi < rec.len - 0.01) {
+    const mid = (hi - lo) / 2;
+    rec.x = r1(rec.x + rec.ax * mid);
+    rec.z = r1(rec.z + rec.az * mid);
+    rec.len = r1(Math.max(2.6, lo + hi));
+  }
+}
+// Lower Wacker portals: the ramp actually dips below the street into a tunnel mouth
+const portalRamps = [];
+for (const ex of exits) {
+  const pts = ex.atStart ? ex.edge.pts : ex.edge.pts.slice().reverse();
+  const [x0, z0] = pts[0];
+  const [x1, z1] = plSample(pts, Math.min(5, plLength(pts) * 0.5));
+  addBarricade(x1, z1, -(z1 - z0), x1 - x0, ex.edge.road.w + 1, 'boundary');
+}
+const keptAt = new Map();
+for (const r of roads) r.ids.forEach((id, i) => {
+  if (!keptAt.has(id)) keptAt.set(id, []);
+  keptAt.get(id).push({ r, i });
+});
+let portals = 0;
+for (const [id, uw] of undergroundNodes) {
+  const uses = keptAt.get(id)?.filter((u) => u.r.cls !== 'service');
+  const p = P(id);
+  if (!uses?.length || !p || !inBounds(...p)) continue;
+  const ui = uw.nodes.indexOf(id);
+  const nb = P(uw.nodes[ui === 0 ? 1 : ui - 1]);
+  if (!nb) continue;
+  portals++;
+  const rampW = roadWidth(uw.tags, onewayDir(uw.tags) !== 0);
+  const deadEnd = uses.length === 1 && (uses[0].i === 0 || uses[0].i === uses[0].r.ids.length - 1);
+  // the underground way, walking away from the portal node into the tunnel
+  const tunnel = (ui === 0 ? uw.nodes : uw.nodes.slice(0, ui + 1).reverse()).map(P).filter(Boolean);
+  let rec = null, pitStart = null;
+  if (deadEnd) {
+    const { r, i } = uses[0];
+    const q = r.pts[i === 0 ? 1 : i - 1];
+    const L = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
+    const back = Math.min(4, L * 0.5);
+    rec = addBarricade(p[0] + ((q[0] - p[0]) / L) * back, p[1] + ((q[1] - p[1]) / L) * back, -(q[1] - p[1]), q[0] - p[0], r.w + 1, 'lower-wacker');
+    if (rec) trimBarricade(rec, r);
+    pitStart = 0;
+  } else {
+    const ux = nb[0] - p[0], uz = nb[1] - p[1];
+    const L = Math.hypot(ux, uz) || 1;
+    const off = Math.max(...uses.map((u) => u.r.w)) / 2 + 2.5;
+    rec = addBarricade(p[0] + (ux / L) * off, p[1] + (uz / L) * off, -uz, ux, rampW + 1, 'lower-wacker');
+    if (rec) rec.through = 1; // beside a through street: only meaningful if a ramp pit gets carved
+    pitStart = off + 0.6;
+  }
+  if (rec && tunnel.length >= 2) portalRamps.push({ rec, p, tunnel, pitStart, w: rampW, id });
+}
+// Carve each ramp pit: the first ~36 m of the tunnel approach, kept clear of buildings, water and
+// every street except the one feeding the portal (so nothing else ever floats over the hole).
+const RAMP_LEN = 36, RAMP_DEPTH = 3.8;
+const blockedForPits = [...footprints, ...landmarkOutlines.map((l) => ({ outer: l.outer, holes: [] })), ...water, ...bridgeClear]; // never in a bridge approach
+const ramps = [];
+for (const pr of portalRamps) {
+  const L = plLength(pr.tunnel);
+  if (L < pr.pitStart + 12) continue;
+  const len = Math.min(RAMP_LEN, L - pr.pitStart);
+  const pts = plSub(pr.tunnel, pr.pitStart, pr.pitStart + len);
+  const feeders = roads.filter((r) => r.ids.includes(pr.id));
+  const others = roads.filter((r) => !feeders.includes(r) && r.cls !== 'service');
+  let pit = bufferLines([{ pts, half: pr.w / 2 }]);
+  // flat (not round) ends: trim to the perpendicular slab between the two end cuts
+  const [a0, a1] = [pts[0], pts[1]], [b0, b1] = [pts[pts.length - 2], pts[pts.length - 1]];
+  const cut = (p0, p1, back) => {
+    const ux = p1[0] - p0[0], uz = p1[1] - p0[1], l = Math.hypot(ux, uz) || 1, nx = -uz / l, nz = ux / l, tx = ux / l, tz = uz / l;
+    const o = back ? p1 : p0, s = back ? 1 : -1, W = pr.w + 20;
+    return { outer: [[o[0] + nx * W, o[1] + nz * W], [o[0] - nx * W, o[1] - nz * W], [o[0] - nx * W + tx * s * 30, o[1] - nz * W + tz * s * 30], [o[0] + nx * W + tx * s * 30, o[1] + nz * W + tz * s * 30]], holes: [] };
+  };
+  pit = boolOp(ClipType.ctDifference, normPaths(pit), normPaths([cut(a0, a1, false), cut(b0, b1, true)]));
+  const nearOthers = others.filter((r) => r.pts.some(([x, z]) => Math.hypot(x - pts[0][0], z - pts[0][1]) < 120));
+  const sub = [...bufferLines(nearOthers.map((r) => ({ pts: r.pts, half: r.w / 2 + 0.5 }))), ...blockedForPits.filter((f) => f.outer.some(([x, z]) => Math.hypot(x - pts[0][0], z - pts[0][1]) < 120))];
+  if (sub.length) pit = boolOp(ClipType.ctDifference, normPaths(pit), normPaths(sub));
+  // keep the piece that touches the barricade end
+  pit = pit.filter(bigEnough(40)).sort((a, b) => Math.hypot(centroid(a.outer)[0] - pts[0][0], centroid(a.outer)[1] - pts[0][1]) - Math.hypot(centroid(b.outer)[0] - pts[0][0], centroid(b.outer)[1] - pts[0][1])).slice(0, 1);
+  if (!pit.length) continue;
+  // how far down the centreline the pit really reaches → the tunnel mouth sits there
+  let reach = 0;
+  for (let s = 0; s <= len; s += 0.5) { const [x, z] = plSample(pts, s); if (inPoly(x, z, pit[0])) reach = s; else if (s > 2) break; }
+  if (reach < 10) continue;
+  pr.rec.ramp = ramps.length;
+  ramps.push({ pts: rp(plSub(pts, 0, reach)), w: r1(pr.w), depth: RAMP_DEPTH * Math.min(1, reach / RAMP_LEN) + 0.0, poly: roundPoly(pit[0]) });
+}
+if (ramps.length) {
+  const pitPaths = normPaths(ramps.map((r) => r.poly));
+  land = boolOp(ClipType.ctDifference, normPaths(land), pitPaths);
+  blocks = boolOp(ClipType.ctDifference, normPaths(blocks), pitPaths).filter(bigEnough(25));
+  for (const list of [parks, plazas]) {
+    const kept = list.flatMap((p) => boolOp(ClipType.ctDifference, normPaths([p]), pitPaths).filter(bigEnough(4)).map((q) => ({ ...q, ...(p.name ? { name: p.name } : {}) })));
+    list.length = 0;
+    list.push(...kept);
+  }
+}
+// a portal beside a through street with no carved ramp guards nothing visible (it would only stand
+// in a median or across lanes, e.g. on the Lake Shore Drive bridge approach) — drop it
+{
+  const before = barricades.length;
+  for (let i = barricades.length - 1; i >= 0; i--) {
+    const b = barricades[i];
+    if ((b.kind === 'lower-wacker' && b.through && b.ramp == null) || (b.drop && b.ramp == null)) barricades.splice(i, 1);
+  }
+  for (const b of barricades) { delete b.through; delete b.drop; }
+  ramps.forEach((r, i) => { r.barricade = barricades.findIndex((b) => b.ramp === i); });
+  console.log(`• Lower Wacker: ${ramps.length} ramp pits carved into tunnel mouths (of ${portalRamps.length} portals); ${before - barricades.length} through-street portals without a ramp left open`);
+}
+// --- CTA subway entrances: Red Line under State St, Blue Line under Dearborn St (Loop stations) -----
+// Real stairwells cut into the sidewalk next to the curb, just past each station corner's crosswalk.
+const subway = [];
+{
+  const SUB = [{ street: 'State', line: 'red' }, { street: 'Dearborn', line: 'blue' }];
+  const STOPS = ['Lake', 'Washington', 'Monroe', 'Jackson'];
+  const nameOf = (e) => baseName(e.road.name ?? '') ?? '';
+  const atNode = new Map();
+  for (const e of edges) for (const n of [e.a, e.b]) (atNode.get(n) ?? atNode.set(n, []).get(n)).push(e);
+  const W = 2.5, LEN = 7.4;
+  const holes = [];
+  const fits = (cx, cz, ux, uz) => {
+    const rx = -uz, rz = ux;
+    const pts = [];
+    for (const a of [-LEN / 2 - 0.4, 0, LEN / 2 + 0.4]) for (const l of [-W / 2 - 0.4, 0, W / 2 + 0.4]) pts.push([cx + ux * a + rx * l, cz + uz * a + rz * l]);
+    return pts.every(([x, z]) => blocks.some((b) => inPoly(x, z, b))) &&
+      !pts.some(([x, z]) => footprints.some((f) => inPoly(x, z, f)) || landmarkOutlines.some((l) => inRing(x, z, l.outer)) || bridgeClear.some((b) => inPoly(x, z, b)) || ramps.some((r) => inPoly(x, z, r.poly)));
+  };
+  for (const { street, line } of SUB) {
+    for (const [n, es] of atNode) {
+      const mine = es.filter((e) => nameOf(e) === street && e.road.cls !== 'service');
+      const cross = es.find((e) => STOPS.includes(nameOf(e)));
+      if (!mine.length || !cross) continue;
+      const clear = Math.max(...es.filter((e) => e.road.cls !== 'service').map((e) => e.road.w)) / 2 + 1.5;
+      let side = 1;
+      for (const e of mine) {
+        const pts = e.a === n ? e.pts : e.pts.slice().reverse();
+        const L = plLength(pts);
+        if (L < clear + 16) continue;
+        const s = clear + 4.5 + LEN / 2;
+        const [ax, az] = plSample(pts, s - 1), [bx, bz] = plSample(pts, s + 1);
+        const ul = Math.hypot(bx - ax, bz - az) || 1, ux = (bx - ax) / ul, uz = (bz - az) / ul;
+        const [mx, mz] = plSample(pts, s);
+        for (const sd of [side, -side]) {
+          const off = e.road.w / 2 + 0.55 + W / 2;
+          const cx = mx - uz * off * sd, cz = mz + ux * off * sd;
+          if (!fits(cx, cz, ux, uz)) continue;
+          subway.push({ x: r1(cx), z: r1(cz), ux: +ux.toFixed(3), uz: +uz.toFixed(3), line, station: `${street}/${nameOf(cross)}` });
+          const rx = -uz, rz = ux, hl = LEN / 2, hw = W / 2;
+          holes.push({ outer: [[cx - ux * hl - rx * hw, cz - uz * hl - rz * hw], [cx + ux * hl - rx * hw, cz + uz * hl - rz * hw], [cx + ux * hl + rx * hw, cz + uz * hl + rz * hw], [cx - ux * hl + rx * hw, cz - uz * hl + rz * hw]], holes: [] });
+          break;
+        }
+        side = -side; // the opposite sidewalk for the next arm
+      }
+    }
+  }
+  if (holes.length) {
+    const hp = normPaths(holes);
+    land = boolOp(ClipType.ctDifference, normPaths(land), hp);
+    blocks = boolOp(ClipType.ctDifference, normPaths(blocks), hp).filter(bigEnough(25));
+  }
+  console.log(`• CTA subway entrances: ${subway.length} stairwells (${subway.filter((q) => q.line === 'red').length} Red / State, ${subway.filter((q) => q.line === 'blue').length} Blue / Dearborn)`);
+}
+console.log(`• barricades: ${barricades.length} (${barricades.filter((b) => b.kind === 'lower-wacker').length} at ${portals} below-grade portals, ${barricades.filter((b) => b.kind === 'boundary').length} at map exits)`);
+
+// --- trees -----------------------------------------------------------------------------------
+const trees = [];
+for (const n of nodes.values()) {
+  if (n.tags?.natural !== 'tree') continue;
+  const [x, z] = proj(n.lon, n.lat);
+  if (inBounds(x, z)) trees.push([r1(x), r1(z)]);
+}
+
+// --- hints: street axes ('L' + stations) and river centrelines (boats, flow, HUD regions) ------
+function scanCentreline(alongX, accept) {
+  const pts = [];
+  const [a0, a1] = alongX ? [minX, maxX] : [minZ, maxZ];
+  const [b0, b1] = alongX ? [minZ, maxZ] : [minX, maxX];
+  for (let a = a0 + 5; a < a1 - 5; a += 8) {
+    let best = null, run = null;
+    for (let b = b0; b <= b1 + 1; b += 1) {
+      const wet = b <= b1 && (alongX ? inRiver(a, b) : inRiver(b, a));
+      if (wet && run === null) run = b;
+      if (!wet && run !== null) {
+        const c = (run + b) / 2;
+        if (b - run > 20 && b - run < 140 && accept(alongX ? a : c, alongX ? c : a) && (!best || b - run > best[1] - best[0])) best = [run, b];
+        run = null;
+      }
+    }
+    pts.push(best ? (alongX ? [a, (best[0] + best[1]) / 2] : [(best[0] + best[1]) / 2, a]) : null);
+  }
+  let bestRun = [], cur = [];
+  for (const p of pts) {
+    if (p) cur.push(p);
+    else { if (cur.length > bestRun.length) bestRun = cur; cur = []; }
+  }
+  if (cur.length > bestRun.length) bestRun = cur;
+  return rp(simplify(bestRun, 1.5));
+}
+const midX = (minX + maxX) / 2;
+const branch = scanCentreline(false, (x) => x < midX - 300);
+const branchX = branch.length ? Math.max(...branch.map((p) => p[0])) : minX;
+const main = scanCentreline(true, (x) => x > branchX + 25);
+
+// --- designed parks: garden beds, fountains / basins, framed lawn blocks -------------------------
+const gardenBeds = boolOp(ClipType.ctIntersection, normPaths(greenFeatures.filter((f) => f.tags.leisure === 'garden')), pathsOf(blocks)).filter(bigEnough(20));
+const basinFeatures = featurePolys((t) => t.natural === 'water' || t.amenity === 'fountain' || /^(basin|reflecting_pool|fountain|pond)$/.test(t.water ?? ''))
+  .filter((f) => !riverFeatures.some((r) => r.id === f.id) && Math.abs(area(f.outer)) < 3000 && !/buckingham|confluence|slip|harbour/i.test(`${f.tags.name ?? ''} ${f.tags.water ?? ''}`));
+// keep the named fountains + the bigger pools inside parks; drop rooftop / podium / courtyard water
+// features (layer ≥ 1, covered, private plazas) and anything a landmark already models
+const basinDrops = {};
+const keepBasin = (f) => {
+  const t = f.tags, A = Math.abs(area(f.outer)), [cx, cz] = centroid(f.outer);
+  const why = (parseInt(t.layer, 10) || 0) !== 0 || t.covered === 'yes' || t.location ? 'rooftop / podium' :
+    clearZones.some((c) => Math.hypot(cx - c.x, cz - c.z) < c.r) || landmarkOutlines.some((l) => inRing(cx, cz, l.outer)) ? 'landmark' :
+    t.name ? (A >= 20 ? null : 'tiny') :
+    A < 150 ? 'small' : !parkland.some((p) => inPoly(cx, cz, p)) ? 'not in a park' : null;
+  if (why) basinDrops[why] = (basinDrops[why] ?? 0) + 1;
+  return !why;
+};
+const basins = basinFeatures.filter(keepBasin).map((f) => ({ ...roundPoly(f), kind: f.tags.amenity === 'fountain' ? 'fountain' : 'basin', ...(f.tags.name ? { name: f.tags.name } : {}) }));
+console.log(`  (basins dropped: ${Object.entries(basinDrops).map(([k, v]) => `${v} ${k}`).join(', ') || 'none'})`);
+console.log(`• parks: ${gardenBeds.length} garden beds, ${basins.length} fountains / basins`);
+
+// --- the Chicago Riverwalk: a promenade at river level along the south bank of the Main Branch -------
+// (Lake St confluence → Lake Shore Drive), widening into its themed "rooms" between the bridges.
+const RW_W = 8, RW_ROOM_W = 14, RW_X = [-760, 985];
+let riverwalk = [];
+const rwRooms = [];
+if (main.length > 3) {
+  const riverOnly = water.filter((p) => p.kind === 'river');
+  const southOfMain = { outer: [...main, [main[main.length - 1][0], maxZ + 50], [main[0][0], maxZ + 50]], holes: [] };
+  const span = { outer: [[RW_X[0], minZ - 50], [RW_X[1], minZ - 50], [RW_X[1], maxZ + 50], [RW_X[0], maxZ + 50]], holes: [] };
+  const band = (w) => {
+    let b = boolOp(ClipType.ctIntersection, pathsOf(offsetPolys(land, w)), pathsOf(riverOnly));
+    b = boolOp(ClipType.ctIntersection, pathsOf(b), normPaths([southOfMain]));
+    return boolOp(ClipType.ctIntersection, pathsOf(b), normPaths([span]));
+  };
+  // rooms: between consecutive Main Branch bridges (named after the real Riverwalk rooms)
+  const mainZ = (x) => { let best = main[0]; for (const q of main) if (Math.abs(q[0] - x) < Math.abs(best[0] - x)) best = q; return best[1]; };
+  const crossings = [];
+  for (const b of bridges) {
+    const [ax, az] = b.pts[0], [bx, bz] = b.pts[b.pts.length - 1];
+    const mx = (ax + bx) / 2, mz = (az + bz) / 2;
+    if (mx < RW_X[0] || mx > RW_X[1] || Math.abs(mz - mainZ(mx)) > 45) continue;
+    const name = baseName(b.e.road.name ?? '') ?? '';
+    if (!crossings.some((c) => Math.abs(c.x - mx) < 25)) crossings.push({ x: mx, name });
+  }
+  crossings.sort((a, b) => a.x - b.x);
+  const THEMES = [[/state/i, /dearborn/i, 'marina'], [/dearborn/i, /clark/i, 'cove'], [/clark/i, /lasalle/i, 'theater'], [/lasalle/i, /wells/i, 'waterplaza'], [/wells/i, /orleans|franklin/i, 'jetty'], [/michigan/i, /columbus/i, 'arcade']];
+  for (let i = 1; i < crossings.length; i++) {
+    const A = crossings[i - 1], Bc = crossings[i];
+    const t = THEMES.find(([p, q]) => (p.test(A.name) && q.test(Bc.name)) || (q.test(A.name) && p.test(Bc.name)));
+    if (!t || Bc.x - A.x < 50) continue;
+    const x = (A.x + Bc.x) / 2;
+    // south bank at x: march south from the centreline until we leave the river
+    let z = mainZ(x);
+    while (z < maxZ && inRiver(x, z)) z += 0.5;
+    rwRooms.push({ x: r1(x), z: r1(z), theme: t[2], half: r1(Math.min(24, (Bc.x - A.x) / 2 - 16)) });
+  }
+  const roomRects = rwRooms.map((r) => ({ outer: [[r.x - r.half, r.z - 30], [r.x + r.half, r.z - 30], [r.x + r.half, r.z + 5], [r.x - r.half, r.z + 5]], holes: [] }));
+  riverwalk = boolOp(ClipType.ctUnion, pathsOf([...band(RW_W), ...(roomRects.length ? boolOp(ClipType.ctIntersection, pathsOf(band(RW_ROOM_W)), normPaths(roomRects)) : [])]), null).filter(bigEnough(60));
+}
+console.log(`• Riverwalk: ${riverwalk.length} promenade piece(s), ${Math.round(riverwalk.reduce((a, p) => a + Math.abs(area(p.outer)), 0))} m², rooms: ${rwRooms.map((r) => r.theme).join(', ')}`);
+
+// --- elevation: real ground heights → a gently smoothed relief field ----------------------------
+// USGS NED 1/3" (10 m, bare earth) via OpenTopoData, falling back to Copernicus 90 m via Open-Meteo,
+// then to a flat field. Water cells are ignored (the river and lake stay perfectly flat in game).
+const ELEV_STEP = 50;
+const ELEV_PROVIDERS = [
+  {
+    name: 'USGS NED 10 m (opentopodata.org)', batch: 100, gap: 1100,
+    url: (b) => `https://api.opentopodata.org/v1/ned10m?locations=${b.map(([lat, lon]) => `${lat.toFixed(6)},${lon.toFixed(6)}`).join('|')}`,
+    parse: (j) => j.results?.map((r) => r.elevation),
+  },
+  {
+    name: 'Copernicus GLO-90 (open-meteo.com)', batch: 100, gap: 250,
+    url: (b) => `https://api.open-meteo.com/v1/elevation?latitude=${b.map((q) => q[0].toFixed(6)).join(',')}&longitude=${b.map((q) => q[1].toFixed(6)).join(',')}`,
+    parse: (j) => j.elevation,
+  },
+];
+async function fetchWithTimeout(url, ms) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), ms);
+  try {
+    return await fetch(url, { signal: ctl.signal, headers: { 'User-Agent': 'chicago-streets-prototype/0.3 (static map bake)' } });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function sampleElevation(latlons) {
+  const hash = createHash('sha1').update(JSON.stringify(latlons)).digest('hex').slice(0, 12);
+  const cacheFile = path.join(CACHE_DIR, `elevation-${hash}.json`);
+  if (!argv.refresh && !argv['refresh-elevation'] && existsSync(cacheFile)) return JSON.parse(await readFile(cacheFile, 'utf8'));
+  if (argv['no-elevation']) return null;
+  for (const P of ELEV_PROVIDERS) {
+    try {
+      console.log(`• elevation: sampling ${latlons.length} points from ${P.name} …`);
+      const values = [];
+      for (let i = 0; i < latlons.length; i += P.batch) {
+        const batch = latlons.slice(i, i + P.batch);
+        let got = null;
+        for (let attempt = 1; attempt <= 3 && !got; attempt++) {
+          try {
+            const res = await fetchWithTimeout(P.url(batch), 20000);
+            if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { retry: [429, 500, 502, 503, 504].includes(res.status) });
+            got = P.parse(await res.json());
+            if (!Array.isArray(got) || got.length !== batch.length) throw new Error('malformed response');
+          } catch (e) {
+            got = null;
+            if (attempt === 3 || e.retry === false) throw e;
+            await sleep(attempt * 2500);
+          }
+        }
+        values.push(...got);
+        if (i + P.batch < latlons.length) await sleep(P.gap);
+      }
+      const result = { source: P.name, values };
+      await mkdir(CACHE_DIR, { recursive: true });
+      await writeFile(cacheFile, JSON.stringify(result));
+      return result;
+    } catch (e) {
+      console.warn(`  ✗ ${P.name}: ${e.message} — trying the next source`);
+    }
+  }
+  return null;
+}
+const ecols = Math.ceil((maxX - minX) / ELEV_STEP) + 3, erows = Math.ceil((maxZ - minZ) / ELEV_STEP) + 3;
+const ex0 = minX - ELEV_STEP, ez0 = minZ - ELEV_STEP;
+const elevPts = [];
+for (let r = 0; r < erows; r++) for (let c = 0; c < ecols; c++) {
+  const x = ex0 + c * ELEV_STEP, z = ez0 + r * ELEV_STEP;
+  elevPts.push([LAT0 - z / M_LAT, LON0 + x / M_LON]);
+}
+let elevation = null;
+const rawElev = await sampleElevation(elevPts);
+if (rawElev) {
+  const n = ecols * erows;
+  const raw = Float64Array.from(rawElev.values, (v) => (Number.isFinite(v) ? v : NaN));
+  const valid = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    const x = ex0 + (i % ecols) * ELEV_STEP, z = ez0 + Math.floor(i / ecols) * ELEV_STEP;
+    valid[i] = Number.isFinite(raw[i]) && raw[i] > 100 && raw[i] < 400 && !inWater(x, z) ? 1 : 0;
+  }
+  // 1) 3×3 median (knocks out lidar spikes from elevated roads, river walls and multi-level streets)
+  const med = new Float64Array(n).fill(NaN);
+  for (let r = 0; r < erows; r++) for (let c = 0; c < ecols; c++) {
+    const v = [];
+    for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+      const rr = r + dr, cc = c + dc;
+      if (rr >= 0 && rr < erows && cc >= 0 && cc < ecols && valid[rr * ecols + cc]) v.push(raw[rr * ecols + cc]);
+    }
+    if (v.length) med[r * ecols + c] = v.sort((a, b) => a - b)[v.length >> 1];
+  }
+  // 2) normalised Gaussian (σ ≈ 90 m): smooth, and fill water cells from the surrounding land
+  const sig = 90 / ELEV_STEP, R = Math.ceil(sig * 3);
+  const smooth = new Float64Array(n);
+  for (let r = 0; r < erows; r++) for (let c = 0; c < ecols; c++) {
+    let sw = 0, sv = 0;
+    for (let dr = -R; dr <= R; dr++) for (let dc = -R; dc <= R; dc++) {
+      const rr = r + dr, cc = c + dc;
+      if (rr < 0 || rr >= erows || cc < 0 || cc >= ecols) continue;
+      const v = med[rr * ecols + cc];
+      if (!Number.isFinite(v)) continue;
+      const w = Math.exp(-(dr * dr + dc * dc) / (2 * sig * sig));
+      sw += w; sv += w * v;
+    }
+    smooth[r * ecols + c] = sw > 0 ? sv / sw : NaN;
+  }
+  const land = [];
+  for (let i = 0; i < n; i++) if (valid[i] && Number.isFinite(smooth[i])) land.push(smooth[i]);
+  if (land.length > 20) {
+    const datum = median(land);
+    const cm = Array.from(smooth, (v) => Math.round(Math.max(-2.5, Math.min(4, Number.isFinite(v) ? v - datum : 0)) * 100));
+    const lo = Math.min(...land) - datum, hi = Math.max(...land) - datum;
+    elevation = { x0: r1(ex0), z0: r1(ez0), step: ELEV_STEP, cols: ecols, rows: erows, datum: r1(datum), source: rawElev.source, cm };
+    console.log(`• elevation: ${rawElev.source} · datum ${r1(datum)} m ASL · relief ${r1(lo)} … +${r1(hi)} m after smoothing`);
+  }
+}
+if (!elevation) console.warn('  ! elevation: no source reachable — the city stays flat (bridge approaches still rise)');
+
+// OSM node id of every graph node (map-edge cuts have none)
+const osmOf = [];
+for (const [k, i] of nodeIndex) if (typeof k === 'number' || /^\d+$/.test(String(k))) osmOf[i] = Number(k);
+
+// --- write -----------------------------------------------------------------------------------
+const out = {
+  meta: {
+    name: 'Chicago — Loop, River North & Streeterville',
+    bbox: { south: S, west: W, north: N, east: E },
+    origin: { lat: LAT0, lon: LON0 },
+    units: 'metres; +x east, +z south; origin at the fixed Loop datum (41.88575, -87.62625)',
+    generated: new Date().toISOString(),
+    attribution: '© OpenStreetMap contributors',
+    license: 'ODbL 1.0 — https://www.openstreetmap.org/copyright',
+  },
+  bounds: { minX: r1(minX), maxX: r1(maxX), minZ: r1(minZ), maxZ: r1(maxZ) },
+  land: land.map(roundPoly),
+  // the promenade is carved out of the rendered river (railings / colliders keep the real bank)
+  water: (riverwalk.length
+    ? water.flatMap((p) => p.kind !== 'river' ? [p] : boolOp(ClipType.ctDifference, normPaths([p]), pathsOf(riverwalk)).filter(bigEnough(20)).map((q) => ({ ...q, kind: 'river' })))
+    : water).map((p) => ({ ...roundPoly(p), kind: p.kind })),
+  blocks: blocks.map(roundPoly),
+  // big lawns are framed by a concrete walkway (a clean inset from the sidewalk edge)
+  parks: parks.flatMap((p) => (Math.abs(area(p.outer)) > 2500 ? offsetPolys([p], -2.2).filter(bigEnough(40)).map((q) => ({ ...q, name: p.name })) : [p]))
+    .map((p) => ({ ...roundPoly(p), ...(p.name ? { name: p.name } : {}) })),
+  gardens: gardenBeds.map(roundPoly),
+  basins,
+  riverwalk: { polys: riverwalk.map(roundPoly), rooms: rwRooms },
+  parkAreas: parkAreas.map((p) => ({ ...roundPoly(p), name: p.name })),
+  plazas: plazas.map(roundPoly),
+  paths: [], // OSM footways / paths / steps / cycleways / crossings / sidewalks are not rendered
+  railings: railings.map(roundPoly),
+  colliders,
+  buildings,
+  nodes: gNodes.map((n, i) => ({ x: r1(n.x), z: r1(n.z), ...(n.signal ? { sig: 1 } : {}), ...(n.boundary ? { edge: 1 } : {}), deg: degree[i], ...(osmOf[i] ? { osm: osmOf[i] } : {}), ...(nodeH[i] > 0.05 ? { h: r1(nodeH[i]) } : {}), ...(nodeD[i] > 0.05 ? { d: r1(nodeD[i]) } : {}) })),
+  edges: edges.map((e) => ({
+    a: e.a, b: e.b, pts: rp(e.pts), name: e.road.name, cls: e.road.cls, w: r1(e.road.w), lanes: e.road.lanes,
+    ...(e.road.one ? { one: e.road.one } : {}), ...(e.road.bridge ? { br: 1 } : {}), ...(e.road.ai ? { ai: 1 } : {}),
+    way: e.road.id, ...(e.road.layer ? { layer: e.road.layer } : {}), ...(e.road.lvl ? { lvl: e.road.lvl } : {}), ...(e.prof ? { prof: e.prof } : {}),
+  })),
+  lower: lowerWays,
+  bridges: bridges.map((b) => ({ edge: edges.indexOf(b.e), pts: rp(b.pts), w: r1(b.e.road.w), name: b.e.road.name, sides: b.sides, s0: r1(b.s0), s1: r1(b.s1), ...(b.h ? { h: r1(b.h) } : {}) })),
+  barricades,
+  ramps,
+  cuts: cuts.map(roundPoly),
+  sunk: sunkNodes,
+  subway,
+  trees: [], // no OSM street trees: park trees are scattered procedurally inside park lawns
+  landmarks,
+  streets,
+  river: { main, branch },
+  elevated: {
+    corners: lCorners, radius: L_RADIUS, trackOffset: L_TRACK,
+    legs: { ...(wellsLeg ? { wells: wellsLeg } : {}), ...(lakeLeg ? { lake: lakeLeg } : {}) },
+  },
+  ...(elevation ? { elevation } : {}),
+};
+await mkdir(path.dirname(OUT_FILE), { recursive: true });
+const json = JSON.stringify(out);
+await writeFile(OUT_FILE, json);
+console.log(`✓ wrote ${path.relative(ROOT, OUT_FILE)} (${(json.length / 1024).toFixed(0)} KB) in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
+console.log(`  bounds ${r1(maxX - minX)} × ${r1(maxZ - minZ)} m · ${trees.length} trees · river centrelines ${main.length}/${branch.length} pts`);

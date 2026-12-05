@@ -1,0 +1,729 @@
+// car.js — chunky low-poly vehicle models (shared with traffic + the L train) and the
+// player's punchy arcade driving model: grip/slip, handbrake drifts, skids, smoke, slides.
+import * as THREE from 'three';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { toon, xrayMaterials } from './materials.js';
+import { angleDiff } from './path.js';
+import { groundAt, groundSlope } from './terrain.js';
+
+// --- Vertex-coloured part builder (one draw call per vehicle body) -----------------------
+const HEX_FACES = [
+  [5, 1, 3, 7],
+  [0, 4, 6, 2],
+  [6, 7, 3, 2],
+  [0, 1, 5, 4],
+  [4, 5, 7, 6],
+  [1, 0, 2, 3],
+];
+
+const _c = new THREE.Color();
+const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _n = new THREE.Vector3();
+
+export class PartBuilder {
+  constructor() {
+    this.pos = [];
+    this.nrm = [];
+    this.col = [];
+  }
+
+  /** Any convex hexahedron given 8 corners [x,y,z] (bit0 +x, bit1 +y, bit2 +z). */
+  hexa(c, color) {
+    _c.set(color);
+    for (const [a, b, cc, d] of HEX_FACES) {
+      _a.fromArray(c[b]).sub(_b.fromArray(c[a]));
+      _n.fromArray(c[cc]).sub(_b.fromArray(c[a]));
+      _n.crossVectors(_a, _n).normalize();
+      for (const i of [a, b, cc, a, cc, d]) {
+        this.pos.push(c[i][0], c[i][1], c[i][2]);
+        this.nrm.push(_n.x, _n.y, _n.z);
+        this.col.push(_c.r, _c.g, _c.b);
+      }
+    }
+  }
+
+  box(cx, cy, cz, sx, sy, sz, color) {
+    const c = [];
+    for (let i = 0; i < 8; i++)
+      c.push([cx + (i & 1 ? 0.5 : -0.5) * sx, cy + (i & 2 ? 0.5 : -0.5) * sy, cz + (i & 4 ? 0.5 : -0.5) * sz]);
+    this.hexa(c, color);
+  }
+
+  /** Tapered block (sloped windscreen cabins, train noses). */
+  taper(y0, y1, bot, top, color) {
+    const c = [];
+    for (let i = 0; i < 8; i++) {
+      const r = i & 2 ? top : bot;
+      c.push([(i & 1 ? 1 : -1) * r.x, i & 2 ? y1 : y0, i & 4 ? r.z1 : r.z0]);
+    }
+    this.hexa(c, color);
+  }
+
+  /** Low-poly wheel (axis along X). */
+  wheel(cx, cy, cz, r, w, color) {
+    const g = new THREE.CylinderGeometry(r, r, w, 10).rotateZ(Math.PI / 2).toNonIndexed();
+    g.deleteAttribute('normal');
+    g.computeVertexNormals();
+    g.translate(cx, cy, cz);
+    const p = g.getAttribute('position'), n = g.getAttribute('normal');
+    _c.set(color);
+    for (let i = 0; i < p.count; i++) {
+      this.pos.push(p.getX(i), p.getY(i), p.getZ(i));
+      this.nrm.push(n.getX(i), n.getY(i), n.getZ(i));
+      this.col.push(_c.r, _c.g, _c.b);
+    }
+  }
+
+  build() {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nrm, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
+    g.computeBoundingSphere();
+    return { geometry: g };
+  }
+}
+
+// --- contact shadow: a tight, dark, soft-edged decal hugging the road under every car ---------------
+let shadowTex = null;
+function contactShadowTexture() {
+  if (shadowTex) return shadowTex;
+  const S = 64, c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d');
+  const img = g.createImageData(S, S);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    // rounded-rectangle falloff: solid core, soft 20% rim
+    const u = Math.abs((x + 0.5) / S * 2 - 1), v = Math.abs((y + 0.5) / S * 2 - 1);
+    const d = Math.hypot(Math.max(0, u - 0.55), Math.max(0, v - 0.55)) / 0.45;
+    const a = Math.max(0, Math.min(1, 1 - d)) ** 1.6;
+    img.data.set([255, 255, 255, Math.round(a * 255)], (y * S + x) * 4);
+  }
+  g.putImageData(img, 0, 0);
+  shadowTex = new THREE.CanvasTexture(c);
+  return shadowTex;
+}
+const shadowGeos = new Map();
+let shadowMat = null;
+function contactShadow(length, width) {
+  const key = `${length}|${width}`;
+  if (!shadowGeos.has(key)) shadowGeos.set(key, new THREE.PlaneGeometry(width + 0.5, length + 0.6).rotateX(-Math.PI / 2));
+  shadowMat ??= new THREE.MeshBasicMaterial({
+    color: '#2a2440', alphaMap: contactShadowTexture(), transparent: true, opacity: 0.62, depthWrite: false,
+    polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
+  });
+  const m = new THREE.Mesh(shadowGeos.get(key), shadowMat);
+  m.position.y = 0.035;
+  m.renderOrder = 1;
+  m.name = 'contact-shadow';
+  return m;
+}
+
+/** Smooth-normal inflated copy of a geometry (used for the x-ray outline ring). */
+export function makeHull(geometry, t, material) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', geometry.getAttribute('position').clone());
+  const m = mergeVertices(g, 1e-3);
+  m.computeVertexNormals();
+  const p = m.getAttribute('position'), n = m.getAttribute('normal');
+  for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i) + n.getX(i) * t, p.getY(i) + n.getY(i) * t, p.getZ(i) + n.getZ(i) * t);
+  return new THREE.Mesh(m, material);
+}
+
+const vcMaterial = () => toon('#ffffff', { vertexColors: true });
+
+/** Renderable vehicle body: one vertex-coloured mesh (one draw call). */
+export function assembleVehicle(built, { castShadow = true } = {}) {
+  const group = new THREE.Group();
+  const mesh = new THREE.Mesh(built.geometry, vcMaterial());
+  mesh.castShadow = castShadow;
+  mesh.receiveShadow = true;
+  group.add(mesh);
+  return group;
+}
+
+/**
+ * Yellow silhouette outline drawn only where the car is hidden behind something
+ * (stencil mask of the hidden body + inflated hull ring). Built from the body shell only.
+ */
+export function makeXray(built, thickness = 0.16) {
+  const pos = built.geometry.getAttribute('position');
+  const shell = new THREE.BufferGeometry();
+  shell.setAttribute('position', new THREE.Float32BufferAttribute(pos.array.slice(0, built.shellCount * 3), 3));
+  const { mask, ring } = xrayMaterials();
+  const group = new THREE.Group();
+  group.name = 'xray-outline';
+  const maskMesh = new THREE.Mesh(shell, mask);
+  maskMesh.renderOrder = 10;
+  const ringMesh = makeHull(shell, thickness, ring);
+  ringMesh.renderOrder = 11;
+  group.add(maskMesh, ringMesh);
+  group.visible = false;
+  return group;
+}
+
+const GLASS = '#bfe2ff'; // light sky-blue toy glass (CJS2)
+const TRIM = '#3d385e';
+const TYRE = '#26233a';
+const BUMPER = '#e1dfea';
+const HUB = '#d8d6e4';
+const darker = (hex, k = 0.72) => {
+  const c = new THREE.Color(hex);
+  return `#${c.multiplyScalar(k).getHexString()}`;
+};
+
+/**
+ * Vehicle factory. Local +Z is forward, y = 0 is the road.
+ * kinds: 'sport' (player), 'sedan', 'taxi', 'van'
+ */
+export function buildCarModel(kind, color, { steerable = false } = {}) {
+  const pb = new PartBuilder();
+  const root = new THREE.Group();
+  root.name = `car-${kind}`;
+  let length = 4.8, width = 2.3, wheelZ = 1.5, wheelX = 1.06, wheelR = 0.5;
+
+  if (kind === 'bus') {
+    // CTA 40-ft low-floor bus: white body, dark window band, blue skirt, red pinstripe, amber sign
+    length = 12; width = 2.6; wheelZ = 3.3; wheelX = 1.08; wheelR = 0.52;
+    const L = length, W = width, BLUE = '#1d5aa8', RED = '#c8323c', DARKGLASS = '#27303f';
+    pb.box(0, 1.75, 0, W, 2.6, L, color); // body y 0.45..3.05
+    pb.box(0, 0.7, 0, W + 0.04, 0.5, L - 0.2, BLUE);
+    pb.box(0, 1.03, 0, W + 0.05, 0.1, L - 0.3, RED);
+    pb.box(0, 2.02, -0.3, W + 0.04, 1.1, L - 2.6, DARKGLASS); // side window band
+    for (let z = -4.6; z <= 3.6; z += 1.4) pb.box(0, 2.02, z, W + 0.06, 1.1, 0.12, color); // window pillars
+    // front: big windscreen, destination sign, route box, headlights, bumper, bike rack
+    pb.box(0, 1.85, L / 2 + 0.02, W - 0.2, 1.5, 0.06, DARKGLASS);
+    pb.box(0, 2.82, L / 2 + 0.03, W - 0.5, 0.3, 0.06, '#15171d');
+    pb.box(0, 2.82, L / 2 + 0.06, W - 0.9, 0.13, 0.03, '#ffb02e');
+    for (const s of [-1, 1]) {
+      pb.box(s * (W / 2 - 0.3), 0.82, L / 2 + 0.04, 0.42, 0.22, 0.06, '#fffbe6');
+      pb.box(s * (W / 2 - 0.3), 0.82, -L / 2 - 0.04, 0.3, 0.4, 0.06, '#ff3046');
+      pb.box(s * (W / 2 + 0.22), 2.3, L / 2 - 0.35, 0.36, 0.08, 0.08, '#3d4250'); // mirror arms
+      pb.box(s * (W / 2 + 0.4), 2.05, L / 2 - 0.35, 0.1, 0.45, 0.22, '#3d4250');
+    }
+    pb.box(0, 0.5, L / 2 + 0.1, W + 0.04, 0.28, 0.18, '#3d4250');
+    pb.box(0, 1.0, L / 2 + 0.35, 1.6, 0.06, 0.5, '#9aa1ad'); // bike rack
+    // doors on the curb (right, −x) side: front and middle, plus a CTA logo tile
+    for (const z of [4.6, -0.2]) pb.box(-W / 2 - 0.035, 1.6, z, 0.05, 2.25, 1.15, DARKGLASS);
+    pb.box(W / 2 + 0.035, 1.55, 2.4, 0.05, 0.55, 0.55, BLUE);
+    pb.box(W / 2 + 0.05, 1.55, 2.4, 0.04, 0.2, 0.3, '#ffffff');
+    // rear window, roof AC pod
+    pb.box(0, 2.3, -L / 2 - 0.02, W - 0.6, 0.6, 0.05, DARKGLASS);
+    pb.box(0, 3.22, 1.8, 1.9, 0.34, 3.2, '#d9dce4');
+    pb.box(0, 3.08, -3.6, 1.5, 0.1, 2.2, '#c6cad4');
+  } else if (kind === 'van') {
+    length = 5.6;
+    width = 2.4;
+    wheelZ = 1.8;
+    wheelR = 0.55;
+    const cargo = '#f4f1f6';
+    pb.box(0, 0.85, 1.95, 2.3, 0.9, 1.6, color); // cab lower
+    pb.taper(1.3, 2.15, { x: 1.12, z0: 1.15, z1: 2.55 }, { x: 1.05, z0: 1.15, z1: 2.1 }, GLASS);
+    pb.box(0, 2.2, 1.6, 2.16, 0.12, 0.95, color);
+    pb.box(0, 1.65, -0.85, 2.46, 2.5, 3.9, cargo); // cargo box
+    pb.box(0, 1.35, -0.85, 2.5, 0.5, 3.92, color); // livery stripe
+    pb.box(0, 0.62, 2.78, 2.4, 0.3, 0.2, TRIM);
+    pb.box(0, 0.62, -2.83, 2.4, 0.3, 0.2, TRIM);
+    for (const s of [-1, 1]) {
+      pb.box(s * 0.75, 1.0, 2.76, 0.5, 0.26, 0.06, '#fff6d8');
+      pb.box(s * 0.95, 0.95, -2.82, 0.4, 0.3, 0.06, '#e8384a');
+    }
+  } else {
+    // chunky toy proportions: tall wheels in flared arches, a short glasshouse, fat bumpers
+    const low = kind === 'sport';
+    if (low) width = 2.4;
+    wheelR = low ? 0.56 : 0.54;
+    const bodyTop = low ? 1.12 : 1.2;
+    const cabTop = low ? 1.74 : 1.92;
+    pb.box(0, (0.5 + bodyTop) / 2, 0, width, bodyTop - 0.5, length - 0.1, color);
+    pb.box(0, 0.42, 0, width - 0.12, 0.24, length - 0.9, darker(color, 0.62)); // sill / underbody shadow band
+    // raised hood panel + a dark shut line where it meets the glass
+    pb.box(0, bodyTop + 0.03, low ? 1.55 : 1.62, width - 0.5, 0.07, low ? 1.25 : 1.1, darker(color, 1.08));
+    pb.box(0, bodyTop + 0.01, low ? 0.92 : 1.06, width - 0.3, 0.05, 0.08, TRIM);
+    pb.taper(
+      bodyTop, cabTop,
+      { x: width / 2 - 0.08, z0: low ? -1.5 : -1.45, z1: low ? 0.9 : 1.05 },
+      { x: width / 2 - 0.26, z0: low ? -1.1 : -1.05, z1: low ? 0.25 : 0.45 },
+      GLASS
+    );
+    pb.box(0, cabTop + 0.05, low ? -0.42 : -0.3, width - 0.5, 0.12, low ? 1.4 : 1.55, color); // roof panel
+    // fender flares over every wheel
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      pb.box(sx * (width / 2 + 0.06), wheelR + 0.22, sz * wheelZ, 0.16, 0.34, wheelR * 2 + 0.46, darker(color, 0.8));
+    }
+    // fat two-tone bumpers
+    for (const sz of [-1, 1]) {
+      pb.box(0, 0.66, sz * (length / 2 + 0.06), width + 0.12, 0.36, 0.3, BUMPER);
+      pb.box(0, 0.44, sz * (length / 2 + 0.04), width - 0.1, 0.12, 0.26, TRIM);
+    }
+    for (const s of [-1, 1]) {
+      pb.box(s * (width / 2 - 0.42), bodyTop - 0.2, length / 2 + 0.03, 0.56, 0.28, 0.08, '#fffbe6'); // headlights
+      pb.box(s * (width / 2 - 0.08), bodyTop - 0.2, length / 2 + 0.03, 0.14, 0.18, 0.08, '#ffb21a'); // indicators
+      pb.box(s * (width / 2 - 0.4), bodyTop - 0.22, -length / 2 - 0.03, 0.56, 0.26, 0.08, '#ff3046'); // tail lights
+      pb.box(s * (width / 2 + 0.1), bodyTop + 0.12, low ? 0.78 : 0.92, 0.16, 0.14, 0.24, darker(color, 0.85)); // mirrors
+    }
+    if (kind === 'taxi') {
+      pb.box(0, cabTop + 0.28, -0.3, 0.95, 0.36, 0.42, '#fffbe8');
+      pb.box(0, 0.98, 0, width + 0.03, 0.16, length - 1.4, '#3d385e'); // checker band
+    }
+    if (kind === 'sport') {
+      pb.box(0, 1.46, -2.25, 2.24, 0.09, 0.5, TRIM); // spoiler wing
+      for (const s of [-1, 1]) pb.box(s * 0.7, 1.28, -2.25, 0.12, 0.3, 0.12, TRIM);
+      // twin white racing stripes over hood, roof and tail — readable from the chase cam
+      for (const s of [-1, 1]) {
+        pb.box(s * 0.32, bodyTop + 0.075, 1.55, 0.26, 0.03, 1.27, '#fbfbff');
+        pb.box(s * 0.32, cabTop + 0.115, -0.42, 0.26, 0.03, 1.42, '#fbfbff');
+        pb.box(s * 0.32, bodyTop + 0.015, -1.95, 0.26, 0.03, 0.85, '#fbfbff');
+      }
+    }
+  }
+
+  // The body shell leans (roll / pitch) around axle height like it sits on springs; the wheels stay on
+  // the un-leaned chassis so all four tyres are always planted on the road.
+  const shellCount = pb.pos.length / 3;
+  const built = pb.build();
+  built.shellCount = shellCount;
+  const PIVOT = wheelR;
+  const body = new THREE.Group();
+  body.name = 'body';
+  body.position.y = PIVOT;
+  const shell = assembleVehicle(built);
+  shell.position.y = -PIVOT;
+  body.add(shell);
+  root.add(body);
+  const wp = new PartBuilder();
+  const hubs = (pbb, x, y, z, s) => pbb.box(x + s * 0.29, y, z, 0.04, wheelR * 0.95, wheelR * 0.95, HUB);
+  for (const s of [-1, 1]) { wp.wheel(s * wheelX, wheelR, -wheelZ, wheelR, 0.56, TYRE); hubs(wp, s * wheelX, wheelR, -wheelZ, s); }
+  if (!steerable) for (const s of [-1, 1]) { wp.wheel(s * wheelX, wheelR, wheelZ, wheelR, 0.56, TYRE); hubs(wp, s * wheelX, wheelR, wheelZ, s); }
+  root.add(assembleVehicle(wp.build()));
+  const frontWheels = [];
+  if (steerable) {
+    for (const s of [-1, 1]) {
+      const wb = new PartBuilder();
+      wb.wheel(0, 0, 0, wheelR, 0.56, TYRE);
+      wb.box(s * 0.29, 0, 0, 0.04, wheelR * 0.95, wheelR * 0.95, HUB);
+      const w = assembleVehicle(wb.build());
+      w.position.set(s * wheelX, wheelR, wheelZ);
+      root.add(w);
+      frontWheels.push(w);
+    }
+  }
+  root.add(contactShadow(length, width));
+  return { root, body, shell, built, frontWheels, length, width, wheelX, wheelZ, wheelR };
+}
+
+// --- Player car --------------------------------------------------------------------------
+export const PHYS = {
+  maxSpeed: 44,
+  accel: 25,
+  brake: 44,
+  reverseMax: 13,
+  reverseAccel: 15,
+  rolling: 1.1,
+  drag: 0.0034,
+  hbDecel: 6,
+  grip: 13,
+  gripDrift: 3.4,
+  gripHandbrake: 1.35,
+  slipToForward: 0.3,
+  steerRate: 11,
+  maxYaw: 2.6,
+};
+
+const TALL_ONLY = (it) => it.tag === 'tall';
+const NO_CUT = (it) => !it.tag?.cut; // trench / ramp-pit walls belong to street level and below
+
+const smoothstep = (a, b, x) => {
+  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+
+export class PlayerCar {
+  constructor(scene, city, effects) {
+    this.model = buildCarModel('sport', '#ff5626', { steerable: true }); // punchy hero orange-red
+    this.xray = makeXray(this.model.built);
+    this.model.shell.add(this.xray); // x-ray hull is built in shell coordinates
+    scene.add(this.model.root);
+    this.city = city;
+    this.effects = effects;
+    this.pos = new THREE.Vector3();
+    this.vel = new THREE.Vector2();
+    this.heading = 0;
+    this.angVel = 0;
+    this.steer = 0;
+    this.speed = 0;
+    this.slip = 0;
+    this.drifting = false;
+    this.impact = 0;
+    this.roll = 0;
+    this.pitch = 0;
+    this.half = this.model.length / 2;
+    this.circles = [1.45, 0, -1.45].map((off) => ({ off, r: 1.15, x: 0, z: 0 }));
+    this.trails = [null, null];
+    this.smokeClock = 0;
+    this._res = {};
+    this._prevSpeed = 0;
+    this.skidding = false;
+    this.wallTouch = 0;
+    this.wallNx = 0;
+    this.wallNz = 0;
+    this.ride = 0; // curb / lawn height above the street grade (smoothed)
+    this.elev = 0; // height of the raised deck we're driving on (0 = street level)
+    this.deck = null;
+    this._deckQ = [];
+    this._slope = { x: 0, z: 0 };
+  }
+
+  reset(x, z, heading) {
+    this.elev = 0;
+    this.deck = null;
+    this.ride = this.city.surface.heightAt(x, z);
+    this.pos.set(x, groundAt(x, z) + this.ride, z);
+    this._snapContact = true;
+    this.heading = heading;
+    this.vel.set(0, 0);
+    this.angVel = 0;
+    this.steer = 0;
+    this.speed = 0;
+    this.slip = 0;
+    this.drifting = false;
+    this.trails = [null, null];
+    this.updateContact(0);
+    this.syncModel();
+  }
+
+  /** Snap onto the nearest real street, facing the legal (one-way aware) direction closest to `heading`. */
+  placeOnRoad(map, x, z, heading) {
+    let best = null, bestD = Infinity;
+    for (const e of map.edges) {
+      if (e.minor) continue;
+      for (let i = 1; i < e.pts.length; i++) {
+        const [ax, az] = e.pts[i - 1], [bx, bz] = e.pts[i];
+        const dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz;
+        if (L2 < 1e-6) continue;
+        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L2));
+        const px = ax + dx * t, pz = az + dz * t;
+        const d = Math.hypot(x - px, z - pz);
+        if (d < bestD) {
+          const L = Math.sqrt(L2);
+          bestD = d;
+          best = { e, px, pz, ux: dx / L, uz: dz / L };
+        }
+      }
+    }
+    if (!best) return;
+    const { e } = best;
+    let sign = best.ux * Math.sin(heading) + best.uz * Math.cos(heading) >= 0 ? 1 : -1;
+    if (sign > 0 && e.one === -1) sign = -1;
+    if (sign < 0 && e.one === 1) sign = 1;
+    const ux = best.ux * sign, uz = best.uz * sign;
+    const lane = e.one ? 0 : Math.min(2.2, e.w / 4); // centre of a one-way, right half of a two-way
+    this.reset(best.px - uz * lane, best.pz + ux * lane, Math.atan2(ux, uz));
+    // placed on a raised street? start up on its deck, not underneath it
+    const decks = this.city.decks, d = decks?.byEdge.get(e);
+    if (d) {
+      this.elev = decks.heightAt(d, decks.nearest(d, this.pos.x, this.pos.z, {}).s);
+      this.deck = this.elev > 0.02 ? d : null;
+      this._snapContact = true;
+      this.updateContact(0);
+      this.syncModel();
+    }
+  }
+
+  /** R key / out-of-bounds recovery. */
+  resetToRoad(map) {
+    this.placeOnRoad(map, this.pos.x, this.pos.z, this.heading);
+  }
+
+  update(dt, input, traffic) {
+    const steps = Math.max(1, Math.ceil(dt / (1 / 120)));
+    const h = dt / steps;
+    this.impact = 0;
+    for (let i = 0; i < steps; i++) this.step(h, input, traffic);
+    const b = this.city.bounds;
+    if (!Number.isFinite(this.pos.x) || this.pos.x < b.minX || this.pos.x > b.maxX || this.pos.z < b.minZ || this.pos.z > b.maxZ)
+      this.resetToRoad(this.city.map);
+    this.updateLevel(dt);
+    this.updateContact(dt);
+    this.updateVisual(dt);
+    this.emitEffects(dt, input);
+  }
+
+  step(dt, input, traffic) {
+    const P = PHYS;
+    const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
+    const rx = -fz, rz = fx;
+    let vF = this.vel.x * fx + this.vel.y * fz;
+    let vL = this.vel.x * rx + this.vel.y * rz;
+    const hb = input.handbrake;
+
+    let a = 0;
+    if (input.throttle) a += vF < -0.5 ? P.brake : P.accel * Math.max(0, 1 - (vF / P.maxSpeed) ** 2);
+    if (input.brake) a -= vF > 0.5 ? P.brake : P.reverseAccel * Math.max(0, 1 - (-vF / P.reverseMax) ** 2);
+    const sgn = Math.sign(vF);
+    vF += a * dt;
+    const drag = P.rolling + P.drag * vF * vF + (hb ? P.hbDecel : 0);
+    const before = vF;
+    vF -= Math.sign(vF) * drag * dt;
+    if (Math.sign(vF) !== Math.sign(before)) vF = 0;
+    if (!input.throttle && !input.brake && sgn !== 0 && Math.sign(vF) !== sgn) vF = 0;
+
+    const speedAbs = Math.abs(vF);
+    if (hb && speedAbs > 6) this.drifting = true;
+    if (this.drifting && !hb && Math.abs(vL) < 1.2) this.drifting = false;
+    // scraping a wall: tyres let go a little so the car slides along it instead of grinding to a halt
+    const scraping = this.wallTouch > 0;
+    if (scraping) this.wallTouch -= dt;
+    const grip = (hb ? P.gripHandbrake : this.drifting ? P.gripDrift : P.grip) * (scraping ? 0.3 : 1);
+    const keep = Math.exp(-grip * dt);
+    const lost = vL * (1 - keep);
+    vL *= keep;
+    if (!hb && vF > 2) vF = Math.min(P.maxSpeed, vF + Math.abs(lost) * P.slipToForward);
+
+    const target = (input.left ? 1 : 0) - (input.right ? 1 : 0);
+    this.steer += (target - this.steer) * Math.min(1, dt * P.steerRate);
+    const turn = smoothstep(0, 7, speedAbs) * (1 - 0.42 * Math.min(1, speedAbs / P.maxSpeed));
+    const transfer = input.brake && vF > 4 ? 1.12 : input.throttle && speedAbs > P.maxSpeed * 0.8 ? 0.94 : 1;
+    let yawTarget = this.steer * P.maxYaw * turn * transfer * (vF >= 0 ? 1 : -1);
+    if (hb) yawTarget *= 1.5;
+    else if (this.drifting) yawTarget *= 1.25;
+    this.angVel += (yawTarget - this.angVel) * Math.min(1, dt * (this.drifting ? 7.5 : 14));
+    this.heading += this.angVel * dt;
+    if (scraping && speedAbs > 2) {
+      // swing the nose to run along the wall (unless it's a near head-on hit)
+      const into = -(fx * this.wallNx + fz * this.wallNz);
+      if (into > 0.02 && into < 0.94) {
+        let tx = -this.wallNz, tz = this.wallNx;
+        if (tx * fx + tz * fz < 0) { tx = -tx; tz = -tz; }
+        if (vF < 0) { tx = -tx; tz = -tz; } // reversing: align the tail instead
+        const target = vF < 0 ? Math.atan2(-tx, -tz) : Math.atan2(tx, tz);
+        this.heading += angleDiff(this.heading, target) * Math.min(1, dt * 5 * Math.min(1, speedAbs / 8));
+      }
+    }
+
+    this.vel.set(fx * vF + rx * vL, fz * vF + rz * vL);
+    this.speed = vF;
+    this.slip = vL;
+    // gravity along the grade (gentle — Chicago's rises are a few per cent)
+    if (Math.abs(this.speed) > 1) {
+      const g = groundSlope(this.pos.x, this.pos.z, this._slope);
+      this.vel.x -= 9.81 * g.x * dt * 0.8;
+      this.vel.y -= 9.81 * g.z * dt * 0.8;
+    }
+    this.pos.x += this.vel.x * dt;
+    this.pos.z += this.vel.y * dt;
+    this.collide(traffic);
+  }
+
+  collide(traffic) {
+    const world = this.city.world, decks = this.city.decks;
+    const res = this._res;
+    const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
+    // up on a deck, street-level props (lamps, piers, barricades below) are out of reach; buildings aren't
+    // up on a deck only buildings reach us (its parapets are checked below); street clutter is underneath
+    const filter = this.deck || this.elev > 2.5 ? TALL_ONLY : this.elev > 0.5 ? NO_CUT : null;
+    for (const c of this.circles) {
+      const cx = this.pos.x + fx * c.off, cz = this.pos.z + fz * c.off;
+      world.resolveCircle(cx, cz, c.r, res, filter);
+      if (res.hit) this.contact(res.x - cx, res.z - cz, res.nx, res.nz, c.off, null);
+      if (decks && this.elev > 0.5) {
+        const cx2 = this.pos.x + fx * c.off, cz2 = this.pos.z + fz * c.off;
+        decks.world.resolveCircle(cx2, cz2, c.r, res, decks.atLevel(this.elev));
+        if (res.hit) this.contact(res.x - cx2, res.z - cz2, res.nx, res.nz, c.off, null);
+      }
+    }
+    if (!traffic) return;
+    for (const car of traffic.cars) {
+      if (Math.abs((car.elev ?? 0) - this.elev) > 2) continue; // different level
+      const dx0 = car.pos.x - this.pos.x, dz0 = car.pos.z - this.pos.z;
+      if (dx0 * dx0 + dz0 * dz0 > 100) continue;
+      for (const c of this.circles) {
+        const cx = this.pos.x + fx * c.off, cz = this.pos.z + fz * c.off;
+        for (const o of car.circles) {
+          const dx = cx - o.x, dz = cz - o.z;
+          const rs = c.r + o.r;
+          const d2 = dx * dx + dz * dz;
+          if (d2 >= rs * rs) continue;
+          const d = Math.sqrt(d2) || 1e-4;
+          const nx = dx / d, nz = dz / d, depth = rs - d;
+          this.carContact(nx, nz, depth, c.off, car, traffic, o.x + nx * o.r, o.z + nz * o.r);
+        }
+      }
+    }
+  }
+
+  /**
+   * Car-to-car hit: a momentum exchange where the player counts as 0.4 against traffic (sedans 1,
+   * vans 1.6, buses 5), restitution 0.5. Rear-ending a stopped sedan at 20 m/s shoves it off at ~9 m/s
+   * and stops us with a slight bounce back; a van throws us back ~4 m/s, a bus ~8 m/s and barely moves.
+   */
+  carContact(nx, nz, depth, off, car, traffic, px, pz) {
+    const MP = 0.4, MA = car.mass ?? 1, E = 0.5;
+    const share = car.knock ? MA / (MP + MA) : 1; // a free-sliding car gets shoved out of the overlap too
+    this.pos.x += nx * depth * share;
+    this.pos.z += nz * depth * share;
+    if (car.knock) { car.knock.x -= nx * depth * (1 - share); car.knock.z -= nz * depth * (1 - share); }
+    const v = traffic.velocityOf(car, this._ov ?? (this._ov = {}));
+    const rel = (this.vel.x - v.x) * nx + (this.vel.y - v.z) * nz;
+    if (rel >= 0) return;
+    const J = (-(1 + E) * rel) / (1 / MP + 1 / MA);
+    this.vel.x += (J / MP) * nx;
+    this.vel.y += (J / MP) * nz;
+    if (-rel > 2.5) {
+      const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
+      const ox = fx * off, oz = fz * off;
+      this.angVel += Math.max(-1.4, Math.min(1.4, 0.028 * (oz * nx - ox * nz) * -rel * Math.min(1, MA)));
+    }
+    this.impact = Math.max(this.impact, -rel);
+    traffic.impulse(car, (-J / MA) * nx, (-J / MA) * nz, px, pz);
+  }
+
+  contact(dx, dz, nx, nz, off, car, traffic) {
+    this.pos.x += dx;
+    this.pos.z += dz;
+    const vn = this.vel.x * nx + this.vel.y * nz;
+    if (vn >= 0) return;
+    const speed = Math.hypot(this.vel.x, this.vel.y) || 1e-3;
+    const bounce = car ? 0.35 : 0.18;
+    if (!car) {
+      this.wallTouch = 0.15;
+      this.wallNx = nx;
+      this.wallNz = nz;
+    }
+    this.vel.x -= nx * vn * (1 + bounce);
+    this.vel.y -= nz * vn * (1 + bounce);
+    // grazing contacts keep their speed and slide; only square-on hits scrub it
+    const squareness = Math.min(1, -vn / speed);
+    this.vel.multiplyScalar(1 - 0.3 * squareness * Math.min(1, -vn / 14));
+    if (-vn > 2.5) {
+      // small yaw kick that turns the car along the wall instead of pinning it
+      const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
+      const px = fx * off, pz = fz * off;
+      this.angVel += Math.max(-1.4, Math.min(1.4, 0.028 * (pz * nx - px * nz) * -vn));
+    }
+    this.impact = Math.max(this.impact, -vn);
+    if (car && traffic) traffic.bump(car, -nx * -vn * 0.35, -nz * -vn * 0.35);
+  }
+
+  /**
+   * Which level are we on? Decks are entered only at their ramp foot (or carried on continuously once
+   * up there); a deck overhead is just a roof. Leaving a deck at height (no parapet stops you) falls.
+   */
+  updateLevel(dt) {
+    const decks = this.city.decks;
+    if (!decks) return;
+    const c = decks.query(this.pos.x, this.pos.z, this._deckQ);
+    let best = null, bd = Infinity;
+    for (const q of c) {
+      const dd = Math.abs(q.y - this.elev);
+      if (dd < bd) { bd = dd; best = q; }
+    }
+    if (best && bd < (this.elev > 0.3 ? 1.5 : 0.7)) {
+      this.elev = best.y;
+      this.deck = best.deck;
+    } else if (this.elev > 0) {
+      this.deck = null;
+      this.elev = this.elev < 0.8 ? 0 : Math.max(0, this.elev - 14 * dt);
+    }
+    // down in an underpass dip / a Lower Wacker ramp: our level is the floor below the street
+    if (!this.deck && this.elev <= 0.02) {
+      const f = this.city.surface.heightAt(this.pos.x, this.pos.z);
+      this.elev = f < -0.05 ? f : 0;
+    }
+  }
+
+  /** Deck height (m above grade) under a wheel while we're up on a deck. */
+  deckHeight(x, z) {
+    const d = this.deck, decks = this.city.decks;
+    if (!d) return 0;
+    const n = decks.nearest(d, x, z, this._wn ?? (this._wn = {}));
+    return decks.heightAt(d, n.s);
+  }
+
+  /**
+   * Exact tyre contact: sample the drivable surface (terrain grade + curb / lawn / bridge-deck height)
+   * under each of the four wheels. The chassis sits on the plane through them, so every tyre is flush
+   * with the road on grades, bridge approaches and decks. Curb steps go through stiff per-wheel springs
+   * (no float, no bounce); the terrain part is exact.
+   */
+  updateContact(dt) {
+    const m = this.model, surf = this.city.surface;
+    const fx = Math.sin(this.heading), fz = Math.cos(this.heading), rx = fz, rz = -fx; // rx/rz = car's local +x
+    const k = Math.min(1, dt * 24);
+    const h = this._wheelH ?? (this._wheelH = [0, 0, 0, 0]);
+    const g = this._wheelG ?? (this._wheelG = [0, 0, 0, 0]);
+    let i = 0;
+    for (const sz of [1, -1]) for (const sx of [1, -1]) {
+      const x = this.pos.x + fx * m.wheelZ * sz + rx * m.wheelX * sx, z = this.pos.z + fz * m.wheelZ * sz + rz * m.wheelX * sx;
+      g[i] = groundAt(x, z);
+      const local = this.elev > 0.02 ? this.deckHeight(x, z) : surf.heightAt(x, z);
+      h[i] = this._snapContact ? local : h[i] + (local - h[i]) * k;
+      i++;
+    }
+    this._snapContact = false;
+    const y = [0, 1, 2, 3].map((j) => g[j] + h[j]); // front-left, front-right, rear-left, rear-right (local ±x)
+    const front = (y[0] + y[1]) / 2, rear = (y[2] + y[3]) / 2, left = (y[0] + y[2]) / 2, right = (y[1] + y[3]) / 2;
+    this.pos.y = (front + rear) / 2;
+    this.groundPitch = -Math.atan2(front - rear, 2 * m.wheelZ);
+    this.groundRoll = Math.atan2(left - right, 2 * m.wheelX);
+    this.ride = this.pos.y - groundAt(this.pos.x, this.pos.z);
+  }
+
+  syncModel() {
+    const r = this.model.root;
+    r.position.copy(this.pos);
+    r.rotation.order = 'YXZ';
+    r.rotation.y = this.heading;
+    r.rotation.x = this.groundPitch ?? 0;
+    r.rotation.z = this.groundRoll ?? 0;
+  }
+
+  updateVisual(dt) {
+    this.syncModel();
+    const accel = (this.speed - this._prevSpeed) / Math.max(dt, 1e-4);
+    this._prevSpeed = this.speed;
+    const rollT = Math.max(-0.07, Math.min(0.07, -this.angVel * this.speed * 0.0042));
+    const pitchT = Math.max(-0.035, Math.min(0.035, -accel * 0.0018));
+    this.roll += (rollT - this.roll) * Math.min(1, dt * 16);
+    this.pitch += (pitchT - this.pitch) * Math.min(1, dt * 16);
+    this.model.body.rotation.z = this.roll;
+    this.model.body.rotation.x = this.pitch;
+    for (const w of this.model.frontWheels) w.rotation.y = this.steer * 0.45;
+  }
+
+  emitEffects(dt, input) {
+    const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
+    const rx = -fz, rz = fx;
+    const speedAbs = Math.abs(this.speed);
+    const burnout = input.throttle && this.speed >= 0 && this.speed < 7;
+    const skidding =
+      ((this.drifting || Math.abs(this.slip) > 3.2) && speedAbs > 4) || (input.brake && this.speed > 12) || (input.handbrake && speedAbs > 4);
+    this.skidding = skidding;
+    const wz = -this.model.wheelZ, wx = this.model.wheelX;
+    const y = this.pos.y + 0.03;
+    for (let i = 0; i < 2; i++) {
+      const s = i === 0 ? -1 : 1;
+      const x = this.pos.x + fx * wz + rx * wx * s, z = this.pos.z + fz * wz + rz * wx * s;
+      if (skidding) {
+        const t = this.trails[i];
+        if (t && Math.hypot(x - t.x, z - t.z) > 0.25) {
+          this.effects.skids.add(t.x, t.z, x, z, Math.max(t.y, y), 0.3);
+          this.trails[i] = { x, z, y };
+        } else if (!t) this.trails[i] = { x, z, y };
+      } else this.trails[i] = null;
+    }
+    if (skidding || burnout) {
+      this.smokeClock -= dt;
+      while (this.smokeClock < 0) {
+        this.smokeClock += burnout && !skidding ? 0.07 : 0.04;
+        for (const s of [-1, 1]) {
+          const x = this.pos.x + fx * wz + rx * wx * s, z = this.pos.z + fz * wz + rz * wx * s;
+          this.effects.smoke.spawn(
+            x, this.pos.y + 0.4, z,
+            -this.vel.x * 0.15 + (Math.random() - 0.5) * 2, 0.8 + Math.random(), -this.vel.y * 0.15 + (Math.random() - 0.5) * 2,
+            0.55 + Math.random() * 0.5
+          );
+        }
+      }
+    } else this.smokeClock = 0;
+  }
+}
