@@ -116,8 +116,9 @@ function mesh(pb, x, z, rot, y = 0, name = 'egg') {
 }
 
 // --- figures (toy proportions, facing +z) ------------------------------------------------------------
-const SKIN = ['#e7b48f', '#c98d63', '#8a5a3c', '#f0c6a2'];
-function person(o = {}) {
+export const SKIN = ['#e7b48f', '#c98d63', '#8a5a3c', '#f0c6a2'];
+/** A low-poly standing figure (feet at y 0, facing +z) as a PartBuilder; also used by medevac.js. */
+export function person(o = {}) {
   const pb = new PartBuilder();
   const k = o.scale ?? 1.12, g = o.girth ?? (o.wide ? 1.48 : 1), df = 1 + (g - 1) * 0.6; // girth: width multiplier
   const w = 0.5 * k * g, skin = o.skin ?? SKIN[0];

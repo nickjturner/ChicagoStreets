@@ -306,6 +306,42 @@ export function buildCarModel(kind, color, { steerable = false, variant = 0 } = 
     // red / white lightbar on the cab roof
     pb.box(0, 2.66, 3.3, 2.0, 0.14, 0.42, dark);
     [-0.75, -0.25, 0.25, 0.75].forEach((x, k) => pb.box(x, 2.8, 3.3, 0.46, 0.16, 0.36, k % 2 ? white : '#ff3a46', k % 2 ? LAMP.fireW : LAMP.policeR));
+  } else if (kind === 'ambulance') {
+    // Chicago Fire Department ambulance: white cab and box module, red stripe bands and a red cross on
+    // the module, red / white lightbar on the cab plus red module corner lamps; the rear doors are
+    // separate hinged panels (added below) so Medevac can swing them open
+    length = 6.4;
+    width = 2.45;
+    wheelR = 0.52;
+    wheelZ = 2.15;
+    wheelX = 1.06;
+    const white = '#f4f4f0', red = '#d42a30', dark = '#2a2b32';
+    pb.box(0, 0.55, 0, width - 0.2, 0.26, length - 0.5, dark); // chassis
+    pb.box(0, 1.2, 2.25, width - 0.1, 1.05, 1.8, white); // cab lower
+    pb.taper(1.72, 2.35, { x: width / 2 - 0.1, z0: 1.4, z1: 3.15 }, { x: width / 2 - 0.16, z0: 1.4, z1: 2.75 }, GLASS); // cab glass
+    pb.box(0, 2.38, 2.15, width - 0.2, 0.08, 1.5, white);
+    pb.box(0, 1.75, -0.95, width, 2.6, 4.4, white); // the box module
+    for (const sx of [-1, 1]) {
+      pb.box(sx * (width / 2 + 0.012), 1.45, -0.95, 0.03, 0.34, 4.4, red); // stripe band
+      pb.box(sx * (width / 2 + 0.012), 0.82, -0.2, 0.03, 0.16, 5.6, red); // lower stripe
+      pb.box(sx * (width / 2 + 0.02), 2.2, -0.95, 0.03, 0.9, 0.3, red); // red cross
+      pb.box(sx * (width / 2 + 0.02), 2.2, -0.95, 0.03, 0.3, 0.9, red);
+      pb.box(sx * (width / 2 + 0.02), 1.95, 2.3, 0.03, 0.42, 0.8, '#2c3442'); // cab side window
+      pb.box(sx * (width / 2 + 0.1), 1.8, 2.95, 0.12, 0.36, 0.2, dark); // mirrors
+      pb.box(sx * (width / 2 - 0.12), 3.0, -3.0, 0.22, 0.14, 0.22, '#ff3a46', LAMP.policeR); // module corner lamps
+      pb.box(sx * (width / 2 - 0.12), 3.0, 1.1, 0.22, 0.14, 0.22, '#ff3a46', LAMP.policeR);
+    }
+    pb.box(0, 3.06, -0.95, width - 0.3, 0.04, 4.1, '#e9e8e2'); // module roof
+    pb.box(0, 0.72, length / 2 + 0.05, width + 0.04, 0.3, 0.26, '#cfd2da'); // front bumper
+    pb.box(0, 1.15, length / 2 - 0.02, 1.2, 0.5, 0.06, dark); // grille
+    for (const s2 of [-1, 1]) {
+      pb.box(s2 * 0.82, 1.15, length / 2 - 0.01, 0.4, 0.24, 0.06, '#fffbe6', LAMP.head);
+      pb.box(s2 * (width / 2 - 0.18), 1.2, -length / 2 + 0.12, 0.22, 0.42, 0.06, '#ff3046', LAMP.tail);
+    }
+    pb.box(0, 0.62, -length / 2 + 0.1, width - 0.3, 0.16, 0.4, '#8c909c'); // rear step
+    // red / white lightbar across the cab roof
+    pb.box(0, 2.48, 2.2, 1.9, 0.12, 0.38, dark);
+    [-0.7, -0.24, 0.24, 0.7].forEach((x, k) => pb.box(x, 2.6, 2.2, 0.42, 0.14, 0.32, k % 2 ? white : '#ff3a46', k % 2 ? LAMP.fireW : LAMP.policeR));
   } else if (kind === 'import' || kind === 'tuner') {
     // street-race tuners (generic '90s import styling). 'import': the player's bright orange coupe — long
     // rounded nose, bubble cabin, a tall hoop wing and angular side graphics. 'tuner' rivals (variant 0–2):
@@ -475,6 +511,7 @@ export function buildCarModel(kind, color, { steerable = false, variant = 0 } = 
   else if (kind === 'van') for (const s of [-1, 1]) bp.box(s * 0.95, 0.95, -2.86, 0.44, 0.34, 0.04, '#ffffff');
   else if (kind === 'sport') for (const s of [-1, 1]) bp.box(s * 0.6, 0.86, -length / 2 - 0.085, 0.92, 0.24, 0.03, '#ffffff');
   else if (kind === 'fire') for (const s of [-1, 1]) bp.box(s * (width / 2 - 0.25), 1.05, -length / 2 + 0.13, 0.36, 0.36, 0.03, '#ffffff');
+  else if (kind === 'ambulance') for (const s of [-1, 1]) bp.box(s * (width / 2 - 0.18), 1.2, -length / 2 + 0.08, 0.26, 0.46, 0.03, '#ffffff');
   else if (kind === 'import' || kind === 'tuner') { const bt = kind === 'tuner' && variant % 3 === 0 ? 1.12 : 1.02; for (const s of [-1, 1]) bp.box(s * (width / 2 - 0.42), bt - 0.2, -length / 2 + 0.23, 0.62, 0.24, 0.03, '#ffffff'); }
   else for (const s of [-1, 1]) bp.box(s * (width / 2 - 0.4), 0.98, -length / 2 - 0.08, 0.6, 0.3, 0.04, '#ffffff');
   const brake = new THREE.Mesh(bp.build().geometry, brakeMaterial);
@@ -515,7 +552,24 @@ export function buildCarModel(kind, color, { steerable = false, variant = 0 } = 
     shell.add(turret);
     nozzle = new THREE.Vector3(0, 0.4 + (L + 0.1) * Math.sin(up), (L + 0.1) * Math.cos(up));
   }
-  return { root, body, shell, built, frontWheels, length, width, wheelX, wheelZ, wheelR, brake, beam, turret, nozzle };
+  // the ambulance's rear doors: two panels hinged at the back corners (rotation.y opens them outwards)
+  let doors = null;
+  if (kind === 'ambulance') {
+    doors = [-1, 1].map((sx) => {
+      const db = new PartBuilder(), w = width / 2 - 0.02;
+      db.box((-sx * w) / 2, 1.75, -0.04, w, 2.5, 0.08, '#f4f4f0');
+      db.box((-sx * w) / 2, 1.45, -0.09, w, 0.34, 0.02, '#d42a30'); // stripe
+      db.box((-sx * w) / 2, 2.35, -0.09, w * 0.6, 0.6, 0.02, '#2c3442'); // window
+      const g = new THREE.Group();
+      g.name = sx < 0 ? 'door-left' : 'door-right';
+      g.position.set(sx * (width / 2), 0, -length / 2 + 0.05);
+      g.add(assembleVehicle(db.build()));
+      g.userData.side = sx;
+      shell.add(g);
+      return g;
+    });
+  }
+  return { root, body, shell, built, frontWheels, length, width, wheelX, wheelZ, wheelR, brake, beam, turret, nozzle, doors };
 }
 
 // --- Player car --------------------------------------------------------------------------

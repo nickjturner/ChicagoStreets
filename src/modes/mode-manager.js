@@ -5,11 +5,13 @@
 import { PolicePursuit } from './police.js';
 import { FireDispatch } from './fire.js';
 import { StreetRace } from './race.js';
+import { Medevac } from './medevac.js';
 
 const MODES = {
   free: { name: 'Red Sports Car', mode: 'Free Drive', label: 'FREE DRIVE', desc: 'Cruise the Loop at your own pace — no rules, no rush.', car: ['sport', '#dd2b2b'] },
   police: { name: 'Police Cruiser', mode: 'Police Pursuit', label: 'POLICE PURSUIT', desc: 'Answer dispatch calls and catch the stolen cars.', car: ['police', '#1b1c22'], mission: 'police' },
   fire: { name: 'Fire Truck', mode: 'Fire Dispatch', label: 'FIRE DISPATCH', desc: 'Race to building and car fires and put them out before they spread.', car: ['fire', '#c8202a'], mission: 'fire' },
+  medevac: { name: 'Ambulance', mode: 'Medevac', label: 'MEDEVAC', desc: 'Reach the patient, load them up, and race to the hospital.', car: ['ambulance', '#f4f4f0'], mission: 'medevac' },
   race: { name: 'Import Tuner', mode: 'Street Race', label: 'STREET RACE', desc: 'Line up against three tuners and race them across the Loop.', car: ['import', '#ff7a1a'], mission: 'race' },
 };
 
@@ -19,7 +21,8 @@ export class ModeManager {
     this.police = new PolicePursuit({ traffic, hud, map, scene, player, camera });
     this.fire = new FireDispatch({ traffic, hud, map, scene, player, camera, city, rig });
     this.race = new StreetRace({ traffic, hud, map, scene, player, camera, rig, input });
-    this.missions = { police: this.police, fire: this.fire, race: this.race };
+    this.medevac = new Medevac({ traffic, hud, map, scene, player, camera, city, input });
+    this.missions = { police: this.police, fire: this.fire, race: this.race, medevac: this.medevac };
     this.id = 'free';
     hud.setMode(MODES.free.label);
   }

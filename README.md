@@ -22,7 +22,12 @@ streetlamps, theatre marquee and car lights come on.
 | M | Car Selection Screen (or click the corner garage button): ← → / A D to browse, Enter / Space to pick, Esc / M to close |
 
 **Cars and modes:** the Red Sports Car plays **Free Drive**; the Police Cruiser plays **Police Pursuit**; the Fire
-Truck plays **Fire Dispatch**; the Import Tuner plays **Street Race**.
+Truck plays **Fire Dispatch**; the Ambulance plays **Medevac**; the Import Tuner plays **Street Race**.
+
+**Medevac:** calls come in for medical emergencies at Loop intersections: someone down on the sidewalk, a patient by a
+building entrance, or a crash with the driver beside the smoking car, marked by a pulsing red cross. Pull up and stop:
+the rear doors open, two EMTs carry the stretcher out, load the patient and climb back in. Then race the clock to the
+nearest hospital drop-off bay (Northwestern Memorial or Lurie Children's).
 
 **Fire Dispatch:** you start parked outside the nearest firehouse. Calls come in for building fires and burning cars at
 Loop intersections (the firehouses' dispatch lights flash), with a countdown set by the distance. Pull up close and
@@ -36,7 +41,7 @@ you can arrive at from any direction. Rivals take the quickest route on the real
 included, either way. Your position and time are on the HUD; the next race lines up a few
 seconds after you cross the line.
 
-In both emergency missions the lightbar only runs on a live call, and traffic ahead of you pulls over to the curb to let you
+In the emergency missions (police, fire, ambulance) the lightbar only runs on a live call, and traffic ahead of you pulls over to the curb to let you
 through. An objective out of the minimap's range sits on its outline ring, in its direction.
 
 **Police Pursuit:** dispatch calls in a stolen car somewhere in the Loop. It drives like normal traffic until it's on

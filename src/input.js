@@ -11,6 +11,7 @@ export class Input {
     this.paused = false;
     this.menu = false;
     this.throttleLock = false; // a race countdown: steer and brake, but no go until GO!
+    this.cutscene = false; // a short scripted moment (loading a patient): no driving at all
     this.intercept = null;
     target.addEventListener('keydown', (e) => {
       if (this.intercept?.(e)) return;
@@ -28,7 +29,7 @@ export class Input {
     return codes.some((c) => this.keys.has(c));
   }
   get blocked() {
-    return this.paused || this.menu;
+    return this.paused || this.menu || this.cutscene;
   }
   /** −1 … 1, +1 = full left (keyboard and touch combined). */
   get steerAxis() {
