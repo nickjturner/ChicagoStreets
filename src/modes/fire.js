@@ -270,6 +270,7 @@ export class FireDispatch {
         this.timer = 4;
       }
     }
+    this.spraying = spraying; // (the hose's water sound)
     this.aimTurret(spraying, dt);
     this.updateParticles(dt, spraying);
     this.hudUpdate();

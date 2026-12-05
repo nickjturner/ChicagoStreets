@@ -7,7 +7,7 @@ import { FireDispatch } from './fire.js';
 import { StreetRace } from './race.js';
 import { Medevac } from './medevac.js';
 
-const MODES = {
+export const MODES = {
   free: { name: 'Red Sports Car', mode: 'Free Drive', label: 'FREE DRIVE', desc: 'Cruise the Loop at your own pace — no rules, no rush.', car: ['sport', '#dd2b2b'] },
   police: { name: 'Police Cruiser', mode: 'Police Pursuit', label: 'POLICE PURSUIT', desc: 'Answer dispatch calls and catch the stolen cars.', car: ['police', '#1b1c22'], mission: 'police' },
   fire: { name: 'Fire Truck', mode: 'Fire Dispatch', label: 'FIRE DISPATCH', desc: 'Race to building and car fires and put them out before they spread.', car: ['fire', '#c8202a'], mission: 'fire' },

@@ -512,6 +512,9 @@ function rectRing(x, z, rot, hx, hz) {
 }
 
 // --- the system ----------------------------------------------------------------------------------------
+// proximity music (src/audio/music.js): full volume inside the first radius, silent beyond the second
+const SOUND_RANGE = { singers: [16, 80], parade: [40, 170] };
+
 export class EasterEggs {
   constructor(ctx) {
     this.ctx = ctx;
@@ -723,6 +726,19 @@ export class EasterEggs {
     for (const e of s.edges ?? []) e.closed = false;
     pop.active = null;
     pop.cool = 60 + this.rng() * 150;
+  }
+
+  /** How loud each pop-up's music is for a listener at (x, z): 0…1, fading in as you approach. */
+  soundLevels(x, z) {
+    const out = this._levels ??= { singers: 0, parade: 0 };
+    out.singers = out.parade = 0;
+    for (const p of this.pops) {
+      const r = SOUND_RANGE[p.id], s = p.active;
+      if (!r || !s) continue;
+      const k = Math.max(0, Math.min(1, (r[1] - Math.hypot(s.x - x, s.z - z)) / (r[1] - r[0])));
+      out[p.id] = k * k;
+    }
+    return out;
   }
 
   /** Every couple of seconds: spawn pop-ups out of sight, retire them once the player is far away. */

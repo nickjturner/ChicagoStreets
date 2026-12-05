@@ -163,6 +163,63 @@ body,
   height: 25px;
 }
 
+/* the radio: a round button under the mode button, and a brief station-name line */
+.hud-radio {
+  pointer-events: auto;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: inherit;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  color: #fff;
+  background: rgba(74, 45, 125, 0.82);
+  border: 3px solid #fff;
+  border-radius: 999px;
+  padding: 4px 10px;
+  box-shadow: 0 3px 0 var(--purple);
+}
+.hud-radio:hover {
+  background: rgba(98, 62, 160, 0.9);
+}
+.hud-radio svg {
+  width: 22px;
+  height: 17px;
+  flex: none;
+}
+.hud-radio-short {
+  display: none;
+}
+.touch-device .hud-radio-label {
+  display: none;
+}
+.touch-device .hud-radio {
+  min-height: 48px;
+  padding: 5px 14px 5px 11px;
+  gap: 8px;
+}
+.touch-device .hud-radio svg {
+  width: 30px;
+  height: 23px;
+}
+.touch-device .hud-radio-short {
+  display: inline;
+  font-size: 14px;
+}
+.hud-audio {
+  font-size: 15px;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+  opacity: 0;
+  transform: translateY(-4px);
+  transition: opacity 0.25s, transform 0.25s;
+}
+.hud-audio.show {
+  opacity: 1;
+  transform: none;
+}
+
 /* --- Car Selection Screen ------------------------------------------------------------------------ */
 #car-select {
   position: fixed;

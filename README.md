@@ -16,7 +16,8 @@ streetlamps, theatre marquee and car lights come on.
 | S / ↓ | Brake / reverse |
 | A D / ← → | Steer |
 | Space | Handbrake |
-| R | Reset onto the nearest road |
+| R | Tap: next radio station (Blues → House → Indie → Off). Hold: reset onto the nearest road |
+| H | Mute / unmute the siren (lights keep flashing) |
 | T | Cycle time of day: Live → Dawn → Noon → Dusk → Night |
 | 1 – 4 / 0 | Jump to Dawn / Noon / Dusk / Night, or back to Live |
 | M | Car Selection Screen (or click the corner garage button): ← → / A D to browse, Enter / Space to pick, Esc / M to close |
@@ -52,7 +53,16 @@ got away.
 
 On phones and tablets (landscape): drag up / down with your **left thumb** to accelerate / brake, and
 drag sideways with your **right thumb** to steer. The small car icon in the corner opens the Car Selection Screen (swipe
-to browse, tap a car to drive it). The game can be added to the home screen as an app.
+to browse, tap a car to drive it). The RADIO button changes station. The game can be added to the home screen as an
+app.
+
+**Sound:** everything is synthesised live with the Web Audio API (no audio files; `src/audio/`), starting on your first
+key press, click or tap. The car radio has three stations: **Maxwell Street Blues FM** (a slow shuffle 12-bar blues
+with electric piano and vinyl crackle), **Warehouse Jams FM** (Chicago house with an acid bassline) and **Wicker Park
+Beats** (fuzzy indie rock). You also hear the engine (revving through the gears), tyre squeal, crash thuds, sirens on a
+live call (police wail, ambulance yelp, the fire truck's slow growl), the fire hose, and chimes when a mission succeeds
+or fails. Drive near the singers by the old cruiser and you hear a harmonica-and-horns shuffle; near the parade, a brass
+and snare-drum march. The radio fades down while you're close.
 
 ## Running locally
 

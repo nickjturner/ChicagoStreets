@@ -7,6 +7,7 @@ export class Input {
   constructor(target = window) {
     this.keys = new Set();
     this.handlers = new Map();
+    this.upHandlers = new Map();
     this.touch = { steer: 0, throttle: 0, brake: 0 }; // analog, written by TouchControls
     this.paused = false;
     this.menu = false;
@@ -19,11 +20,12 @@ export class Input {
       if (!e.repeat) this.handlers.get(e.code)?.();
       this.keys.add(e.code);
     });
-    target.addEventListener('keyup', (e) => this.keys.delete(e.code));
+    target.addEventListener('keyup', (e) => { this.keys.delete(e.code); this.upHandlers.get(e.code)?.(); });
     window.addEventListener('blur', () => this.keys.clear());
   }
-  on(code, fn) {
+  on(code, fn, up = null) {
     this.handlers.set(code, fn);
+    if (up) this.upHandlers.set(code, up);
   }
   has(...codes) {
     return codes.some((c) => this.keys.has(c));

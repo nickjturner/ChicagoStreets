@@ -20,6 +20,8 @@ export class HUD {
         <div class="hud-fps outline-w">-- FPS</div>
         <div class="hud-clock outline-w"></div>
         <button class="hud-mode" type="button" title="Choose a car (M)" aria-label="Choose a car"><svg class="hud-mode-icon" viewBox="0 0 34 22" aria-hidden="true"><path fill="#ffd84a" d="M2.5 14.6v-3.4c0-1 .7-1.8 1.6-2l3.7-.9 3.3-4c.5-.6 1.2-.9 1.9-.9h8.2c.8 0 1.5.4 2 1l2.9 3.8 3.4.7c1.1.2 1.9 1.1 1.9 2.2v3.5c0 .7-.5 1.2-1.2 1.2H3.7c-.7 0-1.2-.5-1.2-1.2Z"/><path fill="#4a2d7d" d="M13.6 5.6 11.4 8.4h5.6V5.6Zm5.1 0v2.8h6.1l-2.1-2.8Z"/><circle cx="9.2" cy="15.6" r="3.4" fill="#2a1f4a"/><circle cx="25.2" cy="15.6" r="3.4" fill="#2a1f4a"/><circle cx="9.2" cy="15.6" r="1.3" fill="#ffd84a"/><circle cx="25.2" cy="15.6" r="1.3" fill="#ffd84a"/></svg><span class="hud-mode-label"></span><span class="hud-mode-short">CARS</span></button>
+        <button class="hud-radio" type="button" title="Radio: next station (R)" aria-label="Next radio station"><svg viewBox="0 0 28 22" aria-hidden="true"><path fill="#ffd84a" d="M4 7.5h20c1.4 0 2.5 1.1 2.5 2.5v8c0 1.4-1.1 2.5-2.5 2.5H4c-1.4 0-2.5-1.1-2.5-2.5v-8C1.5 8.6 2.6 7.5 4 7.5Z"/><path fill="none" stroke="#ffd84a" stroke-width="1.8" stroke-linecap="round" d="M6 7 20 1.8"/><circle cx="19.5" cy="14" r="3.6" fill="#2a1f4a"/><circle cx="19.5" cy="14" r="1.3" fill="#ffd84a"/><path fill="#2a1f4a" d="M5 11h8v1.6H5zm0 3.2h8v1.6H5z"/></svg><span class="hud-radio-label">RADIO · R</span><span class="hud-radio-short">RADIO</span></button>
+        <div class="hud-audio outline-w"></div>
       </div>
       <div class="hud-radar"><canvas></canvas><div class="hud-radar-pin"></div></div>
       <div class="hud-speedo">
@@ -29,7 +31,7 @@ export class HUD {
       </div>
       <div class="hud-toast outline-w"></div>
       <div class="hud-mission"><span class="hud-mission-timer outline-w"></span><span class="hud-mission-tank outline-y"></span></div>
-      <div class="hud-help">WASD / ARROWS drive &nbsp;·&nbsp; SPACE handbrake &nbsp;·&nbsp; R reset &nbsp;·&nbsp; T time of day &nbsp;·&nbsp; M cars</div>
+      <div class="hud-help">WASD / ARROWS drive &nbsp;·&nbsp; SPACE handbrake &nbsp;·&nbsp; R radio (hold: reset) &nbsp;·&nbsp; H siren &nbsp;·&nbsp; T time of day &nbsp;·&nbsp; M cars</div>
       <a class="hud-attrib" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">Map data © OpenStreetMap contributors</a>
     `;
     document.body.appendChild(root);
@@ -39,6 +41,8 @@ export class HUD {
       fps: root.querySelector('.hud-fps'),
       clock: root.querySelector('.hud-clock'),
       mode: root.querySelector('.hud-mode'),
+      radio: root.querySelector('.hud-radio'),
+      audio: root.querySelector('.hud-audio'),
       pin: root.querySelector('.hud-radar-pin'),
       mission: root.querySelector('.hud-mission'),
       missionTimer: root.querySelector('.hud-mission-timer'),
@@ -58,6 +62,7 @@ export class HUD {
     this.fpsFrames = 0;
     this.lastText = {};
     this.el.mode.addEventListener('click', () => this.onModeClick?.());
+    this.el.radio.addEventListener('click', () => this.onRadioClick?.());
     if (document.documentElement.classList.contains('touch-device'))
       this.el.help.textContent = 'LEFT THUMB: drag up to go, down to brake  ·  RIGHT THUMB: drag to steer';
     setTimeout(() => this.el.help.classList.add('fade'), 9000);
@@ -88,9 +93,19 @@ export class HUD {
     clearTimeout(this._toastT);
     const el = this.el.toast;
     if (!text) { el.classList.remove('show'); return; }
+    this.onToast?.(text, kind);
     el.textContent = text;
     el.className = `hud-toast outline-w show ${kind}`;
     this._toastT = setTimeout(() => el.classList.remove('show'), ms);
+  }
+
+  /** A small, brief line under the radio button: the station name, "RADIO OFF", siren muted… */
+  audioLabel(text, ms = 2600) {
+    clearTimeout(this._audioT);
+    const el = this.el.audio;
+    el.textContent = `♪ ${text}`;
+    el.classList.add('show');
+    this._audioT = setTimeout(() => el.classList.remove('show'), ms);
   }
 
   text(key, el, value) {

@@ -19,6 +19,8 @@ import { TouchControls, isTouchDevice } from './touch-controls.js';
 import { ModeManager } from './modes/mode-manager.js';
 import { CarSelect } from './car-select.js';
 import { segmentHitsBox } from './collision.js';
+import { GameAudio } from './audio/index.js';
+import { MODES } from './modes/mode-manager.js';
 
 // the splash page (index.html) stays up until the city is built, then fades away
 let loading = document.getElementById('loading');
@@ -129,7 +131,13 @@ async function start() {
   const hud = new HUD(map);
   const input = new Input();
   const touch = new TouchControls(input); // invisible two-thumb driving on phones / tablets
-  input.on('KeyR', () => player.resetToRoad(map));
+  // procedural sound (no audio files): starts on the first key / click / tap
+  const audio = new GameAudio({ hud });
+  // R: a tap turns the radio dial, holding it resets the car onto the road
+  let rDown = null, rDone = false;
+  input.on('KeyR', () => { rDown = performance.now(); rDone = false; }, () => { if (rDown != null && !rDone) audio.nextStation(); rDown = null; });
+  hud.onRadioClick = () => audio.nextStation();
+  input.on('KeyH', () => audio.toggleSiren());
   // real Chicago time of day, with preview keys: T cycles, 1–4 = dawn / noon / dusk / night, 0 = live
   const tod = new TimeOfDay({ scene, hemi, sun, sky });
   input.on('KeyT', () => tod.cycle());
@@ -205,9 +213,10 @@ async function start() {
     traffic.update(dt, player);
     touch.update(dt);
     modes.update(dt);
+    if (rDown != null && !rDone && input.has('KeyR') && performance.now() - rDown > 420) { rDone = true; player.resetToRoad(map); }
     player.update(dt, input, traffic);
     if (player.impact > 6) rig.addShake(Math.min(1.2, player.impact * 0.06));
-    if (city.props.update(dt, player)) rig.addShake(0.18); // smashed some street furniture
+    if (city.props.update(dt, player)) { rig.addShake(0.18); audio.sfx.clatter(); } // smashed some street furniture
     for (const a of city.animated) a.update(dt);
     city.eggs.update(dt, player); // pop-up movie nods appear out of sight and leave once you're far away
     train.update(dt);
@@ -233,9 +242,20 @@ async function start() {
       clock: tod.label,
       target: modes.target,
     });
+    audio.update(dt, {
+      vehicle: MODES[modes.id].car[0],
+      speed: player.speed,
+      throttle: input.throttle,
+      skidding: player.skidding,
+      slip: player.slip,
+      impact: player.impact,
+      siren: !!modes.mission?.siren,
+      spraying: !!modes.mission?.spraying,
+      paused: input.paused,
+    }, city.eggs.soundLevels(player.pos.x, player.pos.z));
     renderer.render(scene, camera);
   });
 
   // Dev handle for debugging / automated checks.
-  if (import.meta.env.DEV) window.__chicago = { THREE, map, city, player, traffic, train, boats, rig, renderer, input, scene, groundAt, tod, modes, carSelect };
+  if (import.meta.env.DEV) window.__chicago = { THREE, map, city, player, traffic, train, boats, rig, renderer, input, scene, groundAt, tod, modes, carSelect, audio };
 }
