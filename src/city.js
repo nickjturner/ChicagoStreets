@@ -423,13 +423,9 @@ function lColumn(B, x, z, ux, uz, ix, iz, top) {
   B.obox(x, 0.2, z, 1.1, 0.4, 1.1, rot, L_FOOT, { cast: false }); // concrete footing
   B.obox(x, (0.4 + top) / 2, z, 0.62, top - 0.4, 0.62, rot, L_STEEL); // column shaft
   B.obox(x, top - 0.15, z, 0.85, 0.3, 0.85, rot, L_STEEL_DARK); // capital
-  // knee braces: one into the cross girder, one each way along the track girders
+  // knee brace up into the cross girder (nothing runs along the curb line to brace against)
   const [sx, sz] = at(0, 0.25), [kx, kz] = at(0, 1.7);
   B.beam(sx, top - 1.8, sz, kx, top, kz, 0.16, L_STEEL);
-  for (const a of [-1.3, 1.3]) {
-    const [ex, ez] = at(a, 0);
-    B.beam(x + ux * a * 0.15, top - 1.5, z + uz * a * 0.15, ex, top, ez, 0.13, L_STEEL);
-  }
 }
 
 /** Transverse plate girder between a pair of columns: web with a bottom flange. */
