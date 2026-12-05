@@ -359,44 +359,76 @@ export class Medevac {
     this.input.cutscene = true;
     this.player.vel.set(0, 0);
     this.beacon.visible = false;
-    // freeze the scene's geometry for the animation
-    const P = this.player, fx = Math.sin(P.heading), fz = Math.cos(P.heading);
-    this.rear = [P.pos.x - fx * (P.half + 0.6), P.pos.z - fz * (P.half + 0.6)];
-    this.inside = [P.pos.x - fx * (P.half - 1.5), P.pos.z - fz * (P.half - 1.5)];
-    this.patientAt = [this.inc.x, this.inc.z];
+    // the crew's route: out of the back doors, round the rear corner on the patient's side, along that
+    // flank level with the patient, then to them — never through the ambulance — and back the same way
+    const P = this.player, fx = Math.sin(P.heading), fz = Math.cos(P.heading), rx = fz, rz = -fx;
+    const half = P.half, halfW = (P.model.width ?? 2.45) / 2, clear = halfW + 1.1;
+    const at = (a, l) => [P.pos.x + fx * a + rx * l, P.pos.z + fz * a + rz * l];
+    const [qx, qz] = [this.inc.x, this.inc.z];
+    const qa = (qx - P.pos.x) * fx + (qz - P.pos.z) * fz, ql = (qx - P.pos.x) * rx + (qz - P.pos.z) * rz;
+    const side = ql >= 0 ? 1 : -1;
+    const pts = [at(-half + 0.9, 0), at(-half - 1.0, 0)]; // just inside the doors → out the back
+    const behind = qa < -half - 0.8 && Math.abs(ql) < clear; // straight out behind: no need to go round
+    if (!behind) {
+      pts.push(at(-half - 1.0, side * clear)); // the rear corner
+      const along = Math.max(-half - 1.0, Math.min(half + 1.0, qa));
+      if (along > -half - 0.9) pts.push(at(along, side * clear)); // up the flank, level with the patient
+    }
+    const last = pts[pts.length - 1], dl = Math.hypot(qx - last[0], qz - last[1]) || 1;
+    pts.push([qx + ((last[0] - qx) / dl) * Math.min(1.6, dl), qz + ((last[1] - qz) / dl) * Math.min(1.6, dl)]); // beside the patient
+    const cum = [0];
+    for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+    this.route = { pts, cum, len: cum[cum.length - 1] };
+    // timeline: doors open · walk out · lift · walk back · doors shut (walks scale with the route)
+    const walk = Math.max(0.8, Math.min(2.0, this.route.len / 7));
+    this.tl = { open: 0.5, out: walk, lift: 0.6, back: walk, shut: 0.6 };
+    this.loadTotal = 0.5 + walk + 0.6 + walk + 0.6;
+    this.patientAt = [qx, qz];
     this.patientY = this.inc.patient.position.y;
     this.crew.visible = true;
+    this.pin = { x: P.pos.x, z: P.pos.z, h: P.heading }; // the ambulance stays put while the crew works
+  }
+
+  /** Position and heading at distance s along the crew's route. */
+  routeAt(s) {
+    const { pts, cum, len } = this.route;
+    s = Math.max(0, Math.min(len, s));
+    let i = 1;
+    while (i < pts.length - 1 && cum[i] < s) i++;
+    const k = (s - cum[i - 1]) / ((cum[i] - cum[i - 1]) || 1);
+    const [ax, az] = pts[i - 1], [bx, bz] = pts[i];
+    return { x: ax + (bx - ax) * k, z: az + (bz - az) * k, face: Math.atan2(bx - ax, bz - az) };
   }
 
   updateLoading(dt) {
     const P = this.player;
     P.vel.set(0, 0);
+    P.pos.x = this.pin.x; P.pos.z = this.pin.z; P.heading = this.pin.h; // (nothing shoves it mid-load)
     this.loadT += dt;
-    const t = this.loadT;
-    // 0–0.5 doors open · 0.5–1.3 out to the patient · 1.3–1.9 onto the stretcher · 1.9–2.9 back in · 2.9–3.5 doors shut
-    this.setDoors(ease(clamp01(t / 0.5)) * (1 - ease(clamp01((t - 2.9) / 0.6))));
-    const [rx, rz] = this.rear, [ix, iz] = this.inside, [qx, qz] = this.patientAt;
-    const near = [qx + (rx - qx) * (1.6 / Math.max(1.6, Math.hypot(rx - qx, rz - qz))), qz + (rz - qz) * (1.6 / Math.max(1.6, Math.hypot(rx - qx, rz - qz)))]; // stretcher stops beside the patient
-    let cx, cz, face;
-    if (t < 0.5) { cx = ix; cz = iz; face = Math.atan2(rx - ix, rz - iz); }
-    else if (t < 1.3) { const k = ease((t - 0.5) / 0.8); cx = k < 0.25 ? lerp(ix, rx, k / 0.25) : lerp(rx, near[0], (k - 0.25) / 0.75); cz = k < 0.25 ? lerp(iz, rz, k / 0.25) : lerp(rz, near[1], (k - 0.25) / 0.75); face = Math.atan2(qx - rx, qz - rz); }
-    else if (t < 1.9) { cx = near[0]; cz = near[1]; face = Math.atan2(qx - rx, qz - rz); }
-    else { const k = ease(clamp01((t - 1.9) / 1.0)); cx = k < 0.75 ? lerp(near[0], rx, k / 0.75) : lerp(rx, ix, (k - 0.75) / 0.25); cz = k < 0.75 ? lerp(near[1], rz, k / 0.75) : lerp(rz, iz, (k - 0.75) / 0.25); face = Math.atan2(rx - qx, rz - qz); }
-    const walking = (t > 0.5 && t < 1.3) || (t > 1.9 && t < 2.9);
+    const t = this.loadT, T = this.tl, len = this.route.len;
+    const t1 = T.open, t2 = t1 + T.out, t3 = t2 + T.lift, t4 = t3 + T.back;
+    this.setDoors(ease(clamp01(t / T.open)) * (1 - ease(clamp01((t - t4) / T.shut))));
+    const [qx, qz] = this.patientAt;
+    let cx, cz, face, walking = false;
+    if (t < t1) { const p = this.routeAt(0); cx = p.x; cz = p.z; face = p.face; }
+    else if (t < t2) { const p = this.routeAt(ease((t - t1) / T.out) * len); cx = p.x; cz = p.z; face = p.face; walking = true; }
+    else if (t < t3) { const p = this.routeAt(len); cx = p.x; cz = p.z; face = Math.atan2(qx - p.x, qz - p.z); }
+    else { const p = this.routeAt((1 - ease(clamp01((t - t3) / T.back))) * len); cx = p.x; cz = p.z; face = p.face + Math.PI; walking = t < t4; }
     const bob = walking ? Math.abs(Math.sin(t * 14)) * 0.08 : 0;
-    this.crew.position.set(cx, groundAt(cx, cz) + (this.inc.onRoad ? 0 : SLAB_H * clamp01(Math.hypot(cx - rx, cz - rz) / 2)) + bob, cz);
+    const surf = Math.max(0, this.city.surface.heightAt(cx, cz)); // up on the sidewalk where it is
+    this.crew.position.set(cx, groundAt(cx, cz) + surf + bob, cz);
     this.crew.rotation.y = face;
-    this.crew.visible = t > 0.25 && t < 2.95;
+    this.crew.visible = t > T.open * 0.5 && t < t4 + 0.05;
     // the patient: lifted onto the stretcher, then carried with it
     const pt = this.inc.patient;
-    if (t >= 1.3) {
-      const k = ease(clamp01((t - 1.3) / 0.6));
+    if (t >= t2) {
+      const k = ease(clamp01((t - t2) / T.lift));
       const sx = this.crew.position.x, sz = this.crew.position.z, sy = this.crew.position.y + 0.95;
       pt.position.set(lerp(qx, sx, k), lerp(this.patientY, sy, k), lerp(qz, sz, k));
       pt.rotation.y = lerp(pt.rotation.y, face, k);
-      pt.visible = t < 2.9;
+      pt.visible = t < t4;
     }
-    if (t >= LOAD_T) {
+    if (t >= this.loadTotal) {
       this.input.cutscene = false;
       this.crew.visible = false;
       this.setDoors(0);
@@ -420,7 +452,7 @@ export class Medevac {
   hudUpdate() {
     if (!this.active) return;
     if (this.state === 'loading') {
-      this.hud.setMission({ timer: 'LOADING PATIENT…', tank: `${Math.min(100, Math.round((this.loadT / LOAD_T) * 100))}%` });
+      this.hud.setMission({ timer: 'LOADING PATIENT…', tank: `${Math.min(100, Math.round((this.loadT / (this.loadTotal ?? LOAD_T)) * 100))}%` });
     } else if (this.state === 'transport') {
       const s = Math.max(0, Math.ceil(this.left));
       this.hud.setMission({ timer: `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`, urgent: s <= 10, tank: 'PATIENT ON BOARD' });
