@@ -1,4 +1,4 @@
-// race.js — Street Race: the player's orange Supra lines up with three rival tuners at a Loop
+// race.js — Street Race: the player's orange import tuner lines up with three rival tuners at a Loop
 // intersection, a 3-2-1-GO countdown holds the throttle, then it's a run across the Loop to a finish
 // gate at another intersection or landmark. Rivals follow the quickest route on the real (one-way aware)
 // road graph — a shortest-path tree grown back from the finish — weave through traffic and crash like the
@@ -24,9 +24,9 @@ const LANDMARKS = [
   ['the Board of Trade', 'cbot'], ['Harold Washington Library', 'library'], ['the Civic Opera House', 'opera'],
 ];
 const RIVALS = [
-  { variant: 0, color: '#3f6fe0', cruise: 27.5, wander: 0.18 }, // blue GT-R, racing stripes
-  { variant: 1, color: '#e5283a', cruise: 29.0, wander: 0.1 }, // red RX-7, shard graphics
-  { variant: 2, color: '#34cf6a', cruise: 30.5, wander: 0.22 }, // green Eclipse, purple graphics
+  { variant: 0, color: '#3f6fe0', cruise: 27.5, wander: 0.18 }, // blue boxy coupe, racing stripes
+  { variant: 1, color: '#e5283a', cruise: 29.0, wander: 0.1 }, // red fastback, shard graphics
+  { variant: 2, color: '#34cf6a', cruise: 30.5, wander: 0.22 }, // green winged coupe, purple graphics
 ];
 const MIN_DIST = 650; // m, start to finish as the crow flies
 const FINISH_R = 16; // m round the finish junction

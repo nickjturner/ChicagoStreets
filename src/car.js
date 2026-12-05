@@ -306,28 +306,29 @@ export function buildCarModel(kind, color, { steerable = false, variant = 0 } = 
     // red / white lightbar on the cab roof
     pb.box(0, 2.66, 3.3, 2.0, 0.14, 0.42, dark);
     [-0.75, -0.25, 0.25, 0.75].forEach((x, k) => pb.box(x, 2.8, 3.3, 0.46, 0.16, 0.36, k % 2 ? white : '#ff3a46', k % 2 ? LAMP.fireW : LAMP.policeR));
-  } else if (kind === 'supra' || kind === 'tuner') {
-    // street-race tuners. 'supra': the bright orange '94 Supra MK IV — long rounded nose, bubble cabin,
-    // the tall hoop wing and angular side graphics. 'tuner' rivals (variant 0–2): a boxy GT-R with
-    // racing stripes, a smooth RX-7 with a ducktail and shard graphics, an Eclipse with a tall wing.
-    const v = kind === 'supra' ? 'supra' : ['gtr', 'rx7', 'eclipse'][variant % 3];
-    length = v === 'gtr' ? 4.7 : 4.55;
+  } else if (kind === 'import' || kind === 'tuner') {
+    // street-race tuners (generic '90s import styling). 'import': the player's bright orange coupe — long
+    // rounded nose, bubble cabin, a tall hoop wing and angular side graphics. 'tuner' rivals (variant 0–2):
+    // a boxy coupe with racing stripes, a smooth fastback with a ducktail and shard graphics, and a
+    // coupe with a tall wing and purple graphics.
+    const v = kind === 'import' ? 'hero' : ['boxy', 'fastback', 'winged'][variant % 3];
+    length = v === 'boxy' ? 4.7 : 4.55;
     width = 2.3;
     wheelR = 0.52;
     wheelZ = 1.5;
     wheelX = 1.04;
-    const bodyTop = v === 'gtr' ? 1.12 : 1.02, cabTop = v === 'gtr' ? 1.66 : 1.56, TINT = '#262c3a';
-    const graphic = v === 'eclipse' ? '#6a2fb0' : '#1d1d24';
+    const bodyTop = v === 'boxy' ? 1.12 : 1.02, cabTop = v === 'boxy' ? 1.66 : 1.56, TINT = '#262c3a';
+    const graphic = v === 'winged' ? '#6a2fb0' : '#1d1d24';
     pb.box(0, (0.46 + bodyTop) / 2, -0.15, width, bodyTop - 0.46, length - 0.6, color); // body
     pb.taper(0.46, bodyTop, { x: width / 2, z0: length / 2 - 0.66, z1: length / 2 }, { x: width / 2 - 0.12, z0: length / 2 - 0.66, z1: length / 2 - 0.45 }, color); // rounded nose
     pb.box(0, 0.4, 0, width - 0.14, 0.2, length - 0.8, darker(color, 0.6)); // sill / underbody
     pb.taper(bodyTop, cabTop,
-      { x: width / 2 - 0.12, z0: v === 'gtr' ? -1.5 : -1.35, z1: 0.75 },
-      { x: width / 2 - 0.32, z0: v === 'gtr' ? -1.05 : -0.75, z1: 0.05 }, TINT); // cabin glass
-    pb.box(0, cabTop + 0.04, v === 'gtr' ? -0.5 : -0.35, width - 0.66, 0.09, v === 'gtr' ? 1.05 : 0.78, color); // roof
+      { x: width / 2 - 0.12, z0: v === 'boxy' ? -1.5 : -1.35, z1: 0.75 },
+      { x: width / 2 - 0.32, z0: v === 'boxy' ? -1.05 : -0.75, z1: 0.05 }, TINT); // cabin glass
+    pb.box(0, cabTop + 0.04, v === 'boxy' ? -0.5 : -0.35, width - 0.66, 0.09, v === 'boxy' ? 1.05 : 0.78, color); // roof
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) pb.box(sx * (width / 2 + 0.04), wheelR + 0.18, sz * wheelZ, 0.12, 0.3, wheelR * 2 + 0.4, darker(color, 0.78)); // flared arches
     // liveries
-    if (v === 'gtr') for (const s2 of [-1, 1]) {
+    if (v === 'boxy') for (const s2 of [-1, 1]) {
       pb.box(s2 * 0.3, bodyTop + 0.012, 1.3, 0.24, 0.03, 1.8, '#f4f4f0'); // racing stripes over hood, roof and deck
       pb.box(s2 * 0.3, cabTop + 0.09, -0.5, 0.24, 0.03, 1.0, '#f4f4f0');
       pb.box(s2 * 0.3, bodyTop + 0.012, -1.85, 0.24, 0.03, 0.75, '#f4f4f0');
@@ -342,12 +343,12 @@ export function buildCarModel(kind, color, { steerable = false, variant = 0 } = 
         pb.hexa(c, graphic);
       }
     }
-    // wings: the Supra's tall hoop, the RX-7's ducktail, tall plates on the GT-R and Eclipse
-    if (v === 'rx7') pb.box(0, bodyTop + 0.08, -length / 2 + 0.25, width - 0.3, 0.1, 0.4, darker(color, 0.85));
+    // wings: the hero's tall hoop, the fastback's ducktail, tall plates on the boxy and winged coupes
+    if (v === 'fastback') pb.box(0, bodyTop + 0.08, -length / 2 + 0.25, width - 0.3, 0.1, 0.4, darker(color, 0.85));
     else {
-      const wy = v === 'supra' ? 1.58 : v === 'eclipse' ? 1.5 : 1.42, wz = -length / 2 + 0.32;
-      for (const sx of [-1, 1]) pb.box(sx * (width / 2 - 0.3), (bodyTop + wy) / 2, wz + 0.05, 0.12, wy - bodyTop, 0.22, v === 'supra' ? color : '#1d1d24');
-      pb.box(0, wy, wz, width - 0.1, 0.07, 0.5, v === 'supra' ? color : '#1d1d24');
+      const wy = v === 'hero' ? 1.58 : v === 'winged' ? 1.5 : 1.42, wz = -length / 2 + 0.32;
+      for (const sx of [-1, 1]) pb.box(sx * (width / 2 - 0.3), (bodyTop + wy) / 2, wz + 0.05, 0.12, wy - bodyTop, 0.22, v === 'hero' ? color : '#1d1d24');
+      pb.box(0, wy, wz, width - 0.1, 0.07, 0.5, v === 'hero' ? color : '#1d1d24');
       for (const sx of [-1, 1]) pb.box(sx * (width / 2 - 0.05), wy - 0.06, wz, 0.04, 0.22, 0.56, '#1d1d24'); // end plates
     }
     // lights, bumpers, mirrors
@@ -474,7 +475,7 @@ export function buildCarModel(kind, color, { steerable = false, variant = 0 } = 
   else if (kind === 'van') for (const s of [-1, 1]) bp.box(s * 0.95, 0.95, -2.86, 0.44, 0.34, 0.04, '#ffffff');
   else if (kind === 'sport') for (const s of [-1, 1]) bp.box(s * 0.6, 0.86, -length / 2 - 0.085, 0.92, 0.24, 0.03, '#ffffff');
   else if (kind === 'fire') for (const s of [-1, 1]) bp.box(s * (width / 2 - 0.25), 1.05, -length / 2 + 0.13, 0.36, 0.36, 0.03, '#ffffff');
-  else if (kind === 'supra' || kind === 'tuner') { const bt = kind === 'tuner' && variant % 3 === 0 ? 1.12 : 1.02; for (const s of [-1, 1]) bp.box(s * (width / 2 - 0.42), bt - 0.2, -length / 2 + 0.23, 0.62, 0.24, 0.03, '#ffffff'); }
+  else if (kind === 'import' || kind === 'tuner') { const bt = kind === 'tuner' && variant % 3 === 0 ? 1.12 : 1.02; for (const s of [-1, 1]) bp.box(s * (width / 2 - 0.42), bt - 0.2, -length / 2 + 0.23, 0.62, 0.24, 0.03, '#ffffff'); }
   else for (const s of [-1, 1]) bp.box(s * (width / 2 - 0.4), 0.98, -length / 2 - 0.08, 0.6, 0.3, 0.04, '#ffffff');
   const brake = new THREE.Mesh(bp.build().geometry, brakeMaterial);
   brake.visible = false;
@@ -484,8 +485,8 @@ export function buildCarModel(kind, color, { steerable = false, variant = 0 } = 
   beam.renderOrder = 2;
   root.add(beam);
   // street tuners: a soft emissive underglow on the road beneath them (an additive plane, no lights)
-  if (kind === 'supra' || kind === 'tuner') {
-    const col = kind === 'supra' ? '#36c8ff' : ['#3a7dff', '#ff3b4a', '#b45cff'][variant % 3];
+  if (kind === 'import' || kind === 'tuner') {
+    const col = kind === 'import' ? '#36c8ff' : ['#3a7dff', '#ff3b4a', '#b45cff'][variant % 3];
     for (const [grow, op] of [[0.4, 0.4], [1.3, 0.2]]) { // a bright core and a fainter halo: a soft edge without textures
       const glow = new THREE.Mesh(new THREE.PlaneGeometry(width + grow, length + grow).rotateX(-Math.PI / 2), underglowMaterial(col, op));
       glow.position.y = 0.07;

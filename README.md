@@ -22,15 +22,15 @@ streetlamps, theatre marquee and car lights come on.
 | M | Car Selection Screen (or click the corner garage button): ← → / A D to browse, Enter / Space to pick, Esc / M to close |
 
 **Cars and modes:** the Red Sports Car plays **Free Drive**; the Police Cruiser plays **Police Pursuit**; the Fire
-Truck plays **Fire Dispatch**; the 1994 Toyota Supra MK IV plays **Street Race**.
+Truck plays **Fire Dispatch**; the Import Tuner plays **Street Race**.
 
 **Fire Dispatch:** you start parked outside the nearest firehouse. Calls come in for building fires and burning cars at
 Loop intersections (the firehouses' dispatch lights flash), with a countdown set by the distance. Pull up close and
 slow down and the roof deck gun swings round and puts the fire out. The tank holds enough for two fires; then the
 minimap points you back to the nearest firehouse, where driving into the bay refills it and the next calls begin.
 
-**Street Race:** the orange 1994 Supra MK IV lines up beside three rival tuners (a blue GT-R, a red RX-7 and a
-green Eclipse) at a Loop intersection. After a 3-2-1-GO countdown it's a run across the Loop to a checkered finish gate
+**Street Race:** the orange Import Tuner lines up beside three rival tuners (a blue coupe with racing stripes, a red
+fastback and a green winged coupe) at a Loop intersection. After a 3-2-1-GO countdown it's a run across the Loop to a checkered finish gate
 at another intersection or a landmark (Daley Plaza, Millennium Park, Willis Tower, Union Station …). Rivals take the
 quickest route on the real one-way street grid. Your position and time are on the HUD; the next race lines up a few
 seconds after you cross the line.
