@@ -8,6 +8,20 @@ streetlamps, theatre marquee and car lights come on.
 
 **Play:** https://nickjturner.github.io/ChicagoStreets/
 
+**Millennium Park** stands on raised levels, as the real park sits over the rail yards and garages. A 1.6 m
+paved deck sits inside a concrete retaining wall along Michigan Ave, with stairs and gentle ramps you can drive
+up from Michigan, Randolph, Columbus Dr and Monroe. McCormick Tribune Plaza stays at street level, open to
+Michigan Ave. An upper terrace (the hot dog's plaza and the Pritzker Pavilion) overlooks it, with grand stairs
+down to the plaza and ramps down to the deck. You'll find:
+
+- Crown Fountain's two glass-block towers either side of a shallow pool you can splash through (their faces
+  glow after dark)
+- McCormick Tribune Plaza: the cafe's glass front faces tables and umbrellas, or the ice rink with skaters
+  from Nov 20 to Jan 31
+- a Cloud Gate-sized polished-silver Chicago hot dog curving up at both ends (where the Bean is)
+- Wrigley Square's peristyle, the Pritzker Pavilion's trellis over an oval Great Lawn, Lurie Garden, and
+  just a few trees
+
 ## Controls
 
 | Key | Action |
@@ -59,10 +73,11 @@ app.
 **Sound:** everything is synthesised live with the Web Audio API (no audio files; `src/audio/`), starting on your first
 key press, click or tap. The car radio has three stations: **Maxwell Street Blues FM** (a slow shuffle 12-bar blues
 with electric piano and vinyl crackle), **Warehouse Jams FM** (Chicago house with an acid bassline) and **Wicker Park
-Beats** (fuzzy indie rock). You also hear the engine (revving through the gears), tyre squeal, crash thuds, sirens on a
+Beats** (indie rock with palm-muted guitar chugs). The drums are a synthesised kit, and the guitars run
+through a simulated overdrive amp and speaker cabinet. You also hear the engine (revving through the gears), tyre squeal, crash thuds, sirens on a
 live call (police wail, ambulance yelp, the fire truck's slow growl), the fire hose, and chimes when a mission succeeds
-or fails. Drive near the singers by the old cruiser and you hear a harmonica-and-horns shuffle; near the parade, a brass
-and snare-drum march. The radio fades down while you're close.
+or fails. Drive near the singers by the old cruiser and you hear a harmonica-and-horns shuffle; near the parade, an
+upbeat 1960s rock-and-roll groove. The radio fades down while you're close.
 
 ## Running locally
 

@@ -642,7 +642,7 @@ const BUILDERS = {
   // Jay Pritzker Pavilion: the stage house fills the OSM pavilion strip on the north side (backed by
   // the Harris Theater) and faces SOUTH — raised stage inside a silver proscenium, stainless ribbons
   // bursting off the frame, fixed seating, then the steel trellis vaulting south over the Great Lawn.
-  pritzker({ B, world, surface, overheads, keepClear }, lm) {
+  pritzker({ B, world, surface, overheads, keepClear, map }, lm) {
     let x0 = lm.x - 46, x1 = lm.x + 46, z0 = lm.z - 11, z1 = lm.z + 11;
     if (lm.outlines?.length) {
       const pts = lm.outlines.flat();
@@ -700,35 +700,66 @@ const BUILDERS = {
     for (let r = 0; r < ROWS; r++) B.box(cx - 26, y0, SEATS0 + r * ROW, cx + 26, y0 + 0.35 * (r + 1), SEATS0 + (r + 1) * ROW, r % 2 ? '#8f95a8' : '#9aa1b3');
     world.addBox(cx - 19, FZ - 1, cx + 19, APRON); // stage (the footprint itself already collides)
     world.addBox(cx - 26, SEATS0, cx + 26, SEATS0 + ROWS * ROW);
-    // trellis: crisscrossing steel pipes vaulted over seats and lawn, springing from the frame top
-    const L0 = FZ + 1, L1 = FZ + 168, W = 48;
-    const yAt = (pz) => TOP - 1 + 3 * Math.sin((Math.PI * (pz - L0)) / (L1 - L0)) - 4 * ((pz - L0) / (L1 - L0));
+    // trellis: crisscrossing steel pipes vaulted over the seats and an oval Great Lawn, springing from the
+    // frame top. Footprint = an ellipse narrowing to the frame at the stage end; the vault sags towards
+    // the rim and the far end.
+    const L0 = FZ + 1, W = 48, ZC = L0 + 80, RB = 86, L1 = ZC + RB; // ellipse centre / half-length (z)
+    const hwAt = (pz) => W * Math.sqrt(Math.max(0, 1 - ((pz - ZC) / RB) ** 2));
+    const crest = (pz) => TOP - 1 + 3 * Math.sin((Math.PI * (pz - L0)) / (L1 - L0)) - 4 * ((pz - L0) / (L1 - L0));
+    const yAt = (px, pz) => crest(pz) - 4.5 * Math.min(1, ((px - cx) / W) ** 2 + ((pz - ZC) / RB) ** 2); // sags smoothly to the rim
+    const inside = (px, pz) => pz >= L0 && pz <= L1 && Math.abs(px - cx) <= hwAt(pz);
     const pipe = '#c9ced8';
     for (const dir of [1, -1]) {
       for (let c = -W - (L1 - L0); c <= W + (L1 - L0); c += 13) {
         let prev = null;
-        for (let pz = L0; pz <= L1 + 0.1; pz += 6.5) {
-          const px = cx + dir * (pz - L0) + c;
-          const cur = Math.abs(px - cx) <= W ? [px, yAt(pz), pz] : null;
-          if (prev && cur) B.beam(prev[0], prev[1], prev[2], cur[0], cur[1], cur[2], 0.42, pipe, { cast: false });
-          prev = cur;
+        for (let pz = L0; pz <= L1 + 6.6; pz += 6.5) {
+          const px = cx + dir * (pz - L0) + c, inNow = inside(px, pz);
+          if (prev && (inNow || prev.in)) {
+            // run each pipe right out to the oval rim (bisect the crossing)
+            let ax = prev.x, az = prev.z, bx = px, bz = pz;
+            if (inNow !== prev.in) {
+              let lo = 0, hi = 1;
+              for (let it = 0; it < 12; it++) { const m = (lo + hi) / 2; (inside(ax + (bx - ax) * m, az + (bz - az) * m) === prev.in ? (lo = m) : (hi = m)); }
+              const ex = ax + (bx - ax) * lo, ez = az + (bz - az) * lo;
+              if (prev.in) { bx = ex; bz = ez; } else { ax = ex; az = ez; }
+            }
+            B.beam(ax, yAt(ax, az), az, bx, yAt(bx, bz), bz, 0.42, pipe, { cast: false });
+          }
+          prev = { x: px, z: pz, in: inNow };
         }
       }
     }
-    // perimeter ring beam ties the lattice together and onto the frame header
-    for (let pz = L0; pz < L1; pz += 6.5) {
-      const nz = Math.min(L1, pz + 6.5);
-      for (const sx of [-1, 1]) B.beam(cx + sx * W, yAt(pz), pz, cx + sx * W, yAt(nz), nz, 0.6, pipe);
+    // the oval ring beam, tied onto the frame header, on slim concrete pylons
+    const ring = [];
+    for (let k = 0; k <= 48; k++) {
+      const t = -Math.PI / 2 + (k / 48) * Math.PI * 2, pz = ZC + Math.sin(t) * RB;
+      if (pz < L0) continue;
+      ring.push([cx + Math.cos(t) * W, pz]);
     }
-    for (const sx of [-1, 1]) B.beam(cx + sx * FRAME, yAt(L0), L0, cx + sx * W, yAt(L0), L0, 0.6, pipe);
-    B.beam(cx - W, yAt(L1), L1, cx + W, yAt(L1), L1, 0.6, pipe);
-    // concrete pylons carrying the ring
-    const pylon = (px, pz) => {
-      B.beam(px, y0, pz, px, yAt(pz) - 0.3, pz, 1.1, concrete);
-      world.addCircle(px, pz, 0.8);
-    };
-    for (let pz = L0 + 18; pz <= L1; pz += 22) for (const sx of [-1, 1]) pylon(cx + sx * W, pz);
-    for (let px = cx - W + 24; px < cx + W - 10; px += 24) pylon(px, L1);
+    ring.sort((p, q) => Math.atan2(p[1] - ZC, p[0] - cx) - Math.atan2(q[1] - ZC, q[0] - cx));
+    for (let k = 0; k < ring.length; k++) {
+      const [ax, az] = ring[k], [bx, bz] = ring[(k + 1) % ring.length];
+      if (az < L0 + 3 && bz < L0 + 3) continue; // (the open stage end)
+      B.beam(ax, yAt(ax, az) - 0.2, az, bx, yAt(bx, bz) - 0.2, bz, 0.6, pipe);
+      if (k % 3 === 0 && az > L0 + 16) {
+        B.beam(ax, y0, az, ax, yAt(ax, az) - 0.5, az, 1.0, concrete);
+        world.addCircle(ax, az, 0.75);
+      }
+    }
+    // the Great Lawn: an oval of turf inside a paved walkway ring, framed by low planter beds
+    const lawn = [];
+    for (let k = 0; k < 40; k++) {
+      const t = (k / 40) * Math.PI * 2, pz = ZC + 6 + Math.sin(t) * (RB - 12), px = cx + Math.cos(t) * (W - 6);
+      lawn.push([px, Math.max(SEATS0 + ROWS * ROW + 3, pz)]);
+    }
+    B.extrude({ outer: lawn, holes: [] }, y0, y0 + 0.06, PALETTE.grass, PALETTE.grass, { cast: false, surface: 'lawn' }, { cast: false });
+    map?.parks.push({ outer: lawn, holes: [], deck: true }); // green on the minimap
+    for (const [px, pz] of [[cx - W - 4, ZC - 30], [cx + W + 4, ZC - 30], [cx - W - 4, ZC + 40], [cx + W + 4, ZC + 40]]) {
+      if (!surface || surface.heightAt(px, pz) < y0 - 0.2) continue; // only where the deck reaches
+      B.box(px - 2, y0, pz - 9, px + 2, y0 + 0.55, pz + 9, '#cfc6b2');
+      B.box(px - 1.7, y0 + 0.55, pz - 8.7, px + 1.7, y0 + 1.25, pz + 8.7, '#4f7f36');
+      world.addBox(px - 2, pz - 9, px + 2, pz + 9);
+    }
     overheads.push({ minX: cx - W, maxX: cx + W, minY: y0 + 14, maxY: TOP + 3, minZ: L0, maxZ: L1 });
     keepClear.push({ x0: cx - W - 2, x1: cx + W + 2, z0: z0 - 2, z1: L1 + 2 }); // the Great Lawn stays open
   },
@@ -774,7 +805,8 @@ const BUILDERS = {
   },
 
   // Cloud Gate ("the Bean"): faceted silver bean on its plaza pad; drive under the omphalos.
-  bean({ B, world, surface, keepClear }, lm) {
+  bean({ B, world, surface, keepClear, map }, lm) {
+    if (map.millennium) return; // replaced by the chrome Chicago dog (millennium.js)
     const { x, z } = lm, y0 = surface.heightAt(x, z);
     keepClear.push({ x, z, r: 17 });
     B.geometry(GEO.cyl16, place(x, y0 + 0.03, z, 16, 0.06, 16), PALETTE.plaza, { cast: false });
@@ -816,7 +848,8 @@ const BUILDERS = {
 
   // Plensa's Crown Fountain: two glass-block towers (with their giant faces) either end of a
   // shallow black-granite reflecting pool you can splash straight through.
-  crown({ B, world, surface, keepClear }, lm) {
+  crown({ B, world, surface, keepClear, map }, lm) {
+    if (map.millennium) return; // rebuilt on the real pool, on the park deck (millennium.js)
     const { x, z } = lm, y0 = surface.heightAt(x, z);
     const half = 35;
     keepClear.push({ x0: x - 10, x1: x + 10, z0: z - half - 7, z1: z + half + 7 });

@@ -1,14 +1,19 @@
 // music.js — the car radio (three procedural stations + Off) and the two easter-egg music cues, all
 // generated live with Web Audio — no audio files. A look-ahead step sequencer schedules notes ~0.15 s
 // ahead on the audio clock, so playback is sample-accurate and costs almost nothing on the main thread.
+// The rhythm section is a synthesised drum kit (pitch-dropping kick, thump + noise snare, high-passed
+// hats, all from one pre-generated noise buffer) and guitars run through an amp: warm soft-clipping
+// overdrive into a 3.2 kHz "cabinet" low-pass, which takes the digital fizz off.
 //
-//   MAXWELL STREET BLUES FM  — 80 BPM shuffle 12-bar blues in E: electric-piano 7th/9th comping, walking
-//                              bass, brushed drums, sparse minor-pentatonic licks, vinyl crackle, ~5 kHz LP
+//   MAXWELL STREET BLUES FM  — 80 BPM shuffle 12-bar blues in E: strummed boogie rhythm guitar and 9th-chord
+//                              stabs, walking bass, a soft electric piano, sparse bent and vibrato'd licks,
+//                              vinyl crackle, ~5 kHz low-pass
 //   WAREHOUSE JAMS FM        — 122 BPM Chicago house: four-on-the-floor, off-beat hats, claps, a squelchy
 //                              resonant acid bassline and filtered minor-7th stabs
-//   WICKER PARK BEATS        — 130 BPM indie rock: fuzzy sawtooth power chords, punchy bass, straight beat
-//   Egg cues                 — a soul-revue horn + harmonica shuffle (the singers' cruiser) and a major-key
-//                              brass + snare-cadence march (the parade). All melodies here are original.
+//   WICKER PARK BEATS        — 130 BPM indie rock: palm-muted 8th-note power-chord chugs against open,
+//                              ringing distorted chords, punchy bass, a driving beat
+//   Egg cues                 — a soul-revue horn + harmonica shuffle (the singers' cruiser) and an upbeat
+//                              128 BPM 1960s rock-and-roll groove (the parade). All melodies are original.
 import { hz } from './engine.js';
 
 /** A looping pattern: `step(t, i, bar, dur)` is called for every grid step, scheduled ahead of time. */
@@ -54,6 +59,135 @@ class Scheduler {
   add(t) { this.tracks.add(t); return t; }
 }
 
+// --- instruments ----------------------------------------------------------------------------------------
+/** A drum kit on its own bus (level = how hard the rhythm section drives the mix). */
+class Kit {
+  constructor(eng, out, level = 1) {
+    this.eng = eng;
+    const ctx = eng.ctx;
+    this.out = ctx.createGain();
+    this.out.gain.value = level * 0.4; // (the voices are full-scale; level 1 = sits up front in the mix)
+    this.out.connect(out);
+    this.punch = ctx.createWaveShaper(); // a touch of saturation gives the kick its knock
+    this.punch.curve = eng.curve(1.6);
+    this.punch.connect(this.out);
+  }
+  noise(t, dur, type, freq, q, gain, attack = 0.001, dest = this.out) {
+    const ctx = this.eng.ctx, s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    s.buffer = this.eng.noiseBuf; // the shared, pre-generated white noise
+    f.type = type; f.frequency.value = freq; f.Q.value = q;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(gain, t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    s.connect(f).connect(g).connect(dest);
+    s.start(t, Math.random() * 1.5);
+    s.stop(t + dur + 0.02);
+  }
+  /** Punchy kick: sine + triangle body dropping 150 → 45 Hz in 80 ms, with a beater click. */
+  kick(t, gain = 1) {
+    const ctx = this.eng.ctx;
+    for (const [type, lvl] of [['sine', 0.9], ['triangle', 0.35]]) {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = type;
+      o.frequency.setValueAtTime(150, t);
+      o.frequency.exponentialRampToValueAtTime(45, t + 0.08);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(gain * lvl, t + 0.002);
+      g.gain.exponentialRampToValueAtTime(gain * lvl * 0.45, t + 0.11);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.42);
+      o.connect(g).connect(this.punch);
+      o.start(t);
+      o.stop(t + 0.45);
+    }
+    this.noise(t, 0.014, 'highpass', 2500, 0.7, gain * 0.32);
+  }
+  /** Snappy snare: a 180 Hz thump plus a 1.5 kHz band-passed noise burst and a little wire sizzle. */
+  snare(t, gain = 1) {
+    const ctx = this.eng.ctx, o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(180, t);
+    o.frequency.exponentialRampToValueAtTime(150, t + 0.06);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(gain * 0.55, t + 0.002);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.13);
+    o.connect(g).connect(this.out);
+    o.start(t);
+    o.stop(t + 0.15);
+    this.noise(t, 0.2, 'bandpass', 1500, 0.8, gain * 0.7);
+    this.noise(t, 0.09, 'highpass', 5000, 0.7, gain * 0.25);
+  }
+  /** Crisp hi-hat: noise high-passed above 7 kHz (open = a longer tail). */
+  hat(t, gain = 0.3, open = false) {
+    this.noise(t, open ? 0.3 : 0.05, 'highpass', 7600, 0.9, gain);
+    this.noise(t, open ? 0.22 : 0.035, 'bandpass', 10500, 1.2, gain * 0.5);
+  }
+  ride(t, gain = 0.2) { this.noise(t, 0.45, 'bandpass', 8200, 2.5, gain); this.noise(t, 0.08, 'highpass', 9000, 0.8, gain * 0.6); }
+  crash(t, gain = 0.35) { this.noise(t, 1.4, 'highpass', 5200, 0.6, gain, 0.003); }
+  clap(t, gain = 0.5) { for (const d of [0, 0.011, 0.022]) this.noise(t + d, 0.1 + d, 'bandpass', 1250, 0.9, gain); }
+}
+
+/** Guitar amp: tight low cut → warm soft-clipping overdrive → 3.2 kHz cabinet low-pass (24 dB/oct). */
+class Amp {
+  constructor(eng, out, { drive = 3, level = 1 } = {}) {
+    const ctx = eng.ctx;
+    this.eng = eng;
+    this.input = ctx.createGain();
+    this.input.gain.value = 1;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass'; hp.frequency.value = 85;
+    const ws = ctx.createWaveShaper();
+    ws.curve = eng.curve(drive);
+    ws.oversample = '4x';
+    const cab1 = ctx.createBiquadFilter(), cab2 = ctx.createBiquadFilter(), mid = ctx.createBiquadFilter(), post = ctx.createGain();
+    cab1.type = cab2.type = 'lowpass';
+    cab1.frequency.value = cab2.frequency.value = 3200;
+    cab1.Q.value = 0.7; cab2.Q.value = 0.5;
+    mid.type = 'peaking'; mid.frequency.value = 900; mid.Q.value = 0.8; mid.gain.value = 3; // a bit of speaker honk
+    post.gain.value = level / Math.max(1, Math.sqrt(drive));
+    this.input.connect(hp).connect(ws).connect(cab1).connect(cab2).connect(mid).connect(post).connect(out);
+  }
+  /** One plucked string: two detuned saws with a pick-bright filter that settles; muted = palm-muted thud. */
+  note(t, f, dur, { gain = 0.1, bright = 3600, muted = false, vibrato = 0, bendFrom = 0 } = {}) {
+    const ctx = this.eng.ctx, flt = ctx.createBiquadFilter(), g = ctx.createGain();
+    flt.type = 'lowpass';
+    flt.Q.value = muted ? 1.2 : 0.8;
+    const b0 = muted ? 1100 : bright, b1 = muted ? 320 : bright * 0.38;
+    flt.frequency.setValueAtTime(b0, t);
+    flt.frequency.exponentialRampToValueAtTime(b1, t + (muted ? 0.05 : 0.3));
+    const len = muted ? Math.min(dur, 0.085) : dur;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(gain, t + 0.003);
+    g.gain.exponentialRampToValueAtTime(gain * (muted ? 0.25 : 0.6), t + (muted ? 0.05 : 0.2));
+    g.gain.setValueAtTime(gain * (muted ? 0.25 : 0.6), t + Math.max(0.06, len - 0.03));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + len + 0.07);
+    flt.connect(g).connect(this.input);
+    let lfo = null, lg = null;
+    if (vibrato) { // subtle finger vibrato, easing in after the attack
+      lfo = ctx.createOscillator(); lg = ctx.createGain();
+      lfo.frequency.value = 5.4;
+      lg.gain.setValueAtTime(0, t);
+      lg.gain.linearRampToValueAtTime(vibrato, t + Math.min(0.25, len * 0.5));
+      lfo.connect(lg);
+      lfo.start(t); lfo.stop(t + len + 0.1);
+    }
+    for (const det of [-6, 6]) {
+      const o = ctx.createOscillator();
+      o.type = 'sawtooth';
+      if (bendFrom) { o.frequency.setValueAtTime(f * 2 ** (-bendFrom / 12), t); o.frequency.exponentialRampToValueAtTime(f, t + 0.09); } else o.frequency.setValueAtTime(f, t);
+      o.detune.value = det;
+      if (lg) lg.connect(o.detune);
+      o.connect(flt);
+      o.start(t);
+      o.stop(t + len + 0.1);
+    }
+  }
+  /** A strum: the chord's notes a few ms apart, low → high (down) or high → low (up). */
+  strum(t, notes, dur, opts = {}, { stagger = 0.012, up = false } = {}) {
+    const order = up ? [...notes].reverse() : notes;
+    order.forEach((n, i) => this.note(t + i * stagger * (0.85 + Math.random() * 0.3), hz(n), dur - i * stagger, opts));
+  }
+}
+
 const rnd = (a) => a[Math.floor(Math.random() * a.length)];
 
 // --- stations --------------------------------------------------------------------------------------------
@@ -63,11 +197,14 @@ function bluesStation(eng, out) {
   chain.frequency.value = 5000;
   chain.Q.value = 0.5;
   chain.connect(out);
+  const kit = new Kit(eng, chain, 1.15);
+  const rhythm = new Amp(eng, chain, { drive: 2.2, level: 1.0 }); // warm, just breaking up
+  const comp = new Amp(eng, chain, { drive: 1.6, level: 0.8 });
+  const lead = new Amp(eng, chain, { drive: 4.5, level: 0.85 });
   const prog = ['E', 'E', 'E', 'E', 'A', 'A', 'E', 'E', 'B', 'A', 'E', 'B'];
-  const CH = { // root (bass) + an electric-piano 3-7-9-5 voicing
-    E: { root: 40, ep: [56, 62, 66, 71] }, A: { root: 45, ep: [55, 61, 64, 71] }, B: { root: 47, ep: [57, 63, 66, 73] },
-  };
-  const PENTA = [64, 67, 69, 71, 74, 76]; // E minor pentatonic for the licks
+  const ROOT = { E: 40, A: 45, B: 47 }; // E2 / A2 / B2 — the low strings
+  const NINTH = { E: [56, 62, 66, 71], A: [55, 61, 64, 71], B: [57, 63, 66, 73] }; // 3-7-9-5 voicings
+  const PENTA = [64, 67, 69, 70, 71, 74, 76]; // E minor pentatonic + the blue note
   let hiss = null;
   return {
     name: 'MAXWELL STREET BLUES FM', out: chain,
@@ -83,22 +220,32 @@ function bluesStation(eng, out) {
       },
       onStop() { hiss?.stop(eng.now + 0.2); hiss = null; },
       step(t, i, bar, dur) {
-        const c = CH[prog[bar % 12]], beat = Math.floor(i / 3), trip = i % 3;
-        if (trip === 0) { // walking shuffle bass: root · 3rd · 5th · 6th
-          eng.tone(chain, t, hz(c.root + [0, 4, 7, 9][beat]), dur * 2.2, { type: 'triangle', gain: 0.2, release: 0.05 });
-          eng.hat(chain, t, 0.035, true); // ride
-          if (beat === 0 || beat === 2) eng.kick(chain, t, { gain: 0.32, decay: 0.22, from: 110 });
-          if (beat === 1 || beat === 3) eng.snare(chain, t, 0.09, true); // brushes
+        const ch = prog[bar % 12], r = ROOT[ch], beat = Math.floor(i / 3), trip = i % 3;
+        // drums: kick on 1 & 3, snare on 2 & 4, a shuffling ride, the odd ghost note
+        if (trip === 0) {
+          if (beat === 0 || beat === 2) kit.kick(t, 0.95);
+          if (beat === 1 || beat === 3) kit.snare(t, 0.62);
+          kit.ride(t, 0.16);
+        } else if (trip === 2) {
+          kit.hat(t, 0.11);
+          if (beat === 3 && Math.random() < 0.25) kit.snare(t, 0.16);
         }
-        if (trip === 2) { eng.hat(chain, t, 0.02); if (beat === 3) eng.tone(chain, t, hz(c.root + 10), dur, { type: 'triangle', gain: 0.14 }); }
-        if ((beat === 1 || beat === 3) && trip === 0) for (const n of c.ep) eng.ep(chain, t, hz(n), 0.34, 0.035); // comping on 2 and 4
-        if (beat === 2 && trip === 2 && Math.random() < 0.5) for (const n of c.ep) eng.ep(chain, t, hz(n), 0.18, 0.022); // a push into 4
-        // sparse lead: an occasional short lick at the top of an odd bar
-        if (i === 0 && bar % 2 === 1 && Math.random() < 0.5) {
+        // walking shuffle bass: root · 3rd · 5th · 6th
+        if (trip === 0) eng.tone(chain, t, hz(r + [0, 4, 7, 9][beat]), dur * 2.2, { type: 'triangle', gain: 0.22, release: 0.05 });
+        if (trip === 2 && beat === 3) eng.tone(chain, t, hz(r + 10), dur, { type: 'triangle', gain: 0.15 });
+        // rhythm guitar: the Chicago boogie — root+5th / root+6th dyads, long on the beat, short on the swung upbeat
+        const iv = [7, 9, 7, bar % 2 ? 10 : 9][beat];
+        if (trip === 0) rhythm.strum(t, [r, r + iv], dur * 1.85, { gain: 0.06, bright: 2300 }, { stagger: 0.011 });
+        if (trip === 2) rhythm.strum(t, [r, r + iv], dur * 0.85, { gain: 0.045, bright: 2000 }, { stagger: 0.011, up: true });
+        // a strummed 9th-chord stab pushing into the next bar, and a soft electric piano for warmth
+        if (beat === 3 && trip === 2 && Math.random() < 0.4) comp.strum(t, NINTH[ch], dur * 1.7, { gain: 0.034, bright: 3000 }, { stagger: 0.013, up: Math.random() < 0.4 });
+        if ((beat === 1 || beat === 3) && trip === 0) for (const n of NINTH[ch]) eng.ep(chain, t, hz(n), 0.3, 0.012);
+        // sparse lead: a short lick at the top of some odd bars, with bends and finger vibrato
+        if (i === 0 && bar % 2 === 1 && Math.random() < 0.55) {
           let n = rnd(PENTA), at = t;
           for (let k = 0, len = 3 + Math.floor(Math.random() * 4); k < len; k++) {
-            const d = dur * rnd([1, 2, 2, 3]);
-            eng.saw(chain, at, hz(n), d * 0.95, { gain: 0.045, cutoff: 900, peak: 2200, decay: 0.2, type: 'sawtooth', vibrato: 14, glideFrom: Math.random() < 0.25 ? hz(n - 1) : null });
+            const d = dur * rnd([1, 2, 2, 3]), b = Math.random();
+            lead.note(at, hz(n), d * 0.95, { gain: 0.075, bright: 3000, vibrato: d > dur * 1.5 ? 16 : 8, bendFrom: b < 0.22 ? 1 : b < 0.32 ? 2 : 0 });
             at += d;
             n = PENTA[Math.max(0, Math.min(PENTA.length - 1, PENTA.indexOf(n) + rnd([-2, -1, -1, 1, 1])))];
           }
@@ -110,6 +257,7 @@ function bluesStation(eng, out) {
 }
 
 function houseStation(eng, out) {
+  const kit = new Kit(eng, out, 1.25);
   const ACID = [0, null, 12, 0, null, 3, 0, 15, 0, null, 12, 10, 0, 7, null, 12];
   const ACID2 = [0, 0, null, 12, 0, 3, null, 10, 0, null, 7, 12, 0, 15, 12, null];
   const ACCENT = new Set([0, 7, 10, 13]);
@@ -120,10 +268,11 @@ function houseStation(eng, out) {
     track: new Track(eng, {
       bpm: 122, perBeat: 4,
       step(t, i, bar, dur) {
-        if (i % 4 === 0) eng.kick(out, t, { gain: 0.55, from: 150, to: 42, decay: 0.3 });
-        if (i % 4 === 2) eng.hat(out, t, 0.06, true);
-        else if (i % 2 === 1) eng.hat(out, t, 0.022);
-        if (i === 4 || i === 12) for (const dt of [0, 0.012, 0.024]) eng.hit(out, t + dt, { gain: 0.11, decay: 0.09, freq: 1300, q: 0.9 }); // clap
+        if (i % 4 === 0) kit.kick(t, 1);
+        if (i % 4 === 2) kit.hat(t, 0.26, true);
+        else if (i % 2 === 1) kit.hat(t, 0.11);
+        if (i === 4 || i === 12) kit.clap(t, 0.42);
+        if (i === 0 && bar % 8 === 0) kit.crash(t, 0.22);
         const pat = bar % 4 === 3 ? ACID2 : ACID, n = pat[i];
         if (n != null) {
           const cut = 260 + 700 * (0.5 + 0.5 * Math.sin((bar * 16 + i) / 64 * Math.PI)); // the squelch opens and closes over 8 bars
@@ -140,24 +289,28 @@ function houseStation(eng, out) {
 function indieStation(eng, out) {
   const chain = eng.ctx.createBiquadFilter();
   chain.type = 'lowpass';
-  chain.frequency.value = 6500;
+  chain.frequency.value = 7000;
   chain.connect(out);
-  const CHORDS = [[50, 57, 62], [45, 52, 57], [47, 54, 59], [43, 50, 55]]; // D5 · A5 · B5 · G5
+  const kit = new Kit(eng, chain, 1.3);
+  const amp = new Amp(eng, chain, { drive: 7, level: 1.05 }); // fuzzy, but through the cabinet
+  const CHORDS = [[50, 57, 62], [45, 52, 57], [47, 54, 59], [43, 50, 55]]; // D5 · A5 · B5 · G5 power chords
   return {
     name: 'WICKER PARK BEATS', out: chain,
     track: new Track(eng, {
       bpm: 130, perBeat: 4,
       step(t, i, bar, dur) {
-        if (i === 0 || i === 8 || i === 10) eng.kick(chain, t, { gain: 0.5, from: 120, to: 50, decay: 0.24 });
-        if (i === 4 || i === 12) eng.snare(chain, t, 0.22);
-        if (i % 2 === 0) eng.hat(chain, t, i % 4 === 0 ? 0.04 : 0.028);
-        if (i === 0 && bar % 4 === 0) eng.hit(chain, t, { gain: 0.07, decay: 1.1, type: 'highpass', freq: 5200, q: 0.5 }); // crash
-        const ch = CHORDS[bar % 4];
-        if (i % 2 === 0) { // fuzzy 8th-note chugs, the downbeat rings
-          const ring = i === 0 ? 0.42 : i === 8 ? 0.25 : dur * 1.4;
-          for (const n of ch) eng.saw(chain, t, hz(n), ring, { gain: i % 8 === 0 ? 0.03 : 0.022, cutoff: 900, peak: 3000, decay: 0.12, drive: 7, voices: 2, detune: 9 });
-          eng.saw(chain, t, hz(ch[0] - 12), dur * 1.5, { gain: 0.13, cutoff: 420, peak: 900, decay: 0.1, type: 'square' }); // bass
-        }
+        // a driving beat
+        if (i === 0 || i === 6 || i === 8 || i === 10) kit.kick(t, i === 6 ? 0.75 : 1);
+        if (i === 4 || i === 12) kit.snare(t, 0.95);
+        if (i % 2 === 0) kit.hat(t, i % 4 === 0 ? 0.2 : 0.13);
+        if (i === 0 && bar % 4 === 0) kit.crash(t, 0.3);
+        if (i % 2) return;
+        // guitar: open ringing chords on 1 and 3, tight palm-muted 8th chugs between (and a push at the end of every 4th bar)
+        const ch = CHORDS[bar % 4], e = i / 2, open = e === 0 || e === 4 || (bar % 4 === 3 && e >= 6);
+        if (open) amp.strum(t, ch, dur * 3.6, { gain: 0.05, bright: 3800 }, { stagger: 0.006 });
+        else amp.strum(t, ch.slice(0, 2), 0.09, { gain: 0.07, muted: true }, { stagger: 0.004 });
+        // punchy bass on the root, every 8th
+        eng.saw(chain, t, hz(ch[0] - 12), dur * 1.7, { gain: 0.15, cutoff: 380, peak: 1100, decay: 0.08, type: 'square' });
       },
     }),
   };
@@ -165,6 +318,7 @@ function indieStation(eng, out) {
 
 // --- easter-egg cues --------------------------------------------------------------------------------------
 function soulRevueCue(eng, out) { // horns + harmonica over a shuffle in A (original riff)
+  const kit = new Kit(eng, out, 1.1);
   const HARP = [[0, 69, 2], [3, 72, 1], [4, 74, 1], [6, 76, 3, 75], [12, 67, 1], [14, 69, 1], [15, 72, 2], [18, 69, 5]];
   return new Track(eng, {
     bpm: 104, perBeat: 3, beatsPerBar: 8, // 2 bars of 4/4 as one 24-step loop
@@ -172,36 +326,78 @@ function soulRevueCue(eng, out) { // horns + harmonica over a shuffle in A (orig
       const beat = Math.floor(i / 3), trip = i % 3;
       if (trip === 0) {
         eng.tone(out, t, hz(45 + [0, 4, 7, 9][beat % 4]), dur * 2.2, { type: 'triangle', gain: 0.22, release: 0.05 });
-        if (beat % 2 === 1) eng.snare(out, t, 0.1, true);
-        if (beat % 2 === 0) eng.kick(out, t, { gain: 0.35, decay: 0.2, from: 110 });
-      }
+        if (beat % 2 === 1) kit.snare(t, 0.6);
+        if (beat % 2 === 0) kit.kick(t, 0.9);
+        kit.ride(t, 0.15);
+      } else if (trip === 2) kit.hat(t, 0.1);
       if ((beat % 4 === 1 && trip === 2) || (beat % 4 === 3 && trip === 0)) for (const n of [57, 61, 64, 67]) eng.saw(out, t, hz(n), 0.22, { gain: 0.04, cutoff: 700, peak: 2400, decay: 0.2, voices: 2, detune: 10 }); // horn stabs
       for (const [at, n, len, from] of HARP) if (at === i) eng.saw(out, t, hz(n), dur * len, { gain: 0.07, type: 'square', cutoff: 1400, peak: 2600, decay: 0.3, vibrato: 18, glideFrom: from ? hz(from) : null });
     },
   });
 }
 
-function paradeCue(eng, out) { // brass riff + snare cadence march in B♭ (original)
-  const BRASS = [
-    [[0, 70, 3], [4, 74, 2], [6, 77, 2], [8, 77, 2], [10, 74, 2], [12, 75, 4]],
-    [[0, 72, 2], [2, 75, 2], [4, 79, 4], [8, 77, 4], [12, 74, 4]],
-    [[0, 70, 2], [2, 74, 2], [4, 77, 2], [6, 82, 6], [12, 81, 4]],
-    [[0, 79, 4], [4, 77, 4], [8, 'stab', 2], [12, 'stab', 2]],
+/**
+ * The parade: an upbeat 128 BPM 1960s rock-and-roll groove (I–IV–V in D) — heavy kick on 1 & 3, a loud
+ * snappy snare on 2 & 4, driving 8th hats, a bouncing bassline, chunky overdriven guitar stabs on the
+ * off-beats, a swirling organ and a bright horn riff on top. The riff is original.
+ */
+function paradeCue(eng, out) {
+  const ctx = eng.ctx;
+  const kit = new Kit(eng, out, 1.35);
+  const gtr = new Amp(eng, out, { drive: 5, level: 0.95 });
+  // organ bus with a gentle tremolo (a spinning-speaker wobble)
+  const organ = ctx.createGain(), trem = ctx.createOscillator(), tg = ctx.createGain();
+  organ.gain.value = 0.8;
+  trem.frequency.value = 6.2; tg.gain.value = 0.18;
+  trem.connect(tg).connect(organ.gain);
+  trem.start();
+  organ.connect(out);
+  const organChord = (t, notes, dur, gain = 0.022) => {
+    for (const n of notes) for (const [mul, lvl] of [[1, 1], [2, 0.6], [3, 0.25], [4, 0.35]]) {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.value = hz(n) * mul;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(gain * lvl, t + 0.012);
+      g.gain.setValueAtTime(gain * lvl, t + dur - 0.05);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.06);
+      o.connect(g).connect(organ);
+      o.start(t); o.stop(t + dur + 0.1);
+    }
+  };
+  const ROOT = { D: 38, G: 43, A: 45 };
+  const GTR = { D: [50, 57, 62, 66], G: [43, 50, 55, 59], A: [45, 52, 57, 61] };
+  const ORG = { D: [62, 66, 69], G: [62, 67, 71], A: [61, 64, 69] };
+  const RIFF = [
+    [[0, 69, 2], [2, 74, 2], [4, 78, 3], [7, 76, 1], [8, 74, 2], [10, 71, 2], [12, 74, 2], [14, 79, 2]], // over D – G
+    [[0, 76, 3], [3, 73, 1], [4, 76, 2], [6, 81, 6], [12, 79, 1], [13, 78, 1], [14, 76, 2]], // over A
   ];
-  const TUBA = [46, 51, 41, 46];
-  const ACC = new Set([0, 6, 12]);
   return new Track(eng, {
-    bpm: 132, perBeat: 4,
+    bpm: 128, perBeat: 4,
     step(t, i, bar, dur) {
-      const b = bar % 4;
-      if ([0, 2, 3, 4, 6, 8, 10, 11, 12, 14, 15].includes(i) || (b === 3 && i >= 12)) eng.snare(out, t, ACC.has(i) ? 0.2 : 0.09);
-      if (i === 0 || i === 8) eng.kick(out, t, { gain: 0.5, from: 90, to: 40, decay: 0.35 });
-      if (i === 0 && b === 0) eng.hit(out, t, { gain: 0.08, decay: 1.2, type: 'highpass', freq: 4800, q: 0.5 });
-      if (i % 4 === 0) eng.saw(out, t, hz(TUBA[b] - 12 + (i === 8 ? 7 : 0)), dur * 3, { gain: 0.12, cutoff: 300, peak: 900, decay: 0.2 });
-      for (const [at, n, len] of BRASS[b]) if (at === i) {
-        if (n === 'stab') for (const s of [70, 74, 77]) eng.saw(out, t, hz(s), dur * len, { gain: 0.04, cutoff: 800, peak: 3000, decay: 0.2, voices: 2, detune: 10 });
-        else eng.saw(out, t, hz(n), dur * len * 0.95, { gain: 0.06, cutoff: 700, peak: 2800, decay: 0.25, voices: 2, detune: 10 });
-      }
+      const half = bar % 2, chord = half === 0 ? (i < 8 ? 'D' : 'G') : 'A';
+      // drums
+      if (i === 0 || i === 8) kit.kick(t, 1.05);
+      if (half === 1 && i === 14) kit.kick(t, 0.6); // the pickup back to the I
+      if (i === 4 || i === 12) kit.snare(t, 1.0);
+      if (i % 2 === 0) kit.hat(t, i % 4 === 0 ? 0.22 : 0.15, half === 1 && i === 14);
+      if (i === 0 && bar % 4 === 0) kit.crash(t, 0.3);
+      if (i % 2) return;
+      const e = i / 2;
+      // a bouncing bassline: root – 3rd – 5th – 6th under each two-beat chord, up and back down under the V
+      const off = half === 0 ? [0, 4, 7, 9][e % 4] : [0, 4, 7, 9, 12, 9, 7, 4][e];
+      eng.saw(out, t, hz(ROOT[chord] + off), dur * 1.8, { gain: 0.15, cutoff: 420, peak: 1300, decay: 0.08 });
+      // chunky overdriven guitar stabs on the off-beats
+      if (e % 2 === 1) gtr.strum(t, GTR[chord], dur * 1.3, { gain: 0.045, bright: 3200 }, { stagger: 0.008, up: e === 7 });
+      // the organ holds each chord
+      if (i === 0 || (half === 0 && i === 8)) organChord(t, ORG[chord], dur * (half === 0 ? 8 : 16) * 0.97);
+      // horns: the riff for two bars, then punchy off-beat stabs for two
+      if (bar % 4 < 2) {
+        for (const [at, n, len] of RIFF[half]) if (at === i || at === i + 1) {
+          const tt = at === i ? t : t + dur;
+          eng.saw(out, tt, hz(n), dur * len * 0.95, { gain: 0.055, cutoff: 900, peak: 3400, decay: 0.25, voices: 2, detune: 9 });
+          eng.saw(out, tt, hz(n - 12), dur * len * 0.95, { gain: 0.03, cutoff: 700, peak: 2400, decay: 0.25, voices: 2, detune: 9 });
+        }
+      } else if (e % 2 === 1) for (const n of ORG[chord]) eng.saw(out, t, hz(n + 12), dur * 0.9, { gain: 0.03, cutoff: 900, peak: 3600, decay: 0.15, voices: 2, detune: 10 });
     },
   });
 }
@@ -220,9 +416,9 @@ export class Music {
   init() {
     const eng = this.eng, sched = (this.sched = new Scheduler(eng));
     const mk = (fn, level = 1) => { const g = eng.ctx.createGain(); g.gain.value = 0; g.connect(eng.music); const s = fn(eng, g); s.gain = g; s.level = level; sched.add(s.track); return s; };
-    this.stations = [mk(bluesStation, 1.0), mk(houseStation, 1.45), mk(indieStation, 1.0)];
-    const cue = (fn) => { const g = eng.ctx.createGain(); g.gain.value = 0; g.connect(eng.eggs); const tr = sched.add(fn(eng, g)); return { g, tr, level: 0 }; };
-    this.cues = { singers: cue(soulRevueCue), parade: cue(paradeCue) };
+    this.stations = [mk(bluesStation, 0.72), mk(houseStation, 0.85), mk(indieStation, 0.55)];
+    const cue = (fn, k = 1) => { const g = eng.ctx.createGain(); g.gain.value = 0; g.connect(eng.eggs); const tr = sched.add(fn(eng, g)); return { g, tr, level: 0, k }; };
+    this.cues = { singers: cue(soulRevueCue), parade: cue(paradeCue, 0.6) };
     this.apply(false);
   }
 
@@ -256,7 +452,7 @@ export class Music {
       loud = Math.max(loud, v);
       if (v > 0.01 && !c.tr.running) c.tr.start();
       if (v <= 0.005 && c.tr.running && c.level <= 0.01) c.tr.stop();
-      if (Math.abs(v - c.level) > 0.01) { c.g.gain.setTargetAtTime(v, now, 0.4); c.level = v; }
+      if (Math.abs(v - c.level) > 0.01) { c.g.gain.setTargetAtTime(v * c.k, now, 0.4); c.level = v; }
     }
     const duck = 1 - 0.75 * loud;
     if (Math.abs(duck - this.duck) > 0.02) {

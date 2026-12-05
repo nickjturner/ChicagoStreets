@@ -19,6 +19,7 @@ import { buildMuddyWatersMural } from './mural.js';
 import { buildOldPostOffice, isPostOffice } from './post-office.js';
 import { buildShopfronts, prepShoppingStreets } from './shopfronts.js';
 import { EasterEggs, SEASON, KELLY_GREEN } from './easter-eggs.js';
+import { prepMillennium, buildMillennium } from './millennium.js';
 
 const UP = [0, 1, 0];
 
@@ -105,7 +106,7 @@ export function buildCity(map) {
   };
   ctx.decks = new Decks(map); // raised streets (grade separations) — geometry built after the colliders
   const cleared = (x, z) =>
-    ctx.keepClear.some((c) => (c.r ? Math.hypot(x - c.x, z - c.z) < c.r : x > c.x0 && x < c.x1 && z > c.z0 && z < c.z1));
+    ctx.keepClear.some((c) => (c.poly ? inRing(x, z, c.poly) : c.r ? Math.hypot(x - c.x, z - c.z) < c.r : x > c.x0 && x < c.x1 && z > c.z0 && z < c.z1));
   ctx.onSidewalk = (x, z, r = 0.45) => ctx.surface.heightAt(x, z) >= SLAB_H - 0.01 && !cleared(x, z) && !ctx.world.hits(x, z, r);
   // building footprints are only turned into colliders later, so query the data directly
   const bBoxes = map.buildings.map((b) => {
@@ -120,8 +121,10 @@ export function buildCity(map) {
 
   markOpenBridges(map); // the raised Ida B. Wells bascule: no paint, props or traffic on its leaves
   prepShoppingStreets(map); // the Sullivan Center's rounded corner (its iron front comes with the shops)
+  prepMillennium(map); // the park's generic lawns / beds / pools make way for the raised deck
   buildTerrain(ctx);
   buildBlocks(ctx);
+  buildMillennium(ctx); // Millennium Park: the 1.6 m deck, its stairs and ramps, and what stands on it
   buildMarkings(ctx);
   buildBridges(ctx);
   buildRailings(ctx);
@@ -932,7 +935,7 @@ class SpatialGrid {
 // --- designed park pieces: raised garden beds (OSM gardens) and stone-rimmed fountains / basins ------
 function buildGardens(ctx) {
   const { map, B, world } = ctx;
-  const cleared = (x, z) => ctx.keepClear.some((c) => (c.r ? Math.hypot(x - c.x, z - c.z) < c.r : x > c.x0 && x < c.x1 && z > c.z0 && z < c.z1));
+  const cleared = (x, z) => ctx.keepClear.some((c) => (c.poly ? inRing(x, z, c.poly) : c.r ? Math.hypot(x - c.x, z - c.z) < c.r : x > c.x0 && x < c.x1 && z > c.z0 && z < c.z1));
   const centre = (ring) => ring.reduce((a, q) => [a[0] + q[0] / ring.length, a[1] + q[1] / ring.length], [0, 0]);
   const rng = mulberry32(2024);
   const FLOWERS = ['#e86fb0', '#9b72e8', '#f2d04a', '#f08a4b', '#fbf7ff', '#e8505b'];
