@@ -344,6 +344,14 @@ function buildBuildings({ map, B, occluders }) {
     const minH = (b.m ?? 0) * HEIGHT_SCALE;
     let topY = H;
     if (b.parts) {
+      // where the mapped parts leave most of the outline bare at street level (a tower part mapped over
+      // a bigger lot), the rest of the outline stands as a podium — the collider follows the outline, so
+      // it must be visible (inset a hair so walls shared with a part never flicker)
+      if (groundCoverage(b) < 0.75) {
+        const pod = offsetRing(b.o, -0.06) ?? b.o, podH = Math.min(H, 12);
+        B.building({ outer: pod, holes: b.h ?? [] }, 0, podH, wall, facade, fam.roof);
+        topY = Math.max(topY, roofline(B, pod, podH, wall, trim));
+      }
       // real OSM building:part massing (setbacks, crowns, podiums) — gains rooflines, keeps its shape
       for (const p of b.parts) {
         const pWall = p.c ? nearestWall(p.c).hex : wall;
@@ -394,6 +402,20 @@ function buildBuildings({ map, B, occluders }) {
     for (const [x, z] of b.o) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
     occluders.push({ minX: x0, maxX: x1, minY: minH, maxY: Math.max(H, topY), minZ: z0, maxZ: z1 });
   }
+}
+
+/** Share of a building's outline covered by its street-level parts (sampled on a coarse grid). */
+function groundCoverage(b) {
+  const xs = b.o.map((p) => p[0]), zs = b.o.map((p) => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
+  const step = Math.max(1.5, Math.max(x1 - x0, z1 - z0) / 40), ground = b.parts.filter((p) => (p.m ?? 0) < 1);
+  let tot = 0, hit = 0;
+  for (let x = x0 + step / 2; x < x1; x += step) for (let z = z0 + step / 2; z < z1; z += step) {
+    if (!inRing(x, z, b.o)) continue;
+    tot++;
+    if (ground.some((p) => inRing(x, z, p.o))) hit++;
+  }
+  return tot ? hit / tot : 1;
 }
 
 function roofDetails(B, ring, y, H, rng) {

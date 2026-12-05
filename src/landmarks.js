@@ -38,6 +38,9 @@ const rectRing = (cx, cz, w, d, rot) => {
 };
 /** Matrix whose local x = tangent (tx,tz), y = up, z = outward normal (nx,nz), origin (x,y,z). */
 function faceMatrix(x, y, z, tx, tz, nx, nz) {
+  // keep the basis right-handed (tangent × up = normal): a mirrored frame turns boxes inside out and
+  // their faces get culled (frontEdge's frames are mirrored; the box itself is symmetric, so flip t)
+  if (-tz * nx + tx * nz < 0) { tx = -tx; tz = -tz; }
   return new THREE.Matrix4().makeBasis(new THREE.Vector3(tx, 0, tz), new THREE.Vector3(0, 1, 0), new THREE.Vector3(nx, 0, nz)).setPosition(x, y, z);
 }
 /** Box given in a face frame: offset (t, y, n) from the face origin, size (st, sy, sn). */
@@ -82,6 +85,39 @@ function gapSpan(a, b, w, fromEast) {
   return [[ox - tx * h + nx * in0, oz - tz * h + nz * in0], [ox + tx * h + nx * in0, oz + tz * h + nz * in0],
     [ox + tx * h + nx * in1, oz + tz * h + nz * in1], [ox - tx * h + nx * in1, oz - tz * h + nz * in1]];
 }
+/**
+ * A flag on a pole raked out from a facade at 45° (frame F, at tangent offset t, height y, out n),
+ * hanging below the outer part of the pole; drawn on both faces. kind: 'usa' | 'chicago'.
+ */
+function artFlag(B, F, t, y, n, kind) {
+  const L = 4.6, c = Math.SQRT1_2;
+  const P = (s, drop = 0, side = 0) => [F.x + F.tx * (t + side) + F.nx * (n + s * c), y + s * c - drop, F.z + F.tz * (t + side) + F.nz * (n + s * c)];
+  B.beam(...P(0), ...P(L), 0.09, '#d8d2c2');
+  B.geometry(GEO.ico, place(...P(L + 0.12), 0.14, 0.14, 0.14), '#d6b35a'); // finial
+  // hung by its short (hoist) edge along the outer end of the pole, the long side hanging down
+  const s0 = L - 1.85, s1 = L - 0.15, H = 2.8;
+  const quad = (u0, u1, v0, v1, color, k) => { // u along the hoist (pole base → tip), v down the flag's length
+    for (const side of [1, -1]) {
+      const off = side * (0.02 + k * 0.006);
+      const pt = (u, v) => P(s0 + (s1 - s0) * u, H * v, off);
+      B.face(pt(u0, v0), pt(u1, v0), pt(u1, v1), pt(u0, v1), [F.tx * side, 0, F.tz * side], color, { cast: false });
+    }
+  };
+  if (kind === 'usa') {
+    quad(0, 1, 0, 1, '#f4f2ec', 0);
+    for (let i = 0; i < 7; i += 2) quad(i / 7, (i + 1) / 7, 0, 1, '#c8323c', 1); // stripes run down the length
+    quad(3 / 7, 1, 0, 0.4, '#2a3f8f', 2); // canton: the top of the hoist (towards the pole tip)
+    for (let i = 0; i < 2; i++) for (let j = 0; j < 3; j++) quad(0.5 + i * 0.24, 0.58 + i * 0.24, 0.06 + j * 0.11, 0.1 + j * 0.11, '#f4f2ec', 3);
+  } else {
+    quad(0, 1, 0, 1, '#f7f7f4', 0);
+    for (const u of [1 / 6, 2 / 3]) quad(u, u + 1 / 6, 0, 1, '#7fc4e8', 1); // the two blue bars, down the length
+    for (let i = 0; i < 4; i++) { // four red stars (diamonds) down the middle band
+      const v = 0.3 + i * 0.13;
+      quad(0.44, 0.56, v - 0.04, v + 0.04, '#d8343a', 2);
+    }
+  }
+}
+
 function occlude(occluders, rings, top) {
   let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
   for (const r of rings) for (const [x, z] of r) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
@@ -806,49 +842,71 @@ const BUILDERS = {
     const lime = '#ddd4c0', limeDark = '#c7bda7', roofC = '#cfc5b0', bronze = '#58705f', banner = ['#c8323c', '#e0782f', '#c8323c'];
     const ring = lm.outlines.reduce((a, b) => (b.length > a.length ? b : a));
     for (const o of lm.outlines) B.building({ outer: o, holes: [] }, 0, 13, lime, stone('#6d7890'), roofC);
-    const f = lm.outlines.map((o) => frontEdge(o, -1, 0)).filter(Boolean).sort((a, b) => b.reach - a.reach)[0];
+    // the Michigan Ave front: OSM maps the central entrance pavilion as a short wall jutting out a few
+    // metres from the long Allerton facade; find both
+    const f = frontEdge(ring, -1, 0);
     if (f) {
       const F = { x: f.x, z: f.z, nx: f.nx, nz: f.nz, tx: f.tx, tz: f.tz };
-      const W = Math.min(f.half * 2 - 2, 96), D = 44;
-      // the Allerton block: taller limestone mass along Michigan Ave
-      const [bx, bz] = [f.x - f.nx * (D / 2 - 0.2), f.z - f.nz * (D / 2 - 0.2)];
-      const rot = Math.atan2(f.tx, f.tz);
-      B.building({ outer: rectRing(bx, bz, W, D, Math.atan2(f.nx, f.nz)), holes: [] }, 0, 20, lime, stone('#5e6a80'), roofC);
-      faceBox(B, F, 0, 20.6, 0.3, W + 1.2, 1.2, 1.4, limeDark); // cornice
-      faceBox(B, F, 0, 1.6, 0.15, W, 3.2, 0.5, limeDark); // rusticated base
-      // arched window rhythm on the piano nobile
-      for (let t = -W / 2 + 5; t <= W / 2 - 5; t += 5.2) {
-        if (Math.abs(t) < 14) continue;
-        faceBox(B, F, t, 11.5, 0.06, 2.6, 6, 0.1, '#46506a', { cast: false });
-        faceBox(B, F, t, 14.8, 0.06, 1.8, 0.7, 0.1, '#46506a', { cast: false });
+      const tOf = (x, z) => (x - f.x) * f.tx + (z - f.z) * f.tz, nOf = (x, z) => (x - f.x) * f.nx + (z - f.z) * f.nz;
+      const facade = outerEdges(ring, 12).filter((e) => e.nx * f.nx + e.nz * f.nz > 0.9 && nOf(e.x, e.z) < -1.5 && nOf(e.x, e.z) > -10);
+      const dep = facade.length ? -facade.reduce((s2, e) => s2 + nOf(e.x, e.z), 0) / facade.length : 0; // pavilion projection
+      let t0 = -f.half, t1 = f.half;
+      for (const e of facade) { const tc = tOf(e.x, e.z); t0 = Math.min(t0, tc - e.half); t1 = Math.max(t1, tc + e.half); }
+      const W = Math.min(t1 - t0, 110), tc = (t0 + t1) / 2, D = 46, PW = f.half * 2;
+      const rot = Math.atan2(f.tx, f.tz), nrot = Math.atan2(f.nx, f.nz);
+      // the Allerton building (1893): the taller limestone block along the whole Michigan Ave front
+      const [ax, az] = [f.x + f.tx * tc - f.nx * (dep + D / 2 - 0.2), f.z + f.tz * tc - f.nz * (dep + D / 2 - 0.2)];
+      B.building({ outer: rectRing(ax, az, W, D, nrot), holes: [] }, 0, 20, lime, stone('#5e6a80'), roofC);
+      faceBox(B, F, tc, 20.6, -dep + 0.5, W + 1.2, 1.2, 1.4, limeDark); // cornice
+      faceBox(B, F, tc, 1.6, -dep + 0.35, W, 3.2, 0.5, limeDark); // rusticated base
+      for (let t = t0 + 5; t <= t1 - 5; t += 5.2) { // arched windows of the piano nobile
+        if (Math.abs(t) < f.half + 1.5) continue;
+        faceBox(B, F, t, 11.5, -dep + 0.26, 2.6, 6, 0.1, '#46506a', { cast: false });
+        faceBox(B, F, t, 14.8, -dep + 0.26, 1.8, 0.7, 0.1, '#46506a', { cast: false });
       }
-      // entrance pavilion: projecting bay, attic, six columns before a dark portico, banners between them
-      faceBox(B, F, 0, 11.5, 2.2, 26, 23, 4.4, lime);
-      faceBox(B, F, 0, 23.4, 2.4, 27, 1.4, 4.8, limeDark);
-      faceBox(B, F, 0, 25.2, 2.2, 18, 2.4, 4.0, lime); // attic
-      faceBox(B, F, 0, 7.5, 4.45, 20, 12, 0.1, '#3a3442', { cast: false });
-      for (let i = 0; i < 6; i++) {
-        const t = -9 + i * 3.6, x = f.x + f.tx * t + f.nx * 5.4, z = f.z + f.tz * t + f.nz * 5.4;
-        B.geometry(GEO.cyl8, place(x, 7.6, z, 0.65, 12.4, 0.65), '#ece5d4');
-        B.box(x - 0.85, 13.8, z - 0.85, x + 0.85, 14.4, z + 0.85, limeDark);
-        if (i < 5) faceBox(B, F, t + 1.8, 9.5, 4.6, 1.5, 6.5, 0.06, banner[i % 3], { cast: false });
+      // the entrance pavilion (OSM's own projection), rising above the block with an attic
+      faceBox(B, F, 0, 11.75, (0.3 - dep) / 2, PW, 23.5, dep + 0.3, lime);
+      faceBox(B, F, 0, 23.9, 0.1, PW + 1, 1.2, 1.4, limeDark); // its cornice
+      faceBox(B, F, 0, 25.6, -1.2, PW - 6, 2.4, 2.6, lime); // attic
+      faceBox(B, F, 0, 18.4, 0.75, PW + 0.4, 1.3, 1.2, limeDark); // entablature, on the columns
+      // engaged Corinthian columns across the upper storey, the exhibition banners hung between them
+      const cols = [-3, -1, 1, 3].map((k) => (k * PW) / 8);
+      for (const t of cols) {
+        const x = f.x + f.tx * t + f.nx * 0.75, z = f.z + f.tz * t + f.nz * 0.75;
+        B.geometry(GEO.cyl8, place(x, 12.4, z, 0.6, 10.8, 0.6), '#ece5d4');
+        B.obox(x, 17.5, z, 1.6, 0.6, 1.6, rot, limeDark); // capital
+        B.obox(x, 6.85, z, 1.5, 0.5, 1.5, rot, limeDark); // base
       }
-      faceBox(B, F, 0, 14.9, 5.4, 22, 1.0, 1.6, limeDark); // entablature over the columns
-      // the grand stair out onto the Michigan Ave forecourt, flanked by the two bronze lions
-      for (let k = 0; k < 4; k++) faceBox(B, F, 0, 0.1 + k * 0.22, 6.6 + (3 - k) * 0.55 + 0.3, 24 - k * 0.6, 0.22 * (k + 1) * 2 - 0.22 * k * 2 + 0.22, 0.55, '#e4ddcc');
+      faceBox(B, F, 0, 6.3, 0.6, PW + 0.4, 0.6, 1.0, limeDark); // belt course the columns stand on
+      for (let i = 0; i < 3; i++) faceBox(B, F, (cols[i] + cols[i + 1]) / 2, 12.2, 0.42, 1.9, 6.6, 0.06, banner[i % 3], { cast: false });
+      // three arched doorways at the top of the stair
+      for (const t of [-PW / 4, 0, PW / 4]) {
+        faceBox(B, F, t, 3.2, 0.31, 3.4, 4.4, 0.06, '#2f2a38', { cast: false });
+        faceBox(B, F, t, 5.7, 0.31, 2.4, 0.6, 0.06, '#2f2a38', { cast: false });
+      }
+      // flags on 45° poles over the outer doorways: the Stars and Stripes and the Chicago flag
+      for (const [t, kind] of [[-PW / 4, 'usa'], [PW / 4, 'chicago']]) artFlag(B, F, t, 7.2, 0.9, kind);
+      // the broad granite stair down to the Michigan Ave sidewalk (each step a little shorter), lions at its foot
+      // (the forecourt lawns stand 0.35 m proud of the street, so the stair rises from a plinth at that height)
+      const SW = PW + 6, L0 = 6.2, steps = 5, base = 0.42, rise = 0.24;
+      faceBox(B, F, 0, base / 2, L0 / 2 + 0.3, SW + 0.6, base, L0 + 0.6, '#cfc7b4');
+      for (let k = 0; k < steps; k++) {
+        const Lk = L0 - k * (L0 / steps), top = base + (k + 1) * rise;
+        faceBox(B, F, 0, top / 2, Lk / 2, SW - k * 0.8, top, Lk, k % 2 ? '#e4ddcc' : '#d9d1bf');
+      }
+      world.addPolygon(rectRing(f.x + f.nx * (L0 / 2), f.z + f.nz * (L0 / 2), SW, L0, nrot));
       for (const sd of [-1, 1]) {
-        const t = sd * 14.5, px = f.x + f.tx * t + f.nx * 7.6, pz = f.z + f.tz * t + f.nz * 7.6;
+        const t = sd * (SW / 2 + 1.6), px = f.x + f.tx * t + f.nx * (L0 - 1.3), pz = f.z + f.tz * t + f.nz * (L0 - 1.3);
         B.obox(px, 1.0, pz, 4.4, 2.0, 2.0, rot, '#d6cfbe'); // plinth, long side towards the street
         // a standing lion facing the street (local x = towards the street): body, legs, maned head, tail
         const L = (a, l, y, sx, sy, sz, c = bronze) => B.obox(px + f.nx * a + f.tx * l, y, pz + f.nz * a + f.tz * l, sx, sy, sz, rot, c);
         L(-0.2, 0, 3.15, 2.6, 0.95, 1.0);
-        for (const a of [-1.2, 0.9]) for (const l of [-0.32, 0.32]) L(a, l, 2.4, 0.32, 0.9, 0.3);
+        for (const a2 of [-1.2, 0.9]) for (const l of [-0.32, 0.32]) L(a2, l, 2.4, 0.32, 0.9, 0.3);
         L(1.35, 0, 3.55, 0.9, 1.25, 1.25); // mane
         L(1.85, 0, 3.45, 0.55, 0.6, 0.62); // muzzle
         L(-1.6, 0, 3.3, 0.7, 0.14, 0.14); // tail
-        world.addBox(Math.min(px - 1.3, px + 1.3), Math.min(pz - 2.3, pz + 2.3), Math.max(px - 1.3, px + 1.3), Math.max(pz - 2.3, pz + 2.3));
+        world.addPolygon(rectRing(px, pz, 2.2, 4.6, nrot));
       }
-      void ring;
     }
     // Modern Wing: white glass pavilions under a thin floating sunshade roof on slender columns
     const wing = lm.parts?.find((q) => /modern wing/i.test(q.name));

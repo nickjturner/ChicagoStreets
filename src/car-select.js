@@ -37,7 +37,12 @@ export class CarSelect {
       </div>`;
     document.body.appendChild(el);
     this.track = el.querySelector('.cs-track');
-    this.cards = this.list.map((c, i) => {
+    // an endless carousel: three copies of the row; the focus moves freely along them and is quietly
+    // re-centred on the middle copy after each slide, so it never rewinds to the start
+    const n = this.list.length;
+    this.vpos = n; // position along all copies (the middle copy starts at n)
+    this.cards = Array.from({ length: n * 3 }, (_, v) => {
+      const i = v % n, c = this.list[i];
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'cs-card';
@@ -49,7 +54,7 @@ export class CarSelect {
         <div class="cs-badge">DRIVING</div>`;
       b.addEventListener('click', () => {
         if (performance.now() < this.noClickUntil) return; // that was the end of a swipe
-        if (i === this.focus) this.choose(); else this.setFocus(i);
+        if (v === this.vpos) this.choose(); else this.moveTo(v);
       });
       this.track.appendChild(b);
       return b;
@@ -74,7 +79,7 @@ export class CarSelect {
         this.noClickUntil = performance.now() + 350;
       }
     }, { passive: true });
-    window.addEventListener('resize', () => this.open && this.layout());
+    window.addEventListener('resize', () => this.open && this.layout(false));
   }
 
   toggle() {
@@ -85,11 +90,12 @@ export class CarSelect {
     if (this.open) return;
     this.open = true;
     this.focus = Math.max(0, this.list.findIndex((c) => c.id === this.modes.id));
+    this.vpos = this.list.length + this.focus;
     this.paintPortraits();
     this.input.menu = true; // driving input off while the screen is up
     this.input.intercept = (e) => this.key(e);
     this.el.classList.add('show');
-    this.refresh();
+    this.refresh(false);
   }
 
   hide() {
@@ -115,12 +121,31 @@ export class CarSelect {
   }
 
   step(d) {
-    this.setFocus((this.focus + d + this.list.length) % this.list.length);
+    const n = this.list.length;
+    if (this.vpos + d < 0 || this.vpos + d > 3 * n - 1) this.recentre(); // (fast repeats outran the re-centring)
+    this.moveTo(this.vpos + d);
+  }
+
+  /** Slide to position v along the copies. */
+  moveTo(v) {
+    const n = this.list.length;
+    this.vpos = v;
+    this.focus = ((v % n) + n) % n;
+    this.refresh();
+    clearTimeout(this._recentreT);
+    this._recentreT = setTimeout(() => this.recentre(), 320); // after the slide has finished
+  }
+
+  /** Jump (no animation) to the same car in the middle copy. */
+  recentre() {
+    const n = this.list.length, v = n + this.focus;
+    if (v === this.vpos) return;
+    this.vpos = v;
+    this.refresh(false);
   }
 
   setFocus(i) {
-    this.focus = i;
-    this.refresh();
+    this.moveTo(this.list.length + i);
   }
 
   choose() {
@@ -128,21 +153,31 @@ export class CarSelect {
     this.hide();
   }
 
-  refresh() {
-    this.cards.forEach((b, i) => {
-      b.classList.toggle('focus', i === this.focus);
-      b.classList.toggle('active', this.list[i].id === this.modes.id);
+  refresh(animate = true) {
+    const n = this.list.length;
+    this.cards.forEach((b, v) => {
+      b.classList.toggle('focus', v === this.vpos);
+      b.classList.toggle('active', this.list[v % n].id === this.modes.id);
     });
-    this.layout();
+    this.layout(animate);
   }
 
-  /** Slide the row so the focused card sits in the middle. */
-  layout() {
-    const card = this.cards[this.focus];
+  /** Slide the row so the focused card sits in the middle (instantly when re-centring). */
+  layout(animate = true) {
+    const card = this.cards[this.vpos];
     if (!card) return;
     const vp = this.track.parentElement;
     const x = card.offsetLeft + card.offsetWidth / 2 - vp.clientWidth / 2;
+    if (!animate) {
+      this.track.style.transition = 'none';
+      for (const c of this.cards) c.style.transition = 'none';
+    }
     this.track.style.transform = `translateX(${-x}px)`;
+    if (!animate) {
+      void this.track.offsetWidth; // apply the jump before the transitions come back
+      this.track.style.transition = '';
+      for (const c of this.cards) c.style.transition = '';
+    }
   }
 
   /** Each card's toy-car portrait, rendered once with the game's own renderer and materials. */
@@ -152,7 +187,7 @@ export class CarSelect {
       let url = '';
       try { url = portrait(this.renderer, ...c.car); } catch (err) { console.warn('car portrait failed', err); }
       this.portraits.set(c.id, url);
-      if (url) this.cards[i].querySelector('img').src = url;
+      if (url) for (let v = i; v < this.cards.length; v += this.list.length) this.cards[v].querySelector('img').src = url;
     });
   }
 }

@@ -29,6 +29,9 @@ Loop intersections (the firehouses' dispatch lights flash), with a countdown set
 slow down and the roof deck gun swings round and puts the fire out. The tank holds enough for two fires; then the
 minimap points you back to the nearest firehouse, where driving into the bay refills it and the next calls begin.
 
+In both missions the lightbar only runs on a live call, and traffic ahead of you pulls over to the curb to let you
+through. An objective out of the minimap's range sits on its outline ring, in its direction.
+
 **Police Pursuit:** dispatch calls in a stolen car somewhere in the Loop. It drives like normal traffic until it's on
 screen with you, then floors it, weaving through traffic and crashing into what it can't dodge. Follow the minimap blip
 (it sits on the rim when the suspect is out of range), catch it, and ram it at 15 mph or more to pull it over. The next

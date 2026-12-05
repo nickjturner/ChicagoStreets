@@ -32,11 +32,13 @@ export class FireDispatch {
   constructor({ traffic, hud, map, scene, player, camera, city, rig }) {
     Object.assign(this, { traffic, hud, map, scene, player, camera, city, rig });
     this.active = false;
+    this.siren = false; // lights on (a live call): traffic pulls over
     this.state = 'idle'; // idle (next call soon) · fire (one burning) · refill (tank empty)
     this.tank = TANK;
     this.timer = 0;
     this.clock = 0;
     this.alert = 0; // seconds of flashing station lights left
+    this.prompt = 0; // seconds until the "return to a fire station" prompt
     this.fire = null;
     // Loop intersections with two named streets: where calls come in
     const loop = map.elevated.corners;
@@ -105,6 +107,7 @@ export class FireDispatch {
 
   stop() {
     this.active = false;
+    this.siren = false;
     this.clearFire();
     this.state = 'idle';
     lampLevels.polR.value = lampLevels.polW.value = 0;
@@ -213,10 +216,11 @@ export class FireDispatch {
   update(dt) {
     this.clock += dt;
     if (!this.active) return;
-    // the engine's lightbar: red / white alternating flashes
-    const t = (this.clock * 3) % 1;
-    lampLevels.polR.value = t < 0.5 ? (t % 0.25 < 0.15 ? 1 : 0.1) : 0.08;
-    lampLevels.polW.value = t >= 0.5 ? (t % 0.25 < 0.15 ? 1 : 0.1) : 0.08;
+    // the engine's lightbar: red / white alternating flashes — only on the way to a live call
+    this.siren = this.state === 'fire' && !!this.fire;
+    const t = (this.clock * 3) % 1, on = this.siren;
+    lampLevels.polR.value = on && t < 0.5 ? (t % 0.25 < 0.15 ? 1 : 0.1) : 0.06;
+    lampLevels.polW.value = on && t >= 0.5 ? (t % 0.25 < 0.15 ? 1 : 0.1) : 0.06;
     // the firehouses' dispatch lights flash when a call comes in
     if (this.alert > 0) {
       this.alert -= dt;
@@ -226,6 +230,7 @@ export class FireDispatch {
     const P = this.player;
     if (this.state === 'idle' && (this.timer -= dt) <= 0) this.dispatch();
     else if (this.state === 'refill') {
+      if (this.prompt > 0 && (this.prompt -= dt) <= 0) this.hud.toast('TANK EMPTY — RETURN TO A FIRE STATION TO REFILL', 4500, 'dispatch');
       const st = this.nearestStation();
       if (st && Math.hypot(st.bay[0] - P.pos.x, st.bay[1] - P.pos.z) < 14) {
         this.tank = TANK;
@@ -252,14 +257,16 @@ export class FireDispatch {
             this.state = 'idle';
             this.timer = 4 + Math.random() * 3;
           } else {
-            this.hud.toast('FIRE EXTINGUISHED! TANK EMPTY — RETURN TO THE NEAREST FIRE STATION TO REFILL', 5000, 'caught');
+            this.hud.toast('FIRE EXTINGUISHED!', 2400, 'caught');
             this.state = 'refill';
+            this.prompt = 2.6; // then: back to the firehouse
           }
         }
       } else if (f.left <= 0) {
         this.hud.toast('FIRE OUT OF CONTROL!', 2800, 'lost');
         this.clearFire();
         this.state = this.tank > 0 ? 'idle' : 'refill';
+        this.prompt = this.tank > 0 ? 0 : 3;
         this.timer = 4;
       }
     }

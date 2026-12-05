@@ -19,9 +19,9 @@ export class HUD {
       <div class="hud-tr">
         <div class="hud-fps outline-w">-- FPS</div>
         <div class="hud-clock outline-w"></div>
-        <button class="hud-mode" type="button" title="Choose a car (M)" aria-label="Choose a car"><svg class="hud-mode-icon" viewBox="0 0 24 16" aria-hidden="true"><path d="M4 9.5 6.2 4.4A2 2 0 0 1 8 3.2h8a2 2 0 0 1 1.8 1.2L20 9.5h.6A1.4 1.4 0 0 1 22 10.9V13h-2.2a2.3 2.3 0 0 1-4.5 0H8.7a2.3 2.3 0 0 1-4.5 0H2v-2.1a1.4 1.4 0 0 1 1.4-1.4ZM7.6 5.4 6.3 8.6h11.4l-1.3-3.2Z"/></svg><span class="hud-mode-label"></span></button>
+        <button class="hud-mode" type="button" title="Choose a car (M)" aria-label="Choose a car"><svg class="hud-mode-icon" viewBox="0 0 34 22" aria-hidden="true"><path fill="#ffd84a" d="M2.5 14.6v-3.4c0-1 .7-1.8 1.6-2l3.7-.9 3.3-4c.5-.6 1.2-.9 1.9-.9h8.2c.8 0 1.5.4 2 1l2.9 3.8 3.4.7c1.1.2 1.9 1.1 1.9 2.2v3.5c0 .7-.5 1.2-1.2 1.2H3.7c-.7 0-1.2-.5-1.2-1.2Z"/><path fill="#4a2d7d" d="M13.6 5.6 11.4 8.4h5.6V5.6Zm5.1 0v2.8h6.1l-2.1-2.8Z"/><circle cx="9.2" cy="15.6" r="3.4" fill="#2a1f4a"/><circle cx="25.2" cy="15.6" r="3.4" fill="#2a1f4a"/><circle cx="9.2" cy="15.6" r="1.3" fill="#ffd84a"/><circle cx="25.2" cy="15.6" r="1.3" fill="#ffd84a"/></svg><span class="hud-mode-label"></span><span class="hud-mode-short">CARS</span></button>
       </div>
-      <div class="hud-radar"><canvas></canvas></div>
+      <div class="hud-radar"><canvas></canvas><div class="hud-radar-pin"></div></div>
       <div class="hud-speedo">
         <div class="hud-speed"><span class="hud-speed-num outline-w">0</span><span class="hud-speed-unit outline-y">MPH</span></div>
         <div class="hud-bar"><div class="hud-bar-fill"></div></div>
@@ -39,6 +39,7 @@ export class HUD {
       fps: root.querySelector('.hud-fps'),
       clock: root.querySelector('.hud-clock'),
       mode: root.querySelector('.hud-mode'),
+      pin: root.querySelector('.hud-radar-pin'),
       mission: root.querySelector('.hud-mission'),
       missionTimer: root.querySelector('.hud-mission-timer'),
       missionTank: root.querySelector('.hud-mission-tank'),
@@ -248,26 +249,35 @@ export class HUD {
     }
     g.restore();
 
-    // pursuit target: a pulsing red / blue blip; out of range it sticks to the rim in its direction
+    // mission target (suspect / fire / firehouse): a pulsing blip on the map while it's in range; out of
+    // range it sits on the radar's outline ring, in its direction
+    const pin = this.el.pin;
     if (s.target) {
       const dx = s.target.x - s.x, dz = s.target.z - s.z;
       const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 120);
-      const ca = Math.cos(alpha), sa = Math.sin(alpha);
-      let px = (dx * ca - dz * sa) * scale, py = (dx * sa + dz * ca) * scale; // radar pixels from centre
-      const br = Math.max(5 * this.dpr, (7 + pulse * 3) * scale), edge = half - 3 * this.dpr - br;
-      const d = Math.hypot(px, py);
-      if (d > edge) { px *= edge / d; py *= edge / d; }
-      g.save();
-      g.beginPath();
-      g.arc(half + px, half + py, br, 0, Math.PI * 2);
       const kind = s.target.kind ?? 'suspect'; // suspect: red / blue · fire: orange / yellow · station: white / red
-      g.fillStyle = kind === 'fire' ? (pulse > 0.5 ? '#ff7a1a' : '#ffd23f') : kind === 'station' ? (pulse > 0.5 ? '#ffffff' : '#ff3b4a') : pulse > 0.5 ? '#ff3b4a' : '#3a7dff';
-      g.strokeStyle = '#ffffff';
-      g.lineWidth = 2 * this.dpr;
-      g.fill();
-      g.stroke();
-      g.restore();
-    }
+      const col = kind === 'fire' ? (pulse > 0.5 ? '#ff7a1a' : '#ffd23f') : kind === 'station' ? (pulse > 0.5 ? '#ffffff' : '#ff3b4a') : pulse > 0.5 ? '#ff3b4a' : '#3a7dff';
+      const ca = Math.cos(alpha), sa = Math.sin(alpha);
+      const px = (dx * ca - dz * sa) * scale, py = (dx * sa + dz * ca) * scale; // radar pixels from centre
+      const br = Math.max(5 * this.dpr, (7 + pulse * 3) * scale), d = Math.hypot(px, py);
+      if (d <= half - 3 * this.dpr - br) {
+        g.save();
+        g.beginPath();
+        g.arc(half + px, half + py, br, 0, Math.PI * 2);
+        g.fillStyle = col;
+        g.strokeStyle = '#ffffff';
+        g.lineWidth = 2 * this.dpr;
+        g.fill();
+        g.stroke();
+        g.restore();
+        pin.style.display = 'none';
+      } else {
+        const R = RADAR_PX / 2 + 2.5, ux = px / d, uy = py / d; // the middle of the white outline
+        pin.style.display = 'block';
+        pin.style.transform = `translate(${(RADAR_PX / 2 + ux * R).toFixed(1)}px, ${(RADAR_PX / 2 + uy * R).toFixed(1)}px) translate(-50%, -50%)`;
+        pin.style.background = col;
+      }
+    } else pin.style.display = 'none';
 
     // player arrow
     g.save();

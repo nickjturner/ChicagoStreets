@@ -13,8 +13,20 @@
     <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <title>Chicago Streets</title>
+    <style>
+      /* the splash shows straight away, before the game script has even loaded */
+      html, body { margin: 0; height: 100%; background: #2a2050; }
+      #loading {
+        position: fixed; inset: 0; z-index: 10; display: grid; place-items: center;
+        background: radial-gradient(ellipse at 50% 40%, #b9addf 0%, #7b67b8 55%, #3d2b78 100%);
+        transition: opacity 0.45s ease-out;
+      }
+      #loading img { width: min(78vw, 720px); height: auto; filter: drop-shadow(0 10px 18px rgba(30, 18, 70, 0.45)); }
+      #loading.done { opacity: 0; pointer-events: none; }
+    </style>
   </head>
   <body>
+    <div id="loading"><img src="/splash.png" alt="Chicago Streets" /></div>
     <div id="app"></div>
     <script type="module" src="/src/main.js"></script>
   </body>

@@ -21,6 +21,7 @@ export class PolicePursuit {
   constructor({ traffic, hud, map, scene, player, camera }) {
     Object.assign(this, { traffic, hud, map, scene, player, camera });
     this.active = false;
+    this.siren = false; // lights on (a live call): traffic pulls over
     this.suspect = null;
     this.clock = 0;
     this.timer = 0; // countdown to the next step (dispatch / clear a caught suspect)
@@ -49,6 +50,7 @@ export class PolicePursuit {
 
   stop() {
     this.active = false;
+    this.siren = false;
     this.clear();
     lampLevels.polR.value = lampLevels.polB.value = 0;
     this.hud.toast(null);
@@ -95,8 +97,9 @@ export class PolicePursuit {
 
   update(dt) {
     this.clock += dt;
-    // lightbar: alternating red / blue double flashes
-    const t = (this.clock * 3.2) % 2, ph = t % 1, on = ph < 0.2 || (ph > 0.32 && ph < 0.52);
+    // lightbar: alternating red / blue double flashes — only while there's a live call to answer
+    this.siren = this.active && !!this.suspect && !this.suspect.caught;
+    const t = (this.clock * 3.2) % 2, ph = t % 1, on = this.siren && (ph < 0.2 || (ph > 0.32 && ph < 0.52));
     lampLevels.polR.value = t < 1 && on ? 1 : 0.06;
     lampLevels.polB.value = t >= 1 && on ? 1 : 0.06;
     if (!this.active) return;

@@ -591,6 +591,20 @@ export class TrafficSystem {
       }
     }
 
+    // lights behind us (police / fire on a call): pull over to the curb and slow right down until it's by
+    if (this.emergency && !car.suspect && car.mode === 'edge') {
+      const P = player, pfx = Math.sin(P.heading), pfz = Math.cos(P.heading);
+      const rx = car.pos.x - P.pos.x, rz = car.pos.z - P.pos.z, ahead = rx * pfx + rz * pfz;
+      if (ahead > 2 && ahead < 60 && Math.abs(rx * -pfz + rz * pfx) < 7 && car.pos.dx * pfx + car.pos.dz * pfz > 0.5) car.yieldT = 1.6;
+    }
+    if (car.yieldT > 0) {
+      car.yieldT -= dt;
+      const lanes = this.lanesFor(car.edge), curb = car.mode === 'edge' && car.lane === lanes.length - 1;
+      target = Math.min(target, curb ? 1.5 : 4);
+      car.yieldRoom = car.mode === 'edge' ? (curb ? Math.max(0, Math.min(2.0, car.edge.w / 2 - (lanes[car.lane] ?? 0) - 1.1)) : 0.6) : 0;
+    } else car.yieldRoom = 0;
+    car.yieldPull = (car.yieldPull ?? 0) + ((car.yieldRoom ?? 0) - (car.yieldPull ?? 0)) * Math.min(1, dt * 2);
+
     // CTA buses: brake for the stop on this block, pull in to the curb, dwell, pull away
     if (car.bus) {
       const key = `${car.edge?.id}|${car.dir}`;
@@ -778,7 +792,7 @@ export class TrafficSystem {
     const { x, z, dx, dz } = car.pos;
     const r = car.model.root;
     r.visible = true;
-    const pullIn = car.bus ? car.pull * 0.8 : 0; // ease towards the curb at a stop
+    const pullIn = (car.bus ? car.pull * 0.8 : 0) + (car.yieldPull ?? 0); // ease towards the curb (bus stop, or letting lights by)
     const px = x + car.bump.x - dz * pullIn, pz = z + car.bump.z + dx * pullIn;
     // level: follow the deck we're on (entered at its ramp foot), else street grade
     car.elev ??= 0;

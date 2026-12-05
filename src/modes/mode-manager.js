@@ -43,6 +43,7 @@ export class ModeManager {
 
   update(dt) {
     this.mission?.update(dt);
+    this.traffic.emergency = !!this.mission?.siren; // lights on: cars ahead pull over to let us through
   }
 
   /** Something the minimap should point at (suspect, fire, firehouse), or null. */

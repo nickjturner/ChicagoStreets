@@ -20,10 +20,13 @@ import { ModeManager } from './modes/mode-manager.js';
 import { CarSelect } from './car-select.js';
 import { segmentHitsBox } from './collision.js';
 
-const loading = document.createElement('div');
-loading.id = 'loading';
-loading.textContent = 'ENTERING THE CHICAGO STREETS…';
-document.body.appendChild(loading);
+// the splash page (index.html) stays up until the city is built, then fades away
+let loading = document.getElementById('loading');
+if (!loading) {
+  loading = document.createElement('div');
+  loading.id = 'loading';
+  document.body.appendChild(loading);
+}
 
 // offline play (production builds): sw.js caches the whole game after the first visit
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
@@ -31,7 +34,10 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
 }
 
 start()
-  .then(() => loading.remove())
+  .then(() => {
+    loading.classList.add('done');
+    setTimeout(() => loading.remove(), 500);
+  })
   .catch((err) => {
     console.error(err);
     loading.classList.add('error');
