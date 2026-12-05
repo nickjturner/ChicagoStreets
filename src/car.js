@@ -5,6 +5,7 @@ import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { xrayMaterials, vehicleMaterial, brakeMaterial, headlightBeamMaterial } from './materials.js';
 import { angleDiff } from './path.js';
 import { groundAt, groundSlope } from './terrain.js';
+import { SLAB_H } from './mapData.js';
 
 // --- Vertex-coloured part builder (one draw call per vehicle body) -----------------------
 const HEX_FACES = [
@@ -187,8 +188,10 @@ function beamGeometry(length, width) {
     for (const v of [a, c, b, a, d, c]) { pos.push(...v); col.push(0.095 * k, 0.085 * k, 0.055 * k); }
   };
   const z0 = length / 2 + 0.25, half = width / 2 - 0.2;
-  fan(z0, z0 + 13, half, half + 3.4, 0.04, 1); // outer step
-  fan(z0, z0 + 7, half - 0.1, half + 1.6, 0.045, 0.8); // inner step (adds on top)
+  // just above kerb height, so the beam spills over curbs and sidewalks instead of stopping at them
+  const y = SLAB_H + 0.04;
+  fan(z0, z0 + 13, half, half + 3.4, y, 1); // outer step
+  fan(z0, z0 + 7, half - 0.1, half + 1.6, y + 0.005, 0.8); // inner step (adds on top)
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));

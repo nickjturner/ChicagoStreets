@@ -810,9 +810,10 @@ function buildFurniture(ctx) {
         B.beam(x, top - 0.1, z, x + dx * 0.9, armY, z + dz * 0.9, 0.16, PALETTE.lampPost);
         B.beam(x + dx * 0.9, armY, z + dz * 0.9, x + dx * 3.5, armY, z + dz * 3.5, 0.16, PALETTE.lampPost);
         B.obox(x + dx * 3.1, armY - 0.17, z + dz * 3.1, 0.48, 0.3, 1.3, Math.atan2(dx, dz), PALETTE.lampHead, { lit: LAMP_GLOW });
-        // after dark: a flat two-step pool of lamplight on the road under the head (no real light)
-        B.geometry(POOL_DISC, place(x + dx * 3.1, 0.05, z + dz * 3.1, 4.4, 1, 4.4), '#251c0e', { pool: true });
-        B.geometry(POOL_DISC, place(x + dx * 3.1, 0.06, z + dz * 3.1, 2.5, 1, 2.5), '#1d160b', { pool: true });
+        // after dark: a flat two-step pool of lamplight under the head (no real light), floated just above
+        // kerb height so it spills over the curb onto the sidewalk
+        B.geometry(POOL_DISC, place(x + dx * 3.1, SLAB_H + 0.03, z + dz * 3.1, 4.4, 1, 4.4), '#251c0e', { pool: true });
+        B.geometry(POOL_DISC, place(x + dx * 3.1, SLAB_H + 0.04, z + dz * 3.1, 2.5, 1, 2.5), '#1d160b', { pool: true });
         world.addCircle(x, z, 0.3);
       }
     }
