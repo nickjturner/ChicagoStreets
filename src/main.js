@@ -123,8 +123,10 @@ async function start() {
   const train = new LTrains(scene, map);
   const boats = new Boats(scene, map, 77, city.taxiDocks);
 
+  if (city.freightTrain) city.freightTrain.focus = player.pos; // the freight train comes by where you are
   const rig = new CameraRig(camera, city.occluders, { mobile }); // phones: closer, slightly lower framing
   rig.ceilings = city.overheads; // rises over the Old Post Office while you're in its tunnel
+  rig.bounds = city.bounds; // and looks down near the model's edge, so you don't see past the freight line
   city.props.prewarm(renderer, scene, camera);
   rig.snap(player);
 
@@ -252,6 +254,7 @@ async function start() {
       siren: !!modes.mission?.siren,
       spraying: !!modes.mission?.spraying,
       paused: input.paused,
+      radioOn: audio.music.index >= 0,
     }, city.eggs.soundLevels(player.pos.x, player.pos.z));
     renderer.render(scene, camera);
   });

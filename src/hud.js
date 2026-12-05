@@ -139,6 +139,14 @@ export class HUD {
     for (const p of this.map.blocks) poly(p, '#a9a4d0');
     for (const p of this.map.parks) poly(p, '#8fbf4a');
     for (const p of this.map.plazas ?? []) poly(p, '#cdc6e2');
+    const fr = this.map.freight; // the freight corridor round the edge
+    if (fr) {
+      const band = (x0, z0, x1, z1) => poly({ outer: [[x0, z0], [x1, z0], [x1, z1], [x0, z1]] }, '#8e869c');
+      band(minX, minZ, fr.X0, maxZ);
+      band(fr.X0, minZ, fr.nLand, fr.Z0);
+      band(fr.X0, fr.Z1, fr.sLand, maxZ);
+      for (const f of fr.fillets ?? []) poly({ outer: f }, '#8e869c');
+    }
     g.strokeStyle = '#d84a4c';
     g.lineCap = 'butt';
     for (const b of this.map.bridges) {

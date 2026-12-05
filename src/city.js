@@ -20,6 +20,7 @@ import { buildOldPostOffice, isPostOffice } from './post-office.js';
 import { buildShopfronts, prepShoppingStreets } from './shopfronts.js';
 import { EasterEggs, SEASON, KELLY_GREEN } from './easter-eggs.js';
 import { prepMillennium, buildMillennium } from './millennium.js';
+import { prepFreight, buildFreight, FRINGE } from './freight.js';
 
 const UP = [0, 1, 0];
 
@@ -91,6 +92,7 @@ function paletteFor(b, rng) {
 
 // ===========================================================================================
 export function buildCity(map) {
+  prepFreight(map); // the freight corridor round the edge: streets and buildings trimmed back from it
   const terrain = initTerrain(map); // must exist before anything is draped
   const B = new StaticBuilder();
   const ctx = {
@@ -101,6 +103,7 @@ export function buildCity(map) {
     occluders: [], // solid volumes the chase camera steers around
     overheads: [], // open structures overhead (the L) — trigger the x-ray outline only
     keepClear: [], // landmark plazas / pools / lawns where no tree, lamp or pole may be placed
+    families: FAMILIES, // building palettes (the blocks beyond the freight line borrow them)
     busStops: [],
     signPosts: [],
   };
@@ -123,6 +126,7 @@ export function buildCity(map) {
   prepShoppingStreets(map); // the Sullivan Center's rounded corner (its iron front comes with the shops)
   prepMillennium(map); // the park's generic lawns / beds / pools make way for the raised deck
   buildTerrain(ctx);
+  buildFreight(ctx); // its embankment, tracks, bridges, portals, street ends, the plinth lip and the train
   buildBlocks(ctx);
   buildMillennium(ctx); // Millennium Park: the 1.6 m deck, its stairs and ramps, and what stands on it
   buildMarkings(ctx);
@@ -172,6 +176,7 @@ export function buildCity(map) {
     decks: ctx.decks,
     taxiDocks: ctx.taxiDocks ?? [],
     animated: ctx.animated ?? [],
+    freightTrain: ctx.freightTrain ?? null,
     props,
     eggs,
     postOffice: ctx.postOffice,
@@ -183,8 +188,9 @@ export function buildCity(map) {
 // --- ground ------------------------------------------------------------------------------------
 function buildTerrain({ map, B }) {
   const { minX, maxX, minZ, maxZ } = map.bounds;
-  B.box(minX - 900, -14, minZ - 900, maxX + 900, -13, maxZ + 900, PALETTE.table, { cast: false }); // the table it sits on
-  B.box(minX - 6, -13, minZ - 6, maxX + 6, -8, maxZ + 6, PALETTE.dioramaBase, { cast: false }); // diorama plinth
+  const M = FRINGE + 9; // the model runs a block past the map edge (freight.js), then the frame
+  B.box(minX - 900 - M, -14, minZ - 900 - M, maxX + 900 + M, -13, maxZ + 900 + M, PALETTE.table, { cast: false }); // the table it sits on
+  B.box(minX - M, -13, minZ - M, maxX + M, -8, maxZ + M, PALETTE.dioramaBase, { cast: false }); // diorama plinth
   // matte toned asphalt on top; plain river walls down the sides
   for (const p of map.land) B.extrude(p, -8, 0, PALETTE.asphalt, PALETTE.landBody, { cast: false, surface: 'asphalt' }, { cast: false });
   for (const p of map.water) {

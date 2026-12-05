@@ -36,6 +36,8 @@ export class CameraRig {
     this.occluders = occluders;
     this.ceilings = []; // tall structures the car can drive under (the Old Post Office over the Eisenhower)
     this.liftPitch = 0; // extra downward tilt while lifted over one
+    this.bounds = null; // the model's edges (main.js): near them the camera looks down more, keeping the void out of frame
+    this.edgePitch = 0;
     this.baseYaw = Math.PI;
     this.yaw = Math.PI;
     this.pitch = this.cfg.pitch * DEG;
@@ -137,6 +139,33 @@ export class CameraRig {
     return need;
   }
 
+  /**
+   * Extra pitch so the top of the frame stops short of the model's edge (the plinth lip is 8 m beyond the
+   * map bounds; past it is empty space). Checks the view's centre line and its two sides.
+   */
+  _edgePitch() {
+    const b = this.bounds;
+    if (!b) return 0;
+    const L = 24, tx = this.target.x, tz = this.target.z; // (past the tracks: the frontage road and the first buildings beyond, never the void)
+    let D = Infinity;
+    for (const off of [0, 0.62, -0.62]) {
+      const a = this.yaw + off, dx = Math.sin(a), dz = Math.cos(a);
+      let t = Infinity;
+      if (dx > 1e-3) t = Math.min(t, (b.maxX + L - tx) / dx); else if (dx < -1e-3) t = Math.min(t, (b.minX - L - tx) / dx);
+      if (dz > 1e-3) t = Math.min(t, (b.maxZ + L - tz) / dz); else if (dz < -1e-3) t = Math.min(t, (b.minZ - L - tz) / dz);
+      D = Math.min(D, t * Math.cos(off));
+    }
+    if (D > 160) return 0;
+    const half = (this.cfg.fov / 2) * DEG, p0 = this.cfg.pitch * DEG + this.avoid.pitch + this.liftPitch, pMax = this.cfg.maxPitch * DEG;
+    for (let p = p0; p <= pMax + 1e-6; p += 1.5 * DEG) {
+      const top = p - half; // the frame's top edge, below the horizontal
+      if (top <= 0.02) continue;
+      const reach = (this.dist * Math.sin(p)) / Math.tan(top) - this.dist * Math.cos(p); // ground it shows ahead of the car
+      if (reach <= D) return p - p0;
+    }
+    return pMax - p0;
+  }
+
   update(dt, car, instant = false) {
     const k = (rate) => (instant ? 1 : 1 - Math.exp(-rate * dt));
 
@@ -160,7 +189,9 @@ export class CameraRig {
     this.avoid.pitch += (this.goal.pitch - this.avoid.pitch) * ka;
 
     this.yaw = this.baseYaw + this.avoid.yaw;
-    this.pitch = Math.min(this.cfg.maxPitch * DEG, this.cfg.pitch * DEG + this.avoid.pitch + this.liftPitch);
+    const ep = this._edgePitch(); // near the model's edge: rise and look down, so the frame stays on the model
+    this.edgePitch += (ep - this.edgePitch) * k(ep > this.edgePitch ? 3 : 1.4);
+    this.pitch = Math.min(this.cfg.maxPitch * DEG, this.cfg.pitch * DEG + this.avoid.pitch + this.liftPitch + this.edgePitch);
     const cam = this.camera;
     if (cam.fov !== this.cfg.fov) {
       cam.fov = this.cfg.fov;

@@ -8,6 +8,12 @@ streetlamps, theatre marquee and car lights come on.
 
 **Play:** https://nickjturner.github.io/ChicagoStreets/
 
+**The edge of the model:** a Chicago-style freight line runs round the west, north and south edges on a
+concrete embankment, with steel girder bridges over the river and tunnel portals at the lakefront. A freight
+train comes by now and then (it tends to turn up wherever you are). Streets stop at the embankment with a kerb
+and a barricade, and the big ones run into dark viaduct openings under the tracks. Past it, the city carries on
+for about a block to the model's frame. Near the edge, the camera rises and looks down so it stays on the city.
+
 **Millennium Park** stands on raised levels, as the real park sits over the rail yards and garages. A 1.6 m
 paved deck sits inside a concrete retaining wall along Michigan Ave, with stairs and gentle ramps you can drive
 up from Michigan, Randolph, Columbus Dr and Monroe. McCormick Tribune Plaza stays at street level, open to

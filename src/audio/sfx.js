@@ -26,26 +26,26 @@ export class Sfx {
 
   init() {
     const eng = this.eng, ctx = eng.ctx, out = eng.sfx;
-    // --- engine: saw + square sub → low-pass → gain
+    // --- engine: a warm purr — triangle + a quiet sine an octave below → a low-pass (120–400 Hz) → gain
     this.eLp = ctx.createBiquadFilter();
     this.eLp.type = 'lowpass';
-    this.eLp.Q.value = 2.5;
+    this.eLp.Q.value = 0.7; // no resonant buzz
     this.eGain = ctx.createGain();
     this.eGain.gain.value = 0;
     this.eAm = ctx.createGain(); // the idle lump (amplitude-modulated before the master engine level)
     this.eAm.gain.value = 1;
     this.eLp.connect(this.eAm).connect(this.eGain).connect(out);
     this.eOsc = ctx.createOscillator();
-    this.eOsc.type = 'sawtooth';
+    this.eOsc.type = 'triangle';
     this.eSub = ctx.createOscillator();
-    this.eSub.type = 'square';
+    this.eSub.type = 'sine';
     this.eSubG = ctx.createGain();
     this.eOsc.connect(this.eLp);
     this.eSub.connect(this.eSubG).connect(this.eLp);
     // a lumpy idle: the firing pulses modulate the level a little
     this.eLfo = ctx.createOscillator();
     this.eLfoG = ctx.createGain();
-    this.eLfoG.gain.value = 0.22;
+    this.eLfoG.gain.value = 0.12; // a gentle lump at idle, not a rattle
     this.eLfo.connect(this.eLfoG).connect(this.eAm.gain);
     for (const o of [this.eOsc, this.eSub, this.eLfo]) o.start();
 
@@ -102,7 +102,7 @@ export class Sfx {
     this.kind = kind;
     if (!this.eOsc) return;
     const v = VOICE[kind] ?? VOICE.sport, now = this.eng.now;
-    this.eSubG.gain.setValueAtTime(v.sub, now);
+    this.eSubG.gain.setValueAtTime(v.sub * 0.6, now); // the sub stays quiet
     // siren voicing per service: police wail, ambulance yelp, the fire truck's slow mechanical growl
     const S = { wail: [1050, 420, 0.23, 'triangle'], yelp: [1100, 380, 3.2, 'sawtooth'], mech: [760, 380, 0.16, 'sine'] }[v.siren] ?? [1000, 400, 0.25, 'triangle'];
     this.sOsc.frequency.setValueAtTime(S[0], now);
@@ -118,7 +118,7 @@ export class Sfx {
   }
 
   /** Per frame. */
-  update(dt, { speed, throttle, skidding, slip, impact, siren, spraying, paused }) {
+  update(dt, { speed, throttle, skidding, slip, impact, siren, spraying, paused, radioOn }) {
     if (!this.eOsc) return;
     const now = this.eng.now, v = VOICE[this.kind] ?? VOICE.sport, sp = Math.abs(speed);
     // engine: rpm climbs through each gear, drops at the shift
@@ -129,8 +129,12 @@ export class Sfx {
     this.eOsc.frequency.setTargetAtTime(f, now, 0.06);
     this.eSub.frequency.setTargetAtTime(f / 2, now, 0.06);
     this.eLfo.frequency.setTargetAtTime(f / 2, now, 0.06);
-    this.eLp.frequency.setTargetAtTime((240 + rpm * 900 + (throttle ? 500 : 0)) * v.bright, now, 0.08);
-    this.eGain.gain.setTargetAtTime(paused ? 0 : 0.045 + rpm * 0.05 + (throttle ? 0.025 : 0), now, 0.1);
+    // the filter opens from 120 Hz at idle to 400 Hz at top speed; the purr all but vanishes at a standstill,
+    // and sits further back while the radio's on
+    const sp01 = Math.min(1, sp / 40);
+    this.eLp.frequency.setTargetAtTime(Math.min(400, 120 + 280 * sp01 + (throttle ? 25 : 0)), now, 0.08);
+    const level = (0.006 + Math.min(1, sp / 6) * (0.05 + rpm * 0.05) + (throttle ? 0.02 : 0)) * (radioOn ? 0.55 : 1);
+    this.eGain.gain.setTargetAtTime(paused ? 0 : level, now, 0.12);
 
     // tyres
     const squeal = paused ? 0 : skidding ? Math.min(1, 0.35 + Math.abs(slip) / 9 + sp / 60) : 0;

@@ -103,6 +103,7 @@ export class TrafficSystem {
         this.directed.push(d);
       }
     }
+    this.markTraps();
     this.laneCache = new Map();
     this.cars = FLEET.map((spec, i) => {
       const model = buildCarModel(spec.kind, spec.color);
@@ -224,9 +225,29 @@ export class TrafficSystem {
     return { kind, path: new Polyline(cubicBezier(a.x, a.z, a.x + a.dx * h, a.z + a.dz * h, b.x - b.dx * h, b.z - b.dz * h, b.x, b.z, 14)) };
   }
 
+  /**
+   * A directed street is a trap if every way on from its far end (short of a U-turn) is a dead end — the
+   * streets now stopping at the freight line, cul-de-sacs, one-way pockets. Ordinary traffic never takes
+   * one (unless there's no other choice) and never spawns on one.
+   */
+  markTraps() {
+    const rev = (d) => this.out[d.to].filter((o) => !(o.edge === d.edge && o.dir === -d.dir));
+    for (const d of this.directed) d.trap = false;
+    let changed = true;
+    for (let pass = 0; changed && pass < 60; pass++) {
+      changed = false;
+      for (const d of this.directed) {
+        if (d.trap) continue;
+        if (!rev(d).some((o) => !o.trap)) { d.trap = true; changed = true; }
+      }
+    }
+    this.trapCount = this.directed.filter((d) => d.trap).length;
+  }
+
   chooseNext(edge, dir, node, curLane = null, fromPath = null, car = null) {
     const out = car?.racer ? this.outAll : this.out; // racers take one-ways either way
     let opts = out[node].filter((o) => !(o.edge === edge && o.dir === -dir) && !o.edge.closed); // closed = a parade block
+    if (!car?.racer && !car?.agile) { const open = opts.filter((o) => !o.trap); if (open.length) opts = open; } // no dead ends
     if (!opts.length && car?.agile) opts = out[node].filter((o) => !o.edge.closed); // a fleeing car / racer U-turns
     if (car?.racer && car.goal && opts.length) { // street race: the quickest way to the finish (now and then the next-best)
       const g = car.goal.dist, score = (o) => o.edge.len + (g[o.to] ?? Infinity);
@@ -408,7 +429,7 @@ export class TrafficSystem {
     for (let tries = 0; tries < 80; tries++) {
       const d = this.directed[Math.floor(this.rng() * this.directed.length)];
       if (!d) break;
-      if (d.edge.closed || (car.bus && !BUS_ROADS.has(d.edge.cls))) continue;
+      if (d.edge.closed || d.trap || (car.bus && !BUS_ROADS.has(d.edge.cls))) continue;
       const nLanes = this.lanesFor(d.edge).length;
       const lane = car.bus ? nLanes - 1 : Math.floor(this.rng() * nLanes); // buses keep to the curb lane
       const path = this.lanePath(d.edge, d.dir, lane);
