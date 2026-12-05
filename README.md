@@ -23,10 +23,11 @@ streetlamps, theatre marquee and car lights come on.
 
 **Cars and modes:** the Red Sports Car plays **Free Drive**; the Police Cruiser plays **Police Pursuit**.
 
-**Police Pursuit:** dispatch calls in a stolen car somewhere in the Loop. It flees fast, weaves through traffic and
-crashes into what it can't dodge. Follow the minimap blip (it sits on the rim when the suspect is out of range), catch it,
-and ram it at 15 mph or more to pull it over. The next call comes in 5–15 seconds later. Once a chase has run a minute,
-losing sight of the suspect means it got away.
+**Police Pursuit:** dispatch calls in a stolen car somewhere in the Loop. It drives like normal traffic until it's on
+screen with you, then floors it, weaving through traffic and crashing into what it can't dodge. Follow the minimap blip
+(it sits on the rim when the suspect is out of range), catch it, and ram it at 15 mph or more to pull it over. The next
+call comes in 5–15 seconds later. Every chase lasts at least a minute; after that, losing sight of the suspect means it
+got away.
 
 On phones and tablets (landscape): drag up / down with your **left thumb** to accelerate / brake, and
 drag sideways with your **right thumb** to steer. The small car icon in the corner opens the Car Selection Screen (swipe

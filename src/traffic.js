@@ -300,7 +300,7 @@ export class TrafficSystem {
     const offsets = [1.45, 0, -1.45];
     const car = {
       id: 'suspect', kind: 'sedan', suspect: true, bus: false, model, half: model.length / 2, offsets,
-      cruise: 29, accel: 11, mass: 1.35, knock: null, soft: 0, pull: 0, dwell: 0, served: null, caught: false,
+      cruise: 15, accel: 7, mass: 1.35, chased: false, // police.js raises cruise / accel while it's being chased knock: null, soft: 0, pull: 0, dwell: 0, served: null, caught: false,
       pos: { x: 0, z: 0, dx: 0, dz: 1 }, bump: { x: 0, z: 0, vx: 0, vz: 0 },
       circles: offsets.map(() => ({ x: 0, z: 0, r: 1.12 })), speed: 0, stuck: 0, ghost: 0, path: null,
       weave: 0, weaveV: 0, weaveT: 0, boxed: 0, ram: 0, // swerving round traffic (metres right of its lane)
@@ -576,11 +576,11 @@ export class TrafficSystem {
     let target = car.cruise;
     car.waiting = false;
     if (car.mode === 'turn') {
-      if (car.turnKind !== 'straight') target = Math.min(target, car.suspect ? 13.5 : 7);
+      if (car.turnKind !== 'straight') target = Math.min(target, car.suspect ? (car.chased ? 15 : 9) : 7);
     } else {
       const remain = car.path.length - car.s;
       if (car.turnKind === 'end') target = Math.min(target, Math.sqrt(2 * 6 * Math.max(0, remain - 0.3)));
-      else if (car.turnKind !== 'straight') target = Math.min(target, car.suspect ? Math.sqrt(182 + 2 * 10 * remain) : Math.sqrt(49 + 2 * 5 * remain)); // the suspect brakes late and hard
+      else if (car.turnKind !== 'straight') target = Math.min(target, car.suspect && car.chased ? Math.sqrt(225 + 2 * 11 * remain) : Math.sqrt(49 + 2 * 5 * remain)); // a chased suspect brakes late and hard
       if (car.signalized && !car.suspect) {
         const st = this.signals.state(car.axis);
         const mustStop = st === 'R' || (st === 'Y' && remain > car.speed * 1.1 + 1.5);

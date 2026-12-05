@@ -9,7 +9,7 @@
 //               They appear out of sight at random intervals and vanish once you're far away.
 //   Seasonal    • March: the river runs Kelly green (city.js reads SEASON)
 //   (Chicago    • December: Christkindlmarket fills Daley Plaza (stalls, light-wrapped trees, crowds, crowd
-//    date)        barriers); Macy's State St with its gold herald trumpets and round red banners,
+//    date)        barriers); Macy's State St with Marshall Field's gold Christmas horns,
 //                 lit garland and glowing display windows (its corner clocks are there all year)
 //
 // Every cluster is one vertex-coloured mesh (one draw call, frustum culled). Bulbs use the vehicle
@@ -841,32 +841,27 @@ export class EasterEggs {
         prev = p;
       }
     }
-    // the gold herald trumpets: one per pier above the awning, raised out over the sidewalk, each
-    // flying a round red Macy's banner; green star medallions on the wall between them
-    const gold = '#e0b04a', goldDark = '#a87a26';
-    const BELL = new THREE.CylinderGeometry(0.78, 0.11, 1.15, 10, 1, true);
-    for (let x = -half + 9; x <= half - 9; x += 7.2) {
-      const A = [x, 7.3, 0.45], dy = 4.3, dz = 3.4, L = Math.hypot(dy, dz), uy = dy / L, uz = dz / L;
-      const at = (t) => [x, A[1] + uy * t, A[2] + uz * t];
-      beam(pb, [x, 7.0, 0.05], [x, 7.35, 0.5], 0.16, goldDark); // wall bracket
-      geo(pb, ICO, mat(...A, 0.16, 0.16, 0.16), gold); // mouthpiece
-      beam(pb, at(0.1), at(L - 0.75), 0.18, gold); // the long straight pipe
-      pb.box(...at(1.3), 0.26, 0.4, 0.26, gold); // valve block
-      const tilt = Math.atan2(dz, dy);
-      geo(pb, BELL, mat(...at(L - 0.2), 1, 1, 1, 0, tilt), gold); // flared bell
-      geo(pb, CYL8, mat(...at(L - 0.05), 0.5, 0.04, 0.5, 0, tilt), goldDark); // throat (not see-through)
-      // banner: a red disc with a gold rim and a white wordmark, hung on cords below the pipe
-      const M = at(L * 0.52), cy = M[1] - 1.35;
-      for (const s2 of [-1, 1]) beam(pb, at(L * 0.52 + s2 * 0.75), [x, cy + 0.6, M[2] + s2 * 0.4], 0.03, goldDark);
-      geo(pb, CYL8, mat(x, cy, M[2], 0.9, 0.09, 0.9, 0, 0, Math.PI / 2), '#c8232c');
-      geo(pb, RING, mat(x, cy, M[2], 0.9, 0.9, 0.45, Math.PI / 2), gold);
-      [0.2, 0.15, 0.17, 0.15, 0.23].forEach((h, i) => pb.box(x, cy + 0.04 + h / 2 - 0.1, M[2] - 0.5 + i * 0.19, 0.12, h, 0.12, '#f8f4ec')); // "macy's"
-      geo(pb, ICO, mat(x, cy + 0.05, M[2] + 0.52, 0.07, 0.17, 0.17), '#f8f4ec'); // the star
-      // medallion between trumpets (skipped past the last one)
-      if (x + 3.6 <= half - 9) {
-        geo(pb, CYL8, mat(x + 3.6, 6.4, 0.1, 0.75, 0.08, 0.75, 0, Math.PI / 2), '#2f6b3c');
-        geo(pb, RING, mat(x + 3.6, 6.4, 0.16, 0.75, 0.75, 0.4), gold);
-        geo(pb, ICO, mat(x + 3.6, 6.4, 0.2, 0.36, 0.36, 0.1), '#d42a30');
+    // the gold Christmas horns (as on Marshall Field's): pairs fanning out over the garland, each a
+    // long gold pipe with a big flared bell, tied with red ribbon, gold ornament balls hanging below
+    const gold = '#e6b84e', goldDeep = '#b8862e', ribbon = '#d8343a';
+    const BELL = new THREE.CylinderGeometry(1.0, 0.13, 1.7, 12, 1, true);
+    const horn = (x, y, el, splay, L) => {
+      const dx = Math.cos(el) * Math.sin(splay), dy = Math.sin(el), dz = Math.cos(el) * Math.cos(splay);
+      const P = (t) => [x + dx * t, y + dy * t, 0.45 + dz * t];
+      const place = (t, sx, sy, sz) => mat(...P(t), sx, sy, sz, splay, Math.PI / 2 - el); // local +Y along the horn
+      beam(pb, P(0), P(L - 1.5), 0.26, gold); // the pipe
+      geo(pb, BELL, place(L - 0.85, 1, 1, 1), gold); // flared bell
+      geo(pb, CYL8, place(L - 0.05, 0.9, 0.05, 0.9), goldDeep); // inside of the bell
+      for (const f of [0.22, 0.45, 0.68]) geo(pb, CYL8, place((L - 1.5) * f, 0.2, 0.22, 0.2), ribbon); // ribbon ties
+    };
+    for (let x = -half + 9; x <= half - 9; x += 9) {
+      beam(pb, [x + 0.3, 6.1, 0.05], [x + 0.3, 6.6, 0.5], 0.3, goldDeep); // wall bracket
+      horn(x, 6.7, 0.88, 0.2, 6.4);
+      horn(x + 0.6, 6.5, 0.55, -0.16, 5.2);
+      for (const [t, drop] of [[1.6, 0.9], [2.6, 1.3]]) { // ornament balls on short cords
+        const bx = x + 0.3 + Math.sin(0.02) * t, by = 6.6 + Math.sin(0.7) * t, bz = 0.45 + Math.cos(0.7) * t;
+        beam(pb, [bx, by, bz], [bx, by - drop, bz], 0.03, goldDeep);
+        geo(pb, ICO, mat(bx, by - drop - 0.3, bz, 0.32, 0.32, 0.32), gold);
       }
     }
     this.group.add(mesh(pb, fx, fz, Math.atan2(nx, nz), 0, 'egg-macys-holiday'));

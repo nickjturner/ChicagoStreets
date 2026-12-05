@@ -24,7 +24,6 @@ export class PolicePursuit {
     this.suspect = null;
     this.clock = 0;
     this.timer = 0; // countdown to the next step (dispatch / clear a caught suspect)
-    this.lostFor = 0;
     this.chaseTime = 0; // seconds since the current call went out
     this.hiddenFor = 0; // seconds the suspect has been off screen
     // Loop intersections that make a readable dispatch: two named streets meeting, drivable away
@@ -46,7 +45,6 @@ export class PolicePursuit {
   start() {
     this.active = true;
     this.timer = 1.2;
-    this.lostFor = 0;
   }
 
   stop() {
@@ -73,7 +71,8 @@ export class PolicePursuit {
       const car = this.traffic.addSuspect(hex, call.node.id);
       if (!car) continue;
       this.suspect = car;
-      this.lostFor = this.chaseTime = this.hiddenFor = 0;
+      this.chaseTime = 0;
+      this.hiddenFor = 99; // not seen yet: it starts off unhurried
       this.hud.toast(`DISPATCH: ${name} car stolen at ${call.label}`, 4500, 'dispatch');
       return;
     }
@@ -107,14 +106,17 @@ export class PolicePursuit {
       this.marker.visible = !s.caught && !!s.path;
       if (s.model.root.visible) this.marker.position.set(s.model.root.position.x, s.model.root.position.y + 4.2 + Math.sin(this.clock * 4) * 0.25, s.model.root.position.z);
       this.marker.rotation.y += dt * 2;
-      // it gets away: out of sight once the chase has run a minute (a moment's grace round corners),
-      // or far across the city for a while before that
+      // it gets away only once the chase has run a minute: out of sight (a moment's grace round corners)
       if (!s.caught) {
         this.chaseTime += dt;
-        this.hiddenFor = this.onScreen(s) ? 0 : this.hiddenFor + dt;
-        const d = Math.hypot(s.pos.x - this.player.pos.x, s.pos.z - this.player.pos.z);
-        this.lostFor = d > 900 ? this.lostFor + dt : 0;
-        if ((this.chaseTime >= ESCAPE_AFTER && this.hiddenFor > 2) || this.lostFor > 15) {
+        const seen = this.onScreen(s);
+        this.hiddenFor = seen ? 0 : this.hiddenFor + dt;
+        // easy to reach, hard to catch: it potters along like traffic until it's on screen with the
+        // cruiser, then floors it (and keeps fleeing hard for a few seconds after slipping out of view)
+        s.chased = seen || this.hiddenFor < 3;
+        s.cruise = s.chased ? 33 : 15;
+        s.accel = s.chased ? 13 : 7;
+        if (this.chaseTime >= ESCAPE_AFTER && this.hiddenFor > 2) {
           this.hud.toast('SUSPECT GOT AWAY', 2600, 'lost');
           this.clear();
           this.timer = nextCallDelay();

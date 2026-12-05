@@ -1,53 +1,31 @@
-// mural.js — a simplified take on Eduardo Kobra's Muddy Waters mural (2016) on the north wall of the
-// Stevens Building, 17 N State St, looking up State St towards Washington. Kobra builds his portraits
-// from rainbow mosaics of triangles; here the wall is a grid of flat-coloured triangles whose palette
-// follows the regions of a head-and-shoulders portrait (rainbow background, warm skin, dark pompadour,
-// blue suit), with crisp flat facial features laid over the top. One vertex-coloured mesh, no textures.
+// mural.js — a low-poly nod to Eduardo Kobra's Muddy Waters mural (2016) on the north wall of the
+// Stevens Building, 17 N State St, looking up State St towards Washington: a chunky faceted bluesman,
+// head turned to the right and singing, holding a big red electric guitar across the middle of the
+// wall, on a rainbow wall of big triangles. Every shape is a handful of flat facets — no attempt at a
+// likeness. One vertex-coloured mesh, no textures.
 import * as THREE from 'three';
 import { muralMaterial } from './materials.js';
 import { drapeGeometry } from './terrain.js';
-import { inRing } from './mapData.js';
 
 const STEVENS_STATE_ST = 1175466069; // OSM way: the State St frontage of the Stevens Building
-const W = 26, H = 31, BASE = 6, CELL = 0.9; // metres (~100 ft tall); the 1-storey neighbour to the north is ~5 m tall
+const W = 26, H = 31, BASE = 6, CELL = 3.25; // metres (~100 ft tall); the 1-storey neighbour to the north is ~5 m tall
 
 const PAL = {
-  bg: ['#f2c14e', '#f78154', '#e94f64', '#b84c9e', '#5d5fd6', '#3fa7d6', '#37c1a5', '#9bd35a', '#ffd166', '#ef476f', '#06d6a0', '#118ab2'],
-  skin: ['#8a4b2e', '#a85a32', '#c26b3a', '#d9824a', '#7a3f2a', '#b4553c', '#e09a52', '#9c4f37', '#d94f3d', '#e6b04a'],
-  hair: ['#1d1a2e', '#2c2347', '#3a2d5c', '#151321', '#2a2a3f'],
-  suit: ['#24335e', '#2f4b8a', '#1f6f8b', '#3b3f8f', '#2a5a7a'],
-  shirt: ['#f4f1ea', '#e8e4f0', '#efe9dc'],
-  tie: ['#b8324a', '#8f2340', '#c84a3a'],
+  bg: ['#e94f64', '#b84c9e', '#7b3fa0', '#5d5fd6', '#d14d8b', '#ef476f', '#3fa7d6', '#ff8c42', '#9b5de5', '#37c1a5'],
+  skin: ['#f2c14e', '#f78154', '#e09a52', '#ffd166', '#c26b3a', '#e8a33d'],
+  hand: ['#f2c14e', '#3fa7d6', '#f78154', '#37c1a5'],
+  hair: ['#1d1a2e', '#2c2347', '#151321'],
+  jacket: ['#2f2f3a', '#3d3d4a', '#4b4b5a', '#262630'],
+  arm: ['#353542', '#43434f', '#2b2b36'],
+  patch: ['#37c1a5', '#f78154', '#e94f64', '#3fa7d6', '#f2c14e'],
 };
-const DARK = '#1a1424', WHITE = '#f6f2e8', NOSE = '#5e2f22';
+const DARK = '#1a1424';
 
-// portrait regions in mural space: x 0…1 left → right as seen from the street, y 0…1 bottom → top
-const ell = (cx, cy, rx, ry) => (x, y) => ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 < 1;
-const poly = (pts) => (x, y) => inRing(x, y, pts);
-const mirror = (pts) => pts.map(([x, y]) => [1 - x, y]);
-const REGIONS = [ // first match wins
-  ['tie', poly([[0.47, 0.27], [0.53, 0.27], [0.555, 0.06], [0.5, 0.0], [0.445, 0.06]])],
-  ['shirt', poly([[0.38, 0.31], [0.5, 0.13], [0.62, 0.31]])],
-  ['skin', ell(0.5, 0.55, 0.215, 0.27)], // face
-  ['skin', ell(0.275, 0.56, 0.035, 0.065)], // ears
-  ['skin', ell(0.725, 0.56, 0.035, 0.065)],
-  ['skin', poly([[0.41, 0.27], [0.59, 0.27], [0.58, 0.37], [0.42, 0.37]])], // neck
-  ['hair', ell(0.5, 0.76, 0.25, 0.18)], // pompadour
-  ['suit', poly([[0.06, 0], [0.94, 0], [0.9, 0.19], [0.7, 0.3], [0.3, 0.3], [0.1, 0.19]])],
-];
-// crisp features drawn just in front of the mosaic
-const FEATURES = [
-  [DARK, [[0.34, 0.665], [0.46, 0.672], [0.46, 0.645], [0.35, 0.638]]], // brows
-  [DARK, mirror([[0.34, 0.665], [0.46, 0.672], [0.46, 0.645], [0.35, 0.638]])],
-  [WHITE, [[0.355, 0.6], [0.38, 0.618], [0.42, 0.618], [0.445, 0.6], [0.42, 0.585], [0.38, 0.585]]], // eyes
-  [WHITE, mirror([[0.355, 0.6], [0.38, 0.618], [0.42, 0.618], [0.445, 0.6], [0.42, 0.585], [0.38, 0.585]])],
-  [DARK, [[0.388, 0.588], [0.412, 0.588], [0.412, 0.614], [0.388, 0.614]]], // pupils
-  [DARK, mirror([[0.388, 0.588], [0.412, 0.588], [0.412, 0.614], [0.388, 0.614]])],
-  [NOSE, [[0.5, 0.6], [0.452, 0.475], [0.548, 0.475]]],
-  [DARK, [[0.38, 0.425], [0.5, 0.45], [0.62, 0.425], [0.6, 0.44], [0.5, 0.462], [0.4, 0.44]]], // moustache
-  [DARK, [[0.4, 0.412], [0.6, 0.412], [0.565, 0.36], [0.435, 0.36]]], // smiling mouth
-  [WHITE, [[0.425, 0.405], [0.575, 0.405], [0.555, 0.385], [0.445, 0.385]]], // teeth
-];
+// the figure, in wall metres: x 0…W left → right as seen from the street, y 0…H bottom → top
+const TORSO = [[1.5, 0], [24.5, 0], [24, 10], [22.5, 15.5], [18, 17.5], [8, 17.5], [3.5, 15.5], [2, 10]];
+const NECK = [[11.6, 16.5], [15.2, 16.5], [15, 19.5], [12, 19.5]];
+const HAIR = [[8.6, 24], [9.4, 28.2], [12.5, 30.4], [16.4, 30.2], [18.6, 28.4], [15.5, 27.6], [12.4, 26], [11.4, 22.5], [9.6, 21]];
+const FACE = [[10.5, 21], [11.2, 26.3], [13.5, 28.2], [17.3, 28], [19, 26], [19.6, 23.6], [21, 22.2], [19.6, 21.4], [19.4, 20], [17.5, 18.6], [13.5, 18.6], [11.4, 19.5]];
 
 function hash(i, j, k) {
   let h = (i * 374761393 + j * 668265263 + k * 2147483647) | 0;
@@ -81,30 +59,67 @@ export function buildMuddyWatersMural(map) {
   const u0 = wall.L - W - 4; // leave 4 m of plain wall at the State St (right) end
   const OUT = 0.12;
   const at = (x, y, out = OUT) => [lx + rx * (u0 + x * W) + wall.nx * out, BASE + y * H, lz + rz * (u0 + x * W) + wall.nz * out];
+  const atM = (x, y, out = OUT) => at(Math.max(0, Math.min(1, x / W)), Math.max(0, Math.min(1, y / H)), out); // metres, kept on the wall
 
   const pos = [], col = [], c = new THREE.Color();
   const tri = (p, q, r, hex) => {
     c.set(hex);
     for (const v of [p, q, r]) { pos.push(...v); col.push(c.r, c.g, c.b); }
   };
-  // mosaic: every cell split on alternating diagonals (Kobra's zig-zag triangles)
+  // the wall: big rainbow triangles on alternating diagonals (Kobra's zig-zag)
   const nx = Math.round(W / CELL), ny = Math.round(H / CELL);
   for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) {
     const x0 = i / nx, x1 = (i + 1) / nx, y0 = j / ny, y1 = (j + 1) / ny;
-    const flip = (i + j) % 2 === 0;
-    const tris = flip ? [[[x0, y0], [x1, y0], [x1, y1]], [[x0, y0], [x1, y1], [x0, y1]]] : [[[x0, y0], [x1, y0], [x0, y1]], [[x1, y0], [x1, y1], [x0, y1]]];
-    tris.forEach((t, k) => {
-      const mx = (t[0][0] + t[1][0] + t[2][0]) / 3, my = (t[0][1] + t[1][1] + t[2][1]) / 3;
-      const region = REGIONS.find(([, inside]) => inside(mx, my))?.[0] ?? 'bg';
-      const pal = PAL[region];
-      tri(at(...t[0]), at(...t[1]), at(...t[2]), pal[Math.floor(hash(i, j, k) * pal.length)]);
-    });
+    const tris = (i + j) % 2 === 0 ? [[[x0, y0], [x1, y0], [x1, y1]], [[x0, y0], [x1, y1], [x0, y1]]] : [[[x0, y0], [x1, y0], [x0, y1]], [[x1, y0], [x1, y1], [x0, y1]]];
+    tris.forEach((t, k) => tri(at(...t[0]), at(...t[1]), at(...t[2]), PAL.bg[Math.floor(hash(i, j, k) * PAL.bg.length)]));
   }
-  // features: fan-triangulated convex shapes, a few cm proud of the mosaic
-  FEATURES.forEach(([hex, pts], f) => {
-    const out = OUT + 0.04 + f * 0.012; // each later layer a little further out (pupils over eyes, teeth over mouth)
-    for (let k = 1; k < pts.length - 1; k++) tri(at(...pts[0], out), at(...pts[k], out), at(...pts[k + 1], out), hex);
-  });
+  // everything else: flat shapes, each fanned from its centre into a few coloured facets, each layer a
+  // touch further out than the last
+  let layer = 0;
+  const facet = (pts, pal, salt = 0, patch = 0) => {
+    const out = OUT + 0.04 + layer++ * 0.014;
+    let cx = 0, cy = 0;
+    for (const [x, y] of pts) { cx += x / pts.length; cy += y / pts.length; }
+    for (let k = 0; k < pts.length; k++) {
+      const p = pts[k], q = pts[(k + 1) % pts.length], h = hash(k, salt, 1);
+      const hex = patch && h < patch ? PAL.patch[Math.floor(hash(k, salt, 2) * PAL.patch.length)] : pal[Math.floor(h * pal.length) % pal.length];
+      tri(atM(cx, cy, out), atM(p[0], p[1], out), atM(q[0], q[1], out), hex);
+    }
+  };
+  const flat = (pts, hex) => facet(pts, [hex]);
+  const hexagon = (cx, cy, rx, ry, pal, salt = 0, n = 6) => facet(Array.from({ length: n }, (_, k) => [cx + Math.cos((k / n) * 6.283 + 0.3) * rx, cy + Math.sin((k / n) * 6.283 + 0.3) * ry]), pal, salt);
+  // body and head
+  facet(TORSO, PAL.jacket, 1);
+  facet([[5.6, 13.6], [7, 11.8], [5.6, 10], [4.2, 11.8]], ['#37c1a5', '#2fa38b'], 16); // a couple of Kobra patchwork diamonds
+  facet([[21.4, 5.4], [23, 3.4], [21.4, 1.4], [19.8, 3.4]], ['#f78154', '#e5673e'], 17);
+  facet(NECK, PAL.skin, 2);
+  facet(HAIR, PAL.hair, 3);
+  facet(FACE, PAL.skin, 4);
+  hexagon(12.3, 23.2, 0.9, 1.3, ['#c26b3a'], 5); // ear
+  flat([[16.2, 25.6], [18.8, 26.1], [18.9, 25.4], [16.3, 25.0]], DARK); // brow
+  flat([[16.7, 24.5], [18.4, 24.9], [18.5, 24.2], [16.9, 23.9]], DARK); // eye
+  flat([[17.0, 20.6], [19.3, 21.0], [19.1, 19.4], [17.5, 19.1]], DARK); // open mouth, singing
+  hexagon(7.4, 14.2, 0.9, 0.9, ['#e0b04a', '#c9962f'], 6); // gold pin
+  // arms: the fretting arm (his left, our right) bends up to the neck; the strumming arm reaches across
+  facet([[21.5, 16.2], [24.6, 13.5], [24.2, 8.2], [21.8, 9.6]], PAL.arm, 7); // upper arm
+  facet([[22, 7.6], [24.6, 9.8], [20.4, 16.6], [18.2, 14.6]], PAL.arm, 8); // forearm
+  facet([[4.6, 16], [1.6, 13.2], [2.2, 7.4], [5.0, 9.4]], PAL.arm, 9); // strumming upper arm
+  // the guitar: big, red, slung across the middle of the wall, neck rising to the upper right
+  const gx = 11.5, gy = 8.6, ang = Math.atan2(19.3 - gy, 23.8 - gx), ca = Math.cos(ang), sa = Math.sin(ang);
+  const G = (pts, k = 1) => pts.map(([u, v]) => [gx + u * k * ca - v * k * sa, gy + u * k * sa + v * k * ca]); // u along the neck, v across
+  const BIG = 1.25; // the body (and its pickguard / bridge) scaled up
+  const BODY = [[-6, 0], [-5.2, -3], [-2.6, -4.3], [0.6, -3.8], [2.2, -2.8], [4.6, -3], [5.8, -1.4], [5.6, 1.2], [4.4, 2.8], [2, 2.6], [0.4, 3.6], [-2.6, 4.4], [-5.2, 3.2]];
+  facet(G(BODY, BIG), ['#d8343a', '#c42a33', '#e5484c', '#b0232c'], 10);
+  facet(G([[-2.8, -0.6], [-1.4, -2.8], [1.8, -2.4], [3.2, -0.8], [2.4, 1.6], [-0.4, 2], [-2.2, 1.2]], BIG), ['#f6f2e8', '#e6e1d6'], 11); // pickguard
+  flat(G([[-4.1, -1.5], [-3.4, -1.5], [-3.4, 1.5], [-4.1, 1.5]], BIG), '#3a3a46'); // bridge
+  flat(G([[6.6, -0.85], [15.4, -0.75], [15.4, 0.75], [6.6, 0.85]]), '#2a1f1a'); // neck
+  for (const u of [8.4, 10.2, 11.9, 13.4, 14.7]) flat(G([[u, -0.85], [u + 0.24, -0.85], [u + 0.24, 0.85], [u, 0.85]]), '#c9c4b8'); // frets
+  flat(G([[15.4, -1.0], [18.1, -1.25], [18.3, 1.05], [15.4, 1.0]]), '#1d1a2e'); // headstock
+  for (const u of [16.2, 17.0, 17.8]) hexagon(...G([[u, 1.45]])[0], 0.3, 0.3, ['#e6e1d6'], 12);
+  // hands in rainbow facets: one round the neck, one strumming over the body (with its forearm)
+  hexagon(...G([[11.2, 0]])[0], 1.8, 1.6, PAL.hand, 13);
+  facet([[2.2, 6.6], [5.0, 9.6], [11.0, 7.6], [9.8, 4.8]], PAL.arm, 14); // strumming forearm over the guitar
+  hexagon(...G([[-2, -1.4]])[0], 1.9, 1.7, PAL.hand, 15);
   // wind every triangle to face the street
   for (let t = 0; t < pos.length; t += 9) {
     const ax = pos[t + 3] - pos[t], ay = pos[t + 4] - pos[t + 1], az = pos[t + 5] - pos[t + 2];
