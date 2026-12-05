@@ -30,9 +30,10 @@ slow down and the roof deck gun swings round and puts the fire out. The tank hol
 minimap points you back to the nearest firehouse, where driving into the bay refills it and the next calls begin.
 
 **Street Race:** the orange Import Tuner lines up beside three rival tuners (a blue coupe with racing stripes, a red
-fastback and a green winged coupe) at a Loop intersection. After a 3-2-1-GO countdown it's a run across the Loop to a checkered finish gate
-at another intersection or a landmark (Daley Plaza, Millennium Park, Willis Tower, Union Station …). Rivals take the
-quickest route on the real one-way street grid. Your position and time are on the HUD; the next race lines up a few
+fastback and a green winged coupe) at a Loop intersection. After a 3-2-1-GO countdown it's a run across the Loop to a checkered finish
+junction at another intersection or a landmark (Daley Plaza, Millennium Park, Willis Tower, Union Station …), which
+you can arrive at from any direction. Rivals take the quickest route on the real street grid — one-way streets
+included, either way. Your position and time are on the HUD; the next race lines up a few
 seconds after you cross the line.
 
 In both emergency missions the lightbar only runs on a live call, and traffic ahead of you pulls over to the curb to let you

@@ -88,12 +88,17 @@ export class TrafficSystem {
     // directed AI graph: out[node] = [{edge, dir, to}]
     this.out = map.nodes.map(() => []);
     this.directed = [];
+    // street racers ignore one-way signs: outAll / directedAll carry both directions of every street
+    this.outAll = map.nodes.map(() => []);
+    this.directedAll = [];
     for (const e of map.edges) {
       if (!e.ai || e.len < 8) continue;
       for (const dir of [1, -1]) {
-        if ((dir === 1 && e.one === -1) || (dir === -1 && e.one === 1)) continue;
         const from = dir > 0 ? e.a : e.b, to = dir > 0 ? e.b : e.a;
         const d = { edge: e, dir, to };
+        this.outAll[from].push(d);
+        this.directedAll.push(d);
+        if ((dir === 1 && e.one === -1) || (dir === -1 && e.one === 1)) continue;
         this.out[from].push(d);
         this.directed.push(d);
       }
@@ -220,8 +225,9 @@ export class TrafficSystem {
   }
 
   chooseNext(edge, dir, node, curLane = null, fromPath = null, car = null) {
-    let opts = this.out[node].filter((o) => !(o.edge === edge && o.dir === -dir) && !o.edge.closed); // closed = a parade block
-    if (!opts.length && car?.agile) opts = this.out[node].filter((o) => !o.edge.closed); // a fleeing car / racer U-turns
+    const out = car?.racer ? this.outAll : this.out; // racers take one-ways either way
+    let opts = out[node].filter((o) => !(o.edge === edge && o.dir === -dir) && !o.edge.closed); // closed = a parade block
+    if (!opts.length && car?.agile) opts = out[node].filter((o) => !o.edge.closed); // a fleeing car / racer U-turns
     if (car?.racer && car.goal && opts.length) { // street race: the quickest way to the finish (now and then the next-best)
       const g = car.goal.dist, score = (o) => o.edge.len + (g[o.to] ?? Infinity);
       const ranked = opts.slice().sort((a, b) => score(a) - score(b));
@@ -355,7 +361,7 @@ export class TrafficSystem {
   recoverAgile(car, x, z) {
     const a = this._a;
     let best = null, bd = Infinity;
-    for (const d of this.directed) {
+    for (const d of car.racer ? this.directedAll : this.directed) {
       const e = d.edge;
       if (e.closed || e.len < 12) continue;
       if (car.goal && car.goal.dist[d.to] == null) continue;

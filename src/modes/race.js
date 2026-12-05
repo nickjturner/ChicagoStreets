@@ -1,9 +1,11 @@
 // race.js — Street Race: the player's orange import tuner lines up with three rival tuners at a Loop
 // intersection, a 3-2-1-GO countdown holds the throttle, then it's a run across the Loop to a finish
-// gate at another intersection or landmark. Rivals follow the quickest route on the real (one-way aware)
-// road graph — a shortest-path tree grown back from the finish — weave through traffic and crash like the
-// stolen cars do, with a little rubber-banding to keep it close. Position and time on the HUD; the
-// finish gate is a checkered, glowing arch; the next race sets itself up a few seconds after the line.
+// box at another intersection or landmark. Rivals follow the quickest route on the real road graph — a
+// shortest-path tree grown back from the finish, one-way streets taken either way (they're street
+// racers) — weave through traffic and crash like the stolen cars do, with a little rubber-banding to keep
+// it close. Position and time on the HUD; the whole finish junction is a checkered box with glowing
+// checkered posts on its corners (you can arrive from any direction); the next race sets itself up a
+// few seconds after the line.
 import * as THREE from 'three';
 import { PartBuilder, LAMP, setUnderglowNight } from '../car.js';
 import { vehicleMaterial, lampLevels } from '../materials.js';
@@ -29,7 +31,7 @@ const RIVALS = [
   { variant: 2, color: '#34cf6a', cruise: 42, wander: 0.22 }, // green winged coupe, purple graphics
 ];
 const MIN_DIST = 650; // m, start to finish as the crow flies
-const FINISH_R = 16; // m round the finish junction
+const FINISH_R = 14; // m round the finish junction (resized to the checkered box per race)
 const ORD = (n) => `${n}${n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th'}`;
 const fmt = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
 const _p = {};
@@ -43,9 +45,9 @@ export class StreetRace {
     this.rivals = [];
     this.gate = null;
     this.spots = this.resolveSpots();
-    // reverse road graph once, for shortest paths back from any finish
+    // reverse road graph once, for shortest paths back from any finish (both ways down one-way streets)
     this.rev = new Map();
-    for (const d of traffic.directed) {
+    for (const d of traffic.directedAll) {
       const from = d.dir > 0 ? d.edge.a : d.edge.b;
       if (!this.rev.has(d.to)) this.rev.set(d.to, []);
       this.rev.get(d.to).push({ from, edge: d.edge });
@@ -134,7 +136,7 @@ export class StreetRace {
     const dist = this.distancesTo(fin.node.id);
     // the grid: on the street out of the start junction that heads best towards the finish
     const T = this.traffic;
-    const opts = (T.out[start.node.id] ?? []).filter((o) => !o.edge.closed && o.edge.len > 40 && dist[o.to] != null);
+    const opts = (T.outAll[start.node.id] ?? []).filter((o) => !o.edge.closed && o.edge.len > 40 && dist[o.to] != null);
     if (!opts.length) { this.state = 'done'; this.next = 0.5; return; }
     opts.sort((a, b) => a.edge.len + dist[a.to] - (b.edge.len + dist[b.to]));
     const o = opts[0], lanes = T.lanesFor(o.edge).length, s0 = (start.node.clear ?? 8) + 6;
@@ -164,35 +166,43 @@ export class StreetRace {
     this.ranks = [];
   }
 
-  /** A checkered, glowing finish gate across the widest street at the finish junction, line on the road. */
+  /** The finish: the whole junction checkered, with glowing checkered posts on its four corners. */
   buildGate(node) {
     const adj = (this.map.adjacency[node.id] ?? []).filter((a) => !a.edge.minor);
     const e = adj.reduce((a, b) => (b.edge.w > a.edge.w ? b : a), adj[0])?.edge;
-    let ux = 0, uz = 1, w = 12;
+    let ux = 0, uz = 1;
     if (e) {
       const pts = e.a === node.id ? e.pts : e.pts.slice().reverse();
       const L = Math.hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]) || 1;
-      ux = (pts[1][0] - pts[0][0]) / L; uz = (pts[1][1] - pts[0][1]) / L; w = e.w;
+      ux = (pts[1][0] - pts[0][0]) / L; uz = (pts[1][1] - pts[0][1]) / L;
     }
-    const pb = new PartBuilder(), half = w / 2 + 1.8, H = 6.6, sq = 1.0;
-    for (const sx of [-1, 1]) {
-      for (let k = 0; k < 7; k++) pb.box(sx * half, 0.5 + k * 0.95, 0, 0.75, 0.95, 0.75, k % 2 ? '#f4f4f0' : '#1d1d24'); // checkered pillars
-      pb.box(sx * half, H + 1.6, 0, 0.9, 0.5, 0.9, '#ffe14a', LAMP.sign); // glowing caps
+    // box size: the junction itself — the widest street one way, the widest crossing street the other
+    let along = 10, across = 10;
+    for (const a of adj) {
+      const pts = a.edge.a === node.id ? a.edge.pts : a.edge.pts.slice().reverse();
+      const L = Math.hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]) || 1;
+      const par = Math.abs(((pts[1][0] - pts[0][0]) * ux + (pts[1][1] - pts[0][1]) * uz) / L);
+      if (par > 0.7) across = Math.max(across, a.edge.w); else along = Math.max(along, a.edge.w);
     }
-    const n = Math.max(6, Math.round((half * 2) / sq));
-    for (let i = 0; i < n; i++) for (let j = 0; j < 2; j++) { // the banner: two rows of checks
-      pb.box(-half + (i + 0.5) * ((half * 2) / n), H + 0.35 + j * sq * 0.9, 0, (half * 2) / n, sq * 0.9, 0.18, (i + j) % 2 ? '#f4f4f0' : '#1d1d24');
+    const hx = across / 2 + 0.5, hz = along / 2 + 0.5, sq = 1.6;
+    const pb = new PartBuilder();
+    const nx = Math.max(4, Math.round((hx * 2) / sq)), nz = Math.max(4, Math.round((hz * 2) / sq));
+    for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
+      pb.box(-hx + (i + 0.5) * ((hx * 2) / nx), 0.035, -hz + (j + 0.5) * ((hz * 2) / nz), (hx * 2) / nx, 0.05, (hz * 2) / nz, (i + j) % 2 ? '#f4f4f0' : '#1d1d24');
     }
-    for (const y of [H - 0.15, H + 2.0]) pb.box(0, y, 0.12, half * 2 + 0.6, 0.12, 0.06, '#ffe14a', LAMP.sign); // light strips
-    const m = Math.max(4, Math.round(w / 1.2));
-    for (let i = 0; i < m; i++) for (let j = 0; j < 2; j++) pb.box(-w / 2 + (i + 0.5) * (w / m), 0.035, (j - 0.5) * 1.2, w / m, 0.05, 1.2, (i + j) % 2 ? '#f4f4f0' : '#1d1d24'); // line on the road
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) { // corner posts, out on the sidewalk corners
+      const x = sx * (hx + 1.6), z = sz * (hz + 1.6);
+      for (let k = 0; k < 5; k++) pb.box(x, 0.5 + k * 0.95, z, 0.7, 0.95, 0.7, k % 2 ? '#f4f4f0' : '#1d1d24');
+      pb.box(x, 5.2, z, 0.9, 0.5, 0.9, '#ffe14a', LAMP.sign); // glowing cap
+    }
     const mesh = new THREE.Mesh(pb.build().geometry, vehicleMaterial());
-    mesh.name = 'race-finish-gate';
+    mesh.name = 'race-finish';
     mesh.position.set(node.x, groundAt(node.x, node.z), node.z);
     mesh.rotation.y = Math.atan2(ux, uz);
-    mesh.castShadow = true;
+    mesh.receiveShadow = true;
     this.scene.add(mesh);
     this.gate = mesh;
+    this.finishR = Math.max(hx, hz) + 2.5; // reaching the checkered box counts
   }
 
   // --- per frame ------------------------------------------------------------------------------------------
@@ -219,9 +229,9 @@ export class StreetRace {
       // finishers
       for (const r of this.rivals) {
         if (r.finished || !r.path) continue;
-        if (Math.hypot(r.pos.x - g.x, r.pos.z - g.z) < FINISH_R) { r.finished = true; this.finishers.push(r); }
+        if (Math.hypot(r.pos.x - g.x, r.pos.z - g.z) < (this.finishR ?? FINISH_R)) { r.finished = true; this.finishers.push(r); }
       }
-      if (this.state === 'race' && Math.hypot(P.pos.x - g.x, P.pos.z - g.z) < FINISH_R) {
+      if (this.state === 'race' && Math.hypot(P.pos.x - g.x, P.pos.z - g.z) < (this.finishR ?? FINISH_R)) {
         this.finishers.push('player');
         this.playerPlace = this.finishers.length;
         this.hud.toast(`${ORD(this.playerPlace)} PLACE! · ${fmt(this.elapsed)}`, 4500, 'caught');
