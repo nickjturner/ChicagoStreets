@@ -97,7 +97,7 @@ function balustrade(B, ax, az, bx, bz) {
     const x = ax + ux * s, z = az + uz * s;
     B.box(x - 0.45, SLAB_H, z - 0.45, x + 0.45, SLAB_H + 1.5, z + 0.45, STONE_DARK);
     B.box(x - 0.12, SLAB_H + 1.5, z - 0.12, x + 0.12, SLAB_H + 6, z + 0.12, '#3f5a4c');
-    B.geometry(GEO.ico, place(x, SLAB_H + 6.3, z, 0.42, 0.42, 0.42), PALETTE.lampHead);
+    B.geometry(GEO.ico, place(x, SLAB_H + 6.3, z, 0.42, 0.42, 0.42), PALETTE.lampHead, { lit: '#ffdc9a' });
   }
 }
 
@@ -111,7 +111,7 @@ function bridgehouse(B, world, x, z, rot, { grand = false, roof = SLATE, overRiv
   B.obox(x, h + 0.25, z, w + 0.7, 0.5, w + 0.7, rot, STONE_DARK); // cornice
   for (let k = 0; k < 4; k++) {
     const a = rot + (k * Math.PI) / 2, nx = Math.sin(a), nz = Math.cos(a);
-    B.obox(x + nx * (w / 2 + 0.04), h * 0.55, z + nz * (w / 2 + 0.04), w * 0.34, h * 0.42, 0.08, a, GLASS, { cast: false });
+    B.obox(x + nx * (w / 2 + 0.04), h * 0.55, z + nz * (w / 2 + 0.04), w * 0.34, h * 0.42, 0.08, a, GLASS, { cast: false, lit: '#ffc86e' }); // tender's windows, lit at night
     if (grand) for (const s of [-1, 1]) B.obox(x + nx * (w / 2 + 0.25) + nz * s * w * 0.32, (h + 1) / 2, z + nz * (w / 2 + 0.25) - nx * s * w * 0.32, 0.7, h - 1, 0.5, a, STONE_DARK);
   }
   B.geometry(GEO.pyramid, place(x, h + 0.5 + rh / 2, z, w + 0.4, rh, w + 0.4, rot), roof);

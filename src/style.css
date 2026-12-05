@@ -66,6 +66,10 @@ body {
 .hud-fps {
   font-size: 14px;
 }
+.hud-clock {
+  font-size: 14px;
+  letter-spacing: 0.04em;
+}
 
 .hud-radar {
   position: absolute;

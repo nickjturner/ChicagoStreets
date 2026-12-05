@@ -84,6 +84,106 @@ export function unlit(color) {
 }
 
 // ---------------------------------------------------------------------------
+// Night lighting (driven by time-of-day.js). Everything that glows after dark reads one shared
+// uniform, so dusk → night is a single number change: no per-lamp lights, no shader recompiles.
+export const nightLevel = { value: 0 }; // 0 = day … 1 = full night
+export const lampLevels = { head: { value: 0 }, tail: { value: 0 } }; // vehicle head / tail lenses
+/** Materials only worth drawing after dark (light pools, headlight beams): hidden by day. */
+export const nightOnly = new Set();
+
+const litCache = new Map();
+/** Toon material that glows `glow` at night (lamp heads, bridgehouse windows, the theatre marquee). */
+export function toonLit(color, glow, { offset = 0 } = {}) {
+  const key = `${color}|${glow}|${offset}`;
+  let m = litCache.get(key);
+  if (m) return m;
+  m = new THREE.MeshToonMaterial({ color, gradientMap: getGradientMap(), emissive: glow });
+  if (offset !== 0) {
+    m.polygonOffset = true;
+    m.polygonOffsetFactor = offset;
+    m.polygonOffsetUnits = offset;
+  }
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uNight = nightLevel;
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uNight;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= uNight;');
+  };
+  m.customProgramCacheKey = () => 'cjs2-night-lit';
+  litCache.set(key, m);
+  return m;
+}
+
+const poolCache = new Map();
+/** Flat additive pool of lamp light on the ground: hard-edged toon discs, scaled by the night level. */
+export function lightPool(color) {
+  let m = poolCache.get(color);
+  if (m) return m;
+  m = new THREE.MeshBasicMaterial({
+    color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+    polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6,
+  });
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uNight = nightLevel;
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uNight;')
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= uNight;');
+  };
+  m.customProgramCacheKey = () => 'cjs2-light-pool';
+  m.visible = false;
+  nightOnly.add(m);
+  poolCache.set(color, m);
+  return m;
+}
+
+let vehicleMat = null;
+/**
+ * Vertex-coloured toon material for vehicles. A per-vertex `lamp` tag (1 = headlight, 2 = tail light)
+ * lights the lenses from the shared lamp levels, so every car's lights switch on together at dusk.
+ */
+export function vehicleMaterial() {
+  if (vehicleMat) return vehicleMat;
+  vehicleMat = new THREE.MeshToonMaterial({ color: '#ffffff', gradientMap: getGradientMap(), vertexColors: true });
+  vehicleMat.onBeforeCompile = (sh) => {
+    sh.uniforms.uHead = lampLevels.head;
+    sh.uniforms.uTail = lampLevels.tail;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float lamp;\nvarying float vLamp;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLamp = lamp;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uHead;\nuniform float uTail;\nvarying float vLamp;')
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        float isHead = 1.0 - step( 0.5, abs( vLamp - 1.0 ) ), isTail = 1.0 - step( 0.5, abs( vLamp - 2.0 ) );
+        totalEmissiveRadiance += isHead * uHead * vec3( 1.0, 0.93, 0.72 ) + isTail * uTail * vec3( 0.95, 0.1, 0.14 );`);
+  };
+  vehicleMat.customProgramCacheKey = () => 'cjs2-vehicle-lamps';
+  return vehicleMat;
+}
+
+/** Brake-light overlay: unlit bright red, shown per car while it brakes (day or night). */
+export const brakeMaterial = new THREE.MeshBasicMaterial({ color: '#ff2b3f' });
+
+let beamMat = null;
+/** Headlight beam on the road ahead of a car: additive, warm, only after dark. */
+export function headlightBeamMaterial() {
+  if (beamMat) return beamMat;
+  beamMat = new THREE.MeshBasicMaterial({
+    color: '#fff0c2', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+    polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5, vertexColors: true,
+  });
+  beamMat.onBeforeCompile = (sh) => {
+    sh.uniforms.uNight = lampLevels.head;
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uNight;')
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= uNight;');
+  };
+  beamMat.customProgramCacheKey = () => 'cjs2-headlight-beam';
+  beamMat.visible = false;
+  nightOnly.add(beamMat);
+  return beamMat;
+}
+
+// ---------------------------------------------------------------------------
 // Chicago bascule-bridge grating: fine steel bars running with the traffic and heavier cross-bars,
 // with genuinely open gaps (the girders and the river show through). Openness is drawn with
 // antialiased alpha-to-coverage (MSAA) rather than a hard discard, and wherever the bars become too
@@ -213,11 +313,19 @@ varying vec4 vFacade;
 varying vec3 vFacadeColor;
 varying vec3 vFacadeW;
 varying vec3 vFacadeN;
+uniform float uNight;
 float facadePulse( float x, float a, float b, float w ) {
   return smoothstep( a - w, a + w, x ) - smoothstep( b - w, b + w, x );
 }
+// sin-free hash (stable for large cell indices); inputs are whole numbers so it never flickers per pixel
+float facadeHash( vec3 p ) {
+  vec3 q = fract( p * 0.1031 );
+  q += dot( q, q.zyx + 31.32 );
+  return fract( ( q.x + q.y ) * q.z );
+}
 `;
 const FACADE_APPLY = /* glsl */ `
+  vec3 facadeGlow = vec3( 0.0 );
   if ( vFacade.x > 0.5 && abs( vFacadeN.y ) < 0.5 ) {
     vec2 tang = normalize( vec2( -vFacadeN.z, vFacadeN.x ) + 1e-5 );
     float u = dot( vFacadeW.xz, tang );
@@ -255,6 +363,15 @@ const FACADE_APPLY = /* glsl */ `
     diffuseColor.rgb = mix( diffuseColor.rgb, wall * 0.74, step( 4.4, h ) * step( h, 5.3 ) );
     // crown line just under the roof
     diffuseColor.rgb = mix( diffuseColor.rgb, wall * 1.08 + 0.02, step( top - 1.1, h ) * step( h, top - 0.35 ) );
+    // after dark: a random share of the windows lit (per cell, per building, per wall), warm in masonry,
+    // some cooler white in glass towers; storefronts glow along the podium. Far away it settles to the average.
+    if ( uNight > 0.001 ) {
+      float seed = facadeHash( vec3( floor( g ), floor( vFacade.y * 4.0 + 0.5 ) + floor( vFacade.z * 4.0 + 0.5 ) * 7.0 ) );
+      float litFrac = vFacade.x < 1.5 ? 0.42 : vFacade.x < 2.5 ? 0.5 : 0.58;
+      vec3 tint = mix( vec3( 1.0, 0.76, 0.4 ), vec3( 0.82, 0.9, 1.0 ), step( 0.72, fract( seed * 7.13 ) ) * step( 2.5, vFacade.x ) );
+      float lit = mix( step( seed, litFrac ) * m, litFrac * glaze.x * glaze.y, far ) * body;
+      facadeGlow = ( tint * lit * 0.9 + vec3( 1.0, 0.8, 0.48 ) * shopWin * shop * ( 1.0 - far * 0.5 ) * 0.75 ) * uNight;
+    }
   }
 `;
 const facadeCache = new Map();
@@ -276,9 +393,11 @@ export function toonFacade(color) {
       );
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\n' + FACADE_FRAG)
-      .replace('#include <color_fragment>', '#include <color_fragment>\n' + FACADE_APPLY);
+      .replace('#include <color_fragment>', '#include <color_fragment>\n' + FACADE_APPLY)
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += facadeGlow;');
+    shader.uniforms.uNight = nightLevel;
   };
-  m.customProgramCacheKey = () => 'cjs2-facade-v3';
+  m.customProgramCacheKey = () => 'cjs2-facade-v4';
   facadeCache.set(color, m);
   return m;
 }

@@ -204,6 +204,25 @@ function glyph(B, ch, cx, cy, cz, nx, nz, cell, color, opts) {
   });
 }
 const BULB = '#fff4d2';
+const HALO = '#6b3a12'; // warm additive bloom around lit lettering (night only)
+
+/** Night-only halo behind a glyph: each stroke run padded by `pad`, drawn as an additive light pool. */
+function glyphHalo(B, ch, cx, cy, cz, nx, nz, cell, pad) {
+  const rows = FONT[ch];
+  if (!rows) return;
+  const rx = nz, rz = -nx, w = rows[0].length;
+  rows.forEach((row, r) => {
+    for (let c = 0; c < w; c++) {
+      if (row[c] !== '#') continue;
+      let e = c;
+      while (e + 1 < w && row[e + 1] === '#') e++;
+      const a0 = (c - w / 2) * cell - pad, a1 = (e + 1 - w / 2) * cell + pad;
+      const y1 = cy + (rows.length / 2 - r) * cell + pad, y0 = y1 - cell - pad * 2;
+      B.face([cx + rx * a0, y0, cz + rz * a0], [cx + rx * a1, y0, cz + rz * a1], [cx + rx * a1, y1, cz + rz * a1], [cx + rx * a0, y1, cz + rz * a0], [nx, 0, nz], HALO, { pool: true });
+      c = e;
+    }
+  });
+}
 
 function arch(B, ax, az, bx, bz, y0, h, w, color) {
   let px = ax, py = y0, pz = az;
@@ -308,24 +327,29 @@ const BUILDERS = {
     B.geometry(archShape(13, 8), faceMatrix(fx + f.nx * 0.12, 7, fz + f.nz * 0.12, f.tx, f.tz, f.nx, f.nz), gold, { cast: false });
     B.geometry(archShape(11, 7.2), faceMatrix(fx + f.nx * 0.2, 7.6, fz + f.nz * 0.2, f.tx, f.tz, f.nx, f.nz), '#8a96ad', { cast: false });
     // marquee canopy over the sidewalk, CHICAGO in bulbs across its street face
-    faceBox(B, F, 0, 5.9, 2.6, 17, 1.2, 5.2, red);
-    faceBox(B, F, 0, 5.35, 5.25, 17.2, 0.3, 0.12, gold, { cast: false });
+    const redLit = { lit: '#b81e28' }, goldLit = { cast: false, lit: '#c8912a' }; // the marquee glows after dark
+    faceBox(B, F, 0, 5.9, 2.6, 17, 1.2, 5.2, red, redLit);
+    faceBox(B, F, 0, 5.35, 5.25, 17.2, 0.3, 0.12, gold, goldLit);
     const mq = { x: fx + f.nx * 5.24, z: fz + f.nz * 5.24 };
     const mRight = [f.nz, -f.nx]; // viewer's right when facing the marquee from the street
     'CHICAGO'.split('').forEach((ch, i) => {
       const off = (i - 3) * 1.05;
       glyph(B, ch, mq.x + mRight[0] * off, 5.95, mq.z + mRight[1] * off, f.nx, f.nz, 0.18, BULB, { glow: true });
+      glyphHalo(B, ch, mq.x + mRight[0] * off - f.nx * 0.015, 5.95, mq.z + mRight[1] * off - f.nz * 0.015, f.nx, f.nz, 0.18, 0.09);
     });
     for (let t = -8.2; t <= 8.21; t += 0.82) faceBox(B, F, t, 6.62, 5.3, 0.22, 0.22, 0.1, BULB, { glow: true });
     // the vertical blade sign: red field, gold frame, C-H-I-C-A-G-O top to bottom on both faces
     const top = 27.6, pitch = 2.75, depth = 3.2, thick = 1.2;
-    faceBox(B, F, 0, top - 9.9, 0.4 + depth / 2, thick, 20.2, depth, red);
+    faceBox(B, F, 0, top - 9.9, 0.4 + depth / 2, thick, 20.2, depth, red, redLit);
     for (const side of [-1, 1]) {
-      faceBox(B, F, side * (thick / 2 + 0.03), top - 9.9, 0.4 + depth / 2, 0.06, 20.6, depth + 0.4, gold, { cast: false });
-      faceBox(B, F, side * (thick / 2 + 0.05), top - 9.9, 0.4 + depth / 2, 0.05, 19.6, depth - 0.4, red, { cast: false });
+      faceBox(B, F, side * (thick / 2 + 0.03), top - 9.9, 0.4 + depth / 2, 0.06, 20.6, depth + 0.4, gold, goldLit);
+      faceBox(B, F, side * (thick / 2 + 0.05), top - 9.9, 0.4 + depth / 2, 0.05, 19.6, depth - 0.4, red, { cast: false, lit: '#b81e28' });
       const nx = f.tx * side, nz = f.tz * side; // this face looks up / down State St
       const px = fx + nx * (thick / 2 + 0.09) + f.nx * (0.4 + depth / 2), pz = fz + nz * (thick / 2 + 0.09) + f.nz * (0.4 + depth / 2);
-      'CHICAGO'.split('').forEach((ch, k) => glyph(B, ch, px, top - 1.55 - k * pitch, pz, nx, nz, 0.46, BULB, { glow: true }));
+      'CHICAGO'.split('').forEach((ch, k) => {
+        glyph(B, ch, px, top - 1.55 - k * pitch, pz, nx, nz, 0.46, BULB, { glow: true });
+        glyphHalo(B, ch, px - nx * 0.02, top - 1.55 - k * pitch, pz - nz * 0.02, nx, nz, 0.46, 0.2);
+      });
       // chaser bulbs down both edges
       for (let y = top - 19.4; y <= top - 0.4; y += 0.9)
         for (const e of [-1, 1]) {

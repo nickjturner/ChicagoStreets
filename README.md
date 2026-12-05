@@ -2,7 +2,8 @@
 
 A toy-diorama driving game set in downtown Chicago: the Loop, the river, Streeterville and Navy Pier,
 built from real map data with Three.js. Flat-shaded, outline-free, cel-lit — drive under the L, over
-the river bridges and down Lower Wacker.
+the river bridges and down Lower Wacker. The lighting follows the real time in Chicago: the sun takes its
+true path for today's date, and after dark the windows, streetlamps, theatre marquee and car lights come on.
 
 **Play:** https://nickjturner.github.io/ChicagoStreets/
 
@@ -15,6 +16,8 @@ the river bridges and down Lower Wacker.
 | A D / ← → | Steer |
 | Space | Handbrake |
 | R | Reset onto the nearest road |
+| T | Cycle time of day: Live → Dawn → Noon → Dusk → Night |
+| 1 – 4 / 0 | Jump to Dawn / Noon / Dusk / Night, or back to Live |
 
 ## Running locally
 

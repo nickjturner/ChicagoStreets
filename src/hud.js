@@ -18,6 +18,7 @@ export class HUD {
       </div>
       <div class="hud-tr">
         <div class="hud-fps outline-w">-- FPS</div>
+        <div class="hud-clock outline-w"></div>
       </div>
       <div class="hud-radar"><canvas></canvas></div>
       <div class="hud-speedo">
@@ -25,7 +26,7 @@ export class HUD {
         <div class="hud-bar"><div class="hud-bar-fill"></div></div>
         <div class="hud-gear outline-y">D</div>
       </div>
-      <div class="hud-help">WASD / ARROWS drive &nbsp;·&nbsp; SPACE handbrake &nbsp;·&nbsp; R reset</div>
+      <div class="hud-help">WASD / ARROWS drive &nbsp;·&nbsp; SPACE handbrake &nbsp;·&nbsp; R reset &nbsp;·&nbsp; T time of day</div>
       <a class="hud-attrib" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">Map data © OpenStreetMap contributors</a>
     `;
     document.body.appendChild(root);
@@ -33,6 +34,7 @@ export class HUD {
       area: root.querySelector('.hud-area'),
       street: root.querySelector('.hud-street'),
       fps: root.querySelector('.hud-fps'),
+      clock: root.querySelector('.hud-clock'),
       speed: root.querySelector('.hud-speed-num'),
       bar: root.querySelector('.hud-bar-fill'),
       gear: root.querySelector('.hud-gear'),
@@ -153,6 +155,7 @@ export class HUD {
       this.fpsAcc = 0;
       this.fpsFrames = 0;
     }
+    if (s.clock) this.text('clock', this.el.clock, s.clock);
     const mph = Math.round(Math.abs(s.speed) * 2.237);
     this.text('speed', this.el.speed, String(mph));
     this.el.bar.style.width = `${Math.min(100, (Math.abs(s.speed) / 44) * 100)}%`;

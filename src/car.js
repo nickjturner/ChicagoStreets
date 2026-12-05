@@ -2,7 +2,7 @@
 // player's punchy arcade driving model: grip/slip, handbrake drifts, skids, smoke, slides.
 import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { toon, xrayMaterials } from './materials.js';
+import { xrayMaterials, vehicleMaterial, brakeMaterial, headlightBeamMaterial } from './materials.js';
 import { angleDiff } from './path.js';
 import { groundAt, groundSlope } from './terrain.js';
 
@@ -19,15 +19,19 @@ const HEX_FACES = [
 const _c = new THREE.Color();
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _n = new THREE.Vector3();
 
+// Lamp tags for vehicle lenses (read by vehicleMaterial: they light up after dark).
+export const LAMP = { none: 0, head: 1, tail: 2, sign: 3 };
+
 export class PartBuilder {
   constructor() {
     this.pos = [];
     this.nrm = [];
     this.col = [];
+    this.lamp = [];
   }
 
   /** Any convex hexahedron given 8 corners [x,y,z] (bit0 +x, bit1 +y, bit2 +z). */
-  hexa(c, color) {
+  hexa(c, color, lamp = 0) {
     _c.set(color);
     for (const [a, b, cc, d] of HEX_FACES) {
       _a.fromArray(c[b]).sub(_b.fromArray(c[a]));
@@ -37,15 +41,16 @@ export class PartBuilder {
         this.pos.push(c[i][0], c[i][1], c[i][2]);
         this.nrm.push(_n.x, _n.y, _n.z);
         this.col.push(_c.r, _c.g, _c.b);
+        this.lamp.push(lamp);
       }
     }
   }
 
-  box(cx, cy, cz, sx, sy, sz, color) {
+  box(cx, cy, cz, sx, sy, sz, color, lamp = 0) {
     const c = [];
     for (let i = 0; i < 8; i++)
       c.push([cx + (i & 1 ? 0.5 : -0.5) * sx, cy + (i & 2 ? 0.5 : -0.5) * sy, cz + (i & 4 ? 0.5 : -0.5) * sz]);
-    this.hexa(c, color);
+    this.hexa(c, color, lamp);
   }
 
   /** Tapered block (sloped windscreen cabins, train noses). */
@@ -70,6 +75,7 @@ export class PartBuilder {
       this.pos.push(p.getX(i), p.getY(i), p.getZ(i));
       this.nrm.push(n.getX(i), n.getY(i), n.getZ(i));
       this.col.push(_c.r, _c.g, _c.b);
+      this.lamp.push(0);
     }
   }
 
@@ -78,6 +84,7 @@ export class PartBuilder {
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nrm, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
+    g.setAttribute('lamp', new THREE.Float32BufferAttribute(this.lamp, 1));
     g.computeBoundingSphere();
     return { geometry: g };
   }
@@ -129,12 +136,10 @@ export function makeHull(geometry, t, material) {
   return new THREE.Mesh(m, material);
 }
 
-const vcMaterial = () => toon('#ffffff', { vertexColors: true });
-
-/** Renderable vehicle body: one vertex-coloured mesh (one draw call). */
+/** Renderable vehicle body: one vertex-coloured mesh (one draw call); lamp-tagged lenses glow at night. */
 export function assembleVehicle(built, { castShadow = true } = {}) {
   const group = new THREE.Group();
-  const mesh = new THREE.Mesh(built.geometry, vcMaterial());
+  const mesh = new THREE.Mesh(built.geometry, vehicleMaterial());
   mesh.castShadow = castShadow;
   mesh.receiveShadow = true;
   group.add(mesh);
@@ -171,6 +176,27 @@ const darker = (hex, k = 0.72) => {
   return `#${c.multiplyScalar(k).getHexString()}`;
 };
 
+const beamGeos = new Map();
+/** Flat headlight fan on the road: a wide dim outer step and a brighter inner step (vertex colours). */
+function beamGeometry(length, width) {
+  const key = `${length}|${width}`;
+  if (beamGeos.has(key)) return beamGeos.get(key);
+  const pos = [], col = [];
+  const fan = (z0, z1, w0, w1, y, k) => {
+    const a = [-w0, y, z0], b = [w0, y, z0], c = [w1, y, z1], d = [-w1, y, z1];
+    for (const v of [a, c, b, a, d, c]) { pos.push(...v); col.push(0.095 * k, 0.085 * k, 0.055 * k); }
+  };
+  const z0 = length / 2 + 0.25, half = width / 2 - 0.2;
+  fan(z0, z0 + 13, half, half + 3.4, 0.04, 1); // outer step
+  fan(z0, z0 + 7, half - 0.1, half + 1.6, 0.045, 0.8); // inner step (adds on top)
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.computeBoundingSphere();
+  beamGeos.set(key, g);
+  return g;
+}
+
 /**
  * Vehicle factory. Local +Z is forward, y = 0 is the road.
  * kinds: 'sport' (player), 'sedan', 'taxi', 'van'
@@ -193,10 +219,10 @@ export function buildCarModel(kind, color, { steerable = false } = {}) {
     // front: big windscreen, destination sign, route box, headlights, bumper, bike rack
     pb.box(0, 1.85, L / 2 + 0.02, W - 0.2, 1.5, 0.06, DARKGLASS);
     pb.box(0, 2.82, L / 2 + 0.03, W - 0.5, 0.3, 0.06, '#15171d');
-    pb.box(0, 2.82, L / 2 + 0.06, W - 0.9, 0.13, 0.03, '#ffb02e');
+    pb.box(0, 2.82, L / 2 + 0.06, W - 0.9, 0.13, 0.03, '#ffb02e', LAMP.sign);
     for (const s of [-1, 1]) {
-      pb.box(s * (W / 2 - 0.3), 0.82, L / 2 + 0.04, 0.42, 0.22, 0.06, '#fffbe6');
-      pb.box(s * (W / 2 - 0.3), 0.82, -L / 2 - 0.04, 0.3, 0.4, 0.06, '#ff3046');
+      pb.box(s * (W / 2 - 0.3), 0.82, L / 2 + 0.04, 0.42, 0.22, 0.06, '#fffbe6', LAMP.head);
+      pb.box(s * (W / 2 - 0.3), 0.82, -L / 2 - 0.04, 0.3, 0.4, 0.06, '#ff3046', LAMP.tail);
       pb.box(s * (W / 2 + 0.22), 2.3, L / 2 - 0.35, 0.36, 0.08, 0.08, '#3d4250'); // mirror arms
       pb.box(s * (W / 2 + 0.4), 2.05, L / 2 - 0.35, 0.1, 0.45, 0.22, '#3d4250');
     }
@@ -224,8 +250,8 @@ export function buildCarModel(kind, color, { steerable = false } = {}) {
     pb.box(0, 0.62, 2.78, 2.4, 0.3, 0.2, TRIM);
     pb.box(0, 0.62, -2.83, 2.4, 0.3, 0.2, TRIM);
     for (const s of [-1, 1]) {
-      pb.box(s * 0.75, 1.0, 2.76, 0.5, 0.26, 0.06, '#fff6d8');
-      pb.box(s * 0.95, 0.95, -2.82, 0.4, 0.3, 0.06, '#e8384a');
+      pb.box(s * 0.75, 1.0, 2.76, 0.5, 0.26, 0.06, '#fff6d8', LAMP.head);
+      pb.box(s * 0.95, 0.95, -2.82, 0.4, 0.3, 0.06, '#e8384a', LAMP.tail);
     }
   } else {
     // chunky toy proportions: tall wheels in flared arches, a short glasshouse, fat bumpers
@@ -256,13 +282,13 @@ export function buildCarModel(kind, color, { steerable = false } = {}) {
       pb.box(0, 0.44, sz * (length / 2 + 0.04), width - 0.1, 0.12, 0.26, TRIM);
     }
     for (const s of [-1, 1]) {
-      pb.box(s * (width / 2 - 0.42), bodyTop - 0.2, length / 2 + 0.03, 0.56, 0.28, 0.08, '#fffbe6'); // headlights
+      pb.box(s * (width / 2 - 0.42), bodyTop - 0.2, length / 2 + 0.03, 0.56, 0.28, 0.08, '#fffbe6', LAMP.head); // headlights
       pb.box(s * (width / 2 - 0.08), bodyTop - 0.2, length / 2 + 0.03, 0.14, 0.18, 0.08, '#ffb21a'); // indicators
-      pb.box(s * (width / 2 - 0.4), bodyTop - 0.22, -length / 2 - 0.03, 0.56, 0.26, 0.08, '#ff3046'); // tail lights
+      pb.box(s * (width / 2 - 0.4), bodyTop - 0.22, -length / 2 - 0.03, 0.56, 0.26, 0.08, '#ff3046', LAMP.tail); // tail lights
       pb.box(s * (width / 2 + 0.1), bodyTop + 0.12, low ? 0.78 : 0.92, 0.16, 0.14, 0.24, darker(color, 0.85)); // mirrors
     }
     if (kind === 'taxi') {
-      pb.box(0, cabTop + 0.28, -0.3, 0.95, 0.36, 0.42, '#fffbe8');
+      pb.box(0, cabTop + 0.28, -0.3, 0.95, 0.36, 0.42, '#fffbe8', LAMP.sign);
       pb.box(0, 0.98, 0, width + 0.03, 0.16, length - 1.4, '#3d385e'); // checker band
     }
     if (kind === 'sport') {
@@ -308,7 +334,19 @@ export function buildCarModel(kind, color, { steerable = false } = {}) {
     }
   }
   root.add(contactShadow(length, width));
-  return { root, body, shell, built, frontWheels, length, width, wheelX, wheelZ, wheelR };
+  // brake lights: a bright overlay just proud of the tail lenses, shown while braking (rides with the body)
+  const bp = new PartBuilder();
+  if (kind === 'bus') for (const s of [-1, 1]) bp.box(s * (width / 2 - 0.3), 0.82, -length / 2 - 0.08, 0.34, 0.44, 0.04, '#ffffff');
+  else if (kind === 'van') for (const s of [-1, 1]) bp.box(s * 0.95, 0.95, -2.86, 0.44, 0.34, 0.04, '#ffffff');
+  else { const bt = kind === 'sport' ? 1.12 : 1.2; for (const s of [-1, 1]) bp.box(s * (width / 2 - 0.4), bt - 0.22, -length / 2 - 0.08, 0.6, 0.3, 0.04, '#ffffff'); }
+  const brake = new THREE.Mesh(bp.build().geometry, brakeMaterial);
+  brake.visible = false;
+  shell.add(brake);
+  // headlight beam: two stepped additive fans on the road ahead (night only)
+  const beam = new THREE.Mesh(beamGeometry(length, width), headlightBeamMaterial());
+  beam.renderOrder = 2;
+  root.add(beam);
+  return { root, body, shell, built, frontWheels, length, width, wheelX, wheelZ, wheelR, brake, beam };
 }
 
 // --- Player car --------------------------------------------------------------------------
@@ -446,6 +484,8 @@ export class PlayerCar {
     this.updateContact(dt);
     this.updateVisual(dt);
     this.emitEffects(dt, input);
+    // brake lights while slowing on the brake or the handbrake (not while reversing on S)
+    this.model.brake.visible = (input.brake && this.speed > 0.5) || (input.handbrake && Math.abs(this.speed) > 1);
   }
 
   step(dt, input, traffic) {

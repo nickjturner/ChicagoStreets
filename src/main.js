@@ -4,7 +4,8 @@ import './style.css';
 import * as THREE from 'three';
 import { loadChicagoMap } from './mapData.js';
 import { buildCity } from './city.js';
-import { PALETTE, updateBeacons, SKY, skyDome, surfaceTime } from './materials.js';
+import { updateBeacons, SKY, skyDome, surfaceTime } from './materials.js';
+import { TimeOfDay } from './time-of-day.js';
 import { PlayerCar } from './car.js';
 import { TrafficSystem, Signals } from './traffic.js';
 import { LTrains } from './train.js';
@@ -52,8 +53,9 @@ async function start() {
   // Calibrated against CJS2 footage: lit tops come out at ~1.0x their base colour, while shadowed
   // surfaces keep ~30% red/green and ~45% blue — the cool violet shadows of the reference shots.
   //   ambient = 1.41/π · lavender sky ≈ (0.30, 0.31, 0.45);  sun = 2.2/π · near-white ≈ (0.70, 0.69, 0.55)
-  scene.add(new THREE.HemisphereLight('#d5d8ff', '#b9a9c4', 1.41));
-  const SUN_DIR = new THREE.Vector3(-0.55, 0.66, 0.5).normalize();
+  // (these are the Noon values; time-of-day.js blends them through dawn, dusk and night)
+  const hemi = new THREE.HemisphereLight('#d5d8ff', '#b9a9c4', 1.41);
+  scene.add(hemi);
   const sun = new THREE.DirectionalLight('#fffee6', 2.2);
   sun.castShadow = true;
   sun.shadow.mapSize.set(4096, 4096);
@@ -108,6 +110,10 @@ async function start() {
   const hud = new HUD(map);
   const input = new Input();
   input.on('KeyR', () => player.resetToRoad(map));
+  // real Chicago time of day, with preview keys: T cycles, 1–4 = dawn / noon / dusk / night, 0 = live
+  const tod = new TimeOfDay({ scene, hemi, sun, sky });
+  input.on('KeyT', () => tod.cycle());
+  ['live', 'dawn', 'noon', 'dusk', 'night'].forEach((m, i) => input.on(`Digit${i}`, () => tod.set(m)));
 
   function resize() {
     const w = window.innerWidth, h = window.innerHeight;
@@ -118,20 +124,26 @@ async function start() {
   window.addEventListener('resize', resize);
   resize();
 
-  // Shadow frustum follows the camera target, snapped to whole shadow texels (no shimmering).
-  const lightFwd = SUN_DIR.clone().negate();
-  const lightRight = new THREE.Vector3().crossVectors(lightFwd, new THREE.Vector3(0, 1, 0)).normalize();
-  const lightUp = new THREE.Vector3().crossVectors(lightRight, lightFwd).normalize();
+  // Shadow frustum follows the camera target, snapped to whole shadow texels (no shimmering). The
+  // light-space basis is rebuilt only when time-of-day re-aims the sun / moon.
+  const lightFwd = new THREE.Vector3(), lightRight = new THREE.Vector3(), lightUp = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
+  let dirVersion = -1;
   const TEXEL = (SHADOW_HALF * 2) / sun.shadow.mapSize.x;
   const focus = new THREE.Vector3();
   function updateSun() {
+    if (dirVersion !== tod.dirVersion) {
+      dirVersion = tod.dirVersion;
+      lightFwd.copy(tod.lightDir).negate();
+      lightRight.crossVectors(lightFwd, UP).normalize();
+      lightUp.crossVectors(lightRight, lightFwd).normalize();
+    }
     focus.copy(rig.target);
     const r = Math.round(focus.dot(lightRight) / TEXEL) * TEXEL;
     const u = Math.round(focus.dot(lightUp) / TEXEL) * TEXEL;
     const f = focus.dot(lightFwd);
     focus.copy(lightRight).multiplyScalar(r).addScaledVector(lightUp, u).addScaledVector(lightFwd, f);
     sun.target.position.copy(focus);
-    sun.position.copy(focus).addScaledVector(SUN_DIR, 1100); // above even Willis' antennas
+    sun.position.copy(focus).addScaledVector(tod.lightDir, 1100); // above even Willis' antennas
     sun.target.updateMatrixWorld();
   }
 
@@ -161,6 +173,7 @@ async function start() {
     clock += dt;
 
     signals.update(dt);
+    tod.update(dt);
     updateBeacons(clock);
     surfaceTime.value = clock;
     sky.position.copy(camera.position);
@@ -189,10 +202,11 @@ async function start() {
       traffic: traffic.cars,
       train: train.positions(),
       boats: boats.positions(),
+      clock: tod.label,
     });
     renderer.render(scene, camera);
   });
 
   // Dev handle for debugging / automated checks.
-  if (import.meta.env.DEV) window.__chicago = { THREE, map, city, player, traffic, train, boats, rig, renderer, input, scene, groundAt };
+  if (import.meta.env.DEV) window.__chicago = { THREE, map, city, player, traffic, train, boats, rig, renderer, input, scene, groundAt, tod };
 }

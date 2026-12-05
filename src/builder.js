@@ -1,7 +1,7 @@
 // builder.js — batches static geometry into one merged mesh per material colour (mergeGeometries).
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { toon, toonFacade, toonSurface, unlit, grateMaterial } from './materials.js';
+import { toon, toonFacade, toonSurface, toonLit, lightPool, unlit, grateMaterial } from './materials.js';
 import { drapeGeometry } from './terrain.js';
 import { Polyline } from './path.js';
 
@@ -32,11 +32,12 @@ export class StaticBuilder {
     this.normals = new Float32Array(18);
   }
 
-  bucket(color, { cast = true, receive = true, offset = 0, facade = false, glow = false, grate = false, surface = null, sunk = false } = {}) {
-    const key = `${color}|${cast}|${receive}|${offset}|${facade}|${glow}|${grate}|${surface}|${sunk}`;
+  bucket(color, { cast = true, receive = true, offset = 0, facade = false, glow = false, grate = false, surface = null, sunk = false, lit = null, pool = false } = {}) {
+    const key = `${color}|${cast}|${receive}|${offset}|${facade}|${glow}|${grate}|${surface}|${sunk}|${lit}|${pool}`;
     let b = this.buckets.get(key);
     if (!b) {
-      b = { color, cast: cast && !glow && !grate, receive, offset, facade, glow, grate, surface, sunk, pos: [], nrm: [], geos: [] };
+      // lit = glow colour after dark (toonLit); pool = additive ground light pool (night only)
+      b = { color, cast: cast && !glow && !grate && !pool, receive: receive && !pool, offset, facade, glow, grate, surface, sunk, lit, pool, pos: [], nrm: [], geos: [] };
       this.buckets.set(key, b);
     }
     return b;
@@ -372,7 +373,7 @@ export class StaticBuilder {
       for (const g of geos) if (g !== merged) g.dispose();
       merged = drapeGeometry(merged, b.sunk); // onto the real ground relief (water stays flat; sunk = trench / ramp pieces ride it fully)
       triangles += merged.getAttribute('position').count / 3;
-      const material = b.glow ? unlit(b.color) : b.grate ? grateMaterial(b.color) : b.facade ? toonFacade(b.color) : b.surface ? toonSurface(b.color, b.surface, { offset: b.offset }) : toon(b.color, { offset: b.offset });
+      const material = b.pool ? lightPool(b.color) : b.lit ? toonLit(b.color, b.lit, { offset: b.offset }) : b.glow ? unlit(b.color) : b.grate ? grateMaterial(b.color) : b.facade ? toonFacade(b.color) : b.surface ? toonSurface(b.color, b.surface, { offset: b.offset }) : toon(b.color, { offset: b.offset });
       // big buckets are cut into neighbourhood chunks so frustum culling skips everything off-screen
       for (const geo of merged.getAttribute('position').count / 3 > CHUNK_MIN ? splitByCell(merged, CHUNK) : [merged]) {
         geo.computeBoundingSphere();

@@ -354,6 +354,7 @@ export class TrafficSystem {
       car.knock = { x: r.position.x, z: r.position.z, yaw: car.yaw ?? Math.atan2(car.pos.dx, car.pos.dz), vx: car.pos.dx * car.speed, vz: car.pos.dz * car.speed, w: 0, t: 0, still: 0, roll: 0 };
       car.bump.x = car.bump.z = car.bump.vx = car.bump.vz = 0;
       car.speed = 0;
+      car.model.brake.visible = false;
     }
     const k = car.knock;
     k.vx += ivx;
@@ -573,8 +574,11 @@ export class TrafficSystem {
       consider(player.pos.x, player.pos.z, player.half, player.elev ?? 0);
     } else car.ghost -= dt;
 
+    const was = car.speed;
     if (car.speed < target) car.speed = Math.min(target, car.speed + (car.accel ?? 6.5) * dt);
     else car.speed = Math.max(target, car.speed - 18 * dt);
+    // brake lights while slowing or held at a stop (queues at red lights glow red after dark)
+    car.model.brake.visible = car.speed < was - 1e-3 || car.speed < 0.3;
 
     if (car.speed < 0.2 && !car.waiting && car.turnKind !== 'end') {
       car.stuck += dt;
