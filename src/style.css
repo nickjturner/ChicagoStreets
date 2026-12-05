@@ -503,3 +503,42 @@ body,
   padding: 40px;
   text-align: center;
 }
+
+/* mission panel (Fire Dispatch countdown + tank) */
+.hud-mission {
+  position: absolute;
+  top: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: none;
+  gap: 16px;
+  align-items: baseline;
+  padding: 4px 16px 6px;
+  border-radius: 999px;
+  background: rgba(74, 45, 125, 0.55);
+  pointer-events: none;
+}
+.hud-mission.show {
+  display: flex;
+}
+.hud-mission-timer {
+  font-size: 26px;
+  letter-spacing: 0.06em;
+}
+.hud-mission-tank {
+  font-size: 16px;
+  letter-spacing: 0.08em;
+}
+.hud-mission.urgent .hud-mission-timer {
+  color: #ff5a4a;
+  animation: mission-pulse 0.5s ease-in-out infinite alternate;
+}
+@keyframes mission-pulse {
+  from { opacity: 1; }
+  to { opacity: 0.55; }
+}
+@media (max-height: 520px) {
+  .hud-mission { top: 8px; padding: 2px 12px 4px; }
+  .hud-mission-timer { font-size: 20px; }
+  .hud-mission-tank { font-size: 13px; }
+}

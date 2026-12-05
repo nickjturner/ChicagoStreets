@@ -1038,6 +1038,7 @@ const BUILDERS = {
     if (f) {
       const F = { x: f.x, z: f.z, nx: f.nx, nz: f.nz, tx: f.tx, tz: f.tz };
       const W = f.half * 2;
+      lm.front = { ...F, w: W, h: H }; // Fire Dispatch: spawn point, refill bay and dispatch lights
       faceBox(B, F, 0, H - 0.5, 0.25, W + 0.6, 1.0, 0.8, trim); // cornice
       if (castle) for (let t = -W / 2 + 0.5; t <= W / 2 - 0.4; t += 1.5) faceBox(B, F, t, H + 0.45, 0.25, 0.8, 0.9, 0.8, brick); // battlements
       faceBox(B, F, 0, 5.1, 0.12, W, 0.5, 0.4, trim); // stone belt course over the doors

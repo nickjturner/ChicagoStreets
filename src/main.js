@@ -129,7 +129,7 @@ async function start() {
   input.on('KeyT', () => tod.cycle());
   ['live', 'dawn', 'noon', 'dusk', 'night'].forEach((m, i) => input.on(`Digit${i}`, () => tod.set(m)));
   // game modes: Free Drive ↔ Police Pursuit (M, or the corner button)
-  const modes = new ModeManager({ player, traffic, hud, map, scene, camera });
+  const modes = new ModeManager({ player, traffic, hud, map, scene, camera, city, rig });
   const carSelect = new CarSelect({ modes, input, renderer }); // the garage: pick a car, play its mode
   input.on('KeyM', () => carSelect.show());
   hud.onModeClick = () => carSelect.toggle();

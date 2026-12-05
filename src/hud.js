@@ -28,6 +28,7 @@ export class HUD {
         <div class="hud-gear outline-y">D</div>
       </div>
       <div class="hud-toast outline-w"></div>
+      <div class="hud-mission"><span class="hud-mission-timer outline-w"></span><span class="hud-mission-tank outline-y"></span></div>
       <div class="hud-help">WASD / ARROWS drive &nbsp;·&nbsp; SPACE handbrake &nbsp;·&nbsp; R reset &nbsp;·&nbsp; T time of day &nbsp;·&nbsp; M cars</div>
       <a class="hud-attrib" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">Map data © OpenStreetMap contributors</a>
     `;
@@ -38,6 +39,9 @@ export class HUD {
       fps: root.querySelector('.hud-fps'),
       clock: root.querySelector('.hud-clock'),
       mode: root.querySelector('.hud-mode'),
+      mission: root.querySelector('.hud-mission'),
+      missionTimer: root.querySelector('.hud-mission-timer'),
+      missionTank: root.querySelector('.hud-mission-tank'),
       toast: root.querySelector('.hud-toast'),
       speed: root.querySelector('.hud-speed-num'),
       bar: root.querySelector('.hud-bar-fill'),
@@ -61,6 +65,21 @@ export class HUD {
   /** Corner garage button: car icon + the current mode (the button opens the Car Selection Screen). */
   setMode(label) {
     this.el.mode.querySelector('.hud-mode-label').textContent = `${label} · M`;
+  }
+
+  /**
+   * Mission panel under the top edge: a countdown and a tank gauge (either may be null). null hides it.
+   * @param {{ timer?: string|null, urgent?: boolean, tank?: string|null } | null} m
+   */
+  setMission(m) {
+    const el = this.el.mission;
+    el.classList.toggle('show', !!m);
+    if (!m) return;
+    if (this.el.missionTimer.textContent !== (m.timer ?? '')) this.el.missionTimer.textContent = m.timer ?? '';
+    if (this.el.missionTank.textContent !== (m.tank ?? '')) this.el.missionTank.textContent = m.tank ?? '';
+    this.el.missionTimer.style.display = m.timer ? '' : 'none';
+    this.el.missionTank.style.display = m.tank ? '' : 'none';
+    el.classList.toggle('urgent', !!m.urgent);
   }
 
   /** Brief centred banner (dispatch calls, takedowns). null clears it. */
@@ -241,7 +260,8 @@ export class HUD {
       g.save();
       g.beginPath();
       g.arc(half + px, half + py, br, 0, Math.PI * 2);
-      g.fillStyle = pulse > 0.5 ? '#ff3b4a' : '#3a7dff';
+      const kind = s.target.kind ?? 'suspect'; // suspect: red / blue · fire: orange / yellow · station: white / red
+      g.fillStyle = kind === 'fire' ? (pulse > 0.5 ? '#ff7a1a' : '#ffd23f') : kind === 'station' ? (pulse > 0.5 ? '#ffffff' : '#ff3b4a') : pulse > 0.5 ? '#ff3b4a' : '#3a7dff';
       g.strokeStyle = '#ffffff';
       g.lineWidth = 2 * this.dpr;
       g.fill();

@@ -21,7 +21,13 @@ streetlamps, theatre marquee and car lights come on.
 | 1 – 4 / 0 | Jump to Dawn / Noon / Dusk / Night, or back to Live |
 | M | Car Selection Screen (or click the corner garage button): ← → / A D to browse, Enter / Space to pick, Esc / M to close |
 
-**Cars and modes:** the Red Sports Car plays **Free Drive**; the Police Cruiser plays **Police Pursuit**.
+**Cars and modes:** the Red Sports Car plays **Free Drive**; the Police Cruiser plays **Police Pursuit**; the Fire
+Truck plays **Fire Dispatch**.
+
+**Fire Dispatch:** you start parked outside the nearest firehouse. Calls come in for building fires and burning cars at
+Loop intersections (the firehouses' dispatch lights flash), with a countdown set by the distance. Pull up close and
+slow down and the roof deck gun swings round and puts the fire out. The tank holds enough for two fires; then the
+minimap points you back to the nearest firehouse, where driving into the bay refills it and the next calls begin.
 
 **Police Pursuit:** dispatch calls in a stolen car somewhere in the Loop. It drives like normal traffic until it's on
 screen with you, then floors it, weaving through traffic and crashing into what it can't dodge. Follow the minimap blip

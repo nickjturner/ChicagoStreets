@@ -21,7 +21,7 @@ const _c = new THREE.Color();
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _n = new THREE.Vector3();
 
 // Lamp tags for vehicle lenses (read by vehicleMaterial: they light up after dark).
-export const LAMP = { none: 0, head: 1, tail: 2, sign: 3, policeR: 4, policeB: 5 };
+export const LAMP = { none: 0, head: 1, tail: 2, sign: 3, policeR: 4, policeB: 5, fireW: 6 };
 
 export class PartBuilder {
   constructor() {
@@ -256,6 +256,41 @@ export function buildCarModel(kind, color, { steerable = false } = {}) {
       pb.box(s * 0.75, 1.0, 2.76, 0.5, 0.26, 0.06, '#fff6d8', LAMP.head);
       pb.box(s * 0.95, 0.95, -2.82, 0.4, 0.3, 0.06, '#e8384a', LAMP.tail);
     }
+  } else if (kind === 'fire') {
+    // Chicago fire engine: red cab with the white CFD roof, red body with chrome roll-up lockers and a
+    // white rub stripe, ladder rack and hose bed on top, red / white lightbar; the deck gun (water
+    // cannon) is a separate turret added below so Fire Dispatch can aim it
+    length = 8.4;
+    width = 2.5;
+    wheelR = 0.6;
+    wheelZ = 2.75;
+    wheelX = 1.1;
+    const red = color, white = '#f4f2ec', chrome = '#cfd2da', dark = '#2a2b32';
+    pb.box(0, 0.62, 0, width - 0.2, 0.3, length - 0.4, dark); // chassis
+    pb.box(0, 1.62, 3.05, width, 1.75, 2.2, red); // cab
+    pb.taper(1.75, 2.45, { x: width / 2 - 0.06, z0: 2.2, z1: 4.18 }, { x: width / 2 - 0.12, z0: 2.2, z1: 3.95 }, GLASS); // windscreen + side glass
+    pb.box(0, 2.52, 3.05, width, 0.14, 2.24, white); // the white cab roof
+    pb.box(0, 1.72, -1.2, width, 2.1, 5.9, red); // body
+    for (const sx of [-1, 1]) {
+      for (const z of [0.6, -1.25, -3.05]) pb.box(sx * (width / 2 + 0.015), 1.75, z, 0.04, 1.3, 1.6, chrome); // lockers
+      pb.box(sx * (width / 2 + 0.02), 0.95, -0.6, 0.04, 0.16, 7.2, white); // rub stripe
+      pb.box(sx * (width / 2 + 0.02), 2.15, 3.05, 0.04, 0.42, 1.6, '#2c3442'); // cab side window
+    }
+    pb.box(0, 2.82, -2.1, width - 0.6, 0.12, 3.6, dark); // hose bed
+    for (const sx of [-1, 1]) pb.box(sx * 0.78, 3.05, -1.5, 0.1, 0.1, 5.2, chrome); // ladder rails
+    for (let z = -3.9; z <= 0.9; z += 0.6) pb.box(0, 3.05, z, 1.56, 0.06, 0.08, chrome); // rungs
+    // front: chrome bumper, grille, headlights; rear: step and tail lights
+    pb.box(0, 0.72, length / 2 + 0.08, width + 0.1, 0.32, 0.3, chrome);
+    pb.box(0, 1.3, length / 2 + 0.02, 1.2, 0.7, 0.06, chrome);
+    for (const s2 of [-1, 1]) {
+      pb.box(s2 * 0.9, 1.25, length / 2 + 0.03, 0.38, 0.26, 0.06, '#fffbe6', LAMP.head);
+      pb.box(s2 * (width / 2 - 0.25), 1.05, -length / 2 + 0.17, 0.32, 0.32, 0.06, '#ff3046', LAMP.tail);
+      pb.box(s2 * (width / 2 + 0.12), 2.1, 4.0, 0.14, 0.4, 0.22, dark); // mirrors
+    }
+    pb.box(0, 0.62, -length / 2 + 0.15, width - 0.2, 0.18, 0.5, '#8c909c'); // rear step
+    // red / white lightbar on the cab roof
+    pb.box(0, 2.66, 3.3, 2.0, 0.14, 0.42, dark);
+    [-0.75, -0.25, 0.25, 0.75].forEach((x, k) => pb.box(x, 2.8, 3.3, 0.46, 0.16, 0.36, k % 2 ? white : '#ff3a46', k % 2 ? LAMP.fireW : LAMP.policeR));
   } else if (kind === 'sport') {
     // the hero: a '70s muscle coupe, as on the game's icon — long hood with a power bulge, fastback
     // glasshouse in near-black glass, ducktail, and the rear the chase cam lives behind: a black tail
@@ -370,6 +405,7 @@ export function buildCarModel(kind, color, { steerable = false } = {}) {
   if (kind === 'bus') for (const s of [-1, 1]) bp.box(s * (width / 2 - 0.3), 0.82, -length / 2 - 0.08, 0.34, 0.44, 0.04, '#ffffff');
   else if (kind === 'van') for (const s of [-1, 1]) bp.box(s * 0.95, 0.95, -2.86, 0.44, 0.34, 0.04, '#ffffff');
   else if (kind === 'sport') for (const s of [-1, 1]) bp.box(s * 0.6, 0.86, -length / 2 - 0.085, 0.92, 0.24, 0.03, '#ffffff');
+  else if (kind === 'fire') for (const s of [-1, 1]) bp.box(s * (width / 2 - 0.25), 1.05, -length / 2 + 0.13, 0.36, 0.36, 0.03, '#ffffff');
   else for (const s of [-1, 1]) bp.box(s * (width / 2 - 0.4), 0.98, -length / 2 - 0.08, 0.6, 0.3, 0.04, '#ffffff');
   const brake = new THREE.Mesh(bp.build().geometry, brakeMaterial);
   brake.visible = false;
@@ -378,7 +414,27 @@ export function buildCarModel(kind, color, { steerable = false } = {}) {
   const beam = new THREE.Mesh(beamGeometry(length, width), headlightBeamMaterial());
   beam.renderOrder = 2;
   root.add(beam);
-  return { root, body, shell, built, frontWheels, length, width, wheelX, wheelZ, wheelR, brake, beam };
+  // the fire engine's deck gun: a turret on the roof (yaw on the group, barrel raised 25°), nozzle at `nozzle`
+  let turret = null, nozzle = null;
+  if (kind === 'fire') {
+    const tb = new PartBuilder(), up = (25 * Math.PI) / 180, L = 1.5;
+    tb.box(0, 0.12, 0, 0.62, 0.24, 0.62, '#cfd2da');
+    tb.box(0, 0.36, 0, 0.3, 0.3, 0.3, '#c8202a');
+    const c = [], bx = 0.1, by = 0.1;
+    for (let i = 0; i < 8; i++) { // barrel: a long box tipped up by `up`
+      const t = i & 4 ? L : 0, sx = i & 1 ? bx : -bx, sy = i & 2 ? by : -by;
+      c.push([sx, 0.4 + t * Math.sin(up) + sy * Math.cos(up), t * Math.cos(up) - sy * Math.sin(up)]);
+    }
+    tb.hexa(c, '#d9dce4');
+    tb.box(0, 0.4 + L * Math.sin(up), L * Math.cos(up), 0.26, 0.26, 0.14, '#b5862e'); // brass nozzle
+    turret = new THREE.Group();
+    turret.name = 'deck-gun';
+    turret.position.set(0, 2.9, 0.95);
+    turret.add(assembleVehicle(tb.build()));
+    shell.add(turret);
+    nozzle = new THREE.Vector3(0, 0.4 + (L + 0.1) * Math.sin(up), (L + 0.1) * Math.cos(up));
+  }
+  return { root, body, shell, built, frontWheels, length, width, wheelX, wheelZ, wheelR, brake, beam, turret, nozzle };
 }
 
 // --- Player car --------------------------------------------------------------------------
@@ -515,7 +571,15 @@ export class PlayerCar {
     this.model.shell.add(this.xray);
     this.scene.add(this.model.root);
     this.half = this.model.length / 2;
+    this.fitCircles();
     this.updateVisual(0);
+  }
+
+  /** Collision circles along the body: three for a car, more for the fire engine. */
+  fitCircles() {
+    const L = this.model.length, n = Math.max(3, Math.round((L - 2.3) / 1.45) + 1), span = Math.max(2.9, L - 2.3);
+    const r = Math.max(1.15, this.model.width / 2 - 0.05);
+    this.circles = Array.from({ length: n }, (_, i) => ({ off: span / 2 - (span * i) / (n - 1), r, x: 0, z: 0 }));
   }
 
   update(dt, input, traffic) {
