@@ -24,9 +24,9 @@ const LANDMARKS = [
   ['the Board of Trade', 'cbot'], ['Harold Washington Library', 'library'], ['the Civic Opera House', 'opera'],
 ];
 const RIVALS = [
-  { variant: 0, color: '#3f6fe0', cruise: 27.5, wander: 0.18 }, // blue boxy coupe, racing stripes
-  { variant: 1, color: '#e5283a', cruise: 29.0, wander: 0.1 }, // red fastback, shard graphics
-  { variant: 2, color: '#34cf6a', cruise: 30.5, wander: 0.22 }, // green winged coupe, purple graphics
+  { variant: 0, color: '#3f6fe0', cruise: 38, wander: 0.18 }, // blue boxy coupe, racing stripes
+  { variant: 1, color: '#e5283a', cruise: 40, wander: 0.1 }, // red fastback, shard graphics
+  { variant: 2, color: '#34cf6a', cruise: 42, wander: 0.22 }, // green winged coupe, purple graphics
 ];
 const MIN_DIST = 650; // m, start to finish as the crow flies
 const FINISH_R = 16; // m round the finish junction
@@ -250,7 +250,9 @@ export class StreetRace {
         const playerRem = field[0].rem;
         for (const f of field) if (f.who !== 'player' && !f.who.finished) {
           const lead = playerRem - f.rem; // >0: the rival is ahead
-          f.who.cruise = f.who.base + (lead > 140 ? -3.5 : lead < -140 ? 3 : 0);
+          const boost = lead > 200 ? -4 : lead < -250 ? 9 : lead < -100 ? 5 : 0; // keep it a race
+          f.who.cruise = Math.min(48, f.who.base + boost);
+          f.who.turnV = 20 + (boost > 0 ? boost * 0.35 : 0);
         }
         field.sort((a, b) => {
           const fa = this.finishers.indexOf(a.who), fb = this.finishers.indexOf(b.who);
