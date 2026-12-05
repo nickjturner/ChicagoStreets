@@ -1,0 +1,132 @@
+// touch-controls.js — invisible two-thumb driving for phones and tablets. Nothing is drawn while you
+// drive: the left half of the screen steers (drag sideways), the right half is the pedals (drag up to
+// accelerate, down to brake / reverse). Each thumb is tracked by its Touch.identifier, so steering and
+// pedals never interfere. Values ease back to neutral when a thumb lifts. Feeds Input.touch, which
+// merges with the keyboard, so desktop play is untouched.
+//
+// Phones play landscape only: we try to lock the orientation, and in portrait a minimal
+// "Rotate to landscape" card covers the game and driving input is paused.
+
+/** Phones / tablets: no hover and a coarse primary pointer (touch laptops with a mouse don't qualify). */
+export const isTouchDevice = () => window.matchMedia?.('(hover: none) and (pointer: coarse)').matches ?? false;
+
+const DEAD = 10; // px of slop before a drag counts
+
+export class TouchControls {
+  /** @param {import('./input.js').Input} input */
+  constructor(input) {
+    this.input = input;
+    this.mobile = isTouchDevice();
+    this.steerTouch = null; // { id, x0, x }
+    this.pedalTouch = null; // { id, y0, y }
+    this.target = { steer: 0, throttle: 0, brake: 0 };
+    this.locked = false;
+
+    const opts = { passive: false };
+    window.addEventListener('touchstart', (e) => this.start(e), opts);
+    window.addEventListener('touchmove', (e) => this.move(e), opts);
+    window.addEventListener('touchend', (e) => this.end(e), opts);
+    window.addEventListener('touchcancel', (e) => this.end(e), opts);
+    window.addEventListener('contextmenu', (e) => { if (this.mobile) e.preventDefault(); });
+
+    if (this.mobile) {
+      document.documentElement.classList.add('touch-device');
+      this.rotate = document.createElement('div');
+      this.rotate.id = 'rotate';
+      this.rotate.innerHTML = '<div class="rotate-phone"></div><div class="rotate-text outline-w">ROTATE TO LANDSCAPE</div>';
+      document.body.appendChild(this.rotate);
+      const check = () => this.checkOrientation();
+      window.addEventListener('resize', check);
+      window.addEventListener('orientationchange', check);
+      screen.orientation?.addEventListener?.('change', check);
+      check();
+    }
+  }
+
+  /** Portrait on a phone: cover the game and pause driving until it's turned sideways. */
+  checkOrientation() {
+    const portrait = window.innerHeight > window.innerWidth;
+    this.rotate.classList.toggle('show', portrait);
+    this.input.paused = portrait;
+    if (portrait) this.release();
+  }
+
+  /** Landscape lock needs fullscreen on most mobile browsers, and both need a user gesture. */
+  tryLock() {
+    if (this.locked || !this.mobile) return;
+    this.locked = true;
+    const lock = () => screen.orientation?.lock?.('landscape').catch(() => {});
+    const el = document.documentElement;
+    if (!document.fullscreenElement && el.requestFullscreen) el.requestFullscreen({ navigationUI: 'hide' }).then(lock, lock);
+    else lock();
+  }
+
+  // --- gestures ------------------------------------------------------------------------------------
+  start(e) {
+    if (e.target.closest?.('a')) return; // keep the map-data credit link tappable
+    e.preventDefault();
+    this.tryLock();
+    if (this.input.paused) return;
+    for (const t of e.changedTouches) {
+      if (t.clientX < window.innerWidth / 2) {
+        if (!this.steerTouch) this.steerTouch = { id: t.identifier, x0: t.clientX, x: t.clientX };
+      } else if (!this.pedalTouch) this.pedalTouch = { id: t.identifier, y0: t.clientY, y: t.clientY };
+    }
+  }
+
+  move(e) {
+    if (!this.steerTouch && !this.pedalTouch) return;
+    e.preventDefault();
+    const steerMax = Math.max(60, Math.min(140, window.innerWidth * 0.11));
+    const pedalMax = Math.max(55, Math.min(120, window.innerHeight * 0.16));
+    for (const t of e.changedTouches) {
+      const s = this.steerTouch, p = this.pedalTouch;
+      if (s && t.identifier === s.id) {
+        s.x = t.clientX;
+        // dragging past full lock drags the origin along, so reversing direction responds at once
+        const dx = s.x - s.x0;
+        if (Math.abs(dx) > steerMax) s.x0 = s.x - Math.sign(dx) * steerMax;
+      } else if (p && t.identifier === p.id) {
+        p.y = t.clientY;
+        const dy = p.y - p.y0;
+        if (Math.abs(dy) > pedalMax) p.y0 = p.y - Math.sign(dy) * pedalMax;
+      }
+    }
+  }
+
+  end(e) {
+    for (const t of e.changedTouches) {
+      if (this.steerTouch?.id === t.identifier) this.steerTouch = null;
+      if (this.pedalTouch?.id === t.identifier) this.pedalTouch = null;
+    }
+  }
+
+  release() {
+    this.steerTouch = this.pedalTouch = null;
+  }
+
+  /** Per frame: map the drags to steering / pedals and ease Input.touch towards them. */
+  update(dt) {
+    const steerMax = Math.max(60, Math.min(140, window.innerWidth * 0.11));
+    const pedalMax = Math.max(55, Math.min(120, window.innerHeight * 0.16));
+    const axis = (d, max) => {
+      const m = Math.max(0, Math.min(1, (Math.abs(d) - DEAD) / (max - DEAD)));
+      return Math.sign(d) * m * (0.35 + 0.65 * m); // gentle near centre, full at max travel
+    };
+    const T = this.target;
+    // steer: +1 = left (the car's convention), so dragging left (dx < 0) steers left
+    T.steer = this.steerTouch ? -axis(this.steerTouch.x - this.steerTouch.x0, steerMax) : 0;
+    const pedal = this.pedalTouch ? -axis(this.pedalTouch.y - this.pedalTouch.y0, pedalMax) : 0; // up = +
+    T.throttle = Math.max(0, pedal);
+    T.brake = Math.max(0, -pedal);
+    const out = this.input.touch;
+    const ks = 1 - Math.exp(-dt * (this.steerTouch ? 22 : 9)); // follow the thumb closely, settle softly
+    const kp = 1 - Math.exp(-dt * (this.pedalTouch ? 22 : 12));
+    out.steer += (T.steer - out.steer) * ks;
+    out.throttle += (T.throttle - out.throttle) * kp;
+    out.brake += (T.brake - out.brake) * kp;
+    if (Math.abs(out.steer) < 1e-3) out.steer = 0;
+    if (out.throttle < 1e-3) out.throttle = 0;
+    if (out.brake < 1e-3) out.brake = 0;
+  }
+}

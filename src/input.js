@@ -1,10 +1,13 @@
-// input.js — keyboard state (WASD / arrows / space) plus one-shot key callbacks.
+// input.js — keyboard state (WASD / arrows / space) plus one-shot key callbacks, merged with the
+// analog touch axes from touch-controls.js. `paused` (phone held in portrait) zeroes all driving input.
 const BLOCK = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space']);
 
 export class Input {
   constructor(target = window) {
     this.keys = new Set();
     this.handlers = new Map();
+    this.touch = { steer: 0, throttle: 0, brake: 0 }; // analog, written by TouchControls
+    this.paused = false;
     target.addEventListener('keydown', (e) => {
       if (BLOCK.has(e.code)) e.preventDefault();
       if (!e.repeat) this.handlers.get(e.code)?.();
@@ -19,19 +22,33 @@ export class Input {
   has(...codes) {
     return codes.some((c) => this.keys.has(c));
   }
+  /** −1 … 1, +1 = full left (keyboard and touch combined). */
+  get steerAxis() {
+    if (this.paused) return 0;
+    const kb = (this.has('KeyA', 'ArrowLeft') ? 1 : 0) - (this.has('KeyD', 'ArrowRight') ? 1 : 0);
+    return Math.max(-1, Math.min(1, kb + this.touch.steer));
+  }
+  /** 0 … 1 */
+  get throttleAxis() {
+    return this.paused ? 0 : Math.max(this.has('KeyW', 'ArrowUp') ? 1 : 0, this.touch.throttle);
+  }
+  /** 0 … 1 */
+  get brakeAxis() {
+    return this.paused ? 0 : Math.max(this.has('KeyS', 'ArrowDown') ? 1 : 0, this.touch.brake);
+  }
   get throttle() {
-    return this.has('KeyW', 'ArrowUp');
+    return this.throttleAxis > 0.04;
   }
   get brake() {
-    return this.has('KeyS', 'ArrowDown');
+    return this.brakeAxis > 0.04;
   }
   get left() {
-    return this.has('KeyA', 'ArrowLeft');
+    return this.steerAxis > 0.04;
   }
   get right() {
-    return this.has('KeyD', 'ArrowRight');
+    return this.steerAxis < -0.04;
   }
   get handbrake() {
-    return this.has('Space');
+    return !this.paused && this.has('Space');
   }
 }

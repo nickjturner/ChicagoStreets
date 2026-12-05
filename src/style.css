@@ -12,6 +12,50 @@ body {
   background: #d9d3f2;
 }
 
+/* touch driving: no scrolling, pinch-zoom, text selection or long-press callouts over the game */
+html,
+body,
+#app,
+#app canvas {
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  overscroll-behavior: none;
+}
+
+/* phones held upright: a minimal card asking for landscape (driving is paused underneath) */
+#rotate {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 26px;
+  background: #3a2a68;
+  font-family: var(--font);
+}
+#rotate.show {
+  display: flex;
+}
+.rotate-phone {
+  width: 44px;
+  height: 76px;
+  border: 5px solid var(--yellow);
+  border-radius: 11px;
+  animation: rotate-hint 2.2s ease-in-out infinite;
+}
+.rotate-text {
+  font-size: 20px;
+  letter-spacing: 0.06em;
+}
+@keyframes rotate-hint {
+  0%, 25% { transform: rotate(0deg); }
+  55%, 100% { transform: rotate(-90deg); }
+}
+
 #app canvas {
   display: block;
 }
@@ -165,6 +209,40 @@ body {
 }
 .hud-speedo {
   bottom: 30px;
+}
+
+/* landscape phones: a compact HUD that keeps the road clear (and out of the notch) */
+@media (max-height: 520px) {
+  .hud-loc {
+    top: 10px;
+    left: calc(12px + env(safe-area-inset-left));
+    transform: scale(0.72);
+    transform-origin: top left;
+  }
+  .hud-tr {
+    top: 10px;
+    right: calc(12px + env(safe-area-inset-right));
+    transform: scale(0.8);
+    transform-origin: top right;
+  }
+  .hud-radar {
+    left: calc(14px + env(safe-area-inset-left));
+    bottom: 14px;
+    transform: scale(0.56);
+    transform-origin: bottom left;
+  }
+  .hud-speedo {
+    right: calc(14px + env(safe-area-inset-right));
+    bottom: 18px;
+    transform: scale(0.58);
+    transform-origin: bottom right;
+  }
+  .hud-help {
+    top: 12px;
+    bottom: auto;
+    font-size: 11px;
+    padding: 6px 12px;
+  }
 }
 
 #loading {

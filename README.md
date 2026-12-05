@@ -19,6 +19,9 @@ true path for today's date, and after dark the windows, streetlamps, theatre mar
 | T | Cycle time of day: Live → Dawn → Noon → Dusk → Night |
 | 1 – 4 / 0 | Jump to Dawn / Noon / Dusk / Night, or back to Live |
 
+On phones and tablets (landscape): drag sideways with your **left thumb** to steer, and drag up / down
+with your **right thumb** to accelerate / brake. There are no on-screen buttons.
+
 ## Running locally
 
 ```sh

@@ -500,8 +500,9 @@ export class PlayerCar {
     const hb = input.handbrake;
 
     let a = 0;
-    if (input.throttle) a += vF < -0.5 ? P.brake : P.accel * Math.max(0, 1 - (vF / P.maxSpeed) ** 2);
-    if (input.brake) a -= vF > 0.5 ? P.brake : P.reverseAccel * Math.max(0, 1 - (-vF / P.reverseMax) ** 2);
+    const thr = input.throttleAxis, brk = input.brakeAxis; // analog (touch) or 0 / 1 (keys)
+    if (input.throttle) a += vF < -0.5 ? P.brake * thr : P.accel * thr * Math.max(0, 1 - (vF / P.maxSpeed) ** 2);
+    if (input.brake) a -= vF > 0.5 ? P.brake * brk : P.reverseAccel * brk * Math.max(0, 1 - (-vF / P.reverseMax) ** 2);
     const sgn = Math.sign(vF);
     vF += a * dt;
     const drag = P.rolling + P.drag * vF * vF + (hb ? P.hbDecel : 0);
@@ -522,7 +523,7 @@ export class PlayerCar {
     vL *= keep;
     if (!hb && vF > 2) vF = Math.min(P.maxSpeed, vF + Math.abs(lost) * P.slipToForward);
 
-    const target = (input.left ? 1 : 0) - (input.right ? 1 : 0);
+    const target = input.steerAxis;
     this.steer += (target - this.steer) * Math.min(1, dt * P.steerRate);
     const turn = smoothstep(0, 7, speedAbs) * (1 - 0.42 * Math.min(1, speedAbs / P.maxSpeed));
     const transfer = input.brake && vF > 4 ? 1.12 : input.throttle && speedAbs > P.maxSpeed * 0.8 ? 0.94 : 1;

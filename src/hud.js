@@ -48,6 +48,8 @@ export class HUD {
     this.fpsAcc = 0;
     this.fpsFrames = 0;
     this.lastText = {};
+    if (document.documentElement.classList.contains('touch-device'))
+      this.el.help.textContent = 'LEFT THUMB: drag to steer  ·  RIGHT THUMB: drag up to go, down to brake';
     setTimeout(() => this.el.help.classList.add('fade'), 9000);
   }
 

@@ -15,6 +15,7 @@ import { SkidMarks, Smoke } from './effects.js';
 import { CameraRig } from './cameraRig.js';
 import { HUD } from './hud.js';
 import { Input } from './input.js';
+import { TouchControls, isTouchDevice } from './touch-controls.js';
 import { segmentHitsBox } from './collision.js';
 
 const loading = document.createElement('div');
@@ -34,7 +35,9 @@ async function start() {
   const map = await loadChicagoMap('./chicago-loop.json');
 
   // --- renderer / scene --------------------------------------------------------------------
-  const DPR = Math.min(window.devicePixelRatio || 1, 2);
+  const mobile = isTouchDevice();
+  document.documentElement.classList.toggle('touch-device', mobile); // HUD swaps in the thumb hint
+  const DPR = Math.min(window.devicePixelRatio || 1, mobile ? 1.5 : 2); // phones: fewer pixels, steady 60 FPS
   const renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(DPR);
   renderer.setSize(window.innerWidth, window.innerHeight);
@@ -58,7 +61,7 @@ async function start() {
   scene.add(hemi);
   const sun = new THREE.DirectionalLight('#fffee6', 2.2);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(4096, 4096);
+  sun.shadow.mapSize.set(mobile ? 2048 : 4096, mobile ? 2048 : 4096);
   const SHADOW_HALF = 170;
   Object.assign(sun.shadow.camera, { left: -SHADOW_HALF, right: SHADOW_HALF, top: SHADOW_HALF, bottom: -SHADOW_HALF, near: 10, far: 2600 });
   sun.shadow.camera.updateProjectionMatrix();
@@ -109,6 +112,7 @@ async function start() {
 
   const hud = new HUD(map);
   const input = new Input();
+  const touch = new TouchControls(input); // invisible two-thumb driving on phones / tablets
   input.on('KeyR', () => player.resetToRoad(map));
   // real Chicago time of day, with preview keys: T cycles, 1–4 = dawn / noon / dusk / night, 0 = live
   const tod = new TimeOfDay({ scene, hemi, sun, sky });
@@ -178,6 +182,7 @@ async function start() {
     surfaceTime.value = clock;
     sky.position.copy(camera.position);
     traffic.update(dt, player);
+    touch.update(dt);
     player.update(dt, input, traffic);
     if (player.impact > 6) rig.addShake(Math.min(1.2, player.impact * 0.06));
     if (city.props.update(dt, player)) rig.addShake(0.18); // smashed some street furniture
