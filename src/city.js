@@ -16,6 +16,7 @@ import { SLAB_H, WATER_Y, HEIGHT_SCALE, CTA, mulberry32, inRing, inPoly, distToL
 import { Polyline, offsetPolyline } from './path.js';
 import { VIEW_CEILING } from './cameraRig.js';
 import { buildMuddyWatersMural } from './mural.js';
+import { EasterEggs, SEASON, KELLY_GREEN } from './easter-eggs.js';
 
 const UP = [0, 1, 0];
 
@@ -133,11 +134,12 @@ export function buildCity(map) {
   const signalGroup = buildSignals(ctx);
   buildFurniture(ctx);
   buildStreetDetails(ctx);
+  const eggs = new EasterEggs(ctx); // before the props, so street furniture keeps clear of them
   buildBounds(ctx);
   const props = buildProps(ctx); // subway entrances, shelters, manholes (static) + smashables (instanced)
 
   const group = B.build();
-  group.add(props.group);
+  group.add(props.group, eggs.group);
   const mural = buildMuddyWatersMural(map); // Kobra's Muddy Waters, 17 N State St
   if (mural) group.add(mural);
   // camera occluders / overhead boxes were authored flat: lift them onto the ground relief
@@ -162,6 +164,7 @@ export function buildCity(map) {
     taxiDocks: ctx.taxiDocks ?? [],
     animated: ctx.animated ?? [],
     props,
+    eggs,
     stats: B.stats,
   };
 }
@@ -174,7 +177,8 @@ function buildTerrain({ map, B }) {
   // matte toned asphalt on top; plain river walls down the sides
   for (const p of map.land) B.extrude(p, -8, 0, PALETTE.asphalt, PALETTE.landBody, { cast: false, surface: 'asphalt' }, { cast: false });
   for (const p of map.water) {
-    const c = p.kind === 'lake' ? PALETTE.lake : PALETTE.water;
+    // the river is dyed Kelly green for St Patrick's month (the lake and fountains stay blue)
+    const c = p.kind === 'lake' ? PALETTE.lake : SEASON.stPatricks ? KELLY_GREEN : PALETTE.water;
     B.extrude(p, -8, WATER_Y, c, c, { cast: false }); // plain toon water (no flow pattern)
   }
 }

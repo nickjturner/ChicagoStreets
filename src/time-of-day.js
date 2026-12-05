@@ -44,6 +44,11 @@ function chicagoDayAt(ms, h) {
   const offset = Date.UTC(w.year, w.month - 1, w.day, w.hour, w.minute, w.second) - Math.floor(ms / 1000) * 1000;
   return Date.UTC(w.year, w.month - 1, w.day) + h * HOUR - offset;
 }
+/** Today's calendar date in Chicago: { year, month (1–12), day }. */
+export function chicagoDate(ms = Date.now()) {
+  const w = wall(ms);
+  return { year: w.year, month: w.month, day: w.day };
+}
 function clockLabel(ms) {
   const w = wall(ms), h = w.hour % 12 || 12;
   return `${h}:${String(w.minute).padStart(2, '0')} ${w.hour < 12 ? 'AM' : 'PM'}`;

@@ -219,7 +219,7 @@ export class TrafficSystem {
   }
 
   chooseNext(edge, dir, node, curLane = null, fromPath = null, car = null) {
-    let opts = this.out[node].filter((o) => !(o.edge === edge && o.dir === -dir));
+    let opts = this.out[node].filter((o) => !(o.edge === edge && o.dir === -dir) && !o.edge.closed); // closed = a parade block
     if (car?.bus) {
       const onRoute = opts.filter((o) => BUS_ROADS.has(o.edge.cls));
       if (onRoute.length) opts = onRoute;
@@ -284,11 +284,20 @@ export class TrafficSystem {
   }
 
   // --- spawning -----------------------------------------------------------------------------
+  /** A street block just closed (a parade): recycle every car on it or about to turn into it. */
+  clearEdges(edges) {
+    const set = new Set(edges), p = this.player?.pos ?? { x: 0, z: 0 };
+    for (const car of this.cars) {
+      if (!car.path || car.knock) continue;
+      if (set.has(car.edge) || set.has(car.next?.edge)) this.spawnNear(car, p.x, p.z, 110, 220);
+    }
+  }
+
   spawnNear(car, px, pz, dMin, dMax) {
     for (let tries = 0; tries < 80; tries++) {
       const d = this.directed[Math.floor(this.rng() * this.directed.length)];
       if (!d) break;
-      if (car.bus && !BUS_ROADS.has(d.edge.cls)) continue;
+      if (d.edge.closed || (car.bus && !BUS_ROADS.has(d.edge.cls))) continue;
       const nLanes = this.lanesFor(d.edge).length;
       const lane = car.bus ? nLanes - 1 : Math.floor(this.rng() * nLanes); // buses keep to the curb lane
       const path = this.lanePath(d.edge, d.dir, lane);

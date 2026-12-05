@@ -57,13 +57,17 @@ export class CollisionWorld {
   addBox(minX, minZ, maxX, maxZ, tag = null) {
     if (maxX < minX) [minX, maxX] = [maxX, minX];
     if (maxZ < minZ) [minZ, maxZ] = [maxZ, minZ];
-    this.hash.insert({ type: BOX, minX, minZ, maxX, maxZ, tag });
+    const it = { type: BOX, minX, minZ, maxX, maxZ, tag };
+    this.hash.insert(it);
     this.count++;
+    return it; // set it.off = true to switch a collider off (spawned / seasonal props)
   }
 
   addCircle(x, z, r, tag = null) {
-    this.hash.insert({ type: CIRCLE, x, z, r, minX: x - r, maxX: x + r, minZ: z - r, maxZ: z + r, tag });
+    const it = { type: CIRCLE, x, z, r, minX: x - r, maxX: x + r, minZ: z - r, maxZ: z + r, tag };
+    this.hash.insert(it);
     this.count++;
+    return it;
   }
 
   /** Closed polygon footprint, points as [[x,z],...] (ready for OSM building outlines). */
@@ -73,13 +77,15 @@ export class CollisionWorld {
       const q = points[(i + points.length - 1) % points.length];
       return Math.abs(p[0] - q[0]) > 1e-3 || Math.abs(p[1] - q[1]) > 1e-3;
     });
-    if (points.length < 3) return;
+    if (points.length < 3) return null;
     const xs = points.map((p) => p[0]), zs = points.map((p) => p[1]);
-    this.hash.insert({
+    const it = {
       type: POLY, pts: points, tag,
       minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs),
-    });
+    };
+    this.hash.insert(it);
     this.count++;
+    return it;
   }
 
   /** True if a circle at (x,z) would touch any collider (used to place props on free ground). */
@@ -97,7 +103,7 @@ export class CollisionWorld {
     const list = this.hash.query(x - r, z - r, x + r, z + r, this._tmp);
     for (let pass = 0; pass < 3; pass++) { // 3 passes settle concave building corners
       for (const it of list) {
-        if (filter && !filter(it)) continue;
+        if (it.off || (filter && !filter(it))) continue;
         let nx = 0, nz = 0, depth = 0;
         if (it.type === BOX) {
           const cx = Math.max(it.minX, Math.min(x, it.maxX));

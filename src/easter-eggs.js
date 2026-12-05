@@ -1,0 +1,818 @@
+// easter-eggs.js — little Chicago nods hidden around the map, all in the flat toy style:
+//
+//   Permanent   • two stranded holiday travellers and their luggage on the LaSalle/Van Buren 'L' platform
+//               • a scaffolded building (sidewalk shed + pipe scaffold) with a giant inflatable union rat
+//                 and picket signs on the sidewalk beside it — retarget it with SCAFFOLD below
+//   Pop-ups     • a street parade on the Dearborn St block beside Federal Plaza: marching band, a float
+//                 with dancers and a performer up top, crowds behind barriers; the block is closed to traffic
+//               • an old black-and-white cruiser with two suited singers at mic stands (random Loop spots)
+//               They appear out of sight at random intervals and vanish once you're far away.
+//   Seasonal    • March: the river runs Kelly green (city.js reads SEASON)
+//   (Chicago    • December: Christkindlmarket fills Daley Plaza (stalls, light-wrapped trees, crowds, crowd
+//    date)        barriers); Macy's State St in wreaths,
+//                 lit garland and glowing display windows (its corner clocks are there all year)
+//
+// Every cluster is one vertex-coloured mesh (one draw call, frustum culled). Bulbs use the vehicle
+// lamp tags, so they glow with the shared night level like car lights. No real lights anywhere.
+// Preview: ?month=3 or ?month=12 forces a season; ?eggs=all spawns every pop-up straight away.
+import * as THREE from 'three';
+import { PartBuilder, LAMP } from './car.js';
+import { vehicleMaterial } from './materials.js';
+import { groundAt } from './terrain.js';
+import { SLAB_H, inRing, mulberry32 } from './mapData.js';
+import { chicagoDate } from './time-of-day.js';
+import { Polyline } from './path.js';
+
+// --- calendar --------------------------------------------------------------------------------------
+const params = new URLSearchParams(typeof location !== 'undefined' ? location.search : '');
+const MONTH = Number(params.get('month')) || chicagoDate().month;
+export const SEASON = { stPatricks: MONTH === 3, holidays: MONTH === 12 };
+export const KELLY_GREEN = '#33b24a';
+
+// The scaffolded building: the generic building whose street wall is nearest this point (relative to
+// the Chicago Theatre marquee: across State St and half a block north, in view from the start).
+const SCAFFOLD = { from: 'theatre', dx: -34, dz: -38 };
+
+// --- low-poly kit ----------------------------------------------------------------------------------
+const _v = new THREE.Vector3(), _u = new THREE.Vector3(), _w = new THREE.Vector3(), _d = new THREE.Vector3();
+/** Oriented square beam from a to b (cluster-local [x, y, z]). */
+function beam(pb, a, b, w, color, lamp = 0) {
+  _d.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+  const L = _d.length();
+  if (L < 1e-4) return;
+  _d.divideScalar(L);
+  _v.set(Math.abs(_d.y) < 0.9 ? 0 : 1, Math.abs(_d.y) < 0.9 ? 1 : 0, 0);
+  _u.crossVectors(_v, _d).normalize(); // ⟂ d
+  _w.crossVectors(_d, _u); // (u, w, d) right-handed
+  const c = [];
+  for (let i = 0; i < 8; i++) {
+    const p = i & 4 ? b : a, su = (i & 1 ? 0.5 : -0.5) * w, sw = (i & 2 ? 0.5 : -0.5) * w;
+    c.push([p[0] + _u.x * su + _w.x * sw, p[1] + _u.y * su + _w.y * sw, p[2] + _u.z * su + _w.z * sw]);
+  }
+  pb.hexa(c, color, lamp);
+}
+/** Any THREE geometry, placed by a matrix, merged into the builder (cylinders, cones, rings …). */
+function geo(pb, g, m, color, lamp = 0) {
+  const t = (g.index ? g.toNonIndexed() : g.clone()).applyMatrix4(m);
+  t.deleteAttribute('normal');
+  t.computeVertexNormals();
+  const p = t.getAttribute('position'), n = t.getAttribute('normal'), c = new THREE.Color(color);
+  for (let i = 0; i < p.count; i++) {
+    pb.pos.push(p.getX(i), p.getY(i), p.getZ(i));
+    pb.nrm.push(n.getX(i), n.getY(i), n.getZ(i));
+    pb.col.push(c.r, c.g, c.b);
+    pb.lamp.push(lamp);
+  }
+  t.dispose();
+}
+const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E3 = new THREE.Euler(), P3 = new THREE.Vector3(), S3 = new THREE.Vector3();
+const mat = (x, y, z, sx = 1, sy = 1, sz = 1, ry = 0, rx = 0, rz = 0) => M.compose(P3.set(x, y, z), Q.setFromEuler(E3.set(rx, ry, rz, 'YXZ')), S3.set(sx, sy, sz));
+const CYL8 = new THREE.CylinderGeometry(1, 1, 1, 8), CONE8 = new THREE.ConeGeometry(1, 1, 8), ICO = new THREE.IcosahedronGeometry(1, 0);
+const RING = new THREE.TorusGeometry(1, 0.28, 5, 12);
+/** Copy another builder's parts in, turned by `rot` about Y and moved to (x, y, z). */
+function merge(pb, sub, x, y, z, rot = 0) {
+  const c = Math.cos(rot), s = Math.sin(rot);
+  for (let i = 0; i < sub.pos.length; i += 3) {
+    const px = sub.pos[i], pz = sub.pos[i + 2], nx = sub.nrm[i], nz = sub.nrm[i + 2];
+    pb.pos.push(x + px * c + pz * s, y + sub.pos[i + 1], z - px * s + pz * c);
+    pb.nrm.push(nx * c + nz * s, sub.nrm[i + 1], -nx * s + nz * c);
+  }
+  pb.col.push(...sub.col);
+  pb.lamp.push(...sub.lamp);
+}
+/** Finished cluster → mesh standing on the ground at (x, z), local +z turned to face `rot`. */
+function mesh(pb, x, z, rot, y = 0, name = 'egg') {
+  const m = new THREE.Mesh(pb.build().geometry, vehicleMaterial());
+  m.name = name;
+  m.castShadow = m.receiveShadow = true;
+  m.position.set(x, groundAt(x, z) + y, z);
+  m.rotation.y = rot;
+  m.updateMatrix();
+  m.matrixAutoUpdate = false;
+  return m;
+}
+
+// --- figures (toy proportions, facing +z) ------------------------------------------------------------
+const SKIN = ['#e7b48f', '#c98d63', '#8a5a3c', '#f0c6a2'];
+function person(o = {}) {
+  const pb = new PartBuilder();
+  const k = o.scale ?? 1.12, w = (o.wide ? 0.74 : 0.5) * k, skin = o.skin ?? SKIN[0];
+  const coat = o.coat ?? '#3a3f55', legs = o.legs ?? '#2c2f3c', y0 = 0.16 * k, hip = 0.98 * k, sh = 1.6 * k;
+  for (const s of [-1, 1]) {
+    pb.box(s * w * 0.24, y0 / 2, 0.04, 0.2 * k, y0, 0.32 * k, o.shoes ?? '#24222c');
+    pb.box(s * w * 0.24, (y0 + hip) / 2, 0, 0.2 * k, hip - y0, 0.24 * k, legs);
+  }
+  pb.box(0, (hip + sh) / 2, 0, w, sh - hip, 0.3 * k * (o.wide ? 1.3 : 1), coat); // torso
+  if (o.long) pb.box(0, hip - 0.18 * k, 0, w + 0.04, 0.36 * k, 0.31 * k, coat); // overcoat skirt
+  if (o.shirt) {
+    pb.box(0, sh - 0.14 * k, 0.155 * k * (o.wide ? 1.3 : 1), 0.14 * k, 0.24 * k, 0.02, o.shirt);
+    if (o.tie) pb.box(0, sh - 0.2 * k, 0.17 * k * (o.wide ? 1.3 : 1), 0.05 * k, 0.3 * k, 0.02, o.tie);
+  }
+  for (const s of [-1, 1]) {
+    pb.box(s * (w / 2 + 0.08 * k), sh - 0.3 * k, 0, 0.15 * k, 0.6 * k, 0.18 * k, coat);
+    pb.box(s * (w / 2 + 0.08 * k), sh - 0.66 * k, 0.01, 0.12 * k, 0.12 * k, 0.12 * k, skin);
+  }
+  pb.box(0, sh + 0.06 * k, 0, 0.12 * k, 0.1 * k, 0.12 * k, skin); // neck
+  pb.box(0, sh + 0.26 * k, 0, 0.28 * k, 0.32 * k, 0.28 * k, skin); // head
+  pb.box(0, sh + 0.44 * k, -0.02, 0.3 * k, 0.08 * k, 0.31 * k, o.hair ?? '#4a3426');
+  pb.box(0, sh + 0.32 * k, -0.13 * k, 0.3 * k, 0.2 * k, 0.06 * k, o.hair ?? '#4a3426');
+  if (o.cap) { pb.box(0, sh + 0.5 * k, 0, 0.32 * k, 0.1 * k, 0.33 * k, o.cap); pb.box(0, sh + 0.46 * k, 0.2 * k, 0.3 * k, 0.03, 0.14 * k, o.cap); }
+  return pb;
+}
+
+// --- the props ---------------------------------------------------------------------------------------
+/** Two stranded holiday travellers: a slim one in a camel overcoat, a big one with an enormous trunk. */
+function travellers() {
+  const pb = new PartBuilder();
+  merge(pb, person({ coat: '#b58b57', long: true, legs: '#3a3c48', shirt: '#f2f0ea', tie: '#a3262f', hair: '#6a4a32', skin: SKIN[3] }), -0.9, 0, 0, 0.35);
+  pb.box(-1.35, 0.42, 0.3, 0.12, 0.4, 0.5, '#5a3a26'); // briefcase
+  merge(pb, person({ coat: '#6f5a3e', wide: true, legs: '#8b7a5c', shirt: '#e8e2d2', hair: '#3b2a1e', cap: '#4b3b2b', skin: SKIN[0] }), 0.9, 0, 0.1, -0.3);
+  pb.box(2.2, 0.45, -0.2, 1.1, 0.9, 0.7, '#7a4a2a'); // steamer trunk
+  for (const x of [1.8, 2.6]) pb.box(x, 0.45, -0.2, 0.08, 0.92, 0.72, '#c9a24a'); // brass straps
+  pb.box(2.2, 0.92, -0.2, 1.12, 0.06, 0.72, '#5c3820');
+  pb.box(1.55, 0.32, 0.55, 0.62, 0.62, 0.22, '#8a2f2f'); // suitcase
+  pb.box(1.55, 0.68, 0.55, 0.22, 0.06, 0.06, '#2a2a2a');
+  return pb;
+}
+
+/** An old black-and-white cruiser with a roof loudspeaker (local +z forward). */
+function cruiser() {
+  const pb = new PartBuilder();
+  const L = 5.6, W = 2.1, black = '#16171d', white = '#f2f2ee', chrome = '#c9ccd4';
+  pb.box(0, 0.75, 0, W, 0.6, L, black);
+  pb.taper(1.05, 1.62, { x: W / 2 - 0.05, z0: -1.3, z1: 0.9 }, { x: W / 2 - 0.22, z0: -0.95, z1: 0.45 }, '#a8c4d8');
+  pb.box(0, 1.66, -0.25, W - 0.42, 0.08, 1.4, black);
+  for (const s of [-1, 1]) pb.box(s * (W / 2 + 0.01), 0.8, -0.1, 0.03, 0.5, 2.2, white); // white doors
+  for (const z of [L / 2 + 0.05, -L / 2 - 0.05]) pb.box(0, 0.55, z, W + 0.05, 0.16, 0.12, chrome);
+  for (const s of [-1, 1]) {
+    pb.box(s * 0.65, 0.82, L / 2 + 0.02, 0.36, 0.2, 0.05, '#fffbe6', LAMP.head);
+    pb.box(s * 0.75, 0.82, -L / 2 - 0.02, 0.32, 0.18, 0.05, '#ff3046', LAMP.tail);
+  }
+  pb.box(0, 1.78, 0.1, 0.12, 0.18, 0.12, chrome); // the roof loudspeaker
+  geo(pb, CONE8, mat(0, 1.9, 0.45, 0.22, 0.75, 0.22, 0, Math.PI / 2), '#d8d8dc');
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) pb.wheel(sx * 0.98, 0.42, sz * 1.7, 0.42, 0.34, '#26233a');
+  return pb;
+}
+
+/** Two singers in dark suits at microphone stands, beside the cruiser. */
+function singers() {
+  const pb = new PartBuilder();
+  const suit = { coat: '#1c1d25', legs: '#1c1d25', shirt: '#f4f4f0', tie: '#16161c', shoes: '#111' };
+  merge(pb, person({ ...suit, hair: '#2d2018', skin: SKIN[3] }), -0.75, 0, 0, 0);
+  merge(pb, person({ ...suit, wide: true, hair: '#4a3426', skin: SKIN[0] }), 0.85, 0, 0, 0);
+  for (const x of [-0.75, 0.85]) {
+    geo(pb, CYL8, mat(x, 0.02, 0.75, 0.22, 0.04, 0.22), '#2b2b30');
+    beam(pb, [x, 0, 0.75], [x, 1.62, 0.66], 0.04, '#8c8f99');
+    beam(pb, [x, 1.62, 0.66], [x, 1.7, 0.5], 0.07, '#2b2b30'); // the mic
+  }
+  return pb;
+}
+
+/** A giant inflatable union rat (about 6.5 m): grey, pink snout and belly, red eyes, buck teeth. */
+function inflatableRat() {
+  const pb = new PartBuilder();
+  const grey = '#8d8c99', dark = '#6d6c79', pink = '#ee93ad', red = '#d6283a', white = '#f6f4ee';
+  pb.box(0, 0.12, 0, 3.2, 0.24, 3.0, '#2c2c34'); // ballast base
+  pb.hexa([[-1.35, 0.24, -1.1], [1.35, 0.24, -1.1], [-0.95, 3.7, -0.75], [0.95, 3.7, -0.75], [-1.35, 0.24, 1.15], [1.35, 0.24, 1.15], [-0.95, 3.7, 0.7], [0.95, 3.7, 0.7]], grey); // body
+  pb.box(0, 1.9, 0.98, 1.6, 2.6, 0.5, pink); // belly
+  for (const s of [-1, 1]) { // arms raised in protest, pink claws
+    beam(pb, [s * 1.0, 3.2, 0.3], [s * 1.75, 4.2, 0.9], 0.55, grey);
+    for (const c of [-0.18, 0, 0.18]) beam(pb, [s * 1.75, 4.2, 0.9], [s * 1.9, 4.55, 1.1 + c], 0.12, pink);
+    pb.box(s * 0.7, 0.45, 1.25, 0.8, 0.42, 0.9, dark); // feet
+  }
+  // head: a wedge narrowing to a long snout, ears, red eyes, buck teeth
+  pb.hexa([[-0.95, 3.55, -0.7], [0.95, 3.55, -0.7], [-0.85, 5.2, -0.55], [0.85, 5.2, -0.55], [-0.45, 3.75, 1.75], [0.45, 3.75, 1.75], [-0.35, 4.45, 1.75], [0.35, 4.45, 1.75]], grey);
+  pb.box(0, 4.08, 1.86, 0.62, 0.55, 0.3, pink); // snout tip
+  for (const s of [-1, 1]) {
+    pb.box(s * 0.55, 4.75, 0.75, 0.3, 0.34, 0.2, red); // angry red eyes
+    pb.box(s * 0.62, 5.0, 0.7, 0.42, 0.1, 0.24, dark); // brows
+    pb.box(s * 0.85, 5.55, -0.25, 0.75, 0.9, 0.22, grey); // ears
+    pb.box(s * 0.85, 5.55, -0.12, 0.5, 0.62, 0.06, pink);
+  }
+  for (const s of [-1, 1]) pb.box(s * 0.12, 3.62, 1.72, 0.2, 0.42, 0.12, white); // buck teeth
+  for (let k = 0; k < 6; k++) { // tail curling across the base
+    const a0 = (k / 6) * 2.4, a1 = ((k + 1) / 6) * 2.4;
+    beam(pb, [Math.sin(a0) * 1.6, 0.4, -1.2 - Math.cos(a0) * 0.9], [Math.sin(a1) * 1.6, 0.4, -1.2 - Math.cos(a1) * 0.9], 0.32 - k * 0.03, pink);
+  }
+  return pb;
+}
+
+/** A small wooden picket sign on a stake (blank board with a red band). */
+function picketSign(pb, x, z, rot, lean = 0.12) {
+  const sub = new PartBuilder();
+  beam(sub, [0, 0, 0], [0, 1.45, lean], 0.07, '#a87a4c');
+  sub.box(0, 1.35, lean * 0.93 + 0.04, 0.75, 0.52, 0.04, '#f4f1e8');
+  sub.box(0, 1.5, lean * 0.93 + 0.065, 0.75, 0.12, 0.02, '#c8232c');
+  merge(pb, sub, x, 0, z, rot);
+}
+
+/** Pipe scaffold up a wall over a green sidewalk shed. Local: x along the wall, +z out to the curb. */
+function scaffold(width, height, depth) {
+  const pb = new PartBuilder();
+  const steel = '#9aa0ad', plank = '#c4a06a', shed = '#3f6b4f', tarp = '#4c78a8';
+  const SHED = 3.1, half = width / 2;
+  // sidewalk shed: posts at the curb edge and against the wall, plywood deck and a painted parapet
+  for (let x = -half; x <= half + 0.01; x += 3) for (const z of [0.25, depth]) beam(pb, [x, 0, z], [x, SHED, z], 0.16, shed);
+  pb.box(0, SHED + 0.1, depth / 2 + 0.1, width + 0.4, 0.2, depth + 0.4, shed);
+  pb.box(0, SHED + 0.65, depth + 0.3, width + 0.4, 0.9, 0.08, shed);
+  pb.box(0, SHED + 0.21, depth / 2 + 0.1, width + 0.2, 0.02, depth + 0.2, plank);
+  // pipe scaffold above the shed: standards, ledgers each lift, planked lifts, X-bracing, some tarp
+  const lifts = Math.max(2, Math.floor((height - SHED) / 2.1)), top = SHED + lifts * 2.1, OUT = 1.45;
+  const bays = Math.max(2, Math.round(width / 2.4)), bay = width / bays;
+  for (let i = 0; i <= bays; i++) for (const z of [0.3, OUT]) beam(pb, [-half + i * bay, SHED, z], [-half + i * bay, top + 1, z], 0.08, steel);
+  for (let l = 0; l <= lifts; l++) {
+    const y = SHED + 0.3 + l * 2.1;
+    for (const z of [0.3, OUT]) beam(pb, [-half, y, z], [half, y, z], 0.07, steel);
+    if (l > 0) {
+      pb.box(0, y + 0.05, (0.3 + OUT) / 2, width, 0.06, OUT - 0.25, plank);
+      beam(pb, [-half, y + 1.0, OUT], [half, y + 1.0, OUT], 0.06, steel); // guard rail
+    }
+  }
+  for (let i = 0; i < bays; i += 2) for (let l = 0; l < lifts; l++) {
+    const y = SHED + 0.3 + l * 2.1;
+    beam(pb, [-half + i * bay, y, OUT], [-half + (i + 1) * bay, y + 2.1, OUT], 0.05, steel);
+  }
+  for (let i = 1; i < bays; i += 3) pb.box(-half + (i + 0.5) * bay, top - 1.6, OUT + 0.06, bay, 3.2, 0.03, tarp);
+  return pb;
+}
+
+/** A spectator / shopper in winter clothes; some wave, some are kids, a few hold little flags. */
+const COATS = ['#c8323c', '#2f6fd6', '#2f7a4a', '#6b4a32', '#24242c', '#7b3fa0', '#e0b33a', '#d86a2c', '#8a8f9c', '#1f4f7a', '#b84c78', '#f2efe6'];
+const HAIRS = ['#2a1d16', '#4a3426', '#7a5a3a', '#c9a35a', '#1a1a1a', '#8c8c8c'];
+function spectator(rng, { flag = false } = {}) {
+  const pb = new PartBuilder();
+  const kid = rng() < 0.16, k = kid ? 0.7 : 1.05 + rng() * 0.12, coat = COATS[Math.floor(rng() * COATS.length)];
+  const skin = SKIN[Math.floor(rng() * SKIN.length)], legs = rng() < 0.6 ? '#2e3a5c' : '#24242c';
+  const hip = 0.92 * k, sh = 1.5 * k, w = (0.46 + rng() * 0.14) * k;
+  pb.box(0, hip / 2, 0, w * 0.82, hip, 0.26 * k, legs);
+  pb.box(0, (hip + sh) / 2, 0, w, sh - hip + 0.06, 0.32 * k, coat);
+  const wave = rng() < 0.3;
+  for (const s of [-1, 1]) {
+    if (wave && s > 0) pb.box(s * (w / 2 + 0.07 * k), sh + 0.25 * k, 0.04, 0.14 * k, 0.62 * k, 0.16 * k, coat); // arm up
+    else pb.box(s * (w / 2 + 0.07 * k), sh - 0.3 * k, 0, 0.14 * k, 0.58 * k, 0.16 * k, coat);
+  }
+  pb.box(0, sh + 0.2 * k, 0, 0.26 * k, 0.3 * k, 0.26 * k, skin);
+  if (rng() < 0.35) pb.box(0, sh + 0.4 * k, 0, 0.28 * k, 0.14 * k, 0.28 * k, COATS[Math.floor(rng() * COATS.length)]); // beanie
+  else pb.box(0, sh + 0.37 * k, -0.02, 0.28 * k, 0.08 * k, 0.29 * k, HAIRS[Math.floor(rng() * HAIRS.length)]);
+  if (flag && wave) { // a little stars-and-stripes on a stick
+    beam(pb, [w / 2 + 0.07 * k, sh + 0.5 * k, 0.04], [w / 2 + 0.07 * k, sh + 1.05 * k, 0.04], 0.03, '#d9d4c8');
+    pb.box(w / 2 + 0.07 * k + 0.2, sh + 0.9 * k, 0.04, 0.36, 0.22, 0.02, '#c8323c');
+    pb.box(w / 2 + 0.07 * k + 0.11, sh + 0.96 * k, 0.05, 0.16, 0.1, 0.02, '#2a3f8f');
+  }
+  return pb;
+}
+
+/** A marching-band musician: maroon and white uniform, white shako and plume, with an instrument. */
+function bandMember(kind) {
+  const pb = person({ coat: '#7a1f2b', legs: '#7a1f2b', shoes: '#f4f2ec', skin: SKIN[0], hair: '#3b2a1e' });
+  const k = 1.12;
+  pb.box(0, 1.32 * k, 0.16 * k, 0.26 * k, 0.6 * k, 0.03, '#f4f2ec'); // white front panel
+  for (const s of [-1, 1]) pb.box(s * 0.13 * k, 0.56 * k, 0, 0.03, 0.8 * k, 0.25 * k, '#f4f2ec'); // trouser stripes
+  pb.box(0, 2.1 * k, 0, 0.3 * k, 0.3 * k, 0.3 * k, '#f4f2ec'); // shako
+  pb.box(0, 2.38 * k, 0, 0.08, 0.3, 0.08, '#ffffff'); // plume
+  if (kind === 'sousa') { // white fibreglass sousaphone: bell over the shoulder, tubing round the body
+    geo(pb, new THREE.CylinderGeometry(0.62, 0.14, 0.9, 10, 1, true), mat(-0.18, 2.35, 0.25, 1, 1, 1, 0, Math.PI / 2 - 0.35), '#f4f2ec');
+    geo(pb, RING, mat(0, 1.35, 0, 0.42, 0.42, 0.42, 0, 1.2), '#f4f2ec');
+  } else if (kind === 'brass') {
+    geo(pb, new THREE.CylinderGeometry(0.2, 0.05, 0.42, 8, 1, true), mat(0.12, 1.62, 0.55, 1, 1, 1, 0, Math.PI / 2), '#d4a73a');
+    beam(pb, [0.12, 1.62, 0.1], [0.12, 1.62, 0.36], 0.06, '#d4a73a');
+  } else if (kind === 'drum') {
+    geo(pb, CYL8, mat(0, 1.05, 0.32, 0.3, 0.26, 0.3), '#f4f2ec');
+    geo(pb, CYL8, mat(0, 1.19, 0.32, 0.31, 0.03, 0.31), '#c8323c');
+  }
+  return pb;
+}
+
+/** Steel "bike rack" crowd barrier panel from a to b (local, on the ground). */
+function bikeRack(pb, ax, az, bx, bz, y = 0) {
+  const steel = '#a9afba';
+  beam(pb, [ax, y + 1.05, az], [bx, y + 1.05, bz], 0.05, steel);
+  beam(pb, [ax, y + 0.2, az], [bx, y + 0.2, bz], 0.05, steel);
+  for (let i = 0; i <= 6; i++) {
+    const t = i / 6, x = ax + (bx - ax) * t, z = az + (bz - az) * t;
+    beam(pb, [x, y + 0.2, z], [x, y + 1.05, z], i % 6 ? 0.025 : 0.05, steel);
+  }
+  const L = Math.hypot(bx - ax, bz - az) || 1, nx = -(bz - az) / L, nz = (bx - ax) / L;
+  for (const t of [0.05, 0.95]) {
+    const x = ax + (bx - ax) * t, z = az + (bz - az) * t;
+    beam(pb, [x - nx * 0.3, y + 0.02, z - nz * 0.3], [x + nx * 0.3, y + 0.02, z + nz * 0.3], 0.05, steel); // feet
+    beam(pb, [x, y + 0.02, z], [x, y + 0.2, z], 0.05, steel);
+  }
+}
+
+/** A wooden police sawhorse (white board with a blue band) across x at (x, z). */
+function sawhorse(pb, x, z, w = 2.2) {
+  for (const s of [-1, 1]) for (const t of [-1, 1]) beam(pb, [x + s * (w / 2 - 0.15), 0, z + t * 0.32], [x + s * (w / 2 - 0.15), 1.0, z], 0.07, '#b88a5c');
+  pb.box(x, 0.92, z, w, 0.26, 0.05, '#f4f4f0');
+  pb.box(x, 0.92, z + 0.03, w, 0.1, 0.02, '#2c55c4');
+  pb.box(x, 0.42, z, w - 0.2, 0.14, 0.04, '#f4f4f0');
+}
+
+/** A Von Steuben-style float: navy skirt with silver fringe, evergreens, flags, dancers, a performer on top. */
+function streetFloat(rng) {
+  const pb = new PartBuilder();
+  const L = 12.5, W = 4.2, H = 1.35, navy = '#1e2c5e';
+  pb.box(0, H / 2 + 0.1, 0, W, H - 0.2, L, navy);
+  pb.box(0, H, 0, W + 0.1, 0.12, L + 0.1, '#f4f2ec'); // top trim
+  for (let i = 0; i < 40; i++) for (const s of [-1, 1]) pb.box(s * (W / 2 + 0.04), 0.32, -L / 2 + (i + 0.5) * (L / 40), 0.03, 0.42, L / 40 - 0.04, i % 2 ? '#e3e6ee' : '#b9bfcc'); // fringe
+  for (let i = 0; i < 12; i++) for (const s of [-1, 1]) pb.box(-W / 2 + (i + 0.5) * (W / 12), 0.32, s * (L / 2 + 0.04), W / 12 - 0.03, 0.42, 0.03, i % 2 ? '#e3e6ee' : '#b9bfcc');
+  for (let z = -L / 2 + 0.8; z <= L / 2 - 0.7; z += 1.55) for (const s of [-1, 1]) { // evergreens along both edges
+    beam(pb, [s * 1.7, H, z], [s * 1.7, H + 0.35, z], 0.12, '#5b3b28');
+    geo(pb, CONE8, mat(s * 1.7, H + 1.15, z, 0.55, 1.6, 0.55), '#2f6b3c');
+  }
+  pb.box(0, H + 0.3, -0.8, W - 1.4, 0.6, 7.5, navy); // stage tiers
+  pb.box(0, H + 0.61, -0.8, W - 1.3, 0.04, 7.6, '#f4f2ec');
+  pb.box(0, H + 0.9, -3.2, 2.2, 0.6, 2.4, navy);
+  for (const [x, z] of [[-1.9, 6.0], [1.9, 6.0], [-1.9, -6.0], [1.9, -6.0]]) { // US flags on the corners
+    beam(pb, [x, H, z], [x, H + 3.4, z], 0.07, '#d9d9df');
+    for (let r = 0; r < 5; r++) pb.box(x + (x > 0 ? 0.65 : -0.65), H + 3.0 - r * 0.15, z, 1.2, 0.15, 0.03, r % 2 ? '#f4f4f0' : '#c8323c');
+    pb.box(x + (x > 0 ? 0.33 : -0.33), H + 2.86, z + 0.01, 0.55, 0.45, 0.04, '#2a3f8f');
+  }
+  // dancers in dirndls and lederhosen on the lower tier
+  const top = H + 0.63;
+  [[-0.9, 1.5, 'd'], [0.9, 1.5, 'd'], [-0.9, -0.5, 'l'], [0.9, -0.5, 'd'], [0, 0.6, 'l'], [-0.4, 2.6, 'd']].forEach(([x, z, kind]) => {
+    const p = kind === 'd'
+      ? person({ coat: rng() < 0.5 ? '#c8323c' : '#2f7a4a', legs: '#f0c6a2', shirt: '#f8f6f0', hair: rng() < 0.6 ? '#d9b25a' : '#7a5a3a', skin: SKIN[3] })
+      : person({ coat: '#f8f6f0', legs: '#6b4a32', hair: '#4a3426', cap: '#2f5d3a', skin: SKIN[0] });
+    if (kind === 'd') p.box(0, 0.78, 0, 0.66, 0.5, 0.42, rng() < 0.5 ? '#c8323c' : '#2f7a4a'); // full skirt
+    else for (const s of [-1, 1]) p.box(s * 0.12, 1.45, 0.17, 0.05, 0.62, 0.02, '#4a3020'); // braces
+    merge(pb, p, x, top, z, rng() * 1.2 - 0.6);
+  });
+  // the performer up top: jeans and a jumper, arms up to the crowd
+  const lead = person({ coat: '#5a5f6e', legs: '#3d5a8c', shirt: '#f4f4f0', hair: '#5a3a24', skin: SKIN[0] });
+  lead.box(-0.38, 2.15, 0.05, 0.16, 0.62, 0.18, '#5a5f6e'); // left arm raised
+  merge(pb, lead, 0, H + 1.2, -3.2, 0);
+  for (const [x, z, c] of [[-1.4, 4.4, '#f08ab0'], [1.5, 3.8, '#ffd23f'], [1.3, -5.0, '#f08ab0']]) { // balloons
+    beam(pb, [x, H, z], [x, H + 2.4, z], 0.02, '#e8e8e8');
+    geo(pb, ICO, mat(x, H + 2.75, z, 0.38, 0.46, 0.38), c);
+  }
+  return pb;
+}
+
+/** The whole parade on a closed street block (local: +z along the street, x across; road at y = 0). */
+function streetParade(L, w, onWalk, rng, floatAt = null) {
+  const pb = new PartBuilder();
+  // police sawhorses across both ends of the block
+  for (const z of [-L / 2, L / 2]) for (let x = -w / 2 + 1.1; x <= w / 2 - 1.0; x += 2.4) sawhorse(pb, x, z);
+  // crowd barriers along both curbs, spectators packed behind them on the sidewalks
+  for (const s of [-1, 1]) {
+    const bx = s * (w / 2 + 0.55);
+    for (let z = -L / 2; z < L / 2 - 0.5; z += 2.4) bikeRack(pb, bx, z + 0.05, bx, Math.min(L / 2, z + 2.35), SLAB_H);
+    for (const [off, gap] of [[1.2, 0.8], [1.95, 0.95], [2.7, 1.2]]) {
+      for (let z = -L / 2 + 0.5; z < L / 2 - 0.5; z += gap * (0.8 + rng() * 0.45)) {
+        const x = s * (w / 2 + off) + (rng() - 0.5) * 0.25;
+        if (!onWalk(x, z)) continue;
+        merge(pb, spectator(rng, { flag: rng() < 0.2 }), x, SLAB_H, z, s > 0 ? -Math.PI / 2 + (rng() - 0.5) * 0.6 : Math.PI / 2 + (rng() - 0.5) * 0.6);
+      }
+    }
+  }
+  // in the street: the marching band leads, the float follows, flag bearers bring up the rear
+  const kinds = ['sousa', 'sousa', 'brass', 'brass', 'brass', 'drum'];
+  // line the float up with `floatAt` (local z) when given, keeping band and flags inside the barriers
+  const lead = kinds.length * 1.9 + 8.5; // band front → float centre
+  const front = floatAt == null ? L / 2 - 9 : Math.max(-L / 2 + lead + 11, Math.min(L / 2 - 4, floatAt + lead));
+  kinds.forEach((kind, r) => {
+    for (let c = 0; c < 5; c++) merge(pb, bandMember(kind), (c - 2) * 1.55 + (rng() - 0.5) * 0.15, 0, front - r * 1.9, (rng() - 0.5) * 0.25);
+  });
+  const fz = front - kinds.length * 1.9 - 8.5;
+  merge(pb, streetFloat(rng), 0, 0, fz, 0);
+  for (let c = 0; c < 4; c++) {
+    const x = (c - 1.5) * 1.8, z = fz - 9.5;
+    merge(pb, person({ coat: '#2a3f8f', legs: '#f4f2ec', shirt: '#f4f2ec', skin: SKIN[c % 4], hair: HAIRS[c % HAIRS.length] }), x, 0, z, 0);
+    beam(pb, [x + 0.35, 0.9, z + 0.25], [x + 0.35, 3.6, z + 0.25], 0.06, '#d9d9df');
+    for (let r = 0; r < 5; r++) pb.box(x + 1.05, 3.4 - r * 0.16, z + 0.25, 1.35, 0.16, 0.03, r % 2 ? '#f4f4f0' : '#c8323c');
+    pb.box(x + 0.68, 3.25, z + 0.26, 0.6, 0.48, 0.04, '#2a3f8f');
+  }
+  return pb;
+}
+
+/** Christkindlmarket stalls: 'hut' = timber with a red-and-white striped roof, 'tent' = white chalet tent. */
+function stall(style, rng) {
+  const pb = new PartBuilder();
+  const W = 4.4, D = 3.0, EAVE = 2.7, RIDGE = 3.9;
+  const wall = style === 'hut' ? '#a8754a' : '#f2efe6';
+  pb.box(0, 0.08, 0, W, 0.16, D, '#6e4b33');
+  pb.box(0, EAVE / 2, 0, W, EAVE, D, wall);
+  pb.box(0, 1.6, D / 2 + 0.01, W - 0.8, 1.15, 0.02, '#f2c98a', LAMP.sign); // lit serving hatch
+  pb.box(0, 1.0, D / 2 + 0.25, W, 0.1, 0.5, '#8a5d3b'); // counter
+  // gable roof: striped red / white strips for huts, plain white for tents
+  const strips = style === 'hut' ? 8 : 1;
+  for (let i = 0; i < strips; i++) {
+    const x0 = -W / 2 - 0.2 + (i * (W + 0.4)) / strips, x1 = -W / 2 - 0.2 + ((i + 1) * (W + 0.4)) / strips;
+    const c = style === 'hut' ? (i % 2 ? '#f4f2ec' : '#c8323c') : '#f7f5ef';
+    const eave = (z) => [[x0, EAVE, z], [x1, EAVE, z], [x0, EAVE + 0.12, z], [x1, EAVE + 0.12, z]];
+    const ridge = [[x0, RIDGE, 0], [x1, RIDGE, 0], [x0, RIDGE + 0.12, 0], [x1, RIDGE + 0.12, 0]];
+    pb.hexa([...eave(-D / 2 - 0.35), ...ridge], c);
+    pb.hexa([...ridge, ...eave(D / 2 + 0.35)], c);
+  }
+  // gable ends + a wreath over the hatch, string lights on the front eave
+  for (const s of [-1, 1]) pb.hexa([[s * W / 2, EAVE, -D / 2], [s * W / 2 + 0.02 * s, EAVE, -D / 2], [s * W / 2, RIDGE, 0], [s * W / 2 + 0.02 * s, RIDGE, 0], [s * W / 2, EAVE, D / 2], [s * W / 2 + 0.02 * s, EAVE, D / 2], [s * W / 2, RIDGE, 0], [s * W / 2 + 0.02 * s, RIDGE, 0]].map((p, i, a) => (s > 0 ? p : a[i ^ 1])), wall);
+  geo(pb, RING, mat(0, 3.15, D / 2 + 0.12, 0.42, 0.42, 0.42), '#2f6b3c');
+  pb.box(0, 2.82, D / 2 + 0.2, 0.22, 0.16, 0.06, '#c8323c');
+  let k = 0;
+  for (let x = -W / 2; x <= W / 2 + 0.01; x += 0.36, k++) pb.box(x, EAVE - 0.06, D / 2 + 0.38, 0.13, 0.13, 0.13, k % 3 ? '#fff4d6' : '#ffc24a', k % 3 ? LAMP.head : LAMP.sign);
+  if (rng() < 0.5) pb.box(-W / 2 + 0.6, 1.2, D / 2 + 0.55, 0.5, 0.4, 0.4, '#c8323c'); // goods on the counter
+  return pb;
+}
+
+/** A bare plaza tree wrapped in white fairy lights. */
+function lightTree(rng) {
+  const pb = new PartBuilder();
+  beam(pb, [0, 0, 0], [0, 3.2, 0], 0.3, '#4a3426');
+  const tips = [];
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + rng() * 0.5, h = 2.4 + rng() * 0.9;
+    const tip = [Math.cos(a) * (1.6 + rng() * 0.8), h + 2.2 + rng() * 1.2, Math.sin(a) * (1.6 + rng() * 0.8)];
+    beam(pb, [0, h, 0], tip, 0.14, '#4a3426');
+    tips.push([[0, h, 0], tip]);
+  }
+  for (const [a, b] of tips) for (let t = 0.15; t <= 1.0; t += 0.14) {
+    pb.box(a[0] + (b[0] - a[0]) * t + (rng() - 0.5) * 0.2, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t + (rng() - 0.5) * 0.2, 0.12, 0.12, 0.12, '#fff6dc', LAMP.head);
+  }
+  for (let y = 0.6; y < 3.2; y += 0.28) pb.box(Math.cos(y * 3) * 0.17, y, Math.sin(y * 3) * 0.17, 0.11, 0.11, 0.11, '#fff6dc', LAMP.head); // wrapped trunk
+  return pb;
+}
+
+/** A modest decorated tree with glowing baubles and a star. */
+function tree() {
+  const pb = new PartBuilder();
+  pb.box(0, 0.4, 0, 1.6, 0.8, 1.6, '#b3312c');
+  beam(pb, [0, 0.8, 0], [0, 1.6, 0], 0.4, '#5b3b28');
+  const tiers = [[1.6, 3.6, 2.9], [3.6, 3.2, 2.3], [5.4, 2.9, 1.7], [7.1, 2.4, 1.1]];
+  for (const [y, h, r] of tiers) geo(pb, CONE8, mat(0, y + h / 2, 0, r, h, r), '#2f6b3c');
+  const rng = mulberry32(7);
+  for (let k = 0; k < 34; k++) {
+    const y = 1.9 + rng() * 6.2, r = Math.max(0.3, 2.8 * (1 - (y - 1.6) / 8.2)), a = rng() * Math.PI * 2;
+    const kind = k % 3;
+    pb.box(Math.cos(a) * r, y, Math.sin(a) * r, 0.24, 0.24, 0.24, ['#fff1c8', '#ff4a4a', '#ffc24a'][kind], [LAMP.head, LAMP.tail, LAMP.sign][kind]);
+  }
+  geo(pb, ICO, mat(0, 9.7, 0, 0.45, 0.45, 0.2), '#ffd24a', LAMP.sign); // star
+  return pb;
+}
+
+// --- placement helpers ---------------------------------------------------------------------------------
+function makeFree(ctx) {
+  const { surface, world } = ctx;
+  return (x, z, r = 0.5) => surface.heightAt(x, z) >= SLAB_H - 0.01 && !world.hits(x, z, r) && !ctx.insideBuilding(x, z, 0.2);
+}
+/** Is the rotated rectangle (half sizes hx along local x, hz along local z) all on free sidewalk / plaza? */
+function rectFree(free, x, z, rot, hx, hz, step = 1.1) {
+  const c = Math.cos(rot), s = Math.sin(rot);
+  for (let a = -hx; a <= hx + 1e-6; a += Math.max(0.5, Math.min(step, hx))) for (let b = -hz; b <= hz + 1e-6; b += Math.max(0.5, Math.min(step, hz))) {
+    if (!free(x + a * c + b * s, z - a * s + b * c, 0.35)) return false;
+  }
+  return true;
+}
+function rectRing(x, z, rot, hx, hz) {
+  const c = Math.cos(rot), s = Math.sin(rot);
+  return [[-hx, -hz], [hx, -hz], [hx, hz], [-hx, hz]].map(([a, b]) => [x + a * c + b * s, z - a * s + b * c]);
+}
+
+// --- the system ----------------------------------------------------------------------------------------
+export class EasterEggs {
+  constructor(ctx) {
+    this.ctx = ctx;
+    this.group = new THREE.Group();
+    this.group.name = 'easter-eggs';
+    this.free = makeFree(ctx);
+    this.rng = mulberry32((Date.now() / 1000) | 0);
+    this.pops = []; // pop-up eggs
+    this.clock = 1;
+    this.stats = {};
+    const tryBuild = (name, fn) => { try { this.stats[name] = fn.call(this) ?? true; } catch (err) { console.warn(`easter egg "${name}" skipped:`, err); this.stats[name] = false; } };
+    tryBuild('travellers', this.placeTravellers);
+    tryBuild('scaffold', this.placeScaffold);
+    tryBuild('parade', this.placeParade);
+    tryBuild('singers', this.placeSingers);
+    if (SEASON.holidays) {
+      tryBuild('christkindlmarket', this.placeMarket);
+      tryBuild('macys', this.placeMacys);
+    }
+    const force = params.get('eggs');
+    for (const p of this.pops) {
+      p.cool = force === 'all' || force?.split(',').includes(p.id) ? 0 : 8 + this.rng() * 50;
+      if (p.cool === 0) this.spawn(p, p.spots[0]);
+    }
+  }
+
+  /** Register a collider that can be switched on and off with its egg. */
+  collide(list, kind, ...args) {
+    const it = kind === 'poly' ? this.ctx.world.addPolygon(...args) : this.ctx.world.addCircle(...args);
+    if (it) list.push(it);
+    return it;
+  }
+
+  // permanent ---------------------------------------------------------------------------------------
+  placeTravellers() {
+    const E = this.ctx.map.elevated;
+    const st = E.stations.find((s) => /lasalle/i.test(s.name) && /van buren/i.test(s.name)) ?? E.stations.find((s) => /van buren/i.test(s.name));
+    if (!st) return false;
+    const rx = -st.dz, rz = st.dx; // across the tracks; the +side platform's centre is 5.2 m out
+    const x = st.x + st.dx * 7 + rx * 5.5, z = st.z + st.dz * 7 + rz * 5.5;
+    this.group.add(mesh(travellers(), x, z, Math.atan2(-rx, -rz), 8.05, 'egg-travellers')); // facing the tracks
+    return st.name;
+  }
+
+  placeScaffold() {
+    const { map } = this.ctx;
+    const th = map.landmarks.find((l) => l.kind === SCAFFOLD.from);
+    if (!th) return false;
+    const pts = th.outlines.flat(), minX = Math.min(...pts.map((p) => p[0]));
+    const tx = minX + SCAFFOLD.dx, tz = pts.filter((p) => p[0] < minX + 2).reduce((a, p, _, arr) => a + p[1] / arr.length, 0) + SCAFFOLD.dz;
+    // the nearest generic building wall (≥ 18 m long, ≥ 12 m tall) facing a street with a sidewalk in front
+    let best = null;
+    for (const b of map.buildings) {
+      if ((b.H ?? 0) < 12 || b.m) continue;
+      const ring = b.o;
+      for (let i = 0; i < ring.length; i++) {
+        const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length], L = Math.hypot(bx - ax, bz - az);
+        if (L < 18) continue;
+        const mx = (ax + bx) / 2, mz = (az + bz) / 2;
+        let nx = (bz - az) / L, nz = -(bx - ax) / L;
+        if (inRing(mx + nx * 0.5, mz + nz * 0.5, ring)) { nx = -nx; nz = -nz; }
+        const d = Math.hypot(mx - tx, mz - tz);
+        if (d > 80 || (best && d >= best.d)) continue;
+        if (!this.free(mx + nx * 2, mz + nz * 2, 0.3)) continue;
+        best = { d, ax, az, bx, bz, L, nx, nz, mx, mz, H: b.H };
+      }
+    }
+    if (!best) return false;
+    // sidewalk depth in front of the wall (stop at the curb), shed posts just inside it
+    let depth = 1.5;
+    while (depth < 7 && this.ctx.surface.heightAt(best.mx + best.nx * (depth + 0.6), best.mz + best.nz * (depth + 0.6)) >= SLAB_H - 0.01) depth += 0.25;
+    depth = Math.max(2.2, depth - 0.45);
+    const width = Math.min(best.L - 2, 26), rot = Math.atan2(best.nx, best.nz);
+    const ox = best.mx + best.nx * 0.05, oz = best.mz + best.nz * 0.05;
+    this.group.add(mesh(scaffold(width, Math.min(best.H - 1, 15), depth), ox, oz, rot, SLAB_H, 'egg-scaffold'));
+    const tx2 = best.nz, tz2 = -best.nx; // along the wall (the mesh's local +x)
+    for (let a = -width / 2; a <= width / 2 + 0.01; a += 3) this.ctx.world.addCircle(ox + tx2 * a + best.nx * depth, oz + tz2 * a + best.nz * depth, 0.14);
+    this.ctx.keepClear.push({ x0: Math.min(best.ax, best.bx) - 2, x1: Math.max(best.ax, best.bx) + 2, z0: Math.min(best.az, best.bz) - 2, z1: Math.max(best.az, best.bz) + 2 });
+    // the rat on the sidewalk just past one end of the shed, facing the street, picket signs beside it
+    for (const end of [1, -1]) {
+      const a = end * (width / 2 + 3.4), d = Math.max(1.7, depth / 2 + 0.3); // mid-sidewalk, clear of the shed
+      const x = ox + tx2 * a + best.nx * d, z = oz + tz2 * a + best.nz * d;
+      if (!this.free(x, z, 1.3)) continue;
+      const pb = inflatableRat();
+      picketSign(pb, 2.1 * -end, 1.2, -0.3 * end);
+      picketSign(pb, 2.6 * -end, 0.3, 0.2 * end, 0.18);
+      this.group.add(mesh(pb, x, z, rot, SLAB_H, 'egg-rat'));
+      this.ctx.world.addCircle(x, z, 1.5);
+      this.ctx.keepClear.push({ x, z, r: 4 });
+      return { wall: [Math.round(best.mx), Math.round(best.mz)], rat: [Math.round(x), Math.round(z)] };
+    }
+    return { wall: [Math.round(best.mx), Math.round(best.mz)], rat: false };
+  }
+
+  // pop-ups -----------------------------------------------------------------------------------------
+  /** A pop-up: mesh per spot (built once), colliders per spot, toggled on spawn / despawn. */
+  addPop(id, build, spots) {
+    if (!spots.length) return false;
+    const pop = { id, spots: spots.map((s) => ({ ...s, mesh: null, cols: [] })), active: null, alive: 0, cool: 0 };
+    this.traffic = this.traffic ?? null; // main.js hands over the TrafficSystem
+    for (const s of pop.spots) {
+      s.mesh = mesh(build(s), s.x, s.z, s.rot, s.y ?? SLAB_H, `egg-${id}`);
+      s.mesh.visible = false;
+      this.group.add(s.mesh);
+      for (const c of s.colliders ?? []) {
+        const it = c.ring ? this.ctx.world.addPolygon(c.ring) : this.ctx.world.addCircle(c.x, c.z, c.r);
+        if (it) { it.off = true; s.cols.push(it); }
+      }
+    }
+    this.pops.push(pop);
+    return spots.length;
+  }
+
+  placeParade() {
+    const { map } = this.ctx;
+    const fl = map.landmarks.find((l) => l.kind === 'flamingo');
+    if (!fl) return false;
+    // the Dearborn St block beside Federal Plaza: the Dearborn edge passing nearest the Flamingo
+    let best = null;
+    for (const e of map.edges) {
+      if (e.minor || !/dearborn/i.test(e.name ?? '')) continue;
+      for (let i = 1; i < e.pts.length; i++) {
+        const [ax, az] = e.pts[i - 1], [bx, bz] = e.pts[i], dx = bx - ax, dz = bz - az;
+        const t = Math.max(0, Math.min(1, ((fl.x - ax) * dx + (fl.z - az) * dz) / (dx * dx + dz * dz || 1)));
+        const d = Math.hypot(fl.x - ax - dx * t, fl.z - az - dz * t);
+        if (!best || d < best.d) best = { d, e };
+      }
+    }
+    if (!best || best.d > 90) return false;
+    const e = best.e, A = map.nodes[e.a], N = map.nodes[e.b];
+    const s0 = (A.clear ?? 8) + 1.5, s1 = e.len - (N.clear ?? 8) - 1.5, L = s1 - s0;
+    if (L < 45) return false;
+    const pl = new Polyline(e.pts.flat()), m = {};
+    pl.sample((s0 + s1) / 2, m);
+    // the parade marches south (+z): the band leads at the local +z end
+    const south = m.dz >= 0 ? 1 : -1, rot = Math.atan2(m.dx * south, m.dz * south), w = e.w, c = Math.cos(rot), sn = Math.sin(rot);
+    const world = (lx, lz) => [m.x + lx * c + lz * sn, m.z - lx * sn + lz * c];
+    const onWalk = (lx, lz) => { const [x, z] = world(lx, lz); return this.free(x, z, 0.28); };
+    const cols = [];
+    for (const lz of [-L / 2, L / 2]) { const [x, z] = world(0, lz); cols.push({ ring: rectRing(x, z, rot, w / 2 + 0.6, 0.45) }); } // the closed ends
+    for (const sd of [-1, 1]) { const [x, z] = world(sd * (w / 2 + 1.75), 0); cols.push({ ring: rectRing(x, z, rot, 1.3, L / 2) }); } // barrier + crowd strips
+    const rng = mulberry32(1986);
+    const floatAt = (fl.x - m.x) * sn + (fl.z - m.z) * c; // opposite the open plaza by the Flamingo
+    return this.addPop('parade', () => streetParade(L, w, onWalk, rng, floatAt), [{ x: m.x, z: m.z, rot, y: 0, colliders: cols, edges: [e] }]);
+  }
+
+  placeSingers() {
+    const { map } = this.ctx;
+    const loop = map.elevated.corners;
+    const spots = [], t = {};
+    for (const e of map.edges) {
+      if (e.minor || !e.name || !loop || !inRing(e.pts[0][0], e.pts[0][1], loop)) continue;
+      for (let i = 1; i < e.pts.length; i++) {
+        const [ax, az] = e.pts[i - 1], [bx, bz] = e.pts[i], L = Math.hypot(bx - ax, bz - az);
+        if (L < 40) continue;
+        const ux = (bx - ax) / L, uz = (bz - az) / L;
+        for (let s = 18; s < L - 18; s += 9) for (const side of [-1, 1]) {
+          const off = side * (e.w / 2 + 2.0);
+          const cx = ax + ux * s - uz * off, cz = az + uz * s + ux * off;
+          const rot = Math.atan2(ux, uz); // the car points along the street
+          if (spots.some((p) => Math.hypot(p.x - cx, p.z - cz) < 140)) continue;
+          if (!rectFree(this.free, cx, cz, rot, 1.25, 5.2)) continue; // car + singers in a row on the sidewalk
+          spots.push({ x: cx, z: cz, rot, side, colliders: [{ ring: rectRing(cx, cz, rot, 1.1, 2.9) }, { x: cx + ux * 4.1, z: cz + uz * 4.1, r: 1.2 }] });
+        }
+      }
+      if (spots.length >= 6) break;
+    }
+    // the street lies along the cluster's local +x on side +1 (−x on side −1): the singers face it
+    return this.addPop('singers', (s) => { const pb = cruiser(); merge(pb, singers(), -0.1, 0, 4.0, (s.side > 0 ? 1 : -1) * Math.PI / 2); return pb; }, spots);
+  }
+
+  spawn(pop, spot) {
+    pop.active = spot;
+    pop.alive = 0;
+    spot.mesh.visible = true;
+    for (const c of spot.cols) c.off = false;
+    if (spot.edges) { // close the street: no cars routed in, any already there recycled elsewhere
+      for (const e of spot.edges) e.closed = true;
+      this.traffic?.clearEdges(spot.edges);
+    }
+  }
+
+  despawn(pop) {
+    const s = pop.active;
+    if (!s) return;
+    s.mesh.visible = false;
+    for (const c of s.cols) c.off = true;
+    for (const e of s.edges ?? []) e.closed = false;
+    pop.active = null;
+    pop.cool = 60 + this.rng() * 150;
+  }
+
+  /** Every couple of seconds: spawn pop-ups out of sight, retire them once the player is far away. */
+  update(dt, player) {
+    if ((this.clock -= dt) > 0) return;
+    const step = 2.5;
+    this.clock = step;
+    const px = player.pos.x, pz = player.pos.z;
+    for (const p of this.pops) {
+      if (p.active) {
+        p.alive += step;
+        if (p.alive > 25 && Math.hypot(p.active.x - px, p.active.z - pz) > 650) this.despawn(p);
+        continue;
+      }
+      if ((p.cool -= step) > 0) continue;
+      const spots = p.spots.filter((s) => { const d = Math.hypot(s.x - px, s.z - pz); return d > 180 && d < 900; });
+      if (!spots.length || this.rng() > 0.3) continue;
+      this.spawn(p, spots[Math.floor(this.rng() * spots.length)]);
+    }
+  }
+
+  // seasonal (December) -----------------------------------------------------------------------------
+  placeMarket() {
+    const pic = this.ctx.map.landmarks.find((l) => l.kind === 'picasso');
+    if (!pic) return false;
+    const rng = mulberry32(1225);
+    // Daley Plaza = the city block round the Picasso (Washington / Dearborn / Randolph / Clark)
+    const block = this.ctx.map.blocks.find((q) => inRing(pic.x, pic.z, q.outer));
+    const inBlock = (x, z) => !block || inRing(x, z, block.outer);
+    const free = (x, z, r) => inBlock(x, z) && this.free(x, z, r);
+    // back-to-back rows of stalls on the street grid (4 m aisles), filled from the Picasso outwards,
+    // keeping a clearing round the sculpture
+    const cands = [];
+    for (let dz = -60; dz <= 60; dz += 10) for (const [row, face] of [[-1.55, Math.PI], [1.55, 0]]) {
+      for (let dx = -60; dx <= 60; dx += 4.7) {
+        const r = Math.hypot(dx, dz + row);
+        if (r >= 13) cands.push({ x: pic.x + dx, z: pic.z + dz + row, rot: face, r });
+      }
+    }
+    cands.sort((a, b) => a.r - b.r);
+    const stalls = [];
+    for (const c of cands) {
+      if (stalls.length >= 64) break;
+      if (!rectFree(free, c.x, c.z, c.rot, 2.4, 1.85, 0.9)) continue;
+      stalls.push({ ...c, style: rng() < 0.6 ? 'hut' : 'tent' });
+    }
+    if (!stalls.length) return false;
+    const inStall = (x, z, pad = 0.6) => stalls.some((h) => Math.abs(h.x - x) < 2.2 + pad && Math.abs(h.z - z) < 1.5 + pad + 0.35);
+    // light-wrapped trees and the big tree in the aisles / clearing
+    const trees = [];
+    for (let k = 0; k < 400 && trees.length < 9; k++) {
+      const a = rng() * Math.PI * 2, r = 9 + rng() * 40, x = pic.x + Math.cos(a) * r, z = pic.z + Math.sin(a) * r;
+      if (inStall(x, z, 1.4) || trees.some((t) => Math.hypot(t.x - x, t.z - z) < 9) || !rectFree(free, x, z, 0, 1.0, 1.0, 0.7)) continue;
+      trees.push({ x, z });
+    }
+    let big = null;
+    for (let r = 15; r <= 30 && !big; r += 2) for (let a = 0; a < Math.PI * 2; a += 0.3) {
+      const x = pic.x + Math.cos(a) * r, z = pic.z + Math.sin(a) * r;
+      if (!inStall(x, z, 2) && !trees.some((t) => Math.hypot(t.x - x, t.z - z) < 5) && rectFree(free, x, z, 0, 1.7, 1.7, 0.8)) { big = { x, z }; break; }
+    }
+    // shoppers filling the aisles and the clearing
+    const people = [];
+    for (let k = 0; k < 9000 && people.length < 420; k++) {
+      // most browse in front of a counter, the rest wander the plaza
+      let x, z;
+      if (rng() < 0.7) {
+        const h = stalls[Math.floor(rng() * stalls.length)], out = 2.3 + rng() * 2.6, along = (rng() - 0.5) * 4.6;
+        const fx = Math.sin(h.rot), fz = Math.cos(h.rot);
+        x = h.x + fx * out + fz * along; z = h.z + fz * out - fx * along;
+      } else { x = pic.x + (rng() - 0.5) * 120; z = pic.z + (rng() - 0.5) * 130; }
+      if (Math.hypot(x - pic.x, z - pic.z) < 6 || inStall(x, z, 0.4)) continue;
+      if (trees.some((t) => Math.hypot(t.x - x, t.z - z) < 1.2) || (big && Math.hypot(big.x - x, big.z - z) < 2.4)) continue;
+      if (people.some((p) => Math.abs(p.x - x) < 0.7 && Math.abs(p.z - z) < 0.7) || !free(x, z, 0.3)) continue;
+      people.push({ x, z });
+    }
+    const pb = new PartBuilder();
+    for (const h of stalls) merge(pb, stall(h.style, rng), h.x - pic.x, 0, h.z - pic.z, h.rot);
+    for (const t of trees) merge(pb, lightTree(rng), t.x - pic.x, 0, t.z - pic.z, rng() * 6);
+    if (big) merge(pb, tree(), big.x - pic.x, 0, big.z - pic.z);
+    for (const p of people) merge(pb, spectator(rng), p.x - pic.x, 0, p.z - pic.z, rng() * Math.PI * 2);
+    // crowd barriers just inside the block's curb edge, all the way round (gaps for walkers only)
+    const fence = [];
+    const run = (ax, az, bx, bz) => {
+      const L = Math.hypot(bx - ax, bz - az), n = Math.ceil(L / 2.4);
+      for (let i = 0; i < n; i++) {
+        if (i % 8 === 7) continue; // a narrow walk-in gap every ~19 m (too tight for a car)
+        const t0 = i / n, t1 = (i + 0.97) / n;
+        const px = ax + (bx - ax) * t0, pz = az + (bz - az) * t0, qx = ax + (bx - ax) * t1, qz = az + (bz - az) * t1;
+        if (!free((px + qx) / 2, (pz + qz) / 2, 0.2)) continue;
+        bikeRack(pb, px - pic.x, pz - pic.z, qx - pic.x, qz - pic.z);
+        fence.push([px, pz, qx, qz]);
+      }
+    };
+    const ring = block ? block.outer : [];
+    for (let i = 0; i < ring.length; i++) {
+      const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length], L = Math.hypot(bx - ax, bz - az);
+      if (L < 3) continue;
+      let nx = -(bz - az) / L, nz = (bx - ax) / L;
+      if (!inRing((ax + bx) / 2 + nx * 0.5, (az + bz) / 2 + nz * 0.5, ring)) { nx = -nx; nz = -nz; } // inwards
+      run(ax + nx * 0.9, az + nz * 0.9, bx + nx * 0.9, bz + nz * 0.9);
+    }
+    this.group.add(mesh(pb, pic.x, pic.z, 0, SLAB_H, 'egg-christkindlmarket'));
+    const W = this.ctx.world;
+    for (const h of stalls) W.addPolygon(rectRing(h.x, h.z, h.rot, 2.25, 1.55));
+    for (const t of trees) W.addCircle(t.x, t.z, 0.4);
+    if (big) W.addCircle(big.x, big.z, 1.0);
+    for (const p of people) W.addCircle(p.x, p.z, 0.32); // nobody gets run over
+    for (const [px, pz, qx, qz] of fence) {
+      const L = Math.hypot(qx - px, qz - pz) || 1, nx = -(qz - pz) / L * 0.12, nz = (qx - px) / L * 0.12;
+      W.addPolygon([[px - nx, pz - nz], [qx - nx, qz - nz], [qx + nx, qz + nz], [px + nx, pz + nz]]);
+    }
+    return { stalls: stalls.length, trees: trees.length, people: people.length, fence: fence.length, bigTree: !!big };
+  }
+
+  placeMacys() {
+    const lm = this.ctx.map.landmarks.find((l) => l.kind === 'macys');
+    if (!lm) return false;
+    const ob = lm.obb ?? lm.obbs.reduce((a, b) => (a.hw * a.hd > b.hw * b.hd ? a : b));
+    const ux = Math.cos(ob.rot), uz = -Math.sin(ob.rot);
+    // the State St (west) face: local +z out to the street, local +x along the facade
+    const nx = -ux, nz = -uz, fx = ob.cx + nx * ob.hw, fz = ob.cz + nz * ob.hw, half = ob.hd;
+    const pb = new PartBuilder();
+    const green = '#2f6b3c', red = '#c8232c';
+    // glowing holiday display windows along the show-window band (0.6–3.6 m)
+    for (let x = -half + 3; x <= half - 3; x += 5.4) {
+      pb.box(x, 2.1, 0.13, 4.6, 2.7, 0.04, '#ffe6b0', LAMP.head);
+      pb.box(x, 3.5, 0.15, 4.8, 0.22, 0.05, red);
+      for (let k = -1; k <= 1; k++) pb.box(x + k * 1.2, 0.95, 0.4, 0.55, 0.55, 0.5, ['#c8232c', '#2f6b3c', '#ffd24a'][k + 1]); // presents
+    }
+    // a swagged garland of greenery with warm lights above the awning
+    for (let x = -half + 1; x < half - 1; x += 6) {
+      let prev = null;
+      for (let k = 0; k <= 6; k++) {
+        const t = k / 6, p = [x + t * 6, 4.6 - Math.sin(Math.PI * t) * 0.6, 0.55];
+        if (prev) beam(pb, prev, p, 0.32, green);
+        if (k < 6) pb.box(p[0] + 0.5, p[1] - 0.18, 0.75, 0.13, 0.13, 0.13, k % 2 ? '#ffc24a' : '#fff1c8', k % 2 ? LAMP.sign : LAMP.head);
+        prev = p;
+      }
+    }
+    // oversized wreaths with red bows between the upper windows (clear of the corner clocks)
+    for (let x = -half + 10; x <= half - 10; x += 13) {
+      geo(pb, RING, mat(x, 8.2, 0.45, 1.7, 1.7, 1.7), green);
+      for (let k = 0; k < 10; k++) {
+        const a = (k / 10) * Math.PI * 2;
+        pb.box(x + Math.cos(a) * 1.7, 8.2 + Math.sin(a) * 1.7, 0.9, 0.16, 0.16, 0.16, k % 2 ? '#ff4a4a' : '#fff1c8', k % 2 ? LAMP.tail : LAMP.head);
+      }
+      for (const s of [-1, 1]) {
+        beam(pb, [x, 6.72, 0.9], [x + s * 0.85, 6.98, 0.9], 0.34, red); // bow loops
+        beam(pb, [x, 6.72, 0.9], [x + s * 0.85, 6.46, 0.9], 0.34, red);
+        beam(pb, [x, 6.7, 0.9], [x + s * 0.45, 5.6, 0.9], 0.2, red); // ribbon tails
+      }
+      pb.box(x, 6.72, 0.92, 0.32, 0.32, 0.2, red); // knot
+    }
+    this.group.add(mesh(pb, fx, fz, Math.atan2(nx, nz), 0, 'egg-macys-holiday'));
+    return true;
+  }
+}

@@ -103,6 +103,8 @@ async function start() {
   traffic.city = city; // collisions + surface heights for cars knocked loose
   traffic.setBusStops(city.busStops);
   traffic.init(player);
+  traffic.player = player;
+  city.eggs.traffic = traffic; // pop-ups that close a street (the parade) recycle traffic off it
   const train = new LTrains(scene, map);
   const boats = new Boats(scene, map, 77, city.taxiDocks);
 
@@ -187,6 +189,7 @@ async function start() {
     if (player.impact > 6) rig.addShake(Math.min(1.2, player.impact * 0.06));
     if (city.props.update(dt, player)) rig.addShake(0.18); // smashed some street furniture
     for (const a of city.animated) a.update(dt);
+    city.eggs.update(dt, player); // pop-up movie nods appear out of sight and leave once you're far away
     train.update(dt);
     boats.update(dt);
     effects.smoke.update(dt);
