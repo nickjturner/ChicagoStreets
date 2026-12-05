@@ -170,8 +170,12 @@ function cruiser() {
     pb.box(s * 0.65, 0.82, L / 2 + 0.02, 0.36, 0.2, 0.05, '#fffbe6', LAMP.head);
     pb.box(s * 0.75, 0.82, -L / 2 - 0.02, 0.32, 0.18, 0.05, '#ff3046', LAMP.tail);
   }
-  pb.box(0, 1.78, 0.1, 0.12, 0.18, 0.12, chrome); // the roof loudspeaker
-  geo(pb, CONE8, mat(0, 1.9, 0.45, 0.22, 0.75, 0.22, 0, Math.PI / 2), '#d8d8dc');
+  // the big roof loudspeaker: a flared horn on a bracket, pointing ahead, driver can behind it
+  pb.box(0, 1.86, -0.1, 0.16, 0.36, 0.16, '#3a3b44');
+  pb.box(0, 1.72, -0.1, 0.7, 0.06, 0.5, '#3a3b44'); // roof mount
+  geo(pb, new THREE.CylinderGeometry(0.6, 0.13, 1.25, 10, 1, true), mat(0, 2.18, 0.42, 1, 1, 1, 0, Math.PI / 2), '#d9dade');
+  geo(pb, CYL8, mat(0, 2.18, 1.0, 0.54, 0.04, 0.54, 0, Math.PI / 2), '#55565f'); // inside of the horn
+  geo(pb, CYL8, mat(0, 2.18, -0.38, 0.26, 0.42, 0.26, 0, Math.PI / 2), '#a9abb3'); // driver can
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) pb.wheel(sx * 0.98, 0.42, sz * 1.7, 0.42, 0.34, '#26233a');
   return pb;
 }

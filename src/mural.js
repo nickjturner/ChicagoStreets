@@ -12,8 +12,8 @@ const W = 26, H = 31, BASE = 6, CELL = 3.25; // metres (~100 ft tall); the 1-sto
 
 const PAL = {
   bg: ['#e94f64', '#b84c9e', '#7b3fa0', '#5d5fd6', '#d14d8b', '#ef476f', '#3fa7d6', '#ff8c42', '#9b5de5', '#37c1a5'],
-  skin: ['#f2c14e', '#f78154', '#e09a52', '#ffd166', '#c26b3a', '#e8a33d'],
-  hand: ['#f2c14e', '#3fa7d6', '#f78154', '#37c1a5'],
+  skin: ['#6b3a24', '#7a4128', '#8a4b2e', '#5a301e', '#9c5a36', '#3f6fb0', '#c2703a'], // deep browns, a blue and an amber facet
+  hand: ['#7a4128', '#3fa7d6', '#5a301e', '#f78154'],
   hair: ['#1d1a2e', '#2c2347', '#151321'],
   jacket: ['#2f2f3a', '#3d3d4a', '#4b4b5a', '#262630'],
   arm: ['#353542', '#43434f', '#2b2b36'],
@@ -95,7 +95,7 @@ export function buildMuddyWatersMural(map) {
   facet(NECK, PAL.skin, 2);
   facet(HAIR, PAL.hair, 3);
   facet(FACE, PAL.skin, 4);
-  hexagon(12.3, 23.2, 0.9, 1.3, ['#c26b3a'], 5); // ear
+  hexagon(12.3, 23.2, 0.9, 1.3, ['#9c5a36'], 5); // ear
   flat([[16.2, 25.6], [18.8, 26.1], [18.9, 25.4], [16.3, 25.0]], DARK); // brow
   flat([[16.7, 24.5], [18.4, 24.9], [18.5, 24.2], [16.9, 23.9]], DARK); // eye
   flat([[17.0, 20.6], [19.3, 21.0], [19.1, 19.4], [17.5, 19.1]], DARK); // open mouth, singing
