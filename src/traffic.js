@@ -300,9 +300,10 @@ export class TrafficSystem {
     const offsets = [1.45, 0, -1.45];
     const car = {
       id: 'suspect', kind: 'sedan', suspect: true, bus: false, model, half: model.length / 2, offsets,
-      cruise: 20, accel: 9, mass: 1, knock: null, soft: 0, pull: 0, dwell: 0, served: null, caught: false,
+      cruise: 29, accel: 11, mass: 1.35, knock: null, soft: 0, pull: 0, dwell: 0, served: null, caught: false,
       pos: { x: 0, z: 0, dx: 0, dz: 1 }, bump: { x: 0, z: 0, vx: 0, vz: 0 },
-      circles: offsets.map(() => ({ x: 0, z: 0, r: 1.12 })), speed: 0, stuck: 0, ghost: Infinity, path: null,
+      circles: offsets.map(() => ({ x: 0, z: 0, r: 1.12 })), speed: 0, stuck: 0, ghost: 0, path: null,
+      weave: 0, weaveV: 0, weaveT: 0, boxed: 0, ram: 0, // swerving round traffic (metres right of its lane)
     };
     const o = opts[Math.floor(this.rng() * opts.length)];
     this.enterEdge(car, o.edge, o.dir, Math.floor(this.rng() * this.lanesFor(o.edge).length), 4);
@@ -354,6 +355,7 @@ export class TrafficSystem {
       car.knock = null;
       car.soft = 0;
       car.bump.x = car.bump.z = car.bump.vx = car.bump.vz = 0;
+      if (car.suspect) car.weave = car.weaveV = car.weaveT = 0;
       this.place(car);
       return true;
     }
@@ -402,6 +404,7 @@ export class TrafficSystem {
       car.bump.x = car.bump.z = car.bump.vx = car.bump.vz = 0;
       car.speed = 0;
       car.model.brake.visible = false;
+      if (car.suspect) car.weave = car.weaveV = car.weaveT = 0;
     }
     const k = car.knock;
     k.vx += ivx;
@@ -573,11 +576,11 @@ export class TrafficSystem {
     let target = car.cruise;
     car.waiting = false;
     if (car.mode === 'turn') {
-      if (car.turnKind !== 'straight') target = Math.min(target, car.suspect ? 11 : 7);
+      if (car.turnKind !== 'straight') target = Math.min(target, car.suspect ? 13.5 : 7);
     } else {
       const remain = car.path.length - car.s;
       if (car.turnKind === 'end') target = Math.min(target, Math.sqrt(2 * 6 * Math.max(0, remain - 0.3)));
-      else if (car.turnKind !== 'straight') target = Math.min(target, Math.sqrt(49 + 2 * 5 * remain));
+      else if (car.turnKind !== 'straight') target = Math.min(target, car.suspect ? Math.sqrt(182 + 2 * 10 * remain) : Math.sqrt(49 + 2 * 5 * remain)); // the suspect brakes late and hard
       if (car.signalized && !car.suspect) {
         const st = this.signals.state(car.axis);
         const mustStop = st === 'R' || (st === 'Y' && remain > car.speed * 1.1 + 1.5);
@@ -608,7 +611,8 @@ export class TrafficSystem {
       car.pull += ((car.pullTarget ?? 0) - car.pull) * Math.min(1, dt * 1.5);
     }
 
-    if (car.ghost <= 0) {
+    if (car.suspect) target = this.steerSuspect(car, target, dt, player);
+    else if (car.ghost <= 0) {
       const fx = car.pos.dx, fz = car.pos.dz;
       const look = car.mode === 'turn' ? 11 : 28;
       const consider = (ox, oz, half, oe = 0) => {
@@ -630,7 +634,7 @@ export class TrafficSystem {
     // brake lights while slowing or held at a stop (queues at red lights glow red after dark)
     car.model.brake.visible = car.speed < was - 1e-3 || car.speed < 0.3;
 
-    if (car.speed < 0.2 && !car.waiting && car.turnKind !== 'end') {
+    if (car.speed < 0.2 && !car.waiting && car.turnKind !== 'end' && !car.suspect) {
       car.stuck += dt;
       if (car.stuck > 6) {
         car.ghost = 2;
@@ -657,6 +661,10 @@ export class TrafficSystem {
       }
     }
     car.path.sample(car.s, car.pos);
+    if (car.suspect) { // swerve: everyone (traffic, minimap, pursuit) sees where it really is
+      car.pos.x -= car.pos.dz * car.weave;
+      car.pos.z += car.pos.dx * car.weave;
+    }
 
     const b = car.bump;
     const K = car.soft > 0 ? 5 : 36, C = car.soft > 0 ? 4.5 : 7; // after a knock: drift back in gently
@@ -666,6 +674,104 @@ export class TrafficSystem {
     b.x += b.vx * dt;
     b.z += b.vz * dt;
     this.place(car, dt);
+    if (car.suspect) this.suspectContacts(car);
+  }
+
+  // --- the fleeing suspect -----------------------------------------------------------------------
+  /**
+   * Weave round slower traffic and the police car: into the next lane, or out into the oncoming lanes
+   * of a two-way street. Brakes only when boxed in, and soon gives up waiting and shoves its way through.
+   * Returns the speed target.
+   */
+  steerSuspect(car, target, dt, player) {
+    const fx = car.pos.dx, fz = car.pos.dz, rx = -fz, rz = fx; // right of travel (lane offsets are +right)
+    const look = 14 + car.speed * 1.6;
+    const obs = this._obs ?? (this._obs = []), v = this._sv ?? (this._sv = {});
+    obs.length = 0;
+    const add = (ox, oz, vx, vz, half, oe) => {
+      if (Math.abs(oe - (car.elev ?? 0)) > 2.5) return;
+      const dx = ox - car.pos.x, dz = oz - car.pos.z, ahead = dx * fx + dz * fz;
+      if (ahead < -9 || ahead > look + 25) return;
+      const lat = dx * rx + dz * rz;
+      if (Math.abs(lat) < 10) obs.push({ ahead, lat, along: vx * fx + vz * fz, half });
+    };
+    for (const o of this.cars) if (o !== car && o.path) { this.velocityOf(o, v); add(o.pos.x, o.pos.z, v.x, v.z, o.half, o.elev ?? 0); }
+    add(player.pos.x, player.pos.z, player.vel.x, player.vel.y, player.half, player.elev ?? 0);
+    // would heading `rel` metres sideways run into something in the next second and a half?
+    const nearest = (rel) => {
+      let best = null;
+      for (const o of obs) {
+        if (Math.abs(o.lat - rel) > 2.4) continue;
+        const gap = o.ahead - car.half - o.half - 1;
+        if (o.ahead < -(car.half + o.half + 0.5)) continue; // already behind us
+        if (gap > Math.max(0, car.speed - o.along) * 1.5 + 3) continue; // pulling away or far enough
+        if (!best || gap < best.gap) best = { gap, along: o.along };
+      }
+      return best;
+    };
+    const onEdge = car.mode === 'edge';
+    const laneOff = onEdge ? this.lanesFor(car.edge)[car.lane] ?? 0 : 0;
+    const halfW = onEdge ? car.edge.w / 2 - 1.3 : Infinity;
+    const lo = -halfW - laneOff, hi = halfW - laneOff; // weave limits: stay on the carriageway
+    car.weaveT = Math.max(lo, Math.min(hi, car.weaveT));
+    let block = nearest(car.weaveT - car.weave);
+    if (!block && car.weaveT !== 0 && !nearest(-car.weave)) car.weaveT = 0; // back into its own lane when clear
+    else if (block && onEdge) {
+      // try a lane either side, nearer its own side of the road first
+      const opts = [car.weaveT + 3.4, car.weaveT - 3.4].filter((w) => w >= lo && w <= hi).sort((a, b) => Math.abs(a) - Math.abs(b));
+      const free = opts.find((w) => !nearest(w - car.weave));
+      if (free != null) { car.weaveT = free; block = null; }
+    }
+    if (block) {
+      if (car.ram > 0) car.ram -= dt; // shoving through
+      else {
+        target = Math.min(target, Math.max(0, block.along) + Math.sqrt(2 * 9 * Math.max(0, block.gap)));
+        car.boxed = car.speed < 3 ? car.boxed + dt : 0;
+        if (car.boxed > 1.6) { car.ram = 1.5; car.boxed = 0; }
+      }
+    } else car.boxed = 0;
+    // ease across (critically damped), at most 6 m/s sideways
+    const K = 7;
+    car.weaveV += ((car.weaveT - car.weave) * K - car.weaveV * 2 * Math.sqrt(K)) * dt;
+    car.weaveV = Math.max(-6, Math.min(6, car.weaveV));
+    car.weave += car.weaveV * dt;
+    return target;
+  }
+
+  /** The suspect really hits what it runs into: momentum shared like the player's crashes. */
+  suspectContacts(car) {
+    const va = this._va ?? (this._va = {}), vb = this._vb ?? (this._vb = {});
+    for (const o of this.cars) {
+      if (o === car || !o.path || car.knock || Math.abs((o.elev ?? 0) - (car.elev ?? 0)) > 2) continue;
+      const ddx = o.pos.x - car.pos.x, ddz = o.pos.z - car.pos.z;
+      if (ddx * ddx + ddz * ddz > 196) continue;
+      let hit = null, depth = 0;
+      for (const ac of car.circles) for (const oc of o.circles) {
+        const dx = ac.x - oc.x, dz = ac.z - oc.z, rs = ac.r + oc.r, d2 = dx * dx + dz * dz;
+        if (d2 >= rs * rs) continue;
+        const d = Math.sqrt(d2) || 1e-4;
+        if (rs - d > depth) { depth = rs - d; hit = { nx: dx / d, nz: dz / d, x: oc.x, z: oc.z }; }
+      }
+      if (!hit) continue;
+      const { nx, nz } = hit; // from the other car towards the suspect
+      const share = o.mass / (o.mass + car.mass);
+      if (o.knock) { o.knock.x -= nx * depth * share; o.knock.z -= nz * depth * share; }
+      else { o.bump.x -= nx * depth * share; o.bump.z -= nz * depth * share; }
+      car.bump.x += nx * depth * (1 - share);
+      car.bump.z += nz * depth * (1 - share);
+      this.velocityOf(car, va);
+      this.velocityOf(o, vb);
+      const rel = (va.x - vb.x) * nx + (va.z - vb.z) * nz;
+      if (rel >= 0) continue;
+      const J = (-1.35 * rel) / (1 / car.mass + 1 / o.mass);
+      this.impulse(o, (-J / o.mass) * nx, (-J / o.mass) * nz, hit.x, hit.z);
+      const ix = (J / car.mass) * nx, iz = (J / car.mass) * nz;
+      const along = ix * car.pos.dx + iz * car.pos.dz, sx = ix - along * car.pos.dx, sz = iz - along * car.pos.dz;
+      if (Math.hypot(ix, iz) > 12 || Math.hypot(sx, sz) > 7) { this.impulse(car, ix, iz, hit.x, hit.z); return; } // a big one spins it out
+      car.speed = Math.max(0, car.speed + along); // a shunt costs it speed
+      car.bump.vx += sx;
+      car.bump.vz += sz;
+    }
   }
 
   place(car, dt = 0) {
@@ -692,7 +798,7 @@ export class TrafficSystem {
     r.position.set(px, groundAt(px, pz) + car.elev, pz);
     r.rotation.order = 'YXZ';
     // steer smoothly onto the path heading (no single-frame snaps at segment joins)
-    const target = Math.atan2(dx, dz);
+    const target = car.weaveV && car.speed > 1 ? Math.atan2(dx * car.speed - dz * car.weaveV, dz * car.speed + dx * car.weaveV) : Math.atan2(dx, dz);
     if (car.yaw == null || dt === 0) car.yaw = target;
     else car.yaw += Math.atan2(Math.sin(target - car.yaw), Math.cos(target - car.yaw)) * Math.min(1, dt * 10);
     r.rotation.y = car.yaw + (car.bump.vx * dz - car.bump.vz * dx) * 0.02;

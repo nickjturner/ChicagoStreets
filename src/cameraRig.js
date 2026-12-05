@@ -7,10 +7,11 @@ import { segmentHitsBox } from './collision.js';
 import { PHYS } from './car.js';
 
 const DEG = Math.PI / 180;
+const LIFT_TILT = 28 * DEG; // looking down on a building we're driving through (plan view of its roof)
 export const CHASE = { pitch: 45, base: 42, zoom: 0.6, fov: 55, maxPitch: 84 }; // 45° chase (user: "another 10 degrees" lower)
 // Phones in landscape: the short, wide screen makes the desktop framing feel distant, so sit closer,
 // a little lower and slightly tighter. (Still well under VIEW_CEILING, which assumes the desktop rig.)
-export const CHASE_MOBILE = { ...CHASE, pitch: 40, base: 33, fov: 50 };
+export const CHASE_MOBILE = { ...CHASE, pitch: 35, base: 30, fov: 50 }; // phones: closer and lower (user: "another 5 degrees")
 
 // View adjustments tried when the car is hidden, cheapest first (yaw swing vs. tilting up).
 const YAW_STEPS = [0, -14, 14, -28, 28, -42, 42, -56, 56, -70, 70].map((d) => d * DEG);
@@ -33,6 +34,8 @@ export class CameraRig {
     this.camera = camera;
     this.cfg = mobile ? CHASE_MOBILE : CHASE;
     this.occluders = occluders;
+    this.ceilings = []; // tall structures the car can drive under (the Old Post Office over the Eisenhower)
+    this.liftPitch = 0; // extra downward tilt while lifted over one
     this.baseYaw = Math.PI;
     this.yaw = Math.PI;
     this.pitch = this.cfg.pitch * DEG;
@@ -122,6 +125,18 @@ export class CameraRig {
   }
 
   // --- per frame -------------------------------------------------------------------------
+  /** Camera distance that clears the roof of a tall span over the car (0 when not under one). */
+  _ceilingLift(car) {
+    let need = 0;
+    const sp = Math.sin(this.cfg.pitch * DEG + LIFT_TILT);
+    for (const o of this.ceilings) {
+      if (o.maxY < 25 || car.pos.y > o.minY) continue; // the L and other low structures: we're always above
+      if (car.pos.x < o.minX - 25 || car.pos.x > o.maxX + 25 || car.pos.z < o.minZ - 25 || car.pos.z > o.maxZ + 25) continue; // (rise early)
+      need = Math.max(need, (o.maxY + 20 - car.pos.y) / sp); // well clear of the roof, looking down on it
+    }
+    return need;
+  }
+
   update(dt, car, instant = false) {
     const k = (rate) => (instant ? 1 : 1 - Math.exp(-rate * dt));
 
@@ -132,7 +147,10 @@ export class CameraRig {
     this.target.x += (car.pos.x + this._lead.x - this.target.x) * kt;
     this.target.y += (car.pos.y - this.target.y) * kt;
     this.target.z += (car.pos.z + this._lead.z - this.target.z) * kt;
-    this.dist += (this.cfg.base + speed * this.cfg.zoom - this.dist) * k(1.8);
+    // under a building that spans the road: pull back along the view line until we're above its roof
+    const lift = this._ceilingLift(car);
+    this.dist += (Math.max(this.cfg.base + speed * this.cfg.zoom, lift) - this.dist) * k(lift ? 4 : 1.8);
+    this.liftPitch += ((lift ? LIFT_TILT : 0) - this.liftPitch) * k(lift ? 4 : 2.2);
     this.baseYaw = lerpAngle(this.baseYaw, this.desiredYaw(car), k(2.6));
 
     this._chooseView(dt, car);
@@ -142,7 +160,7 @@ export class CameraRig {
     this.avoid.pitch += (this.goal.pitch - this.avoid.pitch) * ka;
 
     this.yaw = this.baseYaw + this.avoid.yaw;
-    this.pitch = Math.min(this.cfg.maxPitch * DEG, this.cfg.pitch * DEG + this.avoid.pitch);
+    this.pitch = Math.min(this.cfg.maxPitch * DEG, this.cfg.pitch * DEG + this.avoid.pitch + this.liftPitch);
     const cam = this.camera;
     if (cam.fov !== this.cfg.fov) {
       cam.fov = this.cfg.fov;

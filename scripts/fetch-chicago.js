@@ -1159,7 +1159,6 @@ const LANDMARK_SPECS = [
   { id: 'flamingo', kind: 'flamingo', at: [-87.6297, 41.8788], clear: 10 },
   { id: 'picasso', kind: 'picasso', at: [-87.6303, 41.8837], clear: 8 },
   { id: 'bean', kind: 'bean', at: [-87.6233, 41.8827], clear: 14 },
-  { id: 'miro', kind: 'miro', at: [-87.6297, 41.8833], clear: 6 },
   { id: 'chagall', kind: 'chagall', at: [-87.6298, 41.8813], clear: 13 },
   { id: 'crown-fountain', kind: 'crown', at: [-87.6236, 41.8821], clear: 42 },
 ];

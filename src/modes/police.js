@@ -6,6 +6,9 @@ import { lampLevels } from '../materials.js';
 import { inRing } from '../mapData.js';
 
 const TAKEDOWN = 15 / 2.237; // 15 mph in m/s
+const nextCallDelay = () => 5 + Math.random() * 10; // seconds from a catch / lost suspect to the next call
+const ESCAPE_AFTER = 60; // once a chase has run this long, losing sight of the suspect ends it
+const _pv = new THREE.Matrix4(), _frustum = new THREE.Frustum(), _sphere = new THREE.Sphere();
 const COLORS = [['Red', '#d8343a'], ['Blue', '#2f6fd6'], ['Green', '#2f9a4a'], ['Yellow', '#f2c14e'], ['Orange', '#f07a2a'], ['Purple', '#7b3fa0'], ['Silver', '#b9bfcc'], ['Teal', '#1fa39a']];
 
 /** "W Van Buren St" → "Van Buren" */
@@ -15,13 +18,15 @@ const baseName = (name) => (name ?? '')
   .trim();
 
 export class PolicePursuit {
-  constructor({ traffic, hud, map, scene, player }) {
-    Object.assign(this, { traffic, hud, map, scene, player });
+  constructor({ traffic, hud, map, scene, player, camera }) {
+    Object.assign(this, { traffic, hud, map, scene, player, camera });
     this.active = false;
     this.suspect = null;
     this.clock = 0;
     this.timer = 0; // countdown to the next step (dispatch / clear a caught suspect)
     this.lostFor = 0;
+    this.chaseTime = 0; // seconds since the current call went out
+    this.hiddenFor = 0; // seconds the suspect has been off screen
     // Loop intersections that make a readable dispatch: two named streets meeting, drivable away
     const loop = map.elevated.corners;
     this.calls = [];
@@ -68,7 +73,7 @@ export class PolicePursuit {
       const car = this.traffic.addSuspect(hex, call.node.id);
       if (!car) continue;
       this.suspect = car;
-      this.lostFor = 0;
+      this.lostFor = this.chaseTime = this.hiddenFor = 0;
       this.hud.toast(`DISPATCH: ${name} car stolen at ${call.label}`, 4500, 'dispatch');
       return;
     }
@@ -84,7 +89,8 @@ export class PolicePursuit {
     car.knock = null;
     car.speed = 0;
     this.hud.toast('SUSPECT CAUGHT!', 2600, 'caught');
-    this.timer = 3.2; // let it sit there a moment, then the next call
+    this.nextCall = nextCallDelay();
+    this.timer = Math.min(3.2, this.nextCall - 0.5); // let it sit there a moment, then tow it away
     return true;
   }
 
@@ -101,19 +107,32 @@ export class PolicePursuit {
       this.marker.visible = !s.caught && !!s.path;
       if (s.model.root.visible) this.marker.position.set(s.model.root.position.x, s.model.root.position.y + 4.2 + Math.sin(this.clock * 4) * 0.25, s.model.root.position.z);
       this.marker.rotation.y += dt * 2;
-      // a suspect that has got clean away (far off for a while) is lost: next call
-      const d = Math.hypot(s.pos.x - this.player.pos.x, s.pos.z - this.player.pos.z);
-      this.lostFor = !s.caught && d > 900 ? this.lostFor + dt : 0;
-      if (this.lostFor > 15) {
-        this.hud.toast('SUSPECT LOST', 2400, 'lost');
-        this.clear();
-        this.timer = 3;
+      // it gets away: out of sight once the chase has run a minute (a moment's grace round corners),
+      // or far across the city for a while before that
+      if (!s.caught) {
+        this.chaseTime += dt;
+        this.hiddenFor = this.onScreen(s) ? 0 : this.hiddenFor + dt;
+        const d = Math.hypot(s.pos.x - this.player.pos.x, s.pos.z - this.player.pos.z);
+        this.lostFor = d > 900 ? this.lostFor + dt : 0;
+        if ((this.chaseTime >= ESCAPE_AFTER && this.hiddenFor > 2) || this.lostFor > 15) {
+          this.hud.toast('SUSPECT GOT AWAY', 2600, 'lost');
+          this.clear();
+          this.timer = nextCallDelay();
+        }
       }
     }
     if (this.timer > 0 && (this.timer -= dt) <= 0) {
-      if (this.suspect?.caught) { this.clear(); this.timer = 1.4; } // towed away; next call shortly
+      if (this.suspect?.caught) { this.clear(); this.timer = Math.max(0.5, this.nextCall - 3.2); } // towed away; next call 5–15 s after the catch
       else if (!this.suspect) this.dispatch();
     }
+  }
+
+  /** Is the suspect's car inside the camera's view? */
+  onScreen(s) {
+    if (!this.camera || !s.model.root.visible) return false;
+    _pv.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
+    _frustum.setFromProjectionMatrix(_pv);
+    return _frustum.intersectsSphere(_sphere.set(s.model.root.position, 2.2));
   }
 
   /** Suspect position for the minimap (null when there is none to chase). */

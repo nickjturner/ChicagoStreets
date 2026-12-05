@@ -1,6 +1,6 @@
 // touch-controls.js — invisible two-thumb driving for phones and tablets. Nothing is drawn while you
-// drive: the left half of the screen steers (drag sideways), the right half is the pedals (drag up to
-// accelerate, down to brake / reverse). Each thumb is tracked by its Touch.identifier, so steering and
+// drive: the left half of the screen is the pedals (drag up to accelerate, down to brake / reverse),
+// the right half steers (drag sideways). Each thumb is tracked by its Touch.identifier, so steering and
 // pedals never interfere. Values ease back to neutral when a thumb lifts. Feeds Input.touch, which
 // merges with the keyboard, so desktop play is untouched.
 //
@@ -63,12 +63,12 @@ export class TouchControls {
 
   // --- gestures ------------------------------------------------------------------------------------
   start(e) {
-    if (e.target.closest?.('a, button')) return; // keep the map credit link and the mode button tappable
+    if (e.target.closest?.('a, button, #car-select')) return; // links, buttons and the car screen stay tappable
     e.preventDefault();
     this.tryLock();
-    if (this.input.paused) return;
+    if (this.input.blocked) return;
     for (const t of e.changedTouches) {
-      if (t.clientX < window.innerWidth / 2) {
+      if (t.clientX >= window.innerWidth / 2) { // right thumb steers, left thumb works the pedals
         if (!this.steerTouch) this.steerTouch = { id: t.identifier, x0: t.clientX, x: t.clientX };
       } else if (!this.pedalTouch) this.pedalTouch = { id: t.identifier, y0: t.clientY, y: t.clientY };
     }

@@ -19,7 +19,7 @@ export class HUD {
       <div class="hud-tr">
         <div class="hud-fps outline-w">-- FPS</div>
         <div class="hud-clock outline-w"></div>
-        <button class="hud-mode" type="button" title="Switch mode (M)"></button>
+        <button class="hud-mode" type="button" title="Choose a car (M)" aria-label="Choose a car"><svg class="hud-mode-icon" viewBox="0 0 24 16" aria-hidden="true"><path d="M4 9.5 6.2 4.4A2 2 0 0 1 8 3.2h8a2 2 0 0 1 1.8 1.2L20 9.5h.6A1.4 1.4 0 0 1 22 10.9V13h-2.2a2.3 2.3 0 0 1-4.5 0H8.7a2.3 2.3 0 0 1-4.5 0H2v-2.1a1.4 1.4 0 0 1 1.4-1.4ZM7.6 5.4 6.3 8.6h11.4l-1.3-3.2Z"/></svg><span class="hud-mode-label"></span></button>
       </div>
       <div class="hud-radar"><canvas></canvas></div>
       <div class="hud-speedo">
@@ -28,7 +28,7 @@ export class HUD {
         <div class="hud-gear outline-y">D</div>
       </div>
       <div class="hud-toast outline-w"></div>
-      <div class="hud-help">WASD / ARROWS drive &nbsp;·&nbsp; SPACE handbrake &nbsp;·&nbsp; R reset &nbsp;·&nbsp; T time of day &nbsp;·&nbsp; M mode</div>
+      <div class="hud-help">WASD / ARROWS drive &nbsp;·&nbsp; SPACE handbrake &nbsp;·&nbsp; R reset &nbsp;·&nbsp; T time of day &nbsp;·&nbsp; M cars</div>
       <a class="hud-attrib" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">Map data © OpenStreetMap contributors</a>
     `;
     document.body.appendChild(root);
@@ -54,13 +54,13 @@ export class HUD {
     this.lastText = {};
     this.el.mode.addEventListener('click', () => this.onModeClick?.());
     if (document.documentElement.classList.contains('touch-device'))
-      this.el.help.textContent = 'LEFT THUMB: drag to steer  ·  RIGHT THUMB: drag up to go, down to brake';
+      this.el.help.textContent = 'LEFT THUMB: drag up to go, down to brake  ·  RIGHT THUMB: drag to steer';
     setTimeout(() => this.el.help.classList.add('fade'), 9000);
   }
 
-  /** Corner mode button label (the button itself toggles via onModeClick). */
+  /** Corner garage button: car icon + the current mode (the button opens the Car Selection Screen). */
   setMode(label) {
-    this.el.mode.textContent = `${label} · M`;
+    this.el.mode.querySelector('.hud-mode-label').textContent = `${label} · M`;
   }
 
   /** Brief centred banner (dispatch calls, takedowns). null clears it. */
@@ -229,44 +229,24 @@ export class HUD {
     }
     g.restore();
 
-    // pursuit target: a pulsing blip inside the radar, an arrow on the rim pointing at it when outside
+    // pursuit target: a pulsing red / blue blip; out of range it sticks to the rim in its direction
     if (s.target) {
-      const dx = s.target.x - s.x, dz = s.target.z - s.z, d = Math.hypot(dx, dz);
+      const dx = s.target.x - s.x, dz = s.target.z - s.z;
       const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 120);
-      const col = pulse > 0.5 ? '#ff3b4a' : '#3a7dff';
-      if (d < RADAR_RANGE - 12) {
-        g.save();
-        g.translate(half, half);
-        g.rotate(alpha);
-        g.scale(scale, scale);
-        g.beginPath();
-        g.arc(dx, dz, 7 + pulse * 3, 0, Math.PI * 2);
-        g.fillStyle = col;
-        g.strokeStyle = '#ffffff';
-        g.lineWidth = 3;
-        g.fill();
-        g.stroke();
-        g.restore();
-      } else {
-        const ca = Math.cos(alpha), sa = Math.sin(alpha);
-        const sx = dx * ca - dz * sa, sy = dx * sa + dz * ca, ang = Math.atan2(sy, sx);
-        const r = half - 13 * this.dpr, t = 9 * this.dpr;
-        g.save();
-        g.translate(half + Math.cos(ang) * r, half + Math.sin(ang) * r);
-        g.rotate(ang);
-        g.beginPath();
-        g.moveTo(t, 0);
-        g.lineTo(-t * 0.7, t * 0.8);
-        g.lineTo(-t * 0.35, 0);
-        g.lineTo(-t * 0.7, -t * 0.8);
-        g.closePath();
-        g.fillStyle = col;
-        g.strokeStyle = '#ffffff';
-        g.lineWidth = 2 * this.dpr;
-        g.fill();
-        g.stroke();
-        g.restore();
-      }
+      const ca = Math.cos(alpha), sa = Math.sin(alpha);
+      let px = (dx * ca - dz * sa) * scale, py = (dx * sa + dz * ca) * scale; // radar pixels from centre
+      const br = Math.max(5 * this.dpr, (7 + pulse * 3) * scale), edge = half - 3 * this.dpr - br;
+      const d = Math.hypot(px, py);
+      if (d > edge) { px *= edge / d; py *= edge / d; }
+      g.save();
+      g.beginPath();
+      g.arc(half + px, half + py, br, 0, Math.PI * 2);
+      g.fillStyle = pulse > 0.5 ? '#ff3b4a' : '#3a7dff';
+      g.strokeStyle = '#ffffff';
+      g.lineWidth = 2 * this.dpr;
+      g.fill();
+      g.stroke();
+      g.restore();
     }
 
     // player arrow

@@ -17,6 +17,7 @@ import { HUD } from './hud.js';
 import { Input } from './input.js';
 import { TouchControls, isTouchDevice } from './touch-controls.js';
 import { ModeManager } from './modes/mode-manager.js';
+import { CarSelect } from './car-select.js';
 import { segmentHitsBox } from './collision.js';
 
 const loading = document.createElement('div');
@@ -110,6 +111,7 @@ async function start() {
   const boats = new Boats(scene, map, 77, city.taxiDocks);
 
   const rig = new CameraRig(camera, city.occluders, { mobile }); // phones: closer, slightly lower framing
+  rig.ceilings = city.overheads; // rises over the Old Post Office while you're in its tunnel
   city.props.prewarm(renderer, scene, camera);
   rig.snap(player);
 
@@ -122,9 +124,10 @@ async function start() {
   input.on('KeyT', () => tod.cycle());
   ['live', 'dawn', 'noon', 'dusk', 'night'].forEach((m, i) => input.on(`Digit${i}`, () => tod.set(m)));
   // game modes: Free Drive ↔ Police Pursuit (M, or the corner button)
-  const modes = new ModeManager({ player, traffic, hud, map, scene });
-  input.on('KeyM', () => modes.toggle());
-  hud.onModeClick = () => modes.toggle();
+  const modes = new ModeManager({ player, traffic, hud, map, scene, camera });
+  const carSelect = new CarSelect({ modes, input, renderer }); // the garage: pick a car, play its mode
+  input.on('KeyM', () => carSelect.show());
+  hud.onModeClick = () => carSelect.toggle();
 
   function resize() {
     const w = window.innerWidth, h = window.innerHeight;
@@ -223,5 +226,5 @@ async function start() {
   });
 
   // Dev handle for debugging / automated checks.
-  if (import.meta.env.DEV) window.__chicago = { THREE, map, city, player, traffic, train, boats, rig, renderer, input, scene, groundAt, tod, modes };
+  if (import.meta.env.DEV) window.__chicago = { THREE, map, city, player, traffic, train, boats, rig, renderer, input, scene, groundAt, tod, modes, carSelect };
 }

@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { StaticBuilder, GEO, place } from './builder.js';
 import { buildLandmarks } from './landmarks.js';
-import { buildBridges, L_DECK } from './bridges.js';
+import { buildBridges, markOpenBridges, L_DECK } from './bridges.js';
 import { initTerrain, drapeGeometry, liftBox } from './terrain.js';
 import { Decks } from './roads.js';
 import { buildRiverwalk, RW_Y } from './riverwalk.js';
@@ -16,6 +16,7 @@ import { SLAB_H, WATER_Y, HEIGHT_SCALE, CTA, mulberry32, inRing, inPoly, distToL
 import { Polyline, offsetPolyline } from './path.js';
 import { VIEW_CEILING } from './cameraRig.js';
 import { buildMuddyWatersMural } from './mural.js';
+import { buildOldPostOffice, isPostOffice } from './post-office.js';
 import { EasterEggs, SEASON, KELLY_GREEN } from './easter-eggs.js';
 
 const UP = [0, 1, 0];
@@ -116,6 +117,7 @@ export function buildCity(map) {
       [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]].some(([dx, dz]) => inRing(x + dx, z + dz, b.o))) ||
     (map.landmarks ?? []).some((l) => l.outlines?.some((o) => inRing(x, z, o)));
 
+  markOpenBridges(map); // the raised Ida B. Wells bascule: no paint, props or traffic on its leaves
   buildTerrain(ctx);
   buildBlocks(ctx);
   buildMarkings(ctx);
@@ -125,6 +127,7 @@ export function buildCity(map) {
   buildRiverwalk(ctx);
   buildGardens(ctx);
   buildBuildings(ctx);
+  ctx.postOffice = buildOldPostOffice(ctx); // the Eisenhower tunnels through it
   buildColliders(ctx);
   ctx.decks.build(ctx);
   buildCuts(ctx);
@@ -165,6 +168,7 @@ export function buildCity(map) {
     animated: ctx.animated ?? [],
     props,
     eggs,
+    postOffice: ctx.postOffice,
     stats: B.stats,
   };
 }
@@ -227,7 +231,7 @@ function buildMarkings({ map, B, decks }) {
     for (let s = s0 + 1; s + 3 <= s1 - 1; s += 7.5) strip(pl, s, s + 3, l - 0.08, l + 0.08, color);
   };
   for (const e of map.edges) {
-    if (e.minor || e.len < 6) continue;
+    if (e.minor || e.len < 6 || e.openBridge) continue;
     lift = (s) => decks.edgeY(e, s);
     const pl = new Polyline(flat(e.pts));
     const A = map.nodes[e.a], N = map.nodes[e.b];
@@ -325,6 +329,7 @@ function roofline(B, ring, top, wall, trim) { // eslint-disable-line no-unused-v
 
 function buildBuildings({ map, B, occluders }) {
   for (const b of map.buildings) {
+    if (isPostOffice(b)) continue; // drawn whole, tunnel and all, by post-office.js
     const rng = mulberry32((b.id % 2147483646) + 1);
     const { fam, wall } = paletteFor(b, rng);
     const style = fam.style === 3 && b.H < 110 ? 2 : fam.style; // mid-rise modern → ribbon windows

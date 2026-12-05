@@ -1,22 +1,25 @@
-// mode-manager.js — switches between Free Drive (the red sports car) and Police Pursuit (the cruiser).
-// Switching swaps the player's car in place and resets whatever the previous mode had spawned.
+// mode-manager.js — the vehicles and the mode each one plays (picked on the Car Selection Screen,
+// car-select.js). Switching swaps the player's car in place and resets whatever the previous mode had
+// spawned. To add one (Fire Truck — Fire Dispatch, Ambulance — Medevac, Tuner Car — Street Race …):
+// add an entry here with its car model, and start / stop its mission in set().
 import { PolicePursuit } from './police.js';
 
 const MODES = {
-  free: { label: 'FREE DRIVE', car: ['sport', '#ff5626'] },
-  police: { label: 'POLICE PURSUIT', car: ['police', '#1b1c22'] },
+  free: { name: 'Red Sports Car', mode: 'Free Drive', label: 'FREE DRIVE', desc: 'Cruise the Loop at your own pace — no rules, no rush.', car: ['sport', '#ff5626'] },
+  police: { name: 'Police Cruiser', mode: 'Police Pursuit', label: 'POLICE PURSUIT', desc: 'Answer dispatch calls and ram stolen cars to a stop.', car: ['police', '#1b1c22'] },
 };
 
 export class ModeManager {
-  constructor({ player, traffic, hud, map, scene }) {
+  constructor({ player, traffic, hud, map, scene, camera }) {
     Object.assign(this, { player, traffic, hud });
-    this.police = new PolicePursuit({ traffic, hud, map, scene, player });
+    this.police = new PolicePursuit({ traffic, hud, map, scene, player, camera });
     this.id = 'free';
     hud.setMode(MODES.free.label);
   }
 
-  toggle() {
-    this.set(this.id === 'free' ? 'police' : 'free');
+  /** The selectable vehicles, in card order. */
+  list() {
+    return Object.entries(MODES).map(([id, m]) => ({ id, ...m }));
   }
 
   set(id) {

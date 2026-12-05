@@ -241,10 +241,94 @@ function buildBridge(ctx, br, kind, { high = false } = {}) {
   }
 }
 
+// --- the Ida B. Wells Dr (Congress Pkwy / Eisenhower) crossing: left raised, both leaves up --------------
+// As seen from the river in front of the Old Post Office: the double-leaf bascule stands open, so the
+// expressway ends at gate arms on each bank instead of at barricades. Not drivable, not routed.
+const OPEN_BRIDGE = /eisenhower|congress|ida b\.? wells/i;
+const LEAF_TILT = 76 * Math.PI / 180;
+
+/** A box given in a leaf / span frame: P(s, l, y) maps local coords to world; faces get explicit normals. */
+function frameBox(B, P, s0, s1, l0, l1, y0, y1, color, opts = { cast: true }) {
+  const c = (s, l, y) => P(s, l, y);
+  const n = (a, b) => { const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], L = Math.hypot(...d) || 1; return d.map((v) => v / L); };
+  const S = n(c(0, 0, 0), c(1, 0, 0)), Lv = n(c(0, 0, 0), c(0, 1, 0)), Y = n(c(0, 0, 0), c(0, 0, 1)), neg = (v) => v.map((x) => -x);
+  B.face(c(s0, l0, y1), c(s1, l0, y1), c(s1, l1, y1), c(s0, l1, y1), Y, color, opts);
+  B.face(c(s0, l0, y0), c(s1, l0, y0), c(s1, l1, y0), c(s0, l1, y0), neg(Y), color, opts);
+  B.face(c(s0, l0, y0), c(s1, l0, y0), c(s1, l0, y1), c(s0, l0, y1), neg(Lv), color, opts);
+  B.face(c(s0, l1, y0), c(s1, l1, y0), c(s1, l1, y1), c(s0, l1, y1), Lv, color, opts);
+  B.face(c(s0, l0, y0), c(s0, l1, y0), c(s0, l1, y1), c(s0, l0, y1), neg(S), color, opts);
+  B.face(c(s1, l0, y0), c(s1, l1, y0), c(s1, l1, y1), c(s1, l0, y1), S, color, opts);
+}
+
+/** Flag the open crossing's road edges before anything paints or furnishes them (and close them to traffic). */
+export function markOpenBridges(map) {
+  for (const br of map.bridges ?? []) {
+    const e = OPEN_BRIDGE.test(br.name ?? '') && map.edges[br.edge];
+    if (e) { e.closed = true; e.openBridge = true; }
+  }
+}
+
+function openBridge(ctx, br) {
+  const { B, map, decks } = ctx;
+  const e = map.edges[br.edge];
+  if (e) e.closed = true; // traffic never routes onto it
+  const pts = br.pts, sides = br.sides ?? [1, 1], h = br.h ?? 0;
+  const [x0, z0] = pts[0], [x1, z1] = pts[pts.length - 1];
+  const L = Math.hypot(x1 - x0, z1 - z0) || 1, ux = (x1 - x0) / L, uz = (z1 - z0) / L, rx = -uz, rz = ux, rot = Math.atan2(ux, uz);
+  const hw = br.w / 2, g0 = sides[0] ? -hw - 3 : -hw - 0.4, g1 = sides[1] ? hw + 3 : hw + 0.4; // outer walkways; twin side tight
+  const steel = '#8f97a3', steelDark = '#6c7480', grate = '#9aa3b2';
+  for (const [t, dir] of [[0.12, 1], [0.88, -1]]) {
+    const hx = x0 + ux * L * t, hz = z0 + uz * L * t, dx = ux * dir, dz = uz * dir; // hinge; (dx, dz) toward mid-river
+    const ct = Math.cos(LEAF_TILT), st = Math.sin(LEAF_TILT);
+    const leaf = (s, l, y) => { const a = s * ct - y * st; return [hx + dx * a + rx * l, h + s * st + y * ct, hz + dz * a + rz * l]; };
+    const span = (s, l, y) => [hx - dx * s + rx * l, h + y, hz - dz * s + rz * l]; // fixed approach: s back toward the bank
+    const len = L * 0.38 - 0.4;
+    // the raised leaf: grated deck on its floor beams, side trusses deep at the trunnion
+    frameBox(B, leaf, 0, len, g0, g1, -1.1, -0.1, steelDark);
+    frameBox(B, leaf, 0.3, len - 0.3, g0 + 0.3, g1 - 0.3, -0.1, 0.0, grate, { cast: false });
+    for (const l of [g0 - 0.3, g1 + 0.3]) {
+      const top = (s) => 6.4 - 5.0 * (s / len);
+      B.beam(...leaf(0, l, 0.1), ...leaf(len, l, 0.1), 0.5, steel);
+      B.beam(...leaf(0, l, top(0)), ...leaf(len, l, top(len)), 0.55, steel);
+      for (let s = 0; s <= len + 0.01; s += len / 6) {
+        B.beam(...leaf(s, l, 0.1), ...leaf(s, l, top(s)), 0.32, steel);
+        if (s + len / 6 <= len + 0.01) B.beam(...leaf(s, l, top(s)), ...leaf(s + len / 6, l, 0.1), 0.26, steel);
+      }
+    }
+    // fixed span from the bank to the trunnion, with the roadway, and the stone trunnion pier under it
+    const back = L * t + 0.5;
+    frameBox(B, span, 0, back, g0, g1, -1.2, 0.0, steelDark);
+    frameBox(B, span, 0, back, -hw, hw, 0.0, 0.03, PALETTE.asphalt, { cast: false });
+    for (const [l0, l1] of [[g0, -hw], [hw, g1]]) if (l1 - l0 > 0.5) frameBox(B, span, 0, back, l0, l1, 0.0, SLAB_H, PALETTE.sidewalk, { cast: false });
+    B.obox(hx - dx * 2.2, (WATER_Y - 0.5 + h - 1.2) / 2, hz - dz * 2.2, g1 - g0 + 2, h - 1.2 - (WATER_Y - 0.5), 5.2, rot, STONE_DARK);
+    // gate arms across the roadway, red lamps lit at night
+    const gs = 3.2;
+    for (const l of [g0 + 0.2, g1 - 0.2]) frameBox(B, span, gs - 0.2, gs + 0.2, l - 0.2, l + 0.2, 0, 1.25, '#e9e6de');
+    const nSeg = Math.max(4, Math.round((g1 - g0) / 1.2));
+    for (let i = 0; i < nSeg; i++) {
+      const l0 = g0 + 0.2 + ((g1 - g0 - 0.4) * i) / nSeg, l1 = g0 + 0.2 + ((g1 - g0 - 0.4) * (i + 1)) / nSeg;
+      frameBox(B, span, gs - 0.1, gs + 0.1, l0, l1, 0.95, 1.15, i % 2 ? '#f4f2ec' : '#d8343a');
+    }
+    for (const l of [g0 + 0.2, g1 - 0.2, (g0 + g1) / 2]) {
+      const [x, y, z] = span(gs, l, 1.4);
+      B.box(x - 0.17, y - 0.17, z - 0.17, x + 0.17, y + 0.17, z + 0.17, '#ff4a3c', { lit: '#ff3b30', cast: false });
+    }
+    // parapets along the fixed span; the leaf stands across the road, so nothing gets past onto thin air
+    for (const l of [g0 + 0.2, g1 - 0.2]) frameBox(B, span, 0, back, l - 0.2, l + 0.2, 0, 1.0, STONE_DARK);
+    if (decks) {
+      const y = e ? decks.edgeY(e, L * t) : h;
+      const rect = (sa, sb, la, lb) => [span(sa, la, 0), span(sa, lb, 0), span(sb, lb, 0), span(sb, la, 0)].map(([x, , z]) => [x, z]);
+      const walls = [rect(gs + 0.35, gs - 0.35, g0 - 1, g1 + 1), rect(back + 2, -0.6, g0 - 0.2, g0 + 0.4), rect(back + 2, -0.6, g1 - 0.4, g1 + 0.2)];
+      for (const r of walls) decks.world.addPolygon(r, { y }); // felt only up at deck level (Wacker passes beneath)
+    }
+  }
+}
+
 export function buildBridges(ctx) {
   const { wells, lake } = lBridges(ctx.map);
   const lSet = new Set([...wells, ...lake]);
   for (const br of ctx.map.bridges) {
+    if (OPEN_BRIDGE.test(br.name ?? '')) { openBridge(ctx, br); continue; }
     const kind = /michigan/i.test(br.name) ? 'dusable' : lSet.has(br) ? 'l' : 'bascule';
     if (!br.h) { buildBridge(ctx, br, kind); continue; }
     // a high bridge carrying a raised street (e.g. Lake Shore Drive over the Ogden Slip): the whole

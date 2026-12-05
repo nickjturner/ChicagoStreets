@@ -1,15 +1,15 @@
 // easter-eggs.js — little Chicago nods hidden around the map, all in the flat toy style:
 //
 //   Permanent   • two stranded holiday travellers and their luggage on the LaSalle/Van Buren 'L' platform
-//               • a scaffolded building (sidewalk shed + pipe scaffold) with a giant inflatable union rat
-//                 and picket signs on the sidewalk beside it — retarget it with SCAFFOLD below
+//               • a scaffolded building on Dearborn St (sidewalk shed + pipe scaffold) with a giant
+//                 inflatable union rat and picket signs on the sidewalk beside it — see SCAFFOLD below
 //   Pop-ups     • a street parade on the Dearborn St block beside Federal Plaza: marching band, a float
 //                 with dancers and a performer up top, crowds behind barriers; the block is closed to traffic
 //               • an old black-and-white cruiser with two suited singers at mic stands (random Loop spots)
 //               They appear out of sight at random intervals and vanish once you're far away.
 //   Seasonal    • March: the river runs Kelly green (city.js reads SEASON)
 //   (Chicago    • December: Christkindlmarket fills Daley Plaza (stalls, light-wrapped trees, crowds, crowd
-//    date)        barriers); Macy's State St in wreaths,
+//    date)        barriers); Macy's State St with its gold herald trumpets and round red banners,
 //                 lit garland and glowing display windows (its corner clocks are there all year)
 //
 // Every cluster is one vertex-coloured mesh (one draw call, frustum culled). Bulbs use the vehicle
@@ -17,7 +17,7 @@
 // Preview: ?month=3 or ?month=12 forces a season; ?eggs=all spawns every pop-up straight away.
 import * as THREE from 'three';
 import { PartBuilder, LAMP } from './car.js';
-import { vehicleMaterial } from './materials.js';
+import { vehicleMaterial, dancerMaterial, crowdTime } from './materials.js';
 import { groundAt } from './terrain.js';
 import { SLAB_H, inRing, mulberry32 } from './mapData.js';
 import { chicagoDate } from './time-of-day.js';
@@ -29,9 +29,9 @@ const MONTH = Number(params.get('month')) || chicagoDate().month;
 export const SEASON = { stPatricks: MONTH === 3, holidays: MONTH === 12 };
 export const KELLY_GREEN = '#33b24a';
 
-// The scaffolded building: the generic building whose street wall is nearest this point (relative to
-// the Chicago Theatre marquee: across State St and half a block north, in view from the start).
-const SCAFFOLD = { from: 'theatre', dx: -34, dz: -38 };
+// The scaffolded building: a generic building fronting this street, as near the Chicago Theatre (the
+// start) as one comes — Dearborn St, a block west of State (State has enough going on).
+const SCAFFOLD = { street: /dearborn/i, near: 'theatre' };
 
 // --- low-poly kit ----------------------------------------------------------------------------------
 const _v = new THREE.Vector3(), _u = new THREE.Vector3(), _w = new THREE.Vector3(), _d = new THREE.Vector3();
@@ -71,7 +71,7 @@ const CYL8 = new THREE.CylinderGeometry(1, 1, 1, 8), CONE8 = new THREE.ConeGeome
 const RING = new THREE.TorusGeometry(1, 0.28, 5, 12);
 /** Copy another builder's parts in, turned by `rot` about Y and moved to (x, y, z). */
 function merge(pb, sub, x, y, z, rot = 0) {
-  const c = Math.cos(rot), s = Math.sin(rot);
+  const c = Math.cos(rot), s = Math.sin(rot), base = pb.pos.length / 3;
   for (let i = 0; i < sub.pos.length; i += 3) {
     const px = sub.pos[i], pz = sub.pos[i + 2], nx = sub.nrm[i], nz = sub.nrm[i + 2];
     pb.pos.push(x + px * c + pz * s, y + sub.pos[i + 1], z - px * s + pz * c);
@@ -79,10 +79,32 @@ function merge(pb, sub, x, y, z, rot = 0) {
   }
   pb.col.push(...sub.col);
   pb.lamp.push(...sub.lamp);
+  for (const d of sub.dances ?? []) { // dancing figures inside come along, turned with the rest
+    (pb.dances ??= []).push({ ...d, start: d.start + base, end: d.end + base, base: d.base + y, ax: d.ax * c + d.az * s, az: -d.ax * s + d.az * c });
+  }
+}
+/**
+ * merge() a figure that dances: bobs `bounce` m and leans `sway` (per m of height) side to side,
+ * `freq` beats a second from `phase` — animated in the vertex shader (dancerMaterial).
+ */
+function dance(pb, sub, x, y, z, rot, { phase = 0, bounce = 0.1, sway = 0.08, freq = 1 } = {}) {
+  const start = pb.pos.length / 3;
+  merge(pb, sub, x, y, z, rot);
+  (pb.dances ??= []).push({ start, end: pb.pos.length / 3, base: y, ax: Math.cos(rot), az: -Math.sin(rot), phase, bounce, sway, freq });
 }
 /** Finished cluster → mesh standing on the ground at (x, z), local +z turned to face `rot`. */
 function mesh(pb, x, z, rot, y = 0, name = 'egg') {
-  const m = new THREE.Mesh(pb.build().geometry, vehicleMaterial());
+  const g = pb.build().geometry;
+  if (pb.dances?.length) {
+    const n = g.getAttribute('position').count, A = new Float32Array(n * 4), X = new Float32Array(n * 3);
+    for (const d of pb.dances) for (let i = d.start; i < d.end; i++) {
+      A[i * 4] = d.phase; A[i * 4 + 1] = d.bounce; A[i * 4 + 2] = d.sway; A[i * 4 + 3] = d.base;
+      X[i * 3] = d.ax; X[i * 3 + 1] = d.az; X[i * 3 + 2] = d.freq;
+    }
+    g.setAttribute('anim', new THREE.BufferAttribute(A, 4));
+    g.setAttribute('animAxis', new THREE.BufferAttribute(X, 3));
+  }
+  const m = new THREE.Mesh(g, pb.dances?.length ? dancerMaterial() : vehicleMaterial());
   m.name = name;
   m.castShadow = m.receiveShadow = true;
   m.position.set(x, groundAt(x, z) + y, z);
@@ -336,12 +358,12 @@ function streetFloat(rng) {
       : person({ coat: '#f8f6f0', legs: '#6b4a32', hair: '#4a3426', cap: '#2f5d3a', skin: SKIN[0] });
     if (kind === 'd') p.box(0, 0.78, 0, 0.66, 0.5, 0.42, rng() < 0.5 ? '#c8323c' : '#2f7a4a'); // full skirt
     else for (const s of [-1, 1]) p.box(s * 0.12, 1.45, 0.17, 0.05, 0.62, 0.02, '#4a3020'); // braces
-    merge(pb, p, x, top, z, rng() * 1.2 - 0.6);
+    dance(pb, p, x, top, z, rng() * 1.2 - 0.6, { phase: rng() * 6.28, bounce: 0.26, sway: 0.17, freq: 1.05 });
   });
   // the performer up top: jeans and a jumper, arms up to the crowd
   const lead = person({ coat: '#5a5f6e', legs: '#3d5a8c', shirt: '#f4f4f0', hair: '#5a3a24', skin: SKIN[0] });
   lead.box(-0.38, 2.15, 0.05, 0.16, 0.62, 0.18, '#5a5f6e'); // left arm raised
-  merge(pb, lead, 0, H + 1.2, -3.2, 0);
+  dance(pb, lead, 0, H + 1.2, -3.2, 0, { bounce: 0.22, sway: 0.2, freq: 1.05 });
   for (const [x, z, c] of [[-1.4, 4.4, '#f08ab0'], [1.5, 3.8, '#ffd23f'], [1.3, -5.0, '#f08ab0']]) { // balloons
     beam(pb, [x, H, z], [x, H + 2.4, z], 0.02, '#e8e8e8');
     geo(pb, ICO, mat(x, H + 2.75, z, 0.38, 0.46, 0.38), c);
@@ -362,7 +384,8 @@ function streetParade(L, w, onWalk, rng, floatAt = null) {
       for (let z = -L / 2 + 0.5; z < L / 2 - 0.5; z += gap * (0.8 + rng() * 0.45)) {
         const x = s * (w / 2 + off) + (rng() - 0.5) * 0.25;
         if (!onWalk(x, z)) continue;
-        merge(pb, spectator(rng, { flag: rng() < 0.2 }), x, SLAB_H, z, s > 0 ? -Math.PI / 2 + (rng() - 0.5) * 0.6 : Math.PI / 2 + (rng() - 0.5) * 0.6);
+        const fan = { phase: rng() * 6.28, bounce: 0.06 + rng() * 0.16, sway: 0.07 + rng() * 0.1, freq: 0.8 + rng() * 0.6 };
+        dance(pb, spectator(rng, { flag: rng() < 0.2 }), x, SLAB_H, z, s > 0 ? -Math.PI / 2 + (rng() - 0.5) * 0.6 : Math.PI / 2 + (rng() - 0.5) * 0.6, fan);
       }
     }
   }
@@ -372,16 +395,16 @@ function streetParade(L, w, onWalk, rng, floatAt = null) {
   const lead = kinds.length * 1.9 + 8.5; // band front → float centre
   const front = floatAt == null ? L / 2 - 9 : Math.max(-L / 2 + lead + 11, Math.min(L / 2 - 4, floatAt + lead));
   kinds.forEach((kind, r) => {
-    for (let c = 0; c < 5; c++) merge(pb, bandMember(kind), (c - 2) * 1.55 + (rng() - 0.5) * 0.15, 0, front - r * 1.9, (rng() - 0.5) * 0.25);
+    for (let c = 0; c < 5; c++) dance(pb, bandMember(kind), (c - 2) * 1.55 + (rng() - 0.5) * 0.15, 0, front - r * 1.9, (rng() - 0.5) * 0.25, { bounce: 0.2, sway: 0.03, freq: 1 }); // high-stepping in time
   });
   const fz = front - kinds.length * 1.9 - 8.5;
   merge(pb, streetFloat(rng), 0, 0, fz, 0);
   for (let c = 0; c < 4; c++) {
-    const x = (c - 1.5) * 1.8, z = fz - 9.5;
-    merge(pb, person({ coat: '#2a3f8f', legs: '#f4f2ec', shirt: '#f4f2ec', skin: SKIN[c % 4], hair: HAIRS[c % HAIRS.length] }), x, 0, z, 0);
-    beam(pb, [x + 0.35, 0.9, z + 0.25], [x + 0.35, 3.6, z + 0.25], 0.06, '#d9d9df');
-    for (let r = 0; r < 5; r++) pb.box(x + 1.05, 3.4 - r * 0.16, z + 0.25, 1.35, 0.16, 0.03, r % 2 ? '#f4f4f0' : '#c8323c');
-    pb.box(x + 0.68, 3.25, z + 0.26, 0.6, 0.48, 0.04, '#2a3f8f');
+    const fb = person({ coat: '#2a3f8f', legs: '#f4f2ec', shirt: '#f4f2ec', skin: SKIN[c % 4], hair: HAIRS[c % HAIRS.length] });
+    beam(fb, [0.35, 0.9, 0.25], [0.35, 3.6, 0.25], 0.06, '#d9d9df');
+    for (let r = 0; r < 5; r++) fb.box(1.05, 3.4 - r * 0.16, 0.25, 1.35, 0.16, 0.03, r % 2 ? '#f4f4f0' : '#c8323c');
+    fb.box(0.68, 3.25, 0.26, 0.6, 0.48, 0.04, '#2a3f8f');
+    dance(pb, fb, (c - 1.5) * 1.8, 0, fz - 9.5, 0, { phase: Math.PI / 2, bounce: 0.16, sway: 0.05, freq: 1 });
   }
   return pb;
 }
@@ -515,11 +538,28 @@ export class EasterEggs {
 
   placeScaffold() {
     const { map } = this.ctx;
-    const th = map.landmarks.find((l) => l.kind === SCAFFOLD.from);
+    const th = map.landmarks.find((l) => l.kind === SCAFFOLD.near);
     if (!th) return false;
-    const pts = th.outlines.flat(), minX = Math.min(...pts.map((p) => p[0]));
-    const tx = minX + SCAFFOLD.dx, tz = pts.filter((p) => p[0] < minX + 2).reduce((a, p, _, arr) => a + p[1] / arr.length, 0) + SCAFFOLD.dz;
-    // the nearest generic building wall (≥ 18 m long, ≥ 12 m tall) facing a street with a sidewalk in front
+    // the street's centreline segments; the target = its nearest point to the theatre
+    const segs = [];
+    for (const e of map.edges) {
+      if (e.minor || !SCAFFOLD.street.test(e.name ?? '') || this.ctx.decks?.byEdge?.get(e) || e.br) continue;
+      for (let i = 1; i < e.pts.length; i++) segs.push({ a: e.pts[i - 1], b: e.pts[i], w: e.w });
+    }
+    const onStreet = (x, z) => {
+      let best = null;
+      for (const g of segs) {
+        const [ax, az] = g.a, [bx, bz] = g.b, dx = bx - ax, dz = bz - az;
+        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+        const px = ax + dx * t, pz = az + dz * t, d = Math.hypot(x - px, z - pz);
+        if (!best || d < best.d) best = { d, px, pz, w: g.w };
+      }
+      return best;
+    };
+    const tgt = onStreet(th.x, th.z);
+    if (!tgt) return false;
+    const tx = tgt.px, tz = tgt.pz;
+    // the nearest generic building wall (≥ 18 m long, ≥ 12 m tall) fronting that street, sidewalk in front
     let best = null;
     for (const b of map.buildings) {
       if ((b.H ?? 0) < 12 || b.m) continue;
@@ -531,7 +571,9 @@ export class EasterEggs {
         let nx = (bz - az) / L, nz = -(bx - ax) / L;
         if (inRing(mx + nx * 0.5, mz + nz * 0.5, ring)) { nx = -nx; nz = -nz; }
         const d = Math.hypot(mx - tx, mz - tz);
-        if (d > 80 || (best && d >= best.d)) continue;
+        if (d > 260 || (best && d >= best.d)) continue;
+        const st = onStreet(mx, mz); // the street must be right in front of this wall, facing it
+        if (!st || st.d > st.w / 2 + 10 || ((st.px - mx) * nx + (st.pz - mz) * nz) < st.d * 0.9) continue;
         if (!this.free(mx + nx * 2, mz + nz * 2, 0.3)) continue;
         best = { d, ax, az, bx, bz, L, nx, nz, mx, mz, H: b.H };
       }
@@ -548,10 +590,10 @@ export class EasterEggs {
     for (let a = -width / 2; a <= width / 2 + 0.01; a += 3) this.ctx.world.addCircle(ox + tx2 * a + best.nx * depth, oz + tz2 * a + best.nz * depth, 0.14);
     this.ctx.keepClear.push({ x0: Math.min(best.ax, best.bx) - 2, x1: Math.max(best.ax, best.bx) + 2, z0: Math.min(best.az, best.bz) - 2, z1: Math.max(best.az, best.bz) + 2 });
     // the rat on the sidewalk just past one end of the shed, facing the street, picket signs beside it
-    for (const end of [1, -1]) {
-      const a = end * (width / 2 + 3.4), d = Math.max(1.7, depth / 2 + 0.3); // mid-sidewalk, clear of the shed
+    for (const [end, gap] of [[1, 3.4], [-1, 3.4], [1, 7], [-1, 7], [1, 11], [-1, 11]]) {
+      const a = end * (width / 2 + gap), d = Math.max(1.7, depth / 2 + 0.3); // mid-sidewalk, clear of the shed
       const x = ox + tx2 * a + best.nx * d, z = oz + tz2 * a + best.nz * d;
-      if (!this.free(x, z, 1.3)) continue;
+      if (!this.free(x, z, 1.3) || (map.subway ?? []).some((e) => Math.hypot(e.x - x, e.z - z) < 9)) continue; // not jammed against subway stairs
       const pb = inflatableRat();
       picketSign(pb, 2.1 * -end, 1.2, -0.3 * end);
       picketSign(pb, 2.6 * -end, 0.3, 0.2 * end, 0.18);
@@ -663,6 +705,7 @@ export class EasterEggs {
 
   /** Every couple of seconds: spawn pop-ups out of sight, retire them once the player is far away. */
   update(dt, player) {
+    crowdTime.value = (crowdTime.value + dt) % 3600; // the parade crowd's dance (vertex shader)
     if ((this.clock -= dt) > 0) return;
     const step = 2.5;
     this.clock = step;
@@ -798,19 +841,33 @@ export class EasterEggs {
         prev = p;
       }
     }
-    // oversized wreaths with red bows between the upper windows (clear of the corner clocks)
-    for (let x = -half + 10; x <= half - 10; x += 13) {
-      geo(pb, RING, mat(x, 8.2, 0.45, 1.7, 1.7, 1.7), green);
-      for (let k = 0; k < 10; k++) {
-        const a = (k / 10) * Math.PI * 2;
-        pb.box(x + Math.cos(a) * 1.7, 8.2 + Math.sin(a) * 1.7, 0.9, 0.16, 0.16, 0.16, k % 2 ? '#ff4a4a' : '#fff1c8', k % 2 ? LAMP.tail : LAMP.head);
+    // the gold herald trumpets: one per pier above the awning, raised out over the sidewalk, each
+    // flying a round red Macy's banner; green star medallions on the wall between them
+    const gold = '#e0b04a', goldDark = '#a87a26';
+    const BELL = new THREE.CylinderGeometry(0.78, 0.11, 1.15, 10, 1, true);
+    for (let x = -half + 9; x <= half - 9; x += 7.2) {
+      const A = [x, 7.3, 0.45], dy = 4.3, dz = 3.4, L = Math.hypot(dy, dz), uy = dy / L, uz = dz / L;
+      const at = (t) => [x, A[1] + uy * t, A[2] + uz * t];
+      beam(pb, [x, 7.0, 0.05], [x, 7.35, 0.5], 0.16, goldDark); // wall bracket
+      geo(pb, ICO, mat(...A, 0.16, 0.16, 0.16), gold); // mouthpiece
+      beam(pb, at(0.1), at(L - 0.75), 0.18, gold); // the long straight pipe
+      pb.box(...at(1.3), 0.26, 0.4, 0.26, gold); // valve block
+      const tilt = Math.atan2(dz, dy);
+      geo(pb, BELL, mat(...at(L - 0.2), 1, 1, 1, 0, tilt), gold); // flared bell
+      geo(pb, CYL8, mat(...at(L - 0.05), 0.5, 0.04, 0.5, 0, tilt), goldDark); // throat (not see-through)
+      // banner: a red disc with a gold rim and a white wordmark, hung on cords below the pipe
+      const M = at(L * 0.52), cy = M[1] - 1.35;
+      for (const s2 of [-1, 1]) beam(pb, at(L * 0.52 + s2 * 0.75), [x, cy + 0.6, M[2] + s2 * 0.4], 0.03, goldDark);
+      geo(pb, CYL8, mat(x, cy, M[2], 0.9, 0.09, 0.9, 0, 0, Math.PI / 2), '#c8232c');
+      geo(pb, RING, mat(x, cy, M[2], 0.9, 0.9, 0.45, Math.PI / 2), gold);
+      [0.2, 0.15, 0.17, 0.15, 0.23].forEach((h, i) => pb.box(x, cy + 0.04 + h / 2 - 0.1, M[2] - 0.5 + i * 0.19, 0.12, h, 0.12, '#f8f4ec')); // "macy's"
+      geo(pb, ICO, mat(x, cy + 0.05, M[2] + 0.52, 0.07, 0.17, 0.17), '#f8f4ec'); // the star
+      // medallion between trumpets (skipped past the last one)
+      if (x + 3.6 <= half - 9) {
+        geo(pb, CYL8, mat(x + 3.6, 6.4, 0.1, 0.75, 0.08, 0.75, 0, Math.PI / 2), '#2f6b3c');
+        geo(pb, RING, mat(x + 3.6, 6.4, 0.16, 0.75, 0.75, 0.4), gold);
+        geo(pb, ICO, mat(x + 3.6, 6.4, 0.2, 0.36, 0.36, 0.1), '#d42a30');
       }
-      for (const s of [-1, 1]) {
-        beam(pb, [x, 6.72, 0.9], [x + s * 0.85, 6.98, 0.9], 0.34, red); // bow loops
-        beam(pb, [x, 6.72, 0.9], [x + s * 0.85, 6.46, 0.9], 0.34, red);
-        beam(pb, [x, 6.7, 0.9], [x + s * 0.45, 5.6, 0.9], 0.2, red); // ribbon tails
-      }
-      pb.box(x, 6.72, 0.92, 0.32, 0.32, 0.2, red); // knot
     }
     this.group.add(mesh(pb, fx, fz, Math.atan2(nx, nz), 0, 'egg-macys-holiday'));
     return true;

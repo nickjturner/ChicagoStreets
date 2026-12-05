@@ -45,6 +45,43 @@ function faceBox(B, F, t, y, n, st, sy, sn, color, opts) {
   const m = faceMatrix(F.x + F.tx * t + F.nx * n, y, F.z + F.tz * t + F.nz * n, F.tx, F.tz, F.nx, F.nz);
   B.mbox(m, st, sy, sn, color, opts);
 }
+/**
+ * Footprint of a skybridge `w` wide between two neighbouring buildings: from ring a's wall facing ring b
+ * straight across the gap into b, `fromEast` metres in from the eastern end of a's wall. Null if the
+ * walls don't face each other across a short gap.
+ */
+function gapSpan(a, b, w, fromEast) {
+  const cen = (r) => r.reduce((m, p) => [m[0] + p[0] / r.length, m[1] + p[1] / r.length], [0, 0]);
+  const [ax, az] = cen(a), [bx, bz] = cen(b);
+  let best = null;
+  for (let i = 0; i < a.length; i++) {
+    const p = a[i], q = a[(i + 1) % a.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    if (L < w + 4) continue;
+    const tx = (q[0] - p[0]) / L, tz = (q[1] - p[1]) / L;
+    let nx = tz, nz = -tx;
+    if ((p[0] + q[0]) / 2 * nx + (p[1] + q[1]) / 2 * nz < ax * nx + az * nz) { nx = -nx; nz = -nz; } // outward
+    const facing = ((bx - ax) * nx + (bz - az) * nz) / Math.hypot(bx - ax, bz - az);
+    if (facing > 0.6 && (!best || facing > best.facing)) best = { p, q, L, tx, tz, nx, nz, facing };
+  }
+  if (!best) return null;
+  const { p, q, L, tx, tz, nx, nz } = best;
+  const east = q[0] > p[0] ? 1 : 0; // walk in from the eastern end
+  const t = Math.max(w / 2 + 1, Math.min(L - w / 2 - 1, east ? L - fromEast : fromEast));
+  const ox = p[0] + tx * t, oz = p[1] + tz * t;
+  // distance across the gap to b's wall along the normal
+  let D = Infinity;
+  for (let i = 0; i < b.length; i++) {
+    const [cx, cz] = b[i], [dx, dz] = b[(i + 1) % b.length], ex = dx - cx, ez = dz - cz;
+    const den = nx * ez - nz * ex;
+    if (Math.abs(den) < 1e-6) continue;
+    const s1 = ((cx - ox) * ez - (cz - oz) * ex) / den, u = ((cx - ox) * nz - (cz - oz) * nx) / den;
+    if (s1 > 0 && u >= 0 && u <= 1) D = Math.min(D, s1);
+  }
+  if (!(D < 40)) return null;
+  const h = w / 2, in0 = -0.6, in1 = D + 0.6; // tucked into both walls
+  return [[ox - tx * h + nx * in0, oz - tz * h + nz * in0], [ox + tx * h + nx * in0, oz + tz * h + nz * in0],
+    [ox + tx * h + nx * in1, oz + tz * h + nz * in1], [ox - tx * h + nx * in1, oz - tz * h + nz * in1]];
+}
 function occlude(occluders, rings, top) {
   let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
   for (const r of rings) for (const [x, z] of r) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
@@ -149,21 +186,6 @@ function beanGeometry() {
   }
   beanGeo = g;
   return g;
-}
-
-let starGeo = null;
-function starGeometry() {
-  if (starGeo) return starGeo;
-  const s = new THREE.Shape();
-  for (let i = 0; i < 10; i++) {
-    const a = (i / 10) * Math.PI * 2 + Math.PI / 2, r = i % 2 ? 0.42 : 1;
-    if (i === 0) s.moveTo(Math.cos(a) * r, Math.sin(a) * r);
-    else s.lineTo(Math.cos(a) * r, Math.sin(a) * r);
-  }
-  s.closePath();
-  starGeo = new THREE.ExtrudeGeometry(s, { depth: 0.3, bevelEnabled: false });
-  starGeo.clearGroups();
-  return starGeo;
 }
 
 // --- blocky low-poly lettering (geometry, no textures) ------------------------------------------
@@ -420,6 +442,12 @@ const BUILDERS = {
     }
     B.geometry(GEO.cyl8, place(sx, y + 3, sz, T * 0.22, 6, T * 0.22), white);
     B.geometry(GEO.cone6, place(sx, y + 9, sz, T * 0.2, 6, T * 0.2), '#e7c46a');
+    // the enclosed skybridges joining the twins across the plaza: 3rd floor (1924) and 14th (1931)
+    const south = lm.outlines[lm.obbs.indexOf(ob)], north = lm.outlines.find((o) => o !== south);
+    const span = south && north && gapSpan(south, north, 6, 9);
+    if (span) for (const [y0, h] of [[8.6, 4.2], [roofY * 0.62, 4.4]]) {
+      B.building({ outer: span, holes: [] }, y0, y0 + h, white, stone('#7d8aa3'), '#e6e0d4');
+    }
     occlude(occluders, lm.outlines, y + 12);
   },
 
@@ -717,19 +745,6 @@ const BUILDERS = {
     // long axis north–south (rotated 90°), the omphalos arch opening east–west
     B.geometry(beanGeometry(), place(x, y0 + 4.9, z, 10, 5.1, 6.5, Math.PI / 2), '#e3e7ef');
     for (const s of [-1, 1]) world.addCircle(x, z + s * 7.4, 3); // the two "feet"
-  },
-
-  // Miró's "Chicago" (Brunswick Plaza): tall figure with a ring head-dress, star and moon.
-  miro({ B, world, surface, keepClear }, lm) {
-    const { x, z } = lm, y0 = surface.heightAt(x, z);
-    keepClear.push({ x, z, r: 4 });
-    B.geometry(GEO.cyl16, place(x, y0 + 0.3, z, 1.5, 0.6, 1.5), '#b4aed0');
-    B.geometry(GEO.cone12, place(x, y0 + 0.6 + 4.6, z, 2.3, 9.2, 2.3), '#e2b13c');
-    B.geometry(GEO.ico, place(x, y0 + 10.1, z, 1.1, 1.1, 1.1), '#e2b13c');
-    B.geometry(GEO.torus, place(x, y0 + 12.3, z, 1.5, 1.5, 1.5), '#d8343a');
-    B.geometry(starGeometry(), place(x + 1.9, y0 + 7.2, z - 0.15, 1.2, 1.2, 1, Math.PI / 2), '#2e5aa8');
-    B.geometry(GEO.cyl16, place(x - 1.8, y0 + 8.3, z, 0.65, 0.25, 0.65, 0, 0, Math.PI / 2), '#2b2b2e');
-    world.addCircle(x, z, 1.6);
   },
 
   // Chagall's "Four Seasons" (Chase Tower Plaza): long mosaic box, every face tiled in colour.

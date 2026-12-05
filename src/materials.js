@@ -142,9 +142,34 @@ let vehicleMat = null;
  * lights the lenses from the shared lamp levels, so every car's lights switch on together at dusk.
  */
 export function vehicleMaterial() {
-  if (vehicleMat) return vehicleMat;
-  vehicleMat = new THREE.MeshToonMaterial({ color: '#ffffff', gradientMap: getGradientMap(), vertexColors: true });
-  vehicleMat.onBeforeCompile = (sh) => {
+  return (vehicleMat ??= lampToonMaterial('cjs2-vehicle-lamps-v2'));
+}
+
+/** Seconds of crowd animation (advanced by the easter eggs each frame). */
+export const crowdTime = { value: 0 };
+let dancerMat = null;
+/**
+ * The vehicle toon (lamp tags and all) plus a little vertex-shader dance for crowds merged into one
+ * mesh: per-vertex `anim` = (phase, bounce m, sway lean per m of height, feet y) and `animAxis` =
+ * (sideways x, sideways z, beats per second). Each figure bobs and leans side to side about its feet;
+ * it costs nothing on the CPU and the cluster stays a single draw call.
+ */
+export function dancerMaterial() {
+  return (dancerMat ??= lampToonMaterial('cjs2-dancers-v1', (sh) => {
+    sh.uniforms.uTime = crowdTime;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uTime;\nattribute vec4 anim;\nattribute vec3 animAxis;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        float dPh = uTime * animAxis.z * 6.2832 + anim.x;
+        float dS = sin( dPh );
+        transformed.y += anim.y * abs( dS );
+        transformed.xz += animAxis.xy * ( dS * anim.z * max( 0.0, transformed.y - anim.w ) );`);
+  }));
+}
+
+function lampToonMaterial(key, extra = null) {
+  const mat = new THREE.MeshToonMaterial({ color: '#ffffff', gradientMap: getGradientMap(), vertexColors: true });
+  mat.onBeforeCompile = (sh) => {
     sh.uniforms.uHead = lampLevels.head;
     sh.uniforms.uTail = lampLevels.tail;
     sh.uniforms.uPolR = lampLevels.polR;
@@ -161,9 +186,10 @@ export function vehicleMaterial() {
         totalEmissiveRadiance += isHead * uHead * vec3( 1.0, 0.93, 0.72 ) + isTail * uTail * vec3( 0.95, 0.1, 0.14 )
           + isSign * uHead * vec3( 1.0, 0.66, 0.22 )
           + isPolR * uPolR * vec3( 1.6, 0.12, 0.14 ) + isPolB * uPolB * vec3( 0.2, 0.45, 1.8 );`);
+    extra?.(sh);
   };
-  vehicleMat.customProgramCacheKey = () => 'cjs2-vehicle-lamps-v2';
-  return vehicleMat;
+  mat.customProgramCacheKey = () => key;
+  return mat;
 }
 
 let muralMat = null;

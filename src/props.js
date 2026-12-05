@@ -282,7 +282,7 @@ export function buildProps(ctx) {
   const inLoop = (x, z) => loop && inRing(x, z, loop);
   const t = {};
   for (const e of map.edges) {
-    if (e.minor || e.bridge || e.len < 30) continue;
+    if (e.minor || e.bridge || e.openBridge || e.len < 30) continue;
     const A = map.nodes[e.a], N = map.nodes[e.b];
     const s0 = (A.clear || 0) + 4.5, s1 = e.len - (N.clear || 0) - 4.5;
     if (s1 - s0 < 6) continue;
