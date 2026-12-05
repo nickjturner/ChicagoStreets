@@ -101,6 +101,7 @@ function prepareMap(d) {
   const waterBoxes = boxed(d.water), parkBoxes = boxed(d.parkAreas ?? []);
   const hit = (boxes, x, z) => boxes.find((b) => x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1 && inPoly(x, z, b.p))?.p;
   const michiganX = d.streets.Michigan?.x ?? Infinity;
+  const chicagoZ = d.streets.Chicago?.z ?? -Infinity, oakZ = d.streets.Oak?.z ?? -Infinity, lasalleX = d.streets.LaSalle?.x ?? -Infinity;
   /** Neighbourhood / park / water name for the HUD. */
   const regionAt = (x, z) => {
     const w = hit(waterBoxes, x, z);
@@ -110,6 +111,11 @@ function prepareMap(d) {
     const north = main.length > 1 && z < interp(main, 0, x, 1);
     const west = branch.length > 1 && x < interp(branch, 1, z, 0);
     if (west) return north ? 'RIVER WEST' : 'WEST LOOP';
+    if (north && z < chicagoZ) {
+      // north of Chicago Ave: the Gold Coast (Streeterville runs up to Oak St east of Michigan)
+      if (x > michiganX && z > oakZ) return 'STREETERVILLE';
+      return x < lasalleX ? 'NEAR NORTH SIDE' : 'GOLD COAST';
+    }
     if (north) return x > michiganX ? 'STREETERVILLE' : 'RIVER NORTH';
     return 'THE LOOP';
   };

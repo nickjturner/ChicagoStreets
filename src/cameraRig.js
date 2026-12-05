@@ -8,6 +8,9 @@ import { PHYS } from './car.js';
 
 const DEG = Math.PI / 180;
 export const CHASE = { pitch: 45, base: 42, zoom: 0.6, fov: 55, maxPitch: 84 }; // 45° chase (user: "another 10 degrees" lower)
+// Phones in landscape: the short, wide screen makes the desktop framing feel distant, so sit closer,
+// a little lower and slightly tighter. (Still well under VIEW_CEILING, which assumes the desktop rig.)
+export const CHASE_MOBILE = { ...CHASE, pitch: 40, base: 33, fov: 50 };
 
 // View adjustments tried when the car is hidden, cheapest first (yaw swing vs. tilting up).
 const YAW_STEPS = [0, -14, 14, -28, 28, -42, 42, -56, 56, -70, 70].map((d) => d * DEG);
@@ -22,14 +25,18 @@ export const VIEW_CEILING =
   (CHASE.base + PHYS.maxSpeed * CHASE.zoom) * Math.sin((CHASE.pitch * DEG + PITCH_STEPS[PITCH_STEPS.length - 1])) + 7 + 4 + 1;
 
 export class CameraRig {
-  /** @param {THREE.PerspectiveCamera} camera  @param {Array} occluders solid AABBs {minX..maxZ} */
-  constructor(camera, occluders) {
+  /**
+   * @param {THREE.PerspectiveCamera} camera  @param {Array} occluders solid AABBs {minX..maxZ}
+   * @param {{mobile?: boolean}} [opts] mobile = the closer phone framing
+   */
+  constructor(camera, occluders, { mobile = false } = {}) {
     this.camera = camera;
+    this.cfg = mobile ? CHASE_MOBILE : CHASE;
     this.occluders = occluders;
     this.baseYaw = Math.PI;
     this.yaw = Math.PI;
-    this.pitch = CHASE.pitch * DEG;
-    this.dist = CHASE.base;
+    this.pitch = this.cfg.pitch * DEG;
+    this.dist = this.cfg.base;
     this.target = new THREE.Vector3();
     this.shake = 0;
     this.avoid = { yaw: 0, pitch: 0 }; // offsets currently applied (smoothed)
@@ -84,7 +91,7 @@ export class CameraRig {
   }
 
   _test(dy, dp) {
-    const pitch = Math.min(CHASE.maxPitch * DEG, CHASE.pitch * DEG + dp);
+    const pitch = Math.min(this.cfg.maxPitch * DEG, this.cfg.pitch * DEG + dp);
     return this._hidden(this._camPos(this.baseYaw + dy, pitch, this._cam));
   }
 
@@ -125,7 +132,7 @@ export class CameraRig {
     this.target.x += (car.pos.x + this._lead.x - this.target.x) * kt;
     this.target.y += (car.pos.y - this.target.y) * kt;
     this.target.z += (car.pos.z + this._lead.z - this.target.z) * kt;
-    this.dist += (CHASE.base + speed * CHASE.zoom - this.dist) * k(1.8);
+    this.dist += (this.cfg.base + speed * this.cfg.zoom - this.dist) * k(1.8);
     this.baseYaw = lerpAngle(this.baseYaw, this.desiredYaw(car), k(2.6));
 
     this._chooseView(dt, car);
@@ -135,10 +142,10 @@ export class CameraRig {
     this.avoid.pitch += (this.goal.pitch - this.avoid.pitch) * ka;
 
     this.yaw = this.baseYaw + this.avoid.yaw;
-    this.pitch = Math.min(CHASE.maxPitch * DEG, CHASE.pitch * DEG + this.avoid.pitch);
+    this.pitch = Math.min(this.cfg.maxPitch * DEG, this.cfg.pitch * DEG + this.avoid.pitch);
     const cam = this.camera;
-    if (cam.fov !== CHASE.fov) {
-      cam.fov = CHASE.fov;
+    if (cam.fov !== this.cfg.fov) {
+      cam.fov = this.cfg.fov;
       cam.updateProjectionMatrix();
     }
     this._camPos(this.yaw, this.pitch, cam.position);

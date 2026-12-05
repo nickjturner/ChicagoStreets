@@ -34,7 +34,7 @@ const argv = Object.fromEntries(
   })
 );
 // east edge reaches past the end of Navy Pier (−87.5985) so the whole pier + Centennial Wheel are in
-const [S, W, N, E] = argv.bbox ? String(argv.bbox).split(',').map(Number) : [41.8745, -87.64, 41.897, -87.5955];
+const [S, W, N, E] = argv.bbox ? String(argv.bbox).split(',').map(Number) : [41.8745, -87.64, 41.9048, -87.5955];
 
 // --- projection: local tangent plane around a FIXED origin (the original Loop bake's centre), so
 // growing the map never shifts existing world coordinates (spawn points, tests, tuning notes)
@@ -1153,6 +1153,8 @@ const LANDMARK_SPECS = [
   { id: 'tribune-tower', kind: 'tribune', at: [-87.6236, 41.8905], osm: true, name: /tribune tower/i, reach: 90 },
   // Navy Pier's Centennial Wheel (2016, 60 m): OSM maps its rim as a north–south line at −87.60747
   { id: 'centennial-wheel', kind: 'wheel', at: [-87.60747, 41.89171], clear: 34 },
+  { id: 'hancock', kind: 'hancock', at: [-87.62306, 41.89889], osm: true, name: /^875 n(orth|\.)? michigan|^john hancock (center|tower)$/i, reach: 90 },
+  { id: 'water-tower', kind: 'watertower', at: [-87.62438, 41.89716], osm: true, name: /^(old |historic |chicago )?water tower$/i, reach: 60 },
   { id: 'buckingham', kind: 'buckingham', at: [-87.6189, 41.8758], clear: 26 },
   { id: 'flamingo', kind: 'flamingo', at: [-87.6297, 41.8788], clear: 10 },
   { id: 'picasso', kind: 'picasso', at: [-87.6303, 41.8837], clear: 8 },
@@ -1226,10 +1228,11 @@ for (const spec of LANDMARK_SPECS) {
 for (const o of outlines) {
   if (!o.fire || o.landmark || !inBounds(o.cx, o.cz)) continue;
   const company = o.name.match(/(engine|truck|squad)\s+(company\s+)?(\d+)/i);
-  const id = `cfd-${company ? `${company[1].toLowerCase()}-${company[3]}` : o.id}`;
+  if (!company) continue; // support facilities (e.g. Air Mask Services) stay ordinary buildings
+  const id = `cfd-${company[1].toLowerCase()}-${company[3]}`;
   o.landmark = id;
   landmarkOutlines.push(o);
-  landmarks.push({ id, kind: 'firehouse', x: r1(o.cx), z: r1(o.cz), name: company ? `${company[1].toUpperCase()} ${company[3]}` : 'CFD', outlines: [rp(o.outer)], obb: obbOf(o.outer), A: Math.round(o.A), ...(o.H ? { H: r1(o.H) } : {}) });
+  landmarks.push({ id, kind: 'firehouse', x: r1(o.cx), z: r1(o.cz), name: `${company[1].toUpperCase()} ${company[3]}`, outlines: [rp(o.outer)], obb: obbOf(o.outer), A: Math.round(o.A), ...(o.H ? { H: r1(o.H) } : {}) });
   console.log(`  ${id} ← "${o.name}" ${Math.round(o.A)} m² H=${o.H ?? '?'}`);
 }
 landmarks.push({ id: 'willis', kind: 'willis', x: r1(willis.x), z: r1(willis.z), size: willis.size, rot: 0 });

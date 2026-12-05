@@ -1,9 +1,10 @@
 # Chicago Streets
 
-A toy-diorama driving game set in downtown Chicago: the Loop, the river, Streeterville and Navy Pier,
-built from real map data with Three.js. Flat-shaded, outline-free, cel-lit — drive under the L, over
-the river bridges and down Lower Wacker. The lighting follows the real time in Chicago: the sun takes its
-true path for today's date, and after dark the windows, streetlamps, theatre marquee and car lights come on.
+A toy-diorama driving game set in downtown Chicago: the Loop, the river, Streeterville, Navy Pier and the
+Magnificent Mile up to Division St, built from real map data with Three.js. Flat-shaded, outline-free,
+cel-lit — drive under the L, over the river bridges and down Lower Wacker. The lighting follows the
+real time in Chicago: the sun takes its true path for today's date, and after dark the windows,
+streetlamps, theatre marquee and car lights come on.
 
 **Play:** https://nickjturner.github.io/ChicagoStreets/
 

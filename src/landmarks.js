@@ -182,6 +182,12 @@ const FONT = {
   2: ['###.', '...#', '.##.', '#...', '####'],
   3: ['###.', '...#', '.##.', '...#', '###.'],
   4: ['#..#', '#..#', '####', '...#', '...#'],
+  5: ['####', '#...', '###.', '...#', '###.'],
+  6: ['.##.', '#...', '###.', '#..#', '.##.'],
+  7: ['####', '...#', '..#.', '.#..', '.#..'],
+  8: ['.##.', '#..#', '.##.', '#..#', '.##.'],
+  9: ['.##.', '#..#', '.###', '...#', '.##.'],
+  0: ['.##.', '#..#', '#..#', '#..#', '.##.'],
 };
 /**
  * One glyph as flat quads on a vertical plane. (cx, cy, cz) = glyph centre, (nx, nz) = the face's
@@ -894,14 +900,114 @@ const BUILDERS = {
     occlude(occluders, [rectRing(cx, cz, T, T, rot)], lanternTop + 8);
   },
 
+  // 875 N Michigan (the John Hancock Center): a 100-storey tapered black tower, its walls leaning in
+  // from about 50 × 80 m to 30 × 49 m, wrapped in five stacked X-braces per face, twin masts on top.
+  hancock({ B, occluders }, lm) {
+    const ob = lm.obb;
+    const H = 344 * HEIGHT_SCALE, K = 0.6, body = '#3b4050', steel = '#1d2029', glass = '#58637d';
+    const hw0 = ob.hw, hd0 = ob.hd;
+    B.taperedBuilding(ob.cx, ob.cz, ob.rot, hw0, hd0, hw0 * K, hd0 * K, 0, H, body, { style: 3, color: glass }, '#2a2d38');
+    const ux = Math.cos(ob.rot), uz = -Math.sin(ob.rot), vx = Math.sin(ob.rot), vz = Math.cos(ob.rot);
+    const t = (y) => 1 - (1 - K) * (y / H);
+    // point on the tapered skin: a, b in −1…1 across the footprint, nudged `out` metres off the face
+    const P = (a, b, y, out = 0.45) => {
+      const hw = hw0 * t(y) + (Math.abs(a) === 1 ? out : 0), hd = hd0 * t(y) + (Math.abs(b) === 1 ? out : 0);
+      return [ob.cx + a * hw * ux + b * hd * vx, y, ob.cz + a * hw * uz + b * hd * vz];
+    };
+    const beam = (p, q, w) => B.beam(p[0], p[1], p[2], q[0], q[1], q[2], w, steel);
+    const Y0 = 6, N = 5;
+    const faces = [(s) => [1, s], (s) => [-1, s], (s) => [s, 1], (s) => [s, -1]]; // the four faces, s along each
+    for (const f of faces) {
+      for (let k = 0; k < N; k++) {
+        const ya = Y0 + ((H - Y0) * k) / N, yb = Y0 + ((H - Y0) * (k + 1)) / N;
+        beam(P(...f(-1), ya), P(...f(1), yb), 1.5);
+        beam(P(...f(1), ya), P(...f(-1), yb), 1.5);
+        beam(P(...f(-1), ya), P(...f(1), ya), 1.3); // tie at the foot of each X
+      }
+      beam(P(...f(-1), H - 0.6), P(...f(1), H - 0.6), 1.3);
+    }
+    for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) beam(P(a, b, 0, 0.5), P(a, b, H, 0.5), 1.6); // corner columns
+    // twin broadcast masts on the roof
+    for (const s of [-0.45, 0.45]) {
+      const [x, , z] = P(0, s, H, 0);
+      B.geometry(GEO.cyl8, place(x, H + 2.5, z, 2.2, 5, 2.2), '#d9dbe3');
+      B.geometry(GEO.cyl8, place(x, H + 55, z, 0.9, 100, 0.9), '#eceef3');
+    }
+    occlude(occluders, [[P(-1, -1, 0, 0), P(1, -1, 0, 0), P(1, 1, 0, 0), P(-1, 1, 0, 0)].map(([x, , z]) => [x, z])], H);
+  },
+
+  // The Chicago Water Tower (1869): castellated yellow Joliet limestone — a square base with
+  // crenellated corner turrets, a slim battlemented shaft and an octagonal lantern under a small cupola.
+  watertower({ B, occluders }, lm) {
+    const ob = lm.obb;
+    const lime = '#e4d3a2', limeDark = '#c9b37c', slit = '#3d3a4f', cap = '#7e9a8c';
+    const cx = ob.cx, cz = ob.cz, rot = ob.rot;
+    const S = Math.max(12, Math.min(20, Math.min(ob.hw, ob.hd) * 2)); // base square
+    const fr = frame({ cx, cz, rot, hw: S / 2, hd: S / 2 });
+    // the four faces of a square of half-size `half`, by the footprint's own axes
+    const AX = [[Math.cos(rot), -Math.sin(rot)], [-Math.cos(rot), Math.sin(rot)], [Math.sin(rot), Math.cos(rot)], [-Math.sin(rot), -Math.cos(rot)]];
+    const faces = (half) => {
+      const f = frame({ cx, cz, rot, hw: half, hd: half });
+      return AX.map(([dx, dz]) => { const q = f.face(dx, dz), [x, z] = f.at(q.a, q.b); return { x, z, nx: q.nx, nz: q.nz, tx: q.tx, tz: q.tz }; });
+    };
+    const BASE_H = 11;
+    B.obox(cx, BASE_H / 2, cz, S, BASE_H, S, rot, lime);
+    B.obox(cx, BASE_H + 0.3, cz, S + 0.6, 0.6, S + 0.6, rot, limeDark); // cornice
+    const battlements = (half, y, k, size) => { // merlons along each edge of a square of half-size `half`
+      for (const F of faces(half)) for (let i = 0; i < k; i++) faceBox(B, F, -half + (i + 0.5) * ((2 * half) / k), y + size / 2, -size / 2, size, size, size, lime);
+    };
+    // narrow Gothic window slits on each face of the base
+    for (const F of faces(S / 2)) {
+      for (const tt of [-S * 0.2, 0, S * 0.2]) faceBox(B, F, tt, BASE_H * 0.55, 0.04, 0.9, 3.4, 0.1, slit, { cast: false });
+      faceBox(B, F, 0, 1.8, 0.05, 2.2, 3.6, 0.12, slit, { cast: false }); // doorway
+    }
+    battlements(S / 2 + 0.2, BASE_H + 0.6, 7, 0.9);
+    // corner turrets: octagonal, a little taller than the base, crenellated, with pinnacles
+    const TR = S * 0.11;
+    for (const [px, pz] of fr.corners()) {
+      B.geometry(GEO.cyl8, place(px, (BASE_H + 4) / 2, pz, TR, BASE_H + 4, TR, rot + Math.PI / 8), lime);
+      for (let i = 0; i < 8; i += 2) {
+        const a = rot + (i * Math.PI) / 4;
+        B.obox(px + Math.sin(a) * TR * 0.85, BASE_H + 4.4, pz + Math.cos(a) * TR * 0.85, 0.7, 0.8, 0.7, a, lime);
+      }
+      B.geometry(GEO.cone6, place(px, BASE_H + 6.2, pz, TR * 0.45, 3.2, TR * 0.45), limeDark);
+    }
+    // the slim central shaft with its own corner turrets and battlements
+    const T = S * 0.44, SHAFT_TOP = 33;
+    const ft = frame({ cx, cz, rot, hw: T / 2, hd: T / 2 });
+    B.obox(cx, (BASE_H + SHAFT_TOP) / 2, cz, T, SHAFT_TOP - BASE_H, T, rot, lime);
+    for (const y of [18, 26]) B.obox(cx, y, cz, T + 0.5, 0.5, T + 0.5, rot, limeDark); // string courses
+    for (const F of faces(T / 2)) {
+      for (const y of [15, 22.5, 29.5]) faceBox(B, F, 0, y, 0.04, 0.8, 2.6, 0.1, slit, { cast: false });
+    }
+    for (const [px, pz] of ft.corners()) {
+      B.geometry(GEO.cyl8, place(px, (BASE_H + SHAFT_TOP + 2) / 2, pz, 0.75, SHAFT_TOP + 2 - BASE_H, 0.75, rot + Math.PI / 8), lime);
+      B.geometry(GEO.cone6, place(px, SHAFT_TOP + 3.6, pz, 0.45, 3.2, 0.45), limeDark);
+    }
+    battlements(T / 2 + 0.15, SHAFT_TOP, 4, 0.7);
+    // octagonal lantern with tall slit windows, then the cupola and finial
+    const LR = T * 0.36, LANT_TOP = 40;
+    B.geometry(new THREE.CylinderGeometry(LR, LR, LANT_TOP - SHAFT_TOP, 8), place(cx, (SHAFT_TOP + LANT_TOP) / 2, cz, 1, 1, 1, rot + Math.PI / 8), lime);
+    for (let i = 0; i < 8; i++) {
+      const a = rot + (i * Math.PI) / 4;
+      B.obox(cx + Math.sin(a) * (LR - 0.02), (SHAFT_TOP + LANT_TOP) / 2 + 0.4, cz + Math.cos(a) * (LR - 0.02), 0.6, 3.6, 0.12, a, slit, { cast: false });
+    }
+    B.geometry(new THREE.CylinderGeometry(LR * 1.08, LR * 1.08, 0.5, 8), place(cx, LANT_TOP + 0.25, cz, 1, 1, 1, rot + Math.PI / 8), limeDark);
+    B.geometry(new THREE.CylinderGeometry(0.25, LR * 0.95, 5.5, 8), place(cx, LANT_TOP + 3.2, cz, 1, 1, 1, rot + Math.PI / 8), cap);
+    B.geometry(GEO.cone6, place(cx, LANT_TOP + 7, cz, 0.3, 2.2, 0.3), limeDark);
+    occlude(occluders, [fr.corners()], LANT_TOP + 7);
+  },
+
   // Chicago Fire Department firehouse: red brick, limestone trim, big red bay doors onto the street
   // with the company lettered above, the CFD Maltese cross, and an engine parked out front.
   firehouse(ctx, lm) {
     const { B, world, occluders, map } = ctx;
-    const brick = '#a9493b', trim = '#ddd2bd', door = '#cc2f37', red = '#d7363c';
+    // Engine 98 (beside the Water Tower) is castellated Joliet limestone to match it; the rest are red brick
+    const castle = lm.id === 'cfd-engine-98';
+    const brick = castle ? '#e4d3a2' : '#a9493b', trim = castle ? '#c9b37c' : '#ddd2bd', door = '#cc2f37', red = '#d7363c';
     const ring = lm.outlines[0];
     const H = Math.min(13, Math.max(9, lm.H && lm.H < 20 ? lm.H : 11));
-    B.building({ outer: ring, holes: [] }, 0, H, brick, stone('#3c4558'), '#8c4a3e');
+    B.building({ outer: ring, holes: [] }, 0, H, brick, stone('#3c4558'), castle ? '#c9b37c' : '#8c4a3e');
     // the street front: the long wall whose outward side is closest to a real street
     const near = (x, z) => Math.min(...map.edges.filter((e) => !e.minor).map((e) => {
       let best = Infinity;
@@ -918,6 +1024,7 @@ const BUILDERS = {
       const F = { x: f.x, z: f.z, nx: f.nx, nz: f.nz, tx: f.tx, tz: f.tz };
       const W = f.half * 2;
       faceBox(B, F, 0, H - 0.5, 0.25, W + 0.6, 1.0, 0.8, trim); // cornice
+      if (castle) for (let t = -W / 2 + 0.5; t <= W / 2 - 0.4; t += 1.5) faceBox(B, F, t, H + 0.45, 0.25, 0.8, 0.9, 0.8, brick); // battlements
       faceBox(B, F, 0, 5.1, 0.12, W, 0.5, 0.4, trim); // stone belt course over the doors
       const bays = Math.max(1, Math.min(3, Math.floor((W - 2) / 5.2)));
       const pitch = Math.min(5.6, (W - 2) / bays);
@@ -930,17 +1037,19 @@ const BUILDERS = {
       }
       // company lettering on a white band + the Maltese cross
       const label = (lm.name ?? 'CFD').replace(/\s+/g, ' ');
-      const cell = 0.15, glyphW = 5 * cell;
-      faceBox(B, F, 0, 6.15, 0.18, label.length * glyphW + 1.2, 1.2, 0.08, '#f4efe4', { cast: false });
+      const cell = Math.min(0.15, (W - 1.6) / (label.length * 5)), glyphW = 5 * cell; // shrink to fit narrow fronts
+      faceBox(B, F, 0, 6.15, 0.18, Math.min(W - 0.2, label.length * glyphW + 1.2), 1.2, 0.08, '#f4efe4', { cast: false });
       const right = [f.nz, -f.nx]; // viewer's right facing the front
       [...label].forEach((ch, i) => {
         const off = (i - (label.length - 1) / 2) * glyphW;
         glyph(B, ch, f.x + f.nx * 0.24 + right[0] * off, 6.15, f.z + f.nz * 0.24 + right[1] * off, f.nx, f.nz, cell, red, { cast: false });
       });
+      // the Maltese cross sits between the lettering band and the cornice, shrinking to fit short fronts
+      const cr = Math.min(1.0, (H - 1.05 - 6.85) / 2), cy = 6.85 + cr;
       const ex = f.x + f.nx * 0.2, ez = f.z + f.nz * 0.2;
-      B.geometry(GEO.cyl16, place(ex, H - 2.6, ez, 1.0, 0.1, 1.0, Math.atan2(f.nx, f.nz), Math.PI / 2), '#f6f2ea', { cast: false });
-      faceBox(B, F, 0, H - 2.6, 0.32, 1.5, 0.42, 0.06, red, { cast: false }); // the Maltese cross: two broad bars
-      faceBox(B, F, 0, H - 2.6, 0.32, 0.42, 1.5, 0.06, red, { cast: false });
+      B.geometry(GEO.cyl16, place(ex, cy, ez, cr, 0.1, cr, Math.atan2(f.nx, f.nz), Math.PI / 2), '#f6f2ea', { cast: false });
+      faceBox(B, F, 0, cy, 0.32, 1.5 * cr, 0.42 * cr, 0.06, red, { cast: false }); // two broad bars
+      faceBox(B, F, 0, cy, 0.32, 0.42 * cr, 1.5 * cr, 0.06, red, { cast: false });
       // apron + a red engine nosed out of the first bay towards the street
       const ax = f.x + f.nx * 3.5, az = f.z + f.nz * 3.5;
       B.obox(ax, SLAB_H + 0.012, az, 6, 0.02, W - 1, Math.atan2(f.tx, f.tz), '#d8d4cc', { cast: false, offset: -2 });

@@ -106,7 +106,7 @@ async function start() {
   const train = new LTrains(scene, map);
   const boats = new Boats(scene, map, 77, city.taxiDocks);
 
-  const rig = new CameraRig(camera, city.occluders);
+  const rig = new CameraRig(camera, city.occluders, { mobile }); // phones: closer, slightly lower framing
   city.props.prewarm(renderer, scene, camera);
   rig.snap(player);
 

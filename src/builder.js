@@ -332,6 +332,44 @@ export class StaticBuilder {
     });
   }
 
+  /**
+   * Tapered rectangular tower (the Hancock's battered walls): footprint (hw0, hd0) at y0 narrowing
+   * linearly to (hw1, hd1) at y1, centred on (cx, cz) and turned by rot. Walls carry the facade window
+   * pattern (lit at night like any building); the roof is a flat cap.
+   */
+  taperedBuilding(cx, cz, rot, hw0, hd0, hw1, hd1, y0, y1, color, facade, roofColor = color) {
+    const ux = Math.cos(rot), uz = -Math.sin(rot), vx = Math.sin(rot), vz = Math.cos(rot);
+    const corner = (sa, sb, hw, hd, y) => new THREE.Vector3(cx + sa * hw * ux + sb * hd * vx, y, cz + sa * hw * uz + sb * hd * vz);
+    const ring = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+    const lo = ring.map(([a, b]) => corner(a, b, hw0, hd0, y0)), hi = ring.map(([a, b]) => corner(a, b, hw1, hd1, y1));
+    const fc = new THREE.Color(facade.color);
+    const pack = (tris, style, bucketColor) => {
+      const pos = [], fa = [], col = [];
+      for (const t of tris) for (const v of t) { pos.push(v.x, v.y, v.z); fa.push(style, y1, y0, 0); col.push(fc.r, fc.g, fc.b); }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      geo.computeVertexNormals();
+      geo.setAttribute('facade', new THREE.Float32BufferAttribute(fa, 4));
+      geo.setAttribute('facadeColor', new THREE.Float32BufferAttribute(col, 3));
+      this.bucket(bucketColor, { facade: true }).geos.push(geo);
+    };
+    const walls = [];
+    const c = new THREE.Vector3(cx, (y0 + y1) / 2, cz), e1 = new THREE.Vector3(), e2 = new THREE.Vector3(), n = new THREE.Vector3(), m = new THREE.Vector3();
+    for (let i = 0; i < 4; i++) {
+      const j = (i + 1) % 4;
+      let quad = [lo[i], lo[j], hi[j], hi[i]];
+      n.crossVectors(e1.subVectors(quad[1], quad[0]), e2.subVectors(quad[3], quad[0]));
+      m.addVectors(lo[i], hi[j]).multiplyScalar(0.5).sub(c);
+      if (n.dot(m) < 0) quad = [lo[j], lo[i], hi[i], hi[j]]; // wind outwards
+      walls.push([quad[0], quad[1], quad[2]], [quad[0], quad[2], quad[3]]);
+    }
+    pack(walls, facade.style, color);
+    let cap = [hi[0], hi[1], hi[2], hi[3]];
+    n.crossVectors(e1.subVectors(cap[1], cap[0]), e2.subVectors(cap[2], cap[0]));
+    if (n.y < 0) cap = cap.reverse();
+    pack([[cap[0], cap[1], cap[2]], [cap[0], cap[2], cap[3]]], 0, roofColor);
+  }
+
   /** Pyramid / dome-ish roof from a footprint ring up to an apex above its centroid. */
   roof(ring, y, h, color, opts = {}) {
     let cx = 0, cz = 0;
