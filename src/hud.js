@@ -255,8 +255,9 @@ export class HUD {
     if (s.target) {
       const dx = s.target.x - s.x, dz = s.target.z - s.z;
       const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 120);
-      const kind = s.target.kind ?? 'suspect'; // suspect: red / blue · fire: orange / yellow · station: white / red
-      const col = kind === 'fire' ? (pulse > 0.5 ? '#ff7a1a' : '#ffd23f') : kind === 'station' ? (pulse > 0.5 ? '#ffffff' : '#ff3b4a') : pulse > 0.5 ? '#ff3b4a' : '#3a7dff';
+      const kind = s.target.kind ?? 'suspect'; // suspect: red / blue · fire: orange / yellow · station: white / red · finish: yellow / black
+      const col = kind === 'fire' ? (pulse > 0.5 ? '#ff7a1a' : '#ffd23f') : kind === 'station' ? (pulse > 0.5 ? '#ffffff' : '#ff3b4a')
+        : kind === 'finish' ? (pulse > 0.5 ? '#ffe14a' : '#1d1d24') : pulse > 0.5 ? '#ff3b4a' : '#3a7dff';
       const ca = Math.cos(alpha), sa = Math.sin(alpha);
       const px = (dx * ca - dz * sa) * scale, py = (dx * sa + dz * ca) * scale; // radar pixels from centre
       const br = Math.max(5 * this.dpr, (7 + pulse * 3) * scale), d = Math.hypot(px, py);

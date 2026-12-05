@@ -221,7 +221,14 @@ export class TrafficSystem {
 
   chooseNext(edge, dir, node, curLane = null, fromPath = null, car = null) {
     let opts = this.out[node].filter((o) => !(o.edge === edge && o.dir === -dir) && !o.edge.closed); // closed = a parade block
-    if (!opts.length && car?.suspect) opts = this.out[node].filter((o) => !o.edge.closed); // a fleeing car U-turns
+    if (!opts.length && car?.agile) opts = this.out[node].filter((o) => !o.edge.closed); // a fleeing car / racer U-turns
+    if (car?.racer && car.goal && opts.length) { // street race: the quickest way to the finish (now and then the next-best)
+      const g = car.goal.dist, score = (o) => o.edge.len + (g[o.to] ?? Infinity);
+      const ranked = opts.slice().sort((a, b) => score(a) - score(b));
+      const pick = ranked.length > 1 && score(ranked[1]) < score(ranked[0]) * 1.08 && this.rng() < car.wander ? ranked[1] : ranked[0];
+      const lanes = this.lanesFor(pick.edge);
+      return { edge: pick.edge, dir: pick.dir, lane: Math.floor(this.rng() * lanes.length) };
+    }
     if (car?.bus) {
       const onRoute = opts.filter((o) => BUS_ROADS.has(o.edge.cls));
       if (onRoute.length) opts = onRoute;
@@ -299,8 +306,9 @@ export class TrafficSystem {
     this.scene.add(model.root);
     const offsets = [1.45, 0, -1.45];
     const car = {
-      id: 'suspect', kind: 'sedan', suspect: true, bus: false, model, half: model.length / 2, offsets,
-      cruise: 15, accel: 7, mass: 1.35, chased: false, // police.js raises cruise / accel while it's being chased knock: null, soft: 0, pull: 0, dwell: 0, served: null, caught: false,
+      id: 'suspect', kind: 'sedan', suspect: true, agile: true, bus: false, model, half: model.length / 2, offsets,
+      cruise: 15, accel: 7, mass: 1.35, chased: false, // police.js raises cruise / accel while it's being chased
+      knock: null, soft: 0, pull: 0, dwell: 0, served: null, caught: false,
       pos: { x: 0, z: 0, dx: 0, dz: 1 }, bump: { x: 0, z: 0, vx: 0, vz: 0 },
       circles: offsets.map(() => ({ x: 0, z: 0, r: 1.12 })), speed: 0, stuck: 0, ghost: 0, path: null,
       weave: 0, weaveV: 0, weaveT: 0, boxed: 0, ram: 0, // swerving round traffic (metres right of its lane)
@@ -315,6 +323,64 @@ export class TrafficSystem {
     return car;
   }
 
+  /**
+   * Street race: a rival tuner on the grid — edge / dir / lane / s given — holding until the start.
+   * `goal` = { node, dist } (shortest distances to the finish), shared by every racer.
+   */
+  addRacer({ variant, color, edge, dir, lane, s, goal, cruise, wander }) {
+    const model = buildCarModel('tuner', color, { variant });
+    this.scene.add(model.root);
+    const offsets = [1.45, 0, -1.45];
+    const car = {
+      id: `racer-${variant}`, kind: 'tuner', racer: true, agile: true, bus: false, model, half: model.length / 2, offsets,
+      cruise, base: cruise, accel: 11, mass: 1.2, goal, wander, hold: true, finished: false,
+      knock: null, soft: 0, pull: 0, dwell: 0, served: null, caught: false,
+      pos: { x: 0, z: 0, dx: 0, dz: 1 }, bump: { x: 0, z: 0, vx: 0, vz: 0 },
+      circles: offsets.map(() => ({ x: 0, z: 0, r: 1.1 })), speed: 0, stuck: 0, ghost: 0, path: null,
+      weave: 0, weaveV: 0, weaveT: 0, boxed: 0, ram: 0,
+    };
+    this.enterEdge(car, edge, dir, lane, s);
+    car.path.sample(car.s, car.pos);
+    car.yaw = null;
+    this.place(car);
+    model.root.visible = true;
+    this.cars.push(car);
+    return car;
+  }
+
+  /**
+   * Put a suspect / racer straight back on the nearest usable lane (racers: one with a way to the finish)
+   * — never hidden, unlike spawnNear, which may find no spot out of the player's sight.
+   */
+  recoverAgile(car, x, z) {
+    const a = this._a;
+    let best = null, bd = Infinity;
+    for (const d of this.directed) {
+      const e = d.edge;
+      if (e.closed || e.len < 12) continue;
+      if (car.goal && car.goal.dist[d.to] == null) continue;
+      const [x0, z0] = e.pts[0], [x1, z1] = e.pts[e.pts.length - 1];
+      if (Math.min(Math.hypot(x0 - x, z0 - z), Math.hypot(x1 - x, z1 - z)) > e.len + 60) continue;
+      const path = this.lanePath(e, d.dir, 0);
+      for (let s2 = 2; s2 <= path.length - 6; s2 += 3) {
+        path.sample(s2, a);
+        const dist = Math.hypot(a.x - x, a.z - z);
+        if (dist < bd) { bd = dist; best = { e, dir: d.dir, s: s2 }; }
+      }
+    }
+    if (!best) { this.spawnNear(car, x, z, 0, 150); return; }
+    car.knock = null;
+    car.weave = car.weaveV = car.weaveT = 0;
+    car.bump.x = car.bump.z = car.bump.vx = car.bump.vz = 0;
+    car.soft = 0;
+    this.enterEdge(car, best.e, best.dir, 0, best.s);
+    car.path.sample(car.s, car.pos);
+    car.speed = car.racer ? 6 : car.cruise * 0.6;
+    car.yaw = null;
+    this.place(car);
+  }
+
+  /** Take a suspect or racer out of the traffic (any agile car). */
   removeSuspect(car) {
     const i = this.cars.indexOf(car);
     if (i >= 0) this.cars.splice(i, 1);
@@ -355,7 +421,7 @@ export class TrafficSystem {
       car.knock = null;
       car.soft = 0;
       car.bump.x = car.bump.z = car.bump.vx = car.bump.vz = 0;
-      if (car.suspect) car.weave = car.weaveV = car.weaveT = 0;
+      if (car.agile) car.weave = car.weaveV = car.weaveT = 0;
       this.place(car);
       return true;
     }
@@ -404,7 +470,7 @@ export class TrafficSystem {
       car.bump.x = car.bump.z = car.bump.vx = car.bump.vz = 0;
       car.speed = 0;
       car.model.brake.visible = false;
-      if (car.suspect) car.weave = car.weaveV = car.weaveT = 0;
+      if (car.agile) car.weave = car.weaveV = car.weaveT = 0;
     }
     const k = car.knock;
     k.vx += ivx;
@@ -418,6 +484,7 @@ export class TrafficSystem {
   updateKnocked(car, dt, player) {
     const k = car.knock;
     k.t += dt;
+    if (car.agile && k.t > 6) { this.recoverAgile(car, k.x, k.z); return; } // pinned / still sliding: back in it
     // sliding tyres scrub ~0.75 g off the motion; the spin decays as the car digs in
     const sp = Math.hypot(k.vx, k.vz);
     if (sp > 1e-4) {
@@ -509,7 +576,7 @@ export class TrafficSystem {
     if (k.still > 1.6 && k.still - dt <= 1.6) this.tryRejoin(car);
     if (car.knock && k.still > 1.6) {
       const far = Math.hypot(k.x - player.pos.x, k.z - player.pos.z);
-      if (car.suspect) { if (k.t > 4) this.spawnNear(car, k.x, k.z, 0, 70); } // back on a road nearby and away
+      if (car.agile) { if (k.t > 3.5) this.recoverAgile(car, k.x, k.z); } // back on the nearest lane and off again
       else if (far > 55 || k.t > 30) this.spawnNear(car, player.pos.x, player.pos.z, 110, 200);
       else if (Math.floor(k.still) !== Math.floor(k.still - dt)) this.tryRejoin(car);
     }
@@ -563,7 +630,7 @@ export class TrafficSystem {
     if (this.respawnClock <= 0) {
       this.respawnClock = 0.5;
       for (const car of this.cars) {
-        if (car.suspect) continue; // the pursuit owns the suspect
+        if (car.agile) continue; // the pursuit / race owns these
         const d = car.path ? Math.hypot(car.pos.x - player.pos.x, car.pos.z - player.pos.z) : Infinity;
         if (d > 230) this.spawnNear(car, player.pos.x, player.pos.z, 110, 200);
       }
@@ -571,17 +638,17 @@ export class TrafficSystem {
   }
 
   updateCar(car, dt, player) {
-    if (car.caught) { car.speed = 0; car.model.brake.visible = true; return; } // pulled over by the police car
+    if (car.caught || car.hold || car.finished) { car.speed = 0; car.model.brake.visible = true; return; } // pulled over / on the grid / past the line
     if (car.knock) { this.updateKnocked(car, dt, player); return; }
     let target = car.cruise;
     car.waiting = false;
     if (car.mode === 'turn') {
-      if (car.turnKind !== 'straight') target = Math.min(target, car.suspect ? (car.chased ? 15 : 9) : 7);
+      if (car.turnKind !== 'straight') target = Math.min(target, car.agile ? (car.chased || car.racer ? 15 : 9) : 7);
     } else {
       const remain = car.path.length - car.s;
       if (car.turnKind === 'end') target = Math.min(target, Math.sqrt(2 * 6 * Math.max(0, remain - 0.3)));
-      else if (car.turnKind !== 'straight') target = Math.min(target, car.suspect && car.chased ? Math.sqrt(225 + 2 * 11 * remain) : Math.sqrt(49 + 2 * 5 * remain)); // a chased suspect brakes late and hard
-      if (car.signalized && !car.suspect) {
+      else if (car.turnKind !== 'straight') target = Math.min(target, car.agile && (car.chased || car.racer) ? Math.sqrt(225 + 2 * 11 * remain) : Math.sqrt(49 + 2 * 5 * remain)); // chased suspects and racers brake late and hard
+      if (car.signalized && !car.agile) {
         const st = this.signals.state(car.axis);
         const mustStop = st === 'R' || (st === 'Y' && remain > car.speed * 1.1 + 1.5);
         if (mustStop) {
@@ -592,7 +659,7 @@ export class TrafficSystem {
     }
 
     // lights behind us (police / fire on a call): pull over to the curb and slow right down until it's by
-    if (this.emergency && !car.suspect && car.mode === 'edge') {
+    if (this.emergency && !car.agile && car.mode === 'edge') {
       const P = player, pfx = Math.sin(P.heading), pfz = Math.cos(P.heading);
       const rx = car.pos.x - P.pos.x, rz = car.pos.z - P.pos.z, ahead = rx * pfx + rz * pfz;
       if (ahead > 2 && ahead < 60 && Math.abs(rx * -pfz + rz * pfx) < 7 && car.pos.dx * pfx + car.pos.dz * pfz > 0.5) car.yieldT = 1.6;
@@ -625,7 +692,12 @@ export class TrafficSystem {
       car.pull += ((car.pullTarget ?? 0) - car.pull) * Math.min(1, dt * 1.5);
     }
 
-    if (car.suspect) target = this.steerSuspect(car, target, dt, player);
+    if (car.racer) { // failsafe: wedged for 3 s (pressed into a car that won't move) → a moment to push through
+      car.wedged = car.speed < 1 ? (car.wedged ?? 0) + dt : 0;
+      if (car.wedged > 3) { car.phase = 1.2; car.wedged = 0; }
+      if (car.phase > 0) car.phase -= dt;
+    }
+    if (car.agile && !(car.phase > 0)) target = this.steerSuspect(car, target, dt, player);
     else if (car.ghost <= 0) {
       const fx = car.pos.dx, fz = car.pos.dz;
       const look = car.mode === 'turn' ? 11 : 28;
@@ -648,7 +720,7 @@ export class TrafficSystem {
     // brake lights while slowing or held at a stop (queues at red lights glow red after dark)
     car.model.brake.visible = car.speed < was - 1e-3 || car.speed < 0.3;
 
-    if (car.speed < 0.2 && !car.waiting && car.turnKind !== 'end' && !car.suspect) {
+    if (car.speed < 0.2 && !car.waiting && car.turnKind !== 'end' && !car.agile) {
       car.stuck += dt;
       if (car.stuck > 6) {
         car.ghost = 2;
@@ -662,7 +734,7 @@ export class TrafficSystem {
       if (car.mode === 'edge') {
         if (!car.next) {
           // dead end (barricaded exit): recycle this car somewhere near the player (the suspect nearby)
-          if (car.suspect) this.spawnNear(car, car.pos.x, car.pos.z, 0, 80);
+          if (car.agile) this.recoverAgile(car, car.pos.x, car.pos.z);
           else this.spawnNear(car, player.pos.x, player.pos.z, 90, 200);
           return;
         }
@@ -675,7 +747,7 @@ export class TrafficSystem {
       }
     }
     car.path.sample(car.s, car.pos);
-    if (car.suspect) { // swerve: everyone (traffic, minimap, pursuit) sees where it really is
+    if (car.agile) { // swerve: everyone (traffic, minimap, pursuit) sees where it really is
       car.pos.x -= car.pos.dz * car.weave;
       car.pos.z += car.pos.dx * car.weave;
     }
@@ -688,7 +760,7 @@ export class TrafficSystem {
     b.x += b.vx * dt;
     b.z += b.vz * dt;
     this.place(car, dt);
-    if (car.suspect) this.suspectContacts(car);
+    if (car.agile && !(car.phase > 0)) this.suspectContacts(car);
   }
 
   // --- the fleeing suspect -----------------------------------------------------------------------

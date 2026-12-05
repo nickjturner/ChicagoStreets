@@ -10,6 +10,7 @@ export class Input {
     this.touch = { steer: 0, throttle: 0, brake: 0 }; // analog, written by TouchControls
     this.paused = false;
     this.menu = false;
+    this.throttleLock = false; // a race countdown: steer and brake, but no go until GO!
     this.intercept = null;
     target.addEventListener('keydown', (e) => {
       if (this.intercept?.(e)) return;
@@ -37,7 +38,7 @@ export class Input {
   }
   /** 0 … 1 */
   get throttleAxis() {
-    return this.blocked ? 0 : Math.max(this.has('KeyW', 'ArrowUp') ? 1 : 0, this.touch.throttle);
+    return this.blocked || this.throttleLock ? 0 : Math.max(this.has('KeyW', 'ArrowUp') ? 1 : 0, this.touch.throttle);
   }
   /** 0 … 1 */
   get brakeAxis() {
