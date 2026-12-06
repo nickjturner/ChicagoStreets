@@ -151,14 +151,39 @@ async function start() {
   input.on('KeyM', () => carSelect.show());
   hud.onModeClick = () => carSelect.toggle();
 
+  // Phones don't reliably say when the viewport settles: an iOS home-screen app launched sideways can start
+  // with a portrait-shaped (or stale) viewport and report old sizes in its resize events. So the size is
+  // re-read a few times a second and just after any rotation, and if the screen is sideways while the page
+  // still thinks it's upright, the viewport tag is re-applied, which makes iOS re-measure.
+  let vw = 0, vh = 0, nudged = -1e9;
   function resize() {
     const w = window.innerWidth, h = window.innerHeight;
+    if (!w || !h || (w === vw && h === vh)) return;
+    vw = w; vh = h;
     renderer.setSize(w, h);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
   }
-  window.addEventListener('resize', resize);
+  const viewportTag = document.querySelector('meta[name="viewport"]');
+  const sideways = () => (screen.orientation?.type ?? '').startsWith('landscape') || Math.abs(window.orientation ?? 0) === 90;
+  function settle() {
+    resize();
+    if (touch.rotate) touch.checkOrientation(); // the ROTATE TO LANDSCAPE card goes by the same sizes
+    if (mobile && viewportTag && sideways() && window.innerWidth < window.innerHeight && performance.now() - nudged > 1500) {
+      nudged = performance.now();
+      const content = viewportTag.content;
+      viewportTag.content = `${content} `; // the same settings, re-parsed
+      requestAnimationFrame(() => { viewportTag.content = content; requestAnimationFrame(resize); });
+    }
+  }
+  const soon = () => { resize(); setTimeout(settle, 150); setTimeout(settle, 600); };
+  window.addEventListener('resize', soon);
+  window.addEventListener('orientationchange', soon);
+  window.visualViewport?.addEventListener('resize', soon);
+  screen.orientation?.addEventListener?.('change', soon);
   resize();
+  setTimeout(settle, 300);
+  let sizeClock = 0;
 
   // Shadow frustum follows the camera target, snapped to whole shadow texels (no shimmering). The
   // light-space basis is rebuilt only when time-of-day re-aims the sun / moon.
@@ -207,6 +232,7 @@ async function start() {
     const dt = Math.min(Math.max((now - last) / 1000, 0), 1 / 20);
     last = now;
     clock += dt;
+    if ((sizeClock -= dt) <= 0) { sizeClock = 0.25; settle(); } // a viewport that changed without telling us
 
     signals.update(dt);
     tod.update(dt);

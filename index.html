@@ -14,10 +14,13 @@
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <title>Chicago Streets</title>
     <style>
-      /* the splash shows straight away, before the game script has even loaded */
-      html, body { margin: 0; height: 100%; background: #2a2050; }
+      /* the splash shows straight away, before the game script has even loaded. Home-screen apps on iOS
+         (viewport-fit=cover) stop "full-screen" boxes short of the bottom edge, so the splash runs on past
+         it and the page behind is the splash's own edge colour: no chin */
+      html, body { margin: 0; height: 100%; background: #3d2b78; }
       #loading {
-        position: fixed; inset: 0; z-index: 10; display: grid; place-items: center;
+        position: fixed; top: 0; left: 0; right: 0; height: calc(100% + env(safe-area-inset-top, 0px) + env(safe-area-inset-bottom, 0px));
+        z-index: 10; display: grid; place-items: center;
         background: radial-gradient(ellipse at 50% 40%, #b9addf 0%, #7b67b8 55%, #3d2b78 100%);
         transition: opacity 0.45s ease-out;
       }

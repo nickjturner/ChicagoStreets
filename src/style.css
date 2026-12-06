@@ -9,7 +9,7 @@ body {
   margin: 0;
   height: 100%;
   overflow: hidden;
-  background: #d9d3f2;
+  background: #3d2b78; /* the splash's edge colour: whatever iOS leaves uncovered at the bottom blends in */
 }
 
 /* touch driving: no scrolling, pinch-zoom, text selection or long-press callouts over the game */
@@ -27,7 +27,10 @@ body,
 /* phones held upright: a minimal card asking for landscape (driving is paused underneath) */
 #rotate {
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: calc(100% + env(safe-area-inset-top, 0px) + env(safe-area-inset-bottom, 0px)); /* past iOS's bottom gap */
   z-index: 50;
   display: none;
   flex-direction: column;
