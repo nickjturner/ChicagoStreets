@@ -741,19 +741,22 @@ body,
 }
 .hud-nos {
   position: absolute;
-  right: 22px;
-  top: 38%;
+  right: 14px;
+  top: 34%;
   display: none;
-  width: 92px;
-  height: 92px;
-  border-radius: 50%;
-  border: 3px solid #fff;
-  background: rgba(40, 120, 255, 0.72);
-  font: inherit;
-  font-size: 20px;
-  letter-spacing: 0.08em;
-  color: #fff;
+  width: 168px;
+  height: 62px;
+  padding: 0;
+  border: 0;
+  background: none;
+  pointer-events: auto; /* (the HUD layer itself lets taps through to the driving thumbs) */
   touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+  filter: drop-shadow(0 3px 0 rgba(20, 7, 8, 0.35));
+  transition: transform 0.08s ease-out;
+}
+.hud-nos.down {
+  transform: scale(0.92) translateY(2px);
 }
 .touch-device .hud-nos.show {
   display: block;

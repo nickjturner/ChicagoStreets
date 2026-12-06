@@ -14,8 +14,8 @@
 //     slipstream gives you stronger acceleration and a little more top speed. Nothing on screen — you feel it.
 //   • One NOS shot per race (Shift / N, or the touch NOS button): a blue flame out of the exhausts and a hard
 //     shove for a couple of seconds. It doesn't come back until the next race.
-//   • Every race is a fresh mini-league: points for the finishing place plus style points (drifting,
-//     slipstreaming, a clean run); the league table shows at the line and the best total is kept.
+//   • A winning streak: every 1st place adds one, anything else ends it; the best streak is kept. Each win
+//     makes the next race harder — quicker, sharper rivals who get less help from the rubber-banding.
 import * as THREE from 'three';
 import { BOUNDARY_CLEAR } from '../traffic.js';
 import { PartBuilder, LAMP, setUnderglowNight } from '../car.js';
@@ -42,8 +42,16 @@ const RIVALS = [
   { variant: 1, color: '#e5283a', cruise: 45, accel: 25, turnV: 22.5, wander: 0.1, name: 'RED' }, // red fastback, shard graphics
   { variant: 2, color: '#34cf6a', cruise: 47, accel: 26, turnV: 23, wander: 0.22, name: 'GREEN' }, // green winged coupe, purple graphics
 ];
-const POS_PTS = [25, 18, 15, 12]; // the mini-league: points for 1st … 4th
-const BEST_KEY = 'cs-race-best';
+const STREAK_KEY = 'cs-race-streak'; // the best winning streak
+/** How hard a race is at a given winning streak (0 = the first race). */
+const level = (n) => ({
+  cruise: Math.min(10, n * 1.6), // m/s on the rivals' cruise
+  accel: Math.min(6, n * 0.9),
+  turn: Math.min(4.5, n * 0.7), // m/s through corners
+  push: 6 + Math.min(4, n * 0.6), // the most a trailing rival is pushed on
+  ease: Math.max(0, 5 - n * 0.8), // the most a leading rival eases off for you
+  wander: Math.max(0.35, 1 - n * 0.12), // rivals take the best line more often
+});
 const NOS_T = 2.6; // s of NOS
 const MIN_DIST = 650; // m, start to finish as the crow flies
 const FINISH_R = 14; // m round the finish junction (resized to the checkered box per race)
@@ -73,7 +81,7 @@ function makeFlame() {
 export class StreetRace {
   constructor({ traffic, hud, map, scene, player, camera, rig, input }) {
     Object.assign(this, { traffic, hud, map, scene, player, camera, rig, input });
-    this.hud.onNos = (down) => { this.input.touch.nos = down; };
+    this.hud.onNos = (down) => { this.input.touch.nos = down; if (down) this.input.touch.nosTap = true; }; // (latched: a tap between frames still counts)
     this.active = false;
     this.siren = false;
     this.state = 'idle';
@@ -146,6 +154,7 @@ export class StreetRace {
   // --- lifecycle ------------------------------------------------------------------------------------------
   start() {
     this.active = true;
+    this.streak = 0; // a fresh streak each time you take the tuner out
     this.setupRace();
   }
 
@@ -167,6 +176,7 @@ export class StreetRace {
     P.accelMul = 1; P.topBoost = 0; P.nos = false;
     if (this.flameMesh) this.flameMesh.visible = false;
     this.input.touch.nos = false;
+    this.input.touch.nosTap = false;
   }
 
   clearRace() {
@@ -231,19 +241,19 @@ export class StreetRace {
     this.player.reset(_p.x, _p.z, Math.atan2(_p.dx, _p.dz));
     this.player.vel.set(0, 0);
     this.goal = { node: fin.node, dist, at, finale: fin.at ? this.finale(fin.node, fin.at) : null };
-    this.rivals = RIVALS.map((r, i) => T.addRacer({ ...r, edge: o.edge, dir: o.dir, lane: slots[i + 1][0], s: slots[i + 1][1], goal: this.goal }));
+    const L = (this.lv = level(this.streak ?? 0));
+    this.rivals = RIVALS.map((r, i) => T.addRacer({ ...r, cruise: r.cruise + L.cruise, accel: r.accel + L.accel, turnV: r.turnV + L.turn, wander: r.wander * L.wander, edge: o.edge, dir: o.dir, lane: slots[i + 1][0], s: slots[i + 1][1], goal: this.goal }));
     // clear ordinary traffic off the grid
     for (const c of T.cars) if (!c.agile && c.path && Math.hypot(c.pos.x - _p.x, c.pos.z - _p.z) < 70) T.spawnNear(c, _p.x, _p.z, 120, 220);
     this.rig?.snap(this.player);
     this.buildGate(fin.at ? this.plazaBox(fin.at) : this.junctionBox(fin.node));
     this.label = `${start.label} to ${fin.label}`;
-    const bestPts = this.best();
-    this.hud.toast(`STREET RACE: ${this.label}${bestPts ? ` · BEST ${bestPts} PTS` : ''}`, 3600, 'dispatch');
-    // a fresh mini-league, a full NOS bottle (held keys don't fire it on the grid)
-    this.extras = { drift: 0, driftPts: 0, exit: 0, draft: false, draftPts: 0, nos: 0, nosUsed: false, nosHeld: true, crashes: 0, lastCrash: -9, clock: 0 };
+    const n = (this.streak ?? 0) + 1;
+    this.hud.toast(`RACE ${n}${n > 1 ? ` · STREAK ${n - 1}` : ''}: ${this.label}`, 3600, 'dispatch');
+    // a full NOS bottle (held keys don't fire it on the grid)
+    this.extras = { drift: 0, exit: 0, draft: false, nos: 0, nosUsed: false, nosHeld: true, clock: 0 };
     this.calm();
     this.hud.showNos(true);
-    this.order = null;
     this.state = 'grid';
     this.timer = 4.2; // banner, then 3 · 2 · 1 · GO!
     this.lastCount = null;
@@ -377,8 +387,8 @@ export class StreetRace {
         const playerRem = field[0].rem;
         for (const f of field) if (f.who !== 'player' && !f.who.finished) {
           const lead = playerRem - f.rem; // >0: the rival is ahead
-          const band = Math.max(-5, Math.min(6, -lead * 0.022)); // mild and smooth: ease off when well ahead, push when behind
-          f.who.cruise = Math.min(53, f.who.base + band);
+          const band = Math.max(-(this.lv?.ease ?? 5), Math.min(this.lv?.push ?? 6, -lead * 0.022)); // mild and smooth: ease off when well ahead, push when behind (less help the longer your streak)
+          f.who.cruise = Math.min(56, f.who.base + band);
           f.who.turnV = (f.who.baseTurn ?? 20) + Math.max(0, band) * 0.3;
         }
         field.sort((a, b) => {
@@ -387,21 +397,20 @@ export class StreetRace {
           return a.rem - b.rem;
         });
         this.position = field.findIndex((f) => f.who === 'player') + 1;
-        this.order = field.map((f) => f.who);
       }
       const pos = this.playerPlace || this.position || 1;
       const nos = this.state === 'race' && this.extras && !this.extras.nosUsed ? ' · NOS' : '';
-      this.hud.setMission({ timer: fmt(this.elapsed), tank: `${ORD(pos).toUpperCase()} / 4${nos}`, urgent: false });
+      this.hud.setMission({ timer: fmt(this.elapsed), tank: `${ORD(pos).toUpperCase()} / 4 · STREAK ${this.streak ?? 0} (BEST ${this.best()})${nos}`, urgent: false });
       if (this.state === 'done' && (this.next -= dt) <= 0) this.setupRace();
     }
   }
 
-  /** Drift exits, the slipstream and the NOS shot, fed into the car's physics; style points for the league. */
+  /** Drift exits, the slipstream and the NOS shot, fed into the car's physics. */
   raceExtras(dt) {
     const P = this.player, X = this.extras, sp = Math.abs(P.speed);
     X.clock += dt;
     // a held drift (≥ 0.4 s) pays out as a hard exit when you straighten up — longer drift, longer kick
-    if (Math.abs(P.slip) > 3 && sp > 9) { X.drift += dt; if (X.drift > 0.4) X.driftPts += dt; }
+    if (Math.abs(P.slip) > 3 && sp > 9) X.drift += dt;
     else { if (X.drift > 0.4) X.exit = Math.min(2.6, 0.7 + X.drift * 0.7); X.drift = 0; }
     X.exit = Math.max(0, X.exit - dt);
     // the slipstream: tucked in right behind a car going our way
@@ -416,10 +425,10 @@ export class StreetRace {
         break;
       }
     }
-    if (X.draft) X.draftPts += dt;
     // the one NOS shot of the race (a fresh press, not a key held down since the grid)
-    const press = this.input.nos;
-    if (press && !X.nosHeld && !X.nosUsed) {
+    const press = this.input.nos, tap = !!this.input.touch.nosTap;
+    this.input.touch.nosTap = false;
+    if (((press && !X.nosHeld) || tap) && !X.nosUsed) {
       X.nosUsed = true;
       X.nos = NOS_T;
       this.hud.cue('nos');
@@ -428,7 +437,6 @@ export class StreetRace {
     }
     X.nosHeld = press;
     X.nos = Math.max(0, X.nos - dt);
-    if (P.impact > 8 && X.clock - X.lastCrash > 0.8) { X.crashes++; X.lastCrash = X.clock; }
     // into the car
     let mul = 1, top = 0;
     if (X.exit > 0) { mul = Math.max(mul, 1.55); top = Math.max(top, 3); }
@@ -451,33 +459,31 @@ export class StreetRace {
     for (const pipe of f.children) pipe.scale.set(0.8 + fade * 0.2, 0.8 + fade * 0.2, (0.75 + Math.random() * 0.5) * (0.35 + fade * 0.65));
   }
 
-  /** The race's mini-league: the table at the line, the player's place + style points, the best total kept. */
+  /** The streak: a win extends it (and the next race is harder), anything else ends it; the best is kept. */
   endRace(place) {
-    const X = this.extras ?? { driftPts: 0, draftPts: 0, crashes: 1 };
     this.calm();
-    const drift = Math.min(20, Math.round(X.driftPts * 2)), draft = Math.min(15, Math.round(X.draftPts)), clean = X.crashes === 0 ? 5 : 0;
-    const style = drift + draft + clean, mine = POS_PTS[place - 1] + style;
-    // finishing order: the finishers, then the rest as they stood (the player always at their place)
-    const rivals = this.rivals.slice();
-    const order = this.finishers.filter((w) => w !== 'player');
-    for (const w of this.order ?? []) if (w !== 'player' && !order.includes(w)) order.push(w);
-    for (const r of rivals) if (!order.includes(r)) order.push(r);
-    order.splice(place - 1, 0, 'player');
-    const nameOf = (w) => (w === 'player' ? 'YOU' : RIVALS[rivals.indexOf(w)]?.name ?? 'RIVAL');
-    const rows = order.slice(0, 4).map((w, i) => `${i + 1}. ${nameOf(w)} ${w === 'player' ? mine : POS_PTS[i]}`);
-    const best = this.best(), record = mine > best;
-    if (record) try { localStorage.setItem(BEST_KEY, String(mine)); } catch { /* private mode */ }
-    const bits = [drift && `drift +${drift}`, draft && `slipstream +${draft}`, clean && 'clean +5'].filter(Boolean);
-    this.hud.card(`${ORD(place).toUpperCase()} · ${mine} PTS${record ? ' · NEW BEST' : ''}`, [
-      rows.join('   '),
-      `${POS_PTS[place - 1]} for ${ORD(place)}${bits.length ? ` · ${bits.join(' · ')}` : ''}`,
-      `Best ${Math.max(best, mine)} pts`,
-    ], 6500);
     this.hud.showNos(false);
+    const was = this.streak ?? 0, best0 = this.best();
+    if (place === 1) {
+      this.streak = was + 1;
+      const record = this.streak > best0;
+      if (record) try { localStorage.setItem(STREAK_KEY, String(this.streak)); } catch { /* private mode */ }
+      this.hud.card(`WIN · STREAK ${this.streak}${record ? ' · NEW BEST' : ''}`, [
+        `${fmt(this.elapsed)} · ${this.label}`,
+        `Best streak ${Math.max(best0, this.streak)}`,
+        'Next race: the rivals are quicker',
+      ], 6000);
+    } else {
+      this.streak = 0;
+      this.hud.card(was ? `${ORD(place).toUpperCase()} · STREAK ENDED AT ${was}` : `${ORD(place).toUpperCase()} PLACE`, [
+        `Best streak ${best0}`,
+        'Win a race to start a new streak',
+      ], 6000);
+    }
   }
 
   best() {
-    try { return Number(localStorage.getItem(BEST_KEY)) || 0; } catch { return 0; }
+    try { return Number(localStorage.getItem(STREAK_KEY)) || 0; } catch { return 0; }
   }
 
   /** Minimap objective: the finish line. */

@@ -189,10 +189,12 @@ There's nothing on screen to watch, you feel it in the car:
 - tuck in behind another car and the slipstream pulls you along faster.
 
 Once per race you get a **NOS** shot (Shift / N, or the NOS button on a phone): a blue flame out of the exhausts and a
-hard shove for a couple of seconds. It doesn't come back until the next race. Every race is a fresh mini-league: points
-for your place (25 / 18 / 15 / 12) plus style points for drifting, slipstreaming and a clean run. The league table
-shows at the line and your best total is kept. Your position and time are on the HUD; the next race lines up a few
-seconds after you cross the line.
+hard shove for a couple of seconds. It doesn't come back until the next race.
+
+Racing is a **winning streak** challenge. Every win adds one to your streak, and each win makes the next race harder:
+quicker rivals, sharper through the corners, taking the best line more often, with less help from the rubber-banding.
+Anything but 1st ends the streak. Your position, streak and best streak are on the HUD, and the best is kept between
+visits. The next race lines up a few seconds after you cross the line.
 
 In the emergency missions (police, fire, ambulance) the lightbar only runs on a live call, and traffic ahead of you pulls over to the curb to let you
 through. An objective out of the minimap's range sits on its outline ring, in its direction.
@@ -200,13 +202,19 @@ through. An objective out of the minimap's range sits on its outline ring, in it
 **Police Pursuit:** dispatch calls in a stolen car somewhere in the Loop. It drives like normal traffic until it's on
 screen with you, then floors it, weaving through traffic and crashing into what it can't dodge. Follow the minimap blip
 (it sits on the rim when the suspect is out of range), catch it, and ram it at 15 mph or more to pull it over. The next
-call comes in 5–15 seconds later. Every chase lasts at least a minute; after that, losing sight of the suspect means it
-got away.
+call comes in 5–15 seconds later. Once it has seen you, it gets away if it pulls far enough ahead while out of sight,
+or if you lose sight of it after a minute's chase. The HUD warns you when it's pulling away.
+
+Each bust is scored: a quicker intercept pays more, multiplied by your arrest streak (×1, ×1.5, ×2 … up to ×4), less 150
+for every collateral crash into traffic on the way. The streak raises the stakes: each suspect after a bust is a little
+faster and slips away sooner (a shorter escape distance, an earlier time limit, less grace round corners). Your current
+streak and record streak are always on the HUD. Getting away ends the streak; the record (and your best bust) are kept
+between visits.
 
 On phones and tablets (landscape): drag up / down with your **left thumb** to accelerate / brake, and
 drag sideways with your **right thumb** to steer. For the handbrake (drifts), pull the left thumb hard down while steering
-hard at speed: it becomes a handbrake flick, mostly sliding rather than braking. In a street race a round NOS button
-sits on the right. The small car icon in the corner opens the Car Selection Screen (swipe
+hard at speed: it becomes a handbrake flick, mostly sliding rather than braking. In a street race, tap the NOS button
+on the right (lettered like the STREETS logo) for your one NOS shot. The small car icon in the corner opens the Car Selection Screen (swipe
 to browse, tap a car to drive it). Tap the minimap for the big map of the whole city, and tap again to close it. The RADIO button changes station. The game can be added to the home screen as an
 app.
 

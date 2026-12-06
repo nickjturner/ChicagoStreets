@@ -22,6 +22,26 @@ function targetColor(kind, pulse) {
   }
 }
 // labels on the big map (world x, z): districts, water, a few landmarks
+// the NOS button: the word NOS lettered like "STREETS" on the splash and the icon — chunky italic red brush
+// letters with torn edges, a black outline, a dark-red 3D drop and speed lines trailing off to the left
+const NOS_GLYPHS = [
+  'M0 60V0h16l18 34V0h16v60H34L16 26v34z', // N
+  'M68 0h32l10 10v40l-10 10H68l-10-10V10zM75 15v30h18V15z', // O (a hole)
+  'M126 0h42v14h-32v9h24l8 8v21l-8 8h-42V46h34v-9h-26l-8-8V8z', // S
+].join('');
+const NOS_SVG = `<svg viewBox="-70 -14 252 92" width="100%" height="100%" aria-hidden="true">
+  <defs>
+    <filter id="nos-torn" x="-10%" y="-20%" width="120%" height="140%"><feTurbulence type="fractalNoise" baseFrequency="0.9 0.06" numOctaves="2" seed="7"/><feDisplacementMap in="SourceGraphic" scale="5" xChannelSelector="R" yChannelSelector="G"/></filter>
+    <linearGradient id="nos-red" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff5a3c"/><stop offset="1" stop-color="#d81f1a"/></linearGradient>
+  </defs>
+  <g transform="skewX(-14)" filter="url(#nos-torn)">
+    <g fill="#e2271f" stroke="#140708" stroke-width="3" stroke-linejoin="round"><path d="M-62 17h50l-3 6h-50z"/><path d="M-58 29h46l-3 6h-46z"/><path d="M-54 41h42l-3 6h-42z"/></g>
+    <path d="${NOS_GLYPHS}" fill="#140708" fill-rule="evenodd" transform="translate(6 7)" stroke="#140708" stroke-width="7" stroke-linejoin="round"/>
+    <path d="${NOS_GLYPHS}" fill="#7d1610" fill-rule="evenodd" transform="translate(4 4.5)"/>
+    <path d="${NOS_GLYPHS}" fill="url(#nos-red)" fill-rule="evenodd" stroke="#140708" stroke-width="4.5" stroke-linejoin="round" paint-order="stroke"/>
+  </g>
+</svg>`;
+
 const MAP_LABELS = [
   ['THE LOOP', -310, 520, 1], ['RIVER NORTH', -330, -800, 1], ['STREETERVILLE', 560, -980, 1], ['GOLD COAST', -60, -1720, 1],
   ['GRANT PARK', 600, 760, 1], ['WEST LOOP', -960, 250, 1], ['SOUTH LOOP', -250, 1640, 1], ['NAVY PIER', 1560, -560, 0],
@@ -56,7 +76,7 @@ export class HUD {
       <div class="hud-toast outline-w"></div>
       <div class="hud-card"><div class="hud-card-stars outline-y"></div><div class="hud-card-lines outline-w"></div></div>
       <div class="hud-mission"><span class="hud-mission-timer outline-w"></span><span class="hud-mission-meter"><i></i><b class="outline-w"></b></span><span class="hud-mission-tank outline-y"></span></div>
-      <button class="hud-nos outline-w" type="button">NOS</button>
+      <button class="hud-nos" type="button" aria-label="NOS">${NOS_SVG}</button>
       <div class="hud-help">WASD / ARROWS drive &nbsp;·&nbsp; SPACE handbrake &nbsp;·&nbsp; SHIFT NOS (race) &nbsp;·&nbsp; R radio (hold: reset) &nbsp;·&nbsp; H siren &nbsp;·&nbsp; T time of day &nbsp;·&nbsp; M cars &nbsp;·&nbsp; TAB map</div>
       <a class="hud-attrib" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">Map data © OpenStreetMap contributors</a>
     `;
@@ -148,7 +168,7 @@ export class HUD {
     b.classList.toggle('show', !!on);
     if (!this._nosWired) {
       this._nosWired = true;
-      const set = (down) => (e) => { e.preventDefault(); this.onNos?.(down); };
+      const set = (down) => (e) => { e.preventDefault(); e.stopPropagation(); b.classList.toggle('down', down); this.onNos?.(down); };
       b.addEventListener('touchstart', set(true), { passive: false });
       b.addEventListener('touchend', set(false), { passive: false });
       b.addEventListener('touchcancel', set(false), { passive: false });
