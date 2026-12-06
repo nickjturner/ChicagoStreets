@@ -25,7 +25,8 @@ separations and lots like these live in the `SURFACE` / `DIVES` / `HOLD` / `LIDS
 
 **Street life:** Michigan Avenue, State Street and Wacker Drive are lined with Chicago's classic dark-green twin-globe
 iron lamps, glowing warm white after dark. Tight clusters of blue, red and yellow newspaper boxes stand on the busy
-corners of the Loop and River North. The yellow-and-black water taxis keep to the Chicago clock shown in the sky:
+corners of the Loop and River North. On the river, four architecture tour boats cruise alongside four yellow-and-black
+water taxis. The taxis keep to the Chicago clock shown in the sky:
 they run from 7 am to 9 pm, then tie up at the Riverwalk stops for the night (any without a free berth slip away out
 of sight), so the river is quiet in the small hours.
 
@@ -68,7 +69,7 @@ down to the plaza and ramps down to the deck. You'll find:
 
 **Cars and modes:** the Red Sports Car plays **Free Drive**; the Police Cruiser plays **Police Pursuit**; the Fire
 Truck plays **Fire Dispatch**; the Ambulance plays **Medevac**; the Import Tuner plays **Street Race**; the Yellow
-Cab plays **Taxi Driver**.
+Cab plays **Taxi Driver**; the red double-decker plays **Open Tour Bus**.
 
 **Taxi Driver:** two or three people stand hailing on street corners round the Loop, River North and Streeterville:
 one arm up and waving, with a big yellow diamond spinning over their heads and a yellow diamond on the minimap for
@@ -79,6 +80,17 @@ collision on the way (two for a big crash, and smashed street furniture counts) 
 for the distance. The meter (flag fall plus a per-mile rate) and a tip scaled by the stars are shown on a rating card.
 Your Fares count, earnings and overall driver rating are saved between visits.
 
+**Open Tour Bus:** an open-top double-decker that starts at the Wrigley Building's gold curb zone on Michigan Avenue.
+Hold still there for two seconds and a group of sightseers climbs aboard, filling the top-deck seats one by one, and
+a 5:00 clock starts. Eight landmarks show at once as flashing minimap markers and glowing magenta curb rings:
+Millennium Park, the Water Tower, the Art Institute, Willis Tower, Daley Plaza, the Merchandise Mart, Navy Pier and
+Buckingham Fountain. Visit them in any order. The double-decker is slow to pull away, heavy in the corners and
+shrugs off bumps with other cars. Stop in a ring for a Photo Op (camera flashes on the top deck) and that sight is ticked off.
+Every photo stop scores 100 × your Sightseeing Combo, which climbs with each landmark you reach cleanly. A collision
+resets the combo and costs points and Smoothness. Get back to the Wrigley zone before 0:00 for the tour summary
+(sights seen, photo points, the smoothness bonus, knocks, the on-time bonus and time left). Everyone gets off and the
+next group boards.
+
 **Medevac:** calls come in for medical emergencies at Loop intersections: someone down on the sidewalk, a patient by a
 building entrance, or a crash with the driver beside the smoking car, marked by a pulsing red cross. Pull up and stop:
 the rear doors open, two EMTs carry the stretcher out, load the patient and climb back in. Then race the clock to the
@@ -86,7 +98,8 @@ nearest hospital drop-off bay (Northwestern Memorial or Lurie Children's) and st
 the hospital's EMTs come out of the emergency entrance with a stretcher, take the patient from the back doors and wheel
 them inside.
 
-**Fire Dispatch:** you start parked outside the nearest firehouse. Calls come in for building fires and burning cars at
+**Fire Dispatch:** the fire engine handles like the heavy rig it is (slow to pull away, wide in the corners, and other
+cars bounce off it). You start parked outside the nearest firehouse. Calls come in for building fires and burning cars at
 Loop intersections (the firehouses' dispatch lights flash), with a countdown set by the distance. Pull up close and
 slow down and the roof deck gun swings round and puts the fire out. The tank holds enough for two fires; then the
 minimap points you back to the nearest firehouse, where driving into the bay refills it and the next calls begin.

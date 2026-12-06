@@ -293,9 +293,21 @@ export class HUD {
       g.arc(p.x - s.x, p.z - s.z, 5, 0, Math.PI * 2);
       g.fill();
     }
-    // mission extras (the taxi's waiting fares): small yellow diamonds with a dark rim
+    // mission extras: the taxi's waiting fares (small yellow diamonds with a dark rim), the tour bus's
+    // unvisited sights (flashing magenta / white circles)
+    const flash = Math.sin(performance.now() / 140) > 0;
     for (const p of s.blips ?? []) {
       const bx = p.x - s.x, bz = p.z - s.z, r = 9;
+      if (p.kind === 'sight') {
+        g.beginPath();
+        g.arc(bx, bz, r, 0, Math.PI * 2);
+        g.fillStyle = flash ? '#ff4fd8' : '#ffffff';
+        g.strokeStyle = '#2a1f4a';
+        g.lineWidth = 3;
+        g.fill();
+        g.stroke();
+        continue;
+      }
       g.beginPath();
       g.moveTo(bx, bz - r); g.lineTo(bx + r, bz); g.lineTo(bx, bz + r); g.lineTo(bx - r, bz);
       g.closePath();
@@ -317,7 +329,8 @@ export class HUD {
       const col = kind === 'fire' ? (pulse > 0.5 ? '#ff7a1a' : '#ffd23f') : kind === 'station' ? (pulse > 0.5 ? '#ffffff' : '#ff3b4a')
         : kind === 'finish' ? (pulse > 0.5 ? '#ffe14a' : '#1d1d24') : kind === 'medical' ? (pulse > 0.5 ? '#ff3b4a' : '#ffffff')
         : kind === 'hospital' ? (pulse > 0.5 ? '#2a5ac8' : '#ffffff') : kind === 'fare' ? (pulse > 0.5 ? '#ffd23f' : '#1d1d24')
-        : kind === 'dropoff' ? (pulse > 0.5 ? '#3ddc84' : '#ffffff') : pulse > 0.5 ? '#ff3b4a' : '#3a7dff';
+        : kind === 'dropoff' ? (pulse > 0.5 ? '#3ddc84' : '#ffffff') : kind === 'sight' ? (pulse > 0.5 ? '#ff4fd8' : '#ffffff')
+        : kind === 'depot' ? (pulse > 0.5 ? '#ffd84a' : '#c8282f') : pulse > 0.5 ? '#ff3b4a' : '#3a7dff';
       const ca = Math.cos(alpha), sa = Math.sin(alpha);
       const px = (dx * ca - dz * sa) * scale, py = (dx * sa + dz * ca) * scale; // radar pixels from centre
       const br = Math.max(5 * this.dpr, (7 + pulse * 3) * scale), d = Math.hypot(px, py);

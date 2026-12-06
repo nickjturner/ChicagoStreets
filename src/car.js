@@ -236,8 +236,50 @@ export function buildCarModel(kind, color, { steerable = false, variant = 0 } = 
   const root = new THREE.Group();
   root.name = `car-${kind}`;
   let length = 4.8, width = 2.3, wheelZ = 1.5, wheelX = 1.06, wheelR = 0.5;
+  let seats = null; // open-top tour bus: upper-deck seat tops (model space), for its instanced riders
 
-  if (kind === 'bus') {
+  if (kind === 'tourbus') {
+    // open-top double-decker sightseeing bus: red body, cream band at the deck line, dark lower-deck windows,
+    // an open upper deck — waist-high sides with a rail, rows of blue seats either side of the aisle
+    length = 11.2; width = 2.55; wheelZ = 3.4; wheelX = 1.06; wheelR = 0.55;
+    const L = length, W = width, CREAM = '#f3e6c4', DARKGLASS = '#27303f', SEAT = '#2f5fb8', RAIL = '#d6d7de', FLOOR = '#7d8290';
+    pb.box(0, 1.6, 0, W, 2.3, L, color); // lower deck y 0.45..2.75
+    pb.box(0, 0.62, 0, W + 0.04, 0.36, L - 0.2, darker(color, 0.7)); // skirt
+    pb.box(0, 1.9, -0.3, W + 0.04, 0.95, L - 2.4, DARKGLASS); // lower-deck windows
+    for (let z = -4.8; z <= 4.1; z += 1.3) pb.box(0, 1.9, z, W + 0.06, 0.95, 0.12, color); // window pillars
+    pb.box(0, 2.66, 0, W + 0.05, 0.18, L - 0.08, CREAM); // band at the deck line
+    pb.box(0, 1.75, L / 2 + 0.02, W - 0.2, 1.35, 0.06, DARKGLASS); // windscreen
+    pb.box(0, 2.48, L / 2 + 0.04, W - 0.6, 0.24, 0.05, '#ffb02e', LAMP.sign); // destination sign
+    pb.box(-W / 2 - 0.035, 1.55, L / 2 - 1.1, 0.05, 2.1, 1.0, DARKGLASS); // front door (curb side)
+    for (const s of [-1, 1]) {
+      pb.box(s * (W / 2 - 0.3), 0.82, L / 2 + 0.04, 0.42, 0.22, 0.06, '#fffbe6', LAMP.head);
+      pb.box(s * (W / 2 - 0.3), 0.85, -L / 2 - 0.04, 0.3, 0.42, 0.06, '#ff3046', LAMP.tail);
+      pb.box(s * (W / 2 + 0.22), 2.2, L / 2 - 0.35, 0.36, 0.08, 0.08, '#3d4250'); // mirrors
+      pb.box(s * (W / 2 + 0.4), 1.95, L / 2 - 0.35, 0.1, 0.45, 0.22, '#3d4250');
+    }
+    pb.box(0, 0.5, L / 2 + 0.1, W + 0.04, 0.28, 0.18, '#3d4250'); // bumpers
+    pb.box(0, 0.5, -L / 2 - 0.1, W + 0.04, 0.28, 0.18, '#3d4250');
+    // the open upper deck
+    const deck = 2.78;
+    pb.box(0, deck, 0, W - 0.12, 0.06, L - 0.3, FLOOR);
+    for (const sx of [-1, 1]) {
+      pb.box(sx * (W / 2 - 0.06), deck + 0.4, 0, 0.12, 0.8, L - 0.12, color); // waist-high sides
+      pb.box(sx * (W / 2 - 0.06), deck + 1.05, 0, 0.06, 0.06, L - 0.3, RAIL); // grab rail
+      for (let z = -L / 2 + 0.6; z <= L / 2 - 0.5; z += 1.6) pb.box(sx * (W / 2 - 0.06), deck + 0.92, z, 0.05, 0.26, 0.05, RAIL);
+    }
+    for (const sz of [-1, 1]) pb.box(0, deck + 0.4, sz * (L / 2 - 0.12), W, 0.8, 0.12, color); // front / back
+    pb.box(0, deck + 0.95, L / 2 - 0.1, W - 0.3, 0.3, 0.04, '#a9c4dc'); // little wind deflector
+    pb.box(-W / 2 + 0.5, deck + 0.04, -L / 2 + 1.0, 0.75, 0.04, 1.5, '#2a2b32'); // stairwell (rear, curb side)
+    seats = [];
+    for (let z = L / 2 - 1.3; z >= -L / 2 + 2.1; z -= 0.92) {
+      for (const x of [-0.92, -0.48, 0.48, 0.92]) {
+        pb.box(x, deck + 0.3, z, 0.42, 0.1, 0.42, SEAT); // cushion
+        pb.box(x, deck + 0.58, z - 0.2, 0.42, 0.5, 0.07, SEAT); // back
+        pb.box(x, deck + 0.14, z, 0.1, 0.26, 0.1, '#3d4250'); // pedestal
+        seats.push({ x, y: deck + 0.35, z: z + 0.02 });
+      }
+    }
+  } else if (kind === 'bus') {
     // CTA 40-ft low-floor bus: white body, dark window band, blue skirt, red pinstripe, amber sign
     length = 12; width = 2.6; wheelZ = 3.3; wheelX = 1.08; wheelR = 0.52;
     const L = length, W = width, BLUE = '#1d5aa8', RED = '#c8323c', DARKGLASS = '#27303f';
@@ -527,7 +569,7 @@ export function buildCarModel(kind, color, { steerable = false, variant = 0 } = 
   root.add(contactShadow(length, width));
   // brake lights: a bright overlay just proud of the tail lenses, shown while braking (rides with the body)
   const bp = new PartBuilder();
-  if (kind === 'bus') for (const s of [-1, 1]) bp.box(s * (width / 2 - 0.3), 0.82, -length / 2 - 0.08, 0.34, 0.44, 0.04, '#ffffff');
+  if (kind === 'bus' || kind === 'tourbus') for (const s of [-1, 1]) bp.box(s * (width / 2 - 0.3), kind === 'bus' ? 0.82 : 0.85, -length / 2 - 0.08, 0.34, 0.44, 0.04, '#ffffff');
   else if (kind === 'van') for (const s of [-1, 1]) bp.box(s * 0.95, 0.95, -2.86, 0.44, 0.34, 0.04, '#ffffff');
   else if (kind === 'sport') for (const s of [-1, 1]) bp.box(s * 0.6, 0.86, -length / 2 - 0.085, 0.92, 0.24, 0.03, '#ffffff');
   else if (kind === 'fire') for (const s of [-1, 1]) bp.box(s * (width / 2 - 0.25), 1.05, -length / 2 + 0.13, 0.36, 0.36, 0.03, '#ffffff');
@@ -589,7 +631,7 @@ export function buildCarModel(kind, color, { steerable = false, variant = 0 } = 
       return g;
     });
   }
-  return { root, body, shell, built, frontWheels, length, width, wheelX, wheelZ, wheelR, brake, beam, turret, nozzle, doors };
+  return { root, body, shell, built, frontWheels, length, width, wheelX, wheelZ, wheelR, brake, beam, turret, nozzle, doors, seats };
 }
 
 // --- Player car --------------------------------------------------------------------------
@@ -608,7 +650,13 @@ export const PHYS = {
   slipToForward: 0.3,
   steerRate: 11,
   maxYaw: 2.6,
+  mass: 0.4, // against traffic in car-to-car hits (sedans 1, vans 1.6, buses 5)
 };
+// per-vehicle handling on top of PHYS: the big ones (the open-top double-decker, the fire engine) pull away
+// slowly, top out lower, take longer to stop and turn, and are heavy — traffic they hit gets shoved, they
+// barely flinch
+const HEAVY = { accel: 11, maxSpeed: 28, brake: 27, reverseMax: 7, reverseAccel: 6, maxYaw: 1.45, steerRate: 6.5, grip: 11, gripDrift: 4.2, mass: 3.2 };
+const VEHICLE_PHYS = { tourbus: HEAVY, fire: HEAVY };
 
 const TALL_ONLY = (it) => it.tag === 'tall';
 const NO_CUT = (it) => !it.tag?.cut; // trench / ramp-pit walls belong to street level and below
@@ -722,6 +770,7 @@ export class PlayerCar {
     this.scene.remove(old.root);
     old.built.geometry.dispose();
     this.model = buildCarModel(kind, color, { steerable: true });
+    this.phys = { ...PHYS, ...(VEHICLE_PHYS[kind] ?? {}) };
     this.xray = makeXray(this.model.built);
     this.model.shell.add(this.xray);
     this.scene.add(this.model.root);
@@ -754,7 +803,7 @@ export class PlayerCar {
   }
 
   step(dt, input, traffic) {
-    const P = PHYS;
+    const P = this.phys ?? PHYS;
     const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
     const rx = -fz, rz = fx;
     let vF = this.vel.x * fx + this.vel.y * fz;
@@ -861,9 +910,10 @@ export class PlayerCar {
    * Car-to-car hit: a momentum exchange where the player counts as 0.4 against traffic (sedans 1,
    * vans 1.6, buses 5), restitution 0.5. Rear-ending a stopped sedan at 20 m/s shoves it off at ~9 m/s
    * and stops us with a slight bounce back; a van throws us back ~4 m/s, a bus ~8 m/s and barely moves.
+   * (The tour bus and the fire engine count as 3.2: they plough on and barely turn.)
    */
   carContact(nx, nz, depth, off, car, traffic, px, pz) {
-    const MP = 0.4, MA = car.mass ?? 1, E = 0.5;
+    const MP = (this.phys ?? PHYS).mass, MA = car.mass ?? 1, E = 0.5;
     const hitSpeed = Math.hypot(this.vel.x, this.vel.y); // our speed going into the hit (pursuit takedowns)
     const share = car.knock ? MA / (MP + MA) : 1; // a free-sliding car gets shoved out of the overlap too
     this.pos.x += nx * depth * share;
@@ -878,7 +928,7 @@ export class PlayerCar {
     if (-rel > 2.5) {
       const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
       const ox = fx * off, oz = fz * off;
-      this.angVel += Math.max(-1.4, Math.min(1.4, 0.028 * (oz * nx - ox * nz) * -rel * Math.min(1, MA)));
+      this.angVel += Math.max(-1.4, Math.min(1.4, 0.028 * (oz * nx - ox * nz) * -rel * Math.min(1, MA) * Math.min(1, (0.4 * MA) / MP)));
     }
     this.impact = Math.max(this.impact, -rel);
     if (traffic.onPlayerHit?.(car, hitSpeed)) return; // a takedown stops the suspect dead instead

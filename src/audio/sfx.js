@@ -12,6 +12,7 @@ const VOICE = {
   fire: { base: 26, bright: 0.7, sub: 0.7, siren: 'mech' },
   ambulance: { base: 30, bright: 0.75, sub: 0.6, siren: 'yelp' },
   taxi: { base: 31, bright: 0.85, sub: 0.5 }, // a tired six
+  tourbus: { base: 22, bright: 0.6, sub: 0.8 }, // big diesel
 };
 const GEARS = [0, 8, 15, 23, 31, 44]; // m/s at the top of each gear (the car tops out near 44)
 
@@ -215,6 +216,14 @@ export class Sfx {
     const t = eng.now + 0.02;
     eng.tone(eng.sfx, t, 1250, 0.2, { gain: 0.07, attack: 0.02, release: 0.04, glideTo: 2500 });
     eng.tone(eng.sfx, t + 0.28, 2700, 0.42, { gain: 0.07, attack: 0.02, release: 0.08, glideTo: 1500 });
+  }
+
+  /** Camera shutters on the tour bus's top deck: a few quick clicks (tiny filtered noise bursts). */
+  shutter() {
+    const eng = this.eng;
+    if (!eng.ready) return;
+    const t = eng.now + 0.02;
+    for (let i = 0; i < 4; i++) eng.hit(eng.sfx, t + i * 0.11 + Math.random() * 0.04, { gain: 0.05, decay: 0.035, freq: 3200 + Math.random() * 1500, q: 1.2 });
   }
 
   /** Race start lights: short beeps on 3-2-1, a long high one on GO. */

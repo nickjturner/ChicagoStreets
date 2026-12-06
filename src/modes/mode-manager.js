@@ -7,6 +7,7 @@ import { FireDispatch } from './fire.js';
 import { StreetRace } from './race.js';
 import { Medevac } from './medevac.js';
 import { TaxiDriver } from './taxi.js';
+import { OpenTour } from './tour.js';
 
 export const MODES = {
   free: { name: 'Red Sports Car', mode: 'Free Drive', label: 'FREE DRIVE', desc: 'Cruise the Loop at your own pace — no rules, no rush.', car: ['sport', '#dd2b2b'] },
@@ -15,6 +16,7 @@ export const MODES = {
   medevac: { name: 'Ambulance', mode: 'Medevac', label: 'MEDEVAC', desc: 'Reach the patient, load them up, and race to the hospital.', car: ['ambulance', '#f4f4f0'], mission: 'medevac' },
   race: { name: 'Import Tuner', mode: 'Street Race', label: 'STREET RACE', desc: 'Line up against three tuners and race them across the Loop.', car: ['import', '#ff7a1a'], mission: 'race' },
   taxi: { name: 'Yellow Cab', mode: 'Taxi Driver', label: 'TAXI DRIVER', desc: 'Pick up fares hailing on street corners and drive them across town. Smooth and quick earns five stars.', car: ['taxi', '#ffcc12'], mission: 'taxi' },
+  tour: { name: 'Open Tour Bus', mode: 'Open Tour Bus', label: 'OPEN TOUR BUS', desc: 'Board sightseers at the Wrigley Building and show them the landmarks in five minutes. Stop for photos and drive smooth for a big combo.', car: ['tourbus', '#c8282f'], mission: 'tour' },
 };
 
 export class ModeManager {
@@ -25,7 +27,8 @@ export class ModeManager {
     this.race = new StreetRace({ traffic, hud, map, scene, player, camera, rig, input });
     this.medevac = new Medevac({ traffic, hud, map, scene, player, camera, city, input });
     this.taxi = new TaxiDriver({ traffic, hud, map, scene, player, camera, city, input });
-    this.missions = { police: this.police, fire: this.fire, race: this.race, medevac: this.medevac, taxi: this.taxi };
+    this.tour = new OpenTour({ traffic, hud, map, scene, player, camera, city, input });
+    this.missions = { police: this.police, fire: this.fire, race: this.race, medevac: this.medevac, taxi: this.taxi, tour: this.tour };
     this.id = 'free';
     hud.setMode(MODES.free.label);
   }

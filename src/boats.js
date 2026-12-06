@@ -1,6 +1,6 @@
-// boats.js — Chicago architecture tour boats cruising the river, passing under the bascule
-// bridges (the CJS2 bridge shot has one alongside: navy/red hull, tan deck, passengers), and the
-// yellow-and-black water taxis calling at the Riverwalk stops. The taxis keep to the Chicago clock
+// boats.js — two fleets on the river, passing under the bascule bridges: four architecture tour boats
+// (three on the main river — the open navy/red one from the CJS2 bridge shot and two saloon cruisers — and
+// a cruiser up the North Branch) and four yellow-and-black water taxis calling at the Riverwalk stops. The taxis keep to the Chicago clock
 // shown in the sky (main.js hands over the hour): they run 07:00–21:00; after that each finishes its
 // run to a free stop and ties up there for the night (no wake), and any without a berth slips away
 // out of sight, so the river is quiet in the small hours. Morning: they cast off one by one.
@@ -96,8 +96,8 @@ function buildCruiser(rng, { hull, band, canopy }) {
   return pb.build();
 }
 
-/** River water taxi (Chicago Water Taxi yellow / Shoreline white-blue): compact, cabin with windows. */
-function buildTaxi({ hull, band, roof }) {
+/** River water taxi in the iconic yellow and black: yellow hull and cabin, black rub band, windows and roof. */
+function buildTaxi({ hull, band, roof, cabin = hull }) {
   const pb = new PartBuilder();
   const L = 14, W = 4.4;
   const stern = -L / 2, bowStart = L / 2 - 3, bowTip = L / 2 + 0.9;
@@ -112,10 +112,10 @@ function buildTaxi({ hull, band, roof }) {
   pb.hexa(bow, hull);
   pb.box(0, 0.0, mid, W + 0.05, 0.4, len - 0.2, band);
   // cabin with wraparound windows and a flat roof; small open stern deck with a rail
-  pb.box(0, 1.75, mid + 0.6, W - 0.5, 1.5, len - 3.6, WHITE);
-  pb.box(0, 1.95, mid + 0.6, W - 0.44, 0.7, len - 4, '#2f3a55');
+  pb.box(0, 1.75, mid + 0.6, W - 0.5, 1.5, len - 3.6, cabin);
+  pb.box(0, 1.95, mid + 0.6, W - 0.44, 0.7, len - 4, '#1c2030'); // dark window band
   pb.box(0, 2.58, mid + 0.6, W - 0.3, 0.18, len - 3.2, roof);
-  pb.box(0, 1.6, stern + 1.4, W - 0.4, 0.08, 0.08, WHITE);
+  pb.box(0, 1.6, stern + 1.4, W - 0.4, 0.08, 0.08, band);
   const wake = new PartBuilder(); // its own mesh: gone while the taxi sits at a stop
   for (const sd of [-1, 1]) slab(wake, sd * (W / 2 - 0.2), stern, sd * (W / 2 + 2.6), stern - 7, 0.45, 0.01, 0.04, FOAM);
   return { ...pb.build(), wake: wake.build() };
@@ -187,34 +187,29 @@ export class Boats {
       scene.add(g);
       return g;
     };
+    // two fleets: four architecture tours and four yellow-and-black water taxis
     const CRUISE = [
-      { hull: WHITE, band: '#22305c', canopy: '#22305c' }, // Chicago's First Lady
-      { hull: '#2f63c9', band: WHITE, canopy: '#2f63c9' }, // Wendella blue
-      { hull: WHITE, band: '#1f7a5a', canopy: '#1f7a5a' }, // green-trim architecture cruise
+      { hull: WHITE, band: '#22305c', canopy: '#22305c' }, // white and navy
+      { hull: '#2f63c9', band: WHITE, canopy: '#2f63c9' }, // blue
+      { hull: WHITE, band: '#1f7a5a', canopy: '#1f7a5a' }, // white and green
     ];
-    const TAXI = { yellow: { hull: '#ffcc12', band: '#1f2230', roof: '#1f2230' }, shoreline: { hull: WHITE, band: '#2f63c9', roof: '#2f63c9' } };
+    const TAXI = { hull: '#ffcc12', band: '#1a1c24', roof: '#1a1c24' };
     this.boats = [];
     const add = (path, s, speed, group, taxi = false) => this.boats.push({ path, s, speed, cruise: speed, group, taxi, dwell: 0, phase: this.boats.length * 1.7, lastStop: -1, berth: null, moored: false, hidden: false });
     const main = tourLoops[0], branch = tourLoops[1];
     if (main) {
       const L = main.length;
-      add(main, 40, 4.2, make(buildBoat(rng), 'tour-boat-0'));
-      add(main, 40 + L * 0.25, 4.2, make(buildCruiser(rng, CRUISE[0]), 'cruise-first-lady'));
-      add(main, 40 + L * 0.5, 4.2, make(buildBoat(rng), 'tour-boat-1'));
-      add(main, 40 + L * 0.75, 4.2, make(buildCruiser(rng, CRUISE[1]), 'cruise-wendella'));
+      add(main, 40, 4.2, make(buildBoat(rng), 'architecture-tour-0'));
+      add(main, 40 + L / 3, 4.2, make(buildCruiser(rng, CRUISE[0]), 'architecture-tour-1'));
+      add(main, 40 + (2 * L) / 3, 4.2, make(buildCruiser(rng, CRUISE[1]), 'architecture-tour-2'));
     }
-    if (branch) {
-      add(branch, 30, 3.8, make(buildCruiser(rng, CRUISE[2]), 'cruise-branch'));
-      add(branch, 30 + branch.length / 2, 3.8, make(buildBoat(rng), 'tour-boat-branch'));
-    }
+    if (branch) add(branch, 30, 3.8, make(buildCruiser(rng, CRUISE[2]), 'architecture-tour-3'));
     const taxiMain = taxiLoops[0], taxiBranch = taxiLoops[1];
     if (taxiMain) {
       const L = taxiMain.length;
-      add(taxiMain, 10, 6.5, make(buildTaxi(TAXI.yellow), 'water-taxi-0'), true);
-      add(taxiMain, 10 + L / 3, 6.5, make(buildTaxi(TAXI.shoreline), 'shoreline-taxi'), true);
-      add(taxiMain, 10 + (2 * L) / 3, 6.5, make(buildTaxi(TAXI.yellow), 'water-taxi-1'), true);
+      for (let k = 0; k < 3; k++) add(taxiMain, 10 + (k * L) / 3, 6.5, make(buildTaxi(TAXI), `water-taxi-${k}`), true);
     }
-    if (taxiBranch) add(taxiBranch, 20, 6.2, make(buildTaxi(TAXI.yellow), 'water-taxi-branch'), true);
+    if (taxiBranch) add(taxiBranch, 20, 6.2, make(buildTaxi(TAXI), 'water-taxi-3'), true);
     // taxi stops: Riverwalk pontoons + the north-bank stop by Michigan Ave
     const stops = [...docks];
     const mainLine = map.river.main;
