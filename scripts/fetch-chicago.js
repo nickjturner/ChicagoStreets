@@ -33,8 +33,10 @@ const argv = Object.fromEntries(
     return [k, v ?? true];
   })
 );
-// east edge reaches past the end of Navy Pier (−87.5985) so the whole pier + Centennial Wheel are in
-const [S, W, N, E] = argv.bbox ? String(argv.bbox).split(',').map(Number) : [41.8745, -87.64, 41.9048, -87.5955];
+// east edge reaches past the end of Navy Pier (−87.5985) so the whole pier + Centennial Wheel are in; the south
+// edge sits just below Roosevelt Rd (its centreline runs z ≈ 2016 → 2060 east → west), so the freight embankment's
+// inner face (16 m in from the edge) lands right behind its south side at z ≈ 2080
+const [S, W, N, E] = argv.bbox ? String(argv.bbox).split(',').map(Number) : [41.86688, -87.64, 41.9048, -87.5955];
 
 // --- projection: local tangent plane around a FIXED origin (the original Loop bake's centre), so
 // growing the map never shifts existing world coordinates (spawn points, tests, tuning notes)
@@ -59,6 +61,8 @@ const QUERIES = {
   trees: `[out:json][timeout:90];node["natural"="tree"](${bb});out body;`,
   // Lake Michigan is one enormous relation: take only its shoreline ways near us, with inline geometry.
   lake: `[out:json][timeout:120];relation["natural"="water"]["name"="Lake Michigan"](${bb})->.lake;way(r.lake)(${crop});out geom;`,
+  // railway tracks (Metra, Amtrak, freight) with inline geometry: the yards and lines the model draws
+  rail: `[out:json][timeout:120];way["railway"="rail"](${bb});out geom tags;`,
 };
 const ENDPOINTS = [
   'https://overpass-api.de/api/interpreter',
@@ -442,6 +446,28 @@ if (spanning.length) {
   const [px, pz] = proj(-87.6226, 41.8826);
   if (lake.some((p) => inPoly(px, pz, p))) lake = boolOp(ClipType.ctDifference, BBOX_PATHS, pathsOf(lake)).filter(bigEnough(500));
 }
+// --- the compressed Museum Campus --------------------------------------------------------------
+// The real campus (Field Museum, Shedd Aquarium, Adler Planetarium, Northerly Island) lies just south of
+// the map. Here each museum keeps its real east–west position but moves up to just south of Balbo Dr, on
+// land made out of the south end of Monroe Harbor: the Field Museum where Lake Shore Drive used to run (the
+// Drive now swings west at Balbo to pass it), the Shedd on the lakefront east of it, the Adler on its
+// peninsula at the end of the Solidarity Dr causeway, and Northerly Island carrying on south from there.
+const CAMPUS = maxZ > 1900 && maxX > 1800;
+const ringAt = (cx, cz, r, n = 28) => Array.from({ length: n }, (_, i) => [cx + Math.cos((i / n) * Math.PI * 2) * r, cz + Math.sin((i / n) * Math.PI * 2) * r]);
+const CAMPUS_LAND = (CAMPUS ? [
+  [[760, 1404], [1132, 1404], [1158, 1413], [1168, 1438], [1168, 1960], [1150, 1998], [760, 1998]], // the campus
+  [[1150, 1452], [1545, 1452], [1545, 1528], [1150, 1528]], // the causeway
+  ringAt(1628, 1484, 100), // the Adler's peninsula
+  [[1508, 1540], [1700, 1530], [1745, 1600], [1752, 1760], [1738, 1900], [1702, 1990], [1645, 2040], [1575, 2042], [1528, 2000], [1504, 1900], [1494, 1760], [1496, 1620]], // Northerly Island
+] : []).map((outer, i) => ({ outer, holes: [], name: i === 3 ? 'Northerly Island' : 'Museum Campus' }));
+const inCampusLand = (x, z) => CAMPUS_LAND.some((p) => inRing(x, z, p.outer));
+if (CAMPUS) {
+  // the real Adler peninsula's tip pokes into the map's south edge: lake again (it lives up by Balbo now)
+  const wet = boolOp(ClipType.ctIntersection, normPaths([{ outer: [[1560, 2050], [maxX + 10, 2050], [maxX + 10, maxZ + 10], [1560, maxZ + 10]], holes: [] }]), BBOX_PATHS);
+  lake = boolOp(ClipType.ctUnion, [...normPaths(lake), ...normPaths(wet)], null).filter(bigEnough(500));
+  lake = boolOp(ClipType.ctDifference, normPaths(lake), normPaths(CAMPUS_LAND)).filter(bigEnough(500));
+  river = boolOp(ClipType.ctDifference, normPaths(river), normPaths(CAMPUS_LAND)).filter(bigEnough(200));
+}
 river = boolOp(ClipType.ctDifference, pathsOf(river), pathsOf(lake)).filter(bigEnough(200));
 const water = [...river.map((p) => ({ ...p, kind: 'river' })), ...lake.map((p) => ({ ...p, kind: 'lake' }))];
 let land = boolOp(ClipType.ctDifference, BBOX_PATHS, pathsOf(water)).filter(bigEnough(50));
@@ -530,6 +556,124 @@ for (const w of ways.values()) {
     ...(lift ? { surfaced: 1 } : {}),
   });
 }
+// --- the south end: Lake Shore Drive swings west at Balbo round the (moved-up) Field Museum, Solidarity Dr
+// runs out along the causeway to the Adler, and nothing runs on south of Roosevelt Rd (the freight line is
+// right behind it) ---------------------------------------------------------------------------------------
+const customRoads = new Set();
+if (CAMPUS) {
+  const LSD = /Lake Shore Dr$/, CUT = 1232, BEND = 205, SB_X = 612, NB_X = 634, Z_BALBO = 1390, Z_SOL = 1612;
+  const ease = (z, x0, x1) => { const t = Math.max(0, Math.min(1, (z - CUT) / BEND)); return x0 + ((x1 - x0) * (1 - Math.cos(Math.PI * t))) / 2; };
+  // 1) both carriageways leave their old line at CUT
+  const cutAt = {};
+  for (let i = roads.length - 1; i >= 0; i--) {
+    const r = roads[i];
+    if (!LSD.test(r.name ?? '') || r.pts.every(([x]) => x < 520)) continue;
+    const south = r.pts.map(([, z]) => z > CUT);
+    if (!south.some(Boolean)) continue;
+    if (south.every(Boolean)) { roads.splice(i, 1); continue; }
+    const k = south.findIndex((v, j) => j > 0 && v !== south[j - 1]);
+    const [ax, az] = r.pts[k - 1], [bx, bz] = r.pts[k], t = (CUT - az) / (bz - az), p = [r1(ax + (bx - ax) * t), CUT];
+    const side = p[0] < 750 ? 'sb' : 'nb', id = `lsd-cut-${side}`;
+    cutAt[side] = { p, road: r };
+    if (!south[0]) { r.pts = [...r.pts.slice(0, k), p]; r.ids = [...r.ids.slice(0, k), id]; }
+    else { r.pts = [p, ...r.pts.slice(k)]; r.ids = [id, ...r.ids.slice(k)]; }
+  }
+  const roos = roads.filter((r) => /^[EW] Roosevelt Rd$/.test(r.name ?? ''));
+  const roosNode = (x, z) => {
+    let best = null;
+    for (const r of roos) r.pts.forEach((q, j) => { const d = Math.hypot(q[0] - x, q[1] - z); if (!best || d < best.d) best = { d, id: r.ids[j], p: q }; });
+    return best;
+  };
+  const sbEnd = roosNode(612, 2014), nbStart = roosNode(623, 2030);
+  if (!cutAt.sb || !cutAt.nb || !sbEnd || !nbStart || sbEnd.d > 6 || nbStart.d > 6) console.warn(`  ! campus: Lake Shore Drive reroute skipped (cuts ${Object.keys(cutAt)}, Roosevelt ends ${sbEnd?.d}/${nbStart?.d})`);
+  else {
+    // 2) the new line: ease west over BEND m (across Balbo), then straight down past the museums to Roosevelt
+    const line = (side) => {
+      const x0 = cutAt[side].p[0], x1 = side === 'sb' ? SB_X : NB_X, zs = new Set([Z_BALBO, Z_SOL]);
+      for (let z = CUT + 12; z < CUT + BEND; z += 12) zs.add(z);
+      for (let z = CUT + BEND; z < 1990; z += 60) zs.add(z);
+      return [...zs].sort((a, b) => a - b).map((z) => [r1(ease(z, x0, x1)), z]);
+    };
+    const named = (side, pts) => pts.map(([x, z]) => (z === Z_BALBO ? `balbo-${side}` : z === Z_SOL ? `sol-${side}` : `lsd-${side}-${z}`));
+    const sbPts = [cutAt.sb.p, ...line('sb'), sbEnd.p];
+    const sbIds = ['lsd-cut-sb', ...named('sb', line('sb')), sbEnd.id];
+    const nbLine = line('nb'), nbPts = [nbStart.p, ...nbLine.slice().reverse(), cutAt.nb.p];
+    const nbIds = [nbStart.id, ...named('nb', nbLine).reverse(), 'lsd-cut-nb'];
+    const base = (r) => ({ name: r.name, cls: r.cls, w: r.w, lanes: r.lanes, one: 1, bridge: 0, layer: 0, ai: 1 });
+    const sb = { id: -9101, ids: sbIds, pts: sbPts, ...base(cutAt.sb.road) }, nb = { id: -9102, ids: nbIds, pts: nbPts, ...base(cutAt.nb.road) };
+    roads.push(sb, nb);
+    customRoads.add(sb).add(nb);
+    const xAt = (side, z) => ease(z, cutAt[side].p[0], side === 'sb' ? SB_X : NB_X);
+    // 3) Balbo ends at the new Drive (its stub on to the old line goes)
+    const xSB = xAt('sb', Z_BALBO), xNB = xAt('nb', Z_BALBO);
+    for (let i = roads.length - 1; i >= 0; i--) {
+      const r = roads[i];
+      if (r.name !== 'E Balbo Dr' || !r.pts.some(([x]) => x > xSB - 4)) continue;
+      const keep = r.pts.map(([x]) => x < xSB - 4);
+      if (!keep.some(Boolean)) { roads.splice(i, 1); continue; }
+      const east = r.pts[r.pts.length - 1][0] > r.pts[0][0];
+      const pts = r.pts.filter((_, j) => keep[j]), ids = r.ids.filter((_, j) => keep[j]);
+      const add = [['balbo-sb', [r1(xSB), Z_BALBO]], ['balbo-nb', [r1(xNB), Z_BALBO]]];
+      if (east) for (const [id, q] of add) { ids.push(id); pts.push(q); }
+      else for (const [id, q] of add) { ids.unshift(id); pts.unshift(q); }
+      r.pts = pts; r.ids = ids;
+    }
+    // 4) whatever ran east of the new line south of Balbo (the old Drive's links, the campus service roads) goes
+    const eastOf = ([x, z]) => z > 1380 && x > xAt('nb', z) + 8;
+    for (let i = roads.length - 1; i >= 0; i--) if (!customRoads.has(roads[i]) && (roads[i].pts.every(eastOf) || roads[i].pts.every(([x, z]) => inCampusLand(x, z)))) roads.splice(i, 1);
+    // 5) Solidarity Dr: off the Drive south of the Field Museum, past the Shedd, out along the causeway to a
+    //    turning loop at the Adler
+    const sol = { id: -9103, name: 'E Solidarity Dr', cls: 'unclassified', w: 11.2, lanes: 2, one: 0, bridge: 0, layer: 0, ai: 1,
+      ids: ['sol-sb', 'sol-nb', 'sol-1', 'sol-2', 'sol-3', 'sol-4', 'sol-5', 'sol-6', 'sol-7', 'sol-8', 'sol-9', 'sol-10', 'sol-11', 'sol-12', 'sol-13', 'sol-14', 'sol-loop'],
+      pts: [[SB_X, Z_SOL], [NB_X, Z_SOL], [700, 1612], [800, 1612], [900, 1612], [1000, 1612], [1078, 1612], [1112, 1607], [1134, 1592], [1146, 1566], [1152, 1534], [1166, 1506], [1192, 1491], [1260, 1489], [1360, 1489], [1440, 1489], [1504, 1489]] };
+    // (in two halves: a closed way with one junction would collapse to nothing in the graph)
+    const half = (id, ids, pts) => ({ id, name: 'E Solidarity Dr', cls: 'unclassified', w: 8, lanes: 1, one: 1, bridge: 0, layer: 0, ai: 1, ids, pts });
+    const loopA = half(-9104, ['sol-loop', 'sol-l1', 'sol-l2', 'sol-l3'], [[1504, 1489], [1522, 1512], [1548, 1520], [1570, 1504]]);
+    const loopB = half(-9105, ['sol-l3', 'sol-l4', 'sol-l5', 'sol-l6', 'sol-loop'], [[1570, 1504], [1572, 1476], [1550, 1458], [1522, 1464], [1504, 1489]]);
+    roads.push(sol, loopA, loopB);
+    customRoads.add(sol).add(loopA).add(loopB);
+    console.log(`• campus: Lake Shore Drive swings west at Balbo (x ${r1(xSB)} / ${r1(xNB)}) round the Field Museum to Roosevelt; Solidarity Dr out to the Adler`);
+  }
+  // 6) Roosevelt Rd is the last street: everything south of its south curb goes; streets crossing it end at it
+  if (roos.length) {
+    const curb = new Map();
+    for (const r of roos) for (let s0 = 0, L = plLength(r.pts); s0 <= L; s0 += 4) { const [x, z] = plSample(r.pts, s0); const k = Math.round(x / 10); curb.set(k, Math.max(curb.get(k) ?? -Infinity, z + r.w / 2)); }
+    const keys = [...curb.keys()].sort((a, b) => a - b);
+    const curbAt = (x) => {
+      const k = x / 10;
+      if (k <= keys[0]) return curb.get(keys[0]);
+      if (k >= keys[keys.length - 1]) return curb.get(keys[keys.length - 1]);
+      let i = 1;
+      while (keys[i] < k) i++;
+      const a = keys[i - 1], b = keys[i], t = (k - a) / (b - a);
+      return curb.get(a) * (1 - t) + curb.get(b) * t;
+    };
+    const roosIds = new Set(roos.flatMap((r) => r.ids));
+    let dropped = 0, trimmed = 0;
+    const deadEnds = [];
+    for (let i = roads.length - 1; i >= 0; i--) {
+      const r = roads[i];
+      if (roos.includes(r) || customRoads.has(r)) continue;
+      const south = r.pts.map(([x, z]) => z > curbAt(x) + 1);
+      if (!south.some(Boolean)) continue;
+      if (south.every(Boolean)) { roads.splice(i, 1); dropped++; continue; }
+      const runs = [];
+      let cur = null;
+      for (let j = 0; j < r.pts.length; j++) {
+        if (!south[j]) { cur ??= { ids: [], pts: [] }; cur.ids.push(r.ids[j]); cur.pts.push(r.pts[j]); }
+        else if (cur) { runs.push(cur); cur = null; }
+      }
+      if (cur) runs.push(cur);
+      const atRoos = (q) => roosIds.has(q.ids[0]) || roosIds.has(q.ids[q.ids.length - 1]);
+      const kept = runs.filter((q) => q.pts.length >= 2 && (atRoos(q) || plLength(q.pts) > 40));
+      for (const q of kept) if (!atRoos(q) && r.cls !== 'service') deadEnds.push(`${r.name ?? r.cls} @ ${q.pts[q.pts.length - 1].map(Math.round)}`);
+      roads.splice(i, 1, ...kept.map((q, k) => ({ ...r, id: k ? `${r.id}~s${k}` : r.id, ids: q.ids, pts: q.pts })));
+      trimmed++;
+    }
+    console.log(`• south edge: Roosevelt Rd is the last street — ${dropped} ways south of it dropped, ${trimmed} trimmed back to it${deadEnds.length ? ` (dead ends: ${deadEnds.join('; ')})` : ''}`);
+  }
+}
+
 // --- stacked decks: a bridge / raised way that runs *under* a higher drivable deck for most of its
 // length is a lower level (the Outer Drive Bridge's lower roadway, its service ways and the Lakefront
 // Trail under Lake Shore Drive). Only the top deck exists on the surface of the diorama.
@@ -615,6 +759,19 @@ DIVES.forEach((dv, k) => {
   const under = dv.under ? [[ex, ez], [ex + ((ex - fx) / ul) * dv.under, ez + ((ez - fz) / ul) * dv.under]] : null; // the tunnel's line beyond the mouth
   diveRamps.push({ road: r, id, top, ramp, back: fromStart ? r.pts[r.pts.length - 2] : r.pts[1], under });
 });
+// --- railways: the tracks at grade and on their embankments (never the ones underground or under a roof) ----
+const rails = [];
+for (const w of raw.rail?.elements ?? []) {
+  const t = w.tags ?? {};
+  if (w.type !== 'way' || !w.geometry || t.tunnel || t.covered === 'yes' || Number(t.layer) < 0) continue;
+  for (const piece of clipPolyline(w.geometry.map((g) => proj(g.lon, g.lat)))) {
+    if (plLength(piece.pts) < 8) continue;
+    const [mx, mz] = plSample(piece.pts, plLength(piece.pts) / 2);
+    if (mx > 1000 && mz < 0) continue; // (an old spur along Navy Pier)
+    rails.push({ pts: rp(simplify(piece.pts, 0.3)), ...(t.usage === 'main' ? { main: 1 } : {}), ...(t.bridge && t.bridge !== 'no' ? { br: 1 } : {}), name: t.name ?? t.operator ?? '' });
+  }
+}
+console.log(`• railways: ${rails.length} track pieces (${rails.filter((r) => r.main).length} on main lines)`);
 const joinedIds = new Set(); // old dead ends of JOINS streets: their portals stay open
 for (const j of JOINS) {
   const near = ([x, z], [qx, qz]) => Math.hypot(x - qx, z - qz) < 2;
@@ -1103,6 +1260,7 @@ const rooftop = (t) => Number(t.layer) > 0 || Number(t.level) > 0 || /roof/i.tes
 const greenFeatures = featurePolys(
   (t) => (/^(park|garden)$/.test(t.leisure ?? '') || /^(grass|recreation_ground|meadow)$/.test(t.landuse ?? '')) && !rooftop(t)
 );
+for (const p of CAMPUS_LAND) greenFeatures.push({ outer: p.outer, holes: [], tags: { leisure: 'park', name: p.name }, id: `campus-${p.name}` }); // the made land is parkland
 const byName = new Map();
 for (const f of greenFeatures) {
   const k = f.tags.leisure === 'park' && f.tags.name ? f.tags.name : '';
@@ -1302,6 +1460,14 @@ const SPAN_CLEARANCE = 6.5;
 // osm: true  → reuse the real OSM footprint (found at the coordinate), styled by src/landmarks.js
 // clear: r   → custom model; any generic building whose centroid is within r metres is removed
 const LANDMARK_SPECS = [
+  // the South Loop: River City's serpentine terraces on the South Branch, Dearborn Station's clock tower at the foot
+  // of Printer's Row, the Union Station power plant across the river, the Hilton on Michigan, and two park pieces
+  { id: 'river-city', kind: 'rivercity', xz: [-675, 1595], osm: true, name: /^river city( apartments)?$/i, reach: 150 },
+  { id: 'dearborn-station', kind: 'dearborn', xz: [-238, 1546], osm: true, name: /dearborn station/i, reach: 90 },
+  { id: 'union-power', kind: 'powerplant', xz: [-765, 1912], osm: true, name: /union station power plant/i, reach: 60 },
+  { id: 'hilton', kind: 'hilton', xz: [95, 1471], clear: 75 },
+  { id: 'skate-park', kind: 'skatepark', xz: [297, 1883], clear: 0 },
+  { id: 'agora', kind: 'agora', xz: [214, 1984], clear: 0 },
   { id: 'macys', kind: 'macys', at: [-87.6276, 41.8834], osm: true, name: /macy|marshall field/i, reach: 110 },
   { id: 'chicago-theatre', kind: 'theatre', at: [-87.6278, 41.8855], osm: true, name: /chicago theat/i, reach: 80 },
   { id: 'cbot', kind: 'cbot', at: [-87.6322, 41.8782], osm: true, name: /board of trade/i, reach: 120 },
@@ -1324,6 +1490,11 @@ const LANDMARK_SPECS = [
   { id: 'bean', kind: 'bean', at: [-87.6233, 41.8827], clear: 14 },
   { id: 'chagall', kind: 'chagall', at: [-87.6298, 41.8813], clear: 13 },
   { id: 'crown-fountain', kind: 'crown', at: [-87.6236, 41.8821], clear: 42 },
+  // the Museum Campus, moved up to just south of Balbo (each museum at its real east–west position; xz in metres)
+  { id: 'field-museum', kind: 'field', xz: [776, 1498.5], clear: 150, campus: true },
+  { id: 'shedd', kind: 'shedd', xz: [1042.5, 1500], clear: 100, campus: true },
+  { id: 'adler', kind: 'adler', xz: [1628.5, 1482], clear: 60, campus: true },
+  { id: 'northerly', kind: 'northerly', xz: [1622, 1790], clear: 10, campus: true },
 ];
 /** Oriented bounding box (rot like obox: local z runs along the longest edge). */
 function obbOf(ring) {
@@ -1348,8 +1519,8 @@ const landmarks = [];
 const landmarkOutlines = []; // OSM footprints now owned by a landmark
 const clearZones = [];
 for (const spec of LANDMARK_SPECS) {
-  const [x, z] = proj(...spec.at);
-  if (!inBounds(x, z)) continue;
+  const [x, z] = spec.xz ?? proj(...spec.at);
+  if (!inBounds(x, z) || (spec.campus && !CAMPUS)) continue;
   const rec = { id: spec.id, kind: spec.kind, x: r1(x), z: r1(z) };
   if (spec.osm) {
     // named footprints nearby; if none, whatever stands at / right beside the coordinate
@@ -1407,6 +1578,7 @@ for (const m of marina) {
 /** Generic buildings never overlap a landmark: owned footprints, anything centred inside them, custom clear zones. */
 const claimedByLandmark = (o) =>
   !!o.landmark ||
+  inCampusLand(o.cx, o.cz) || // the campus is all new (the harbour-side kiosks and pavilions south of it go)
   clearZones.some((c) => Math.hypot(o.cx - c.x, o.cz - c.z) < c.r) ||
   landmarkOutlines.some((l) => l !== o && inRing(o.cx, o.cz, l.outer));
 const landmarkBoxes = landmarkOutlines.map((l) => bboxOf(l.outer));
@@ -1539,8 +1711,29 @@ const [NW, NE, , SW] = lCorners;
 const unit = (p, q) => { const L = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1; return [(q[0] - p[0]) / L, (q[1] - p[1]) / L]; };
 const along = (p, d, t) => [p[0] + d[0] * t, p[1] + d[1] * t];
 const legBridge = (re) => bridges.some((b) => re.test(b.e.road.name ?? '') && Math.hypot(b.pts[0][0] - NW[0], b.pts[0][1] - NW[1]) < 500);
-const wellsLeg = legBridge(L_STREETS.w) ? rp(followStreet(NW, unit(SW, NW), L_STREETS.w)) : null; // north from Tower 18
-const lakeLeg = legBridge(L_STREETS.n) ? rp(followStreet(NW, unit(NE, NW), L_STREETS.n)) : null; // west from Tower 18
+// every leg carries on past the map edge — over the freight line, across the fringe city and off the model's
+// frame — so trains run on out of sight instead of stopping at a cut-off structure (src/train.js hides them there)
+const PAST_EDGE = 185;
+const pastEdge = (leg) => {
+  if (!leg || leg.length < 2) return leg;
+  const a = leg[leg.length - 2], b = leg[leg.length - 1], d = unit(a, b);
+  return [...leg, ...rp([along(b, d, PAST_EDGE * 0.5), along(b, d, PAST_EDGE)])];
+};
+const wellsLeg = pastEdge(legBridge(L_STREETS.w) ? rp(followStreet(NW, unit(SW, NW), L_STREETS.w)) : null); // north from Tower 18
+const lakeLeg = pastEdge(legBridge(L_STREETS.n) ? rp(followStreet(NW, unit(NE, NW), L_STREETS.n)) : null); // west from Tower 18
+// the South Side 'L' (Green / Orange): out of the Loop at Tower 12 (Wabash / Van Buren), across onto the alley
+// between State and Wabash, south over it past Roosevelt and off the southern edge of the map
+const SE = lCorners[2];
+const southLeg = (() => {
+  const stateL = fitStreet(/\bstate st/i, 'x', SE[1] + 60, maxZ - 40), wabashL = fitStreet(L_STREETS.e, 'x', SE[1] + 60, maxZ - 40);
+  if (!stateL || !wabashL || maxZ - SE[1] < 300) return null;
+  const wab = (z) => wabashL.a + wabashL.b * z, alley = (z) => (stateL.a + stateL.b * z + wab(z)) / 2;
+  const pts = [SE, [wab(SE[1] + 24), SE[1] + 24]];
+  for (const [dz, k] of [[60, 0.25], [95, 0.6], [130, 0.9], [165, 1]]) pts.push([wab(SE[1] + dz) * (1 - k) + alley(SE[1] + dz) * k, SE[1] + dz]); // the jog over to the alley
+  for (let z = SE[1] + 220; z < maxZ - 4; z += 60) pts.push([alley(z), z]);
+  pts.push([alley(maxZ - 4), maxZ - 4]);
+  return pastEdge(rp(pts));
+})();
 const lLoop = filletPolyline(lCorners, L_RADIUS, true);
 // structure pieces: loop, each leg (stubbed back onto its Loop side), and the two Tower 18 curves
 const legOut = (leg) => { let i = 1; while (i < leg.length - 1 && Math.hypot(leg[i][0] - NW[0], leg[i][1] - NW[1]) < 30) i++; return leg[i]; };
@@ -1550,6 +1743,10 @@ if (lakeLeg) lCentres.push([along(NW, unit(NW, NE), L_RADIUS + 4), ...lakeLeg]);
 if (wellsLeg && lakeLeg) {
   lCentres.push(filletPolyline([along(NW, unit(NW, NE), 30), NW, legOut(wellsLeg)], L_RADIUS)); // Lake westbound → Wells northbound
   lCentres.push(filletPolyline([along(NW, unit(NW, SW), 30), NW, legOut(lakeLeg)], L_RADIUS)); // Wells northbound → Lake westbound
+}
+if (southLeg) { // Tower 12: straight on down Wabash, and the curve off Van Buren
+  lCentres.push([along(SE, unit(SE, lCorners[1]), L_RADIUS + 4), ...southLeg]);
+  lCentres.push(filletPolyline([along(SE, unit(SE, lCorners[3]), 30), SE, southLeg.find((p) => Math.hypot(p[0] - SE[0], p[1] - SE[1]) >= 30) ?? southLeg[1]], L_RADIUS));
 }
 const lCorridor = bufferLines(lCentres.map((pts) => ({ pts, half: L_HALF + L_MARGIN })));
 const lCorridorPaths = pathsOf(lCorridor);
@@ -1564,7 +1761,7 @@ function clearOfL(poly) {
   if (!rest.length) lStats.dropped++;
   return rest;
 }
-console.log(`• 'L': Loop corners ${lCorners.map((c) => `(${c.join(', ')})`).join(' ')} · grid skew ${r1((Math.atan(lLines.w.b) * 180) / Math.PI)}° · legs: ${[wellsLeg && 'Wells', lakeLeg && 'Lake'].filter(Boolean).join(' + ') || 'none'}`);
+console.log(`• 'L': Loop corners ${lCorners.map((c) => `(${c.join(', ')})`).join(' ')} · grid skew ${r1((Math.atan(lLines.w.b) * 180) / Math.PI)}° · legs: ${[wellsLeg && 'Wells', lakeLeg && 'Lake', southLeg && 'South Side'].filter(Boolean).join(' + ') || 'none'} (each carried ${PAST_EDGE} m past the edge)`);
 
 const buildings = [];
 const footprints = []; // ground-level footprints → colliders
@@ -1612,6 +1809,9 @@ for (const o of [...outlines, ...orphanParts]) {
   if (est) base.est = 1;
   if (o.colour) base.c = o.colour;
   if (o.material) base.mat = o.material;
+  // Printer's Row: the old printing-house lofts along Dearborn between Harrison and Polk are all red brick, with
+  // shops and restaurants at street level (the app dresses their fronts)
+  if (o.cx > -290 && o.cx < -195 && o.cz > 1240 && o.cz < 1515) { base.mat = 'brick'; base.pr = 1; }
   let partList = null;
   if (o.parts?.length) {
     partList = o.parts
@@ -2110,7 +2310,7 @@ if (rawElev) {
   const valid = new Uint8Array(n);
   for (let i = 0; i < n; i++) {
     const x = ex0 + (i % ecols) * ELEV_STEP, z = ez0 + Math.floor(i / ecols) * ELEV_STEP;
-    valid[i] = Number.isFinite(raw[i]) && raw[i] > 100 && raw[i] < 400 && !inWater(x, z) ? 1 : 0;
+    valid[i] = Number.isFinite(raw[i]) && raw[i] > 100 && raw[i] < 400 && !inWater(x, z) && !inCampusLand(x, z) ? 1 : 0; // (made land: the old lake level)
   }
   // 1) 3×3 median (knocks out lidar spikes from elevated roads, river walls and multi-level streets)
   const med = new Float64Array(n).fill(NaN);
@@ -2197,13 +2397,14 @@ const out = {
   cuts: cuts.map(roundPoly),
   sunk: sunkNodes,
   subway,
+  rails,
   trees: [], // no OSM street trees: park trees are scattered procedurally inside park lawns
   landmarks,
   streets,
   river: { main, branch },
   elevated: {
     corners: lCorners, radius: L_RADIUS, trackOffset: L_TRACK,
-    legs: { ...(wellsLeg ? { wells: wellsLeg } : {}), ...(lakeLeg ? { lake: lakeLeg } : {}) },
+    legs: { ...(wellsLeg ? { wells: wellsLeg } : {}), ...(lakeLeg ? { lake: lakeLeg } : {}), ...(southLeg ? { south: southLeg } : {}) },
   },
   ...(elevation ? { elevation } : {}),
 };

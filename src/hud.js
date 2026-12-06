@@ -24,7 +24,8 @@ function targetColor(kind, pulse) {
 // labels on the big map (world x, z): districts, water, a few landmarks
 const MAP_LABELS = [
   ['THE LOOP', -310, 520, 1], ['RIVER NORTH', -330, -800, 1], ['STREETERVILLE', 560, -980, 1], ['GOLD COAST', -60, -1720, 1],
-  ['GRANT PARK', 600, 760, 1], ['WEST LOOP', -960, 250, 1], ['SOUTH LOOP', -250, 1180, 1], ['NAVY PIER', 1560, -560, 0],
+  ['GRANT PARK', 600, 760, 1], ['WEST LOOP', -960, 250, 1], ['SOUTH LOOP', -250, 1640, 1], ['NAVY PIER', 1560, -560, 0],
+  ['MUSEUM CAMPUS', 960, 1700, 0], ['NORTHERLY ISLAND', 1625, 1940, 0],
   ['LAKE MICHIGAN', 1500, 300, 2], ['CHICAGO RIVER', -150, -255, 2],
 ];
 
@@ -54,8 +55,9 @@ export class HUD {
       </div>
       <div class="hud-toast outline-w"></div>
       <div class="hud-card"><div class="hud-card-stars outline-y"></div><div class="hud-card-lines outline-w"></div></div>
-      <div class="hud-mission"><span class="hud-mission-timer outline-w"></span><span class="hud-mission-tank outline-y"></span></div>
-      <div class="hud-help">WASD / ARROWS drive &nbsp;·&nbsp; SPACE handbrake &nbsp;·&nbsp; R radio (hold: reset) &nbsp;·&nbsp; H siren &nbsp;·&nbsp; T time of day &nbsp;·&nbsp; M cars &nbsp;·&nbsp; TAB map</div>
+      <div class="hud-mission"><span class="hud-mission-timer outline-w"></span><span class="hud-mission-meter"><i></i><b class="outline-w"></b></span><span class="hud-mission-tank outline-y"></span></div>
+      <button class="hud-nos outline-w" type="button">NOS</button>
+      <div class="hud-help">WASD / ARROWS drive &nbsp;·&nbsp; SPACE handbrake &nbsp;·&nbsp; SHIFT NOS (race) &nbsp;·&nbsp; R radio (hold: reset) &nbsp;·&nbsp; H siren &nbsp;·&nbsp; T time of day &nbsp;·&nbsp; M cars &nbsp;·&nbsp; TAB map</div>
       <a class="hud-attrib" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">Map data © OpenStreetMap contributors</a>
     `;
     document.body.appendChild(root);
@@ -71,6 +73,10 @@ export class HUD {
       mission: root.querySelector('.hud-mission'),
       missionTimer: root.querySelector('.hud-mission-timer'),
       missionTank: root.querySelector('.hud-mission-tank'),
+      missionMeter: root.querySelector('.hud-mission-meter'),
+      missionMeterFill: root.querySelector('.hud-mission-meter i'),
+      missionMeterLabel: root.querySelector('.hud-mission-meter b'),
+      nos: root.querySelector('.hud-nos'),
       toast: root.querySelector('.hud-toast'),
       card: root.querySelector('.hud-card'),
       cardStars: root.querySelector('.hud-card-stars'),
@@ -102,7 +108,7 @@ export class HUD {
     this.el.bigmap.addEventListener('click', () => this.toggleBigMap(false));
     window.addEventListener('resize', () => { if (this.bigOpen) this.sizeBigMap(); });
     if (document.documentElement.classList.contains('touch-device'))
-      this.el.help.textContent = 'LEFT THUMB: drag up to go, down to brake  ·  RIGHT THUMB: drag to steer  ·  TAP THE MAP TO OPEN IT';
+      this.el.help.textContent = 'LEFT THUMB: drag up to go, down to brake (hard down + hard steer = handbrake)  ·  RIGHT THUMB: drag to steer  ·  TAP THE MAP TO OPEN IT';
     setTimeout(() => this.el.help.classList.add('fade'), 9000);
   }
 
@@ -123,7 +129,33 @@ export class HUD {
     if (this.el.missionTank.textContent !== (m.tank ?? '')) this.el.missionTank.textContent = m.tank ?? '';
     this.el.missionTimer.style.display = m.timer ? '' : 'none';
     this.el.missionTank.style.display = m.tank ? '' : 'none';
+    // an optional meter (0…1): the EMT's patient stability, the racer's boost
+    const hasMeter = m.meter != null;
+    this.el.missionMeter.style.display = hasMeter ? '' : 'none';
+    if (hasMeter) {
+      const k = Math.max(0, Math.min(1, m.meter));
+      this.el.missionMeterFill.style.width = `${(k * 100).toFixed(1)}%`;
+      this.el.missionMeterFill.style.background = m.meterColor ?? (k > 0.6 ? '#5fe08a' : k > 0.3 ? '#ffc23d' : '#ff5a4a');
+      if (this.el.missionMeterLabel.textContent !== (m.meterLabel ?? '')) this.el.missionMeterLabel.textContent = m.meterLabel ?? '';
+      this.el.missionMeter.classList.toggle('full', !!m.meterFull);
+    }
     el.classList.toggle('urgent', !!m.urgent);
+  }
+
+  /** The touch NOS button (race mode, until it's fired): `onNos(down)` on press / release. */
+  showNos(on) {
+    const b = this.el.nos;
+    b.classList.toggle('show', !!on);
+    if (!this._nosWired) {
+      this._nosWired = true;
+      const set = (down) => (e) => { e.preventDefault(); this.onNos?.(down); };
+      b.addEventListener('touchstart', set(true), { passive: false });
+      b.addEventListener('touchend', set(false), { passive: false });
+      b.addEventListener('touchcancel', set(false), { passive: false });
+      b.addEventListener('mousedown', set(true));
+      b.addEventListener('mouseup', set(false));
+      b.addEventListener('mouseleave', set(false));
+    }
   }
 
   /** Brief centred banner (dispatch calls, takedowns). null clears it. */

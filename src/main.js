@@ -308,5 +308,5 @@ async function start() {
   });
 
   // Dev handle for debugging / automated checks.
-  if (import.meta.env.DEV) window.__chicago = { THREE, map, city, player, traffic, train, boats, rig, renderer, input, scene, groundAt, tod, modes, carSelect, audio };
+  if (import.meta.env.DEV) window.__chicago = { THREE, map, city, player, traffic, train, boats, rig, renderer, input, scene, groundAt, tod, modes, carSelect, audio, touch };
 }

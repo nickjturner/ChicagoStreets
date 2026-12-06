@@ -1,6 +1,8 @@
 // boats.js — two fleets on the river, passing under the bascule bridges: four architecture tour boats
 // (three on the main river — the open navy/red one from the CJS2 bridge shot and two saloon cruisers — and
-// a cruiser up the North Branch) and four yellow-and-black water taxis calling at the Riverwalk stops. The taxis keep to the Chicago clock
+// a cruiser up the North Branch) and four yellow-and-black water taxis calling at the Riverwalk stops — plus two
+// more out on the lake, shuttling between the Navy Pier stop and the Museum Campus stop by the Adler (round the
+// harbour breakwaters, a little quicker on open water). The taxis keep to the Chicago clock
 // shown in the sky (main.js hands over the hour): they run 07:00–21:00; after that each finishes its
 // run to a free stop and ties up there for the night (no wake), and any without a berth slips away
 // out of sight, so the river is quiet in the small hours. Morning: they cast off one by one.
@@ -121,6 +123,37 @@ function buildTaxi({ hull, band, roof, cabin = hull }) {
   return { ...pb.build(), wake: wake.build() };
 }
 const RUNS = [7, 21]; // water-taxi service hours (Chicago time)
+// the lake run: from the pontoon on Navy Pier's south face, east between the pier and the harbour breakwaters,
+// round their end, down the open lake and in to the pontoon on the causeway by the Adler (checked clear of land)
+const LAKE_RUN = [[1560, -568], [1700, -528], [1900, -515], [2030, -470], [2075, -330], [2070, 0], [1980, 420], [1720, 850], [1520, 1150], [1440, 1340], [1420, 1432]];
+const LAKE_DOCKS = [{ x: 1561, z: -586, along: 'x', land: -1 }, { x: 1420, z: 1450, along: 'x', land: 1 }]; // pontoon centres; land = the shore side (±z)
+
+/** The two lake-run stops: a pontoon with fenders, piles and a stair up the wall, a yellow ticket booth and sign. */
+function buildLakeDocks() {
+  const pb = new PartBuilder(), Y = WATER_Y;
+  for (const d of LAKE_DOCKS) {
+    const { x, z, land } = d;
+    pb.box(x, Y + 0.3, z, 22, 0.6, 4, '#d9d3c6'); // the deck
+    pb.box(x, Y + 0.12, z - land * 2.05, 22, 0.24, 0.3, '#1a1c24'); // fender strip (water side)
+    pb.box(x, Y + 0.62, z - land * 1.85, 22, 0.06, 0.25, '#ffcc12'); // yellow edge
+    for (const dx of [-10, 0, 10]) pb.box(x + dx, Y + 0.6, z - land * 2.3, 0.45, 3.2, 0.45, '#4a4652'); // piles
+    for (let k = 0; k < 10; k++) pb.box(x - 12 - k * 0.8, Y + 0.6 + k * 0.5, z + land * 1.2, 0.8, 0.5 + 0.06, 1.6, '#c9c3b6'); // the stair up the wall
+    for (const dz of [-0.85, 0.85]) pb.box(x - 15.6, Y + 3.4, z + land * 1.2 + dz, 7.6, 0.08, 0.08, '#2a2a34'); // handrails
+    // on the quay: the ticket booth (yellow, black roof) and the sign
+    const qz = z + land * 6.5;
+    pb.box(x + 4, 1.6, qz, 2.6, 2.6, 2.2, '#ffcc12');
+    pb.box(x + 4, 3.0, qz, 3.2, 0.25, 2.8, '#1a1c24');
+    pb.box(x + 4, 1.8, qz - land * 1.12, 1.6, 0.9, 0.05, '#2a3350'); // its window
+    pb.box(x - 4, 1.5, qz, 0.18, 3, 0.18, '#2a2a34');
+    pb.box(x - 4, 3.2, qz, 2.4, 0.9, 0.12, '#ffcc12');
+    pb.box(x - 4, 3.2, qz, 1.8, 0.3, 0.14, '#1a1c24');
+  }
+  const m = new THREE.Mesh(pb.build().geometry, vehicleMaterial());
+  m.name = 'lake-taxi-docks';
+  m.castShadow = true;
+  m.receiveShadow = true;
+  return m;
+}
 const OUT_OF_SIGHT = 260; // m from the player before a berthless taxi may vanish (or come back)
 
 const lengthOf = (pts) => pts.slice(1).reduce((a, p, i) => a + Math.hypot(p[0] - pts[i][0], p[1] - pts[i][1]), 0);
@@ -210,6 +243,19 @@ export class Boats {
       for (let k = 0; k < 3; k++) add(taxiMain, 10 + (k * L) / 3, 6.5, make(buildTaxi(TAXI), `water-taxi-${k}`), true);
     }
     if (taxiBranch) add(taxiBranch, 20, 6.2, make(buildTaxi(TAXI), 'water-taxi-3'), true);
+    // the lake run (once the Museum Campus is on the map): two taxis, one starting at each stop
+    if (map.landmarks?.some((l) => l.kind === 'adler')) {
+      const lake = new Polyline(loopAround(smooth(LAKE_RUN, 2), 10), true), q = {};
+      lake.stops = LAKE_DOCKS.map((d) => {
+        let best = 0, bd = Infinity;
+        for (let s = 0; s < lake.length; s += 1) { lake.sample(s, q); const dd = (q.x - d.x) ** 2 + (q.z - d.z) ** 2; if (dd < bd) { bd = dd; best = s; } }
+        return best;
+      });
+      add(lake, lake.stops[0], 8.5, make(buildTaxi(TAXI), 'water-taxi-4'), true);
+      add(lake, lake.stops[1], 8.5, make(buildTaxi(TAXI), 'water-taxi-5'), true);
+      this.lakeLoop = lake;
+      scene.add(buildLakeDocks());
+    }
     // taxi stops: Riverwalk pontoons + the north-bank stop by Michigan Ave
     const stops = [...docks];
     const mainLine = map.river.main;

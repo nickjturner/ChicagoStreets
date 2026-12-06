@@ -8,6 +8,8 @@
 //   • July — Lollapalooza: a big festival stage in the park block east of Millennium Park (Maggie Daley Park,
 //     between Columbus and Lake Shore Drive) with LED screens, a band and a packed, bouncing crowd; Wicker
 //     Park Beats pours out of the PA as you drive near.
+//   • May – September — summer concerts at the Northerly Island pavilion: a band on the stage under the white
+//     tent peaks and a crowd bouncing across the seating fan; drive out along the causeway and you hear them.
 //   • August — Movies in the Park at the Pritzker: a big outdoor screen on the stage (blank by day; in the
 //     evening it lights up and plays a few low-poly film scenes in turn, a faint projector beam after dark)
 //     and a crowd on picnic blankets across the Great Lawn. Near the park, a soft soundtrack.
@@ -19,6 +21,8 @@ import { drapeY, groundAt } from './terrain.js';
 import { inRing, mulberry32 } from './mapData.js';
 import { MONTH, SKIN, person, merge, dance, stall } from './easter-eggs.js';
 import { PartBuilder, LAMP } from './car.js';
+import { SUMMER } from './calendar.js';
+import { pavilionStage } from './museum-campus.js';
 
 const BLANKETS = ['#e8505b', '#3fa7d6', '#f2c94c', '#3fae6b', '#f08a4b', '#9b6fd6', '#f4f2ec', '#e85a8a'];
 const SHIRTS = ['#c8323c', '#2f6fd6', '#2f7a4a', '#e0b33a', '#7b3fa0', '#d86a2c', '#f4f2ec', '#1f4f7a', '#e85a8a', '#3fae6b', '#24242c'];
@@ -26,6 +30,7 @@ const HAIRS = ['#2a1d16', '#4a3426', '#7a5a3a', '#c9a35a', '#1a1a1a', '#8c8c8c']
 const MOVIE_HOURS = (h) => h >= 19 || h < 0.5; // the film runs from dusk to after midnight
 const FEST_HOURS = (h) => h >= 11 && h < 22.5; // festival gates open → curfew
 const TASTE_HOURS = (h) => h >= 11 && h < 21;
+const PAVILION_HOURS = (h) => h >= 11 && h < 23; // matinée → the encore
 const near = (x, z, cx, cz, r0, r1) => { const d = Math.hypot(x - cx, z - cz); return d >= r1 ? 0 : Math.min(1, (r1 - d) / (r1 - r0)) ** 2; };
 
 export class ParkEvents {
@@ -42,6 +47,43 @@ export class ParkEvents {
       tryBuild('taste', () => this.buildTaste(ctx));
       tryBuild('lollapalooza', () => this.buildLolla(ctx));
     }
+    const isle = ctx.map.landmarks?.find((l) => l.kind === 'northerly');
+    if (SUMMER && isle) tryBuild('pavilion', () => this.buildPavilion(ctx, isle));
+  }
+
+  // --- May – September: concerts at the Northerly Island pavilion -------------------------------------------------
+  buildPavilion(ctx, isle) {
+    const rng = mulberry32(512), st = pavilionStage(isle), group = new THREE.Group();
+    group.name = 'pavilion-concert';
+    // the band on the deck, facing the seats (+x): built facing +z, turned a quarter
+    const band = new PartBuilder();
+    [['drums', 0, -4.5], ['bass', 6, -1.5], ['keys', -6.5, -2], ['guitar', 3.5, 2], ['guitar', -3, 2.2], ['singer', 0, 4.5]]
+      .forEach(([role, x, z], i) => musician(band, role, x, z, i + 2, rng, false, { bounce: 0.14, freq: 1.05 }));
+    const bandMesh = dancerMesh(band);
+    bandMesh.position.set(st.x - 1, drapeY(st.x, st.deck, st.z), st.z);
+    bandMesh.rotation.y = Math.PI / 2;
+    group.add(bandMesh);
+    // the crowd: the pit in front of the stage, then standing along the seating terraces
+    const spots = [];
+    for (let r = 11; r < 55; r += 1.7) {
+      const k = Math.round((r - 22) / 5), y = r < 19.6 ? 0.35 : 0.35 + Math.max(0, k) * 0.32;
+      const n = Math.floor((r * Math.PI * 0.8) / 1.5);
+      for (let i = 0; i < n; i++) {
+        if (rng() < (r < 20 ? 0.15 : 0.62)) continue;
+        const a = -Math.PI * 0.4 + ((i + 0.5) / n) * Math.PI * 0.8, x = st.x + Math.cos(a) * r, z = st.z + Math.sin(a) * r;
+        spots.push({ x, y: drapeY(x, y, z), z, rot: Math.atan2(st.x - x, st.z - z) + (rng() - 0.5) * 0.4 });
+      }
+    }
+    while (spots.length > 380) spots.splice(Math.floor(rng() * spots.length), 1); // (phones: keep it a few hundred)
+    const crowd = standingCrowd(spots, rng, { bounce: 0.15, sway: 0.1, freq: 1.05, armsUp: 0.4 });
+    group.add(...crowd.meshes);
+    (ctx.dynamic ??= []).push(group);
+    return {
+      hours: PAVILION_HOURS,
+      stats: { crowd: spots.length },
+      show(on) { bandMesh.visible = on; crowd.show(on); },
+      sound(x, z, out, on) { if (on) out.lolla = Math.max(out.lolla, near(x, z, st.x + 25, st.z, 60, 300)); }, // the PA carries over the water
+    };
   }
 
   // --- shared pieces ----------------------------------------------------------------------------------------

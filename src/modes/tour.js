@@ -26,6 +26,7 @@ const BOARD_T = 2, PHOTO_T = 1.75, OFF_T = 1.4; // s
 const SIGHTS = [ // [label, landmark, the street its curb stop is on (default: the nearest)]
   ['Millennium Park', 'bean'], ['the Water Tower', 'watertower'], ['the Art Institute', 'artinst'], ['Willis Tower', 'willis'],
   ['Daley Plaza', 'picasso'], ['the Merchandise Mart', 'mart'], ['Navy Pier', 'wheel'], ['Buckingham Fountain', 'buckingham', /Columbus/],
+  ['the Field Museum', 'field', /Solidarity/], ['the Shedd Aquarium', 'shedd', /Solidarity/], ['the Adler Planetarium', 'adler', /Solidarity/],
 ];
 const PHOTO = 100, BUMP = 25, CRASH = 75, ON_TIME = 200, COMBO_MAX = 5;
 const SHIRTS = ['#c8323c', '#2f6fd6', '#2f7a4a', '#e0b33a', '#7b3fa0', '#d86a2c', '#f4f2ec', '#1f4f7a', '#e85a8a', '#3fae6b'];

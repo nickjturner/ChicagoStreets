@@ -3,9 +3,11 @@
 // destination signs and rubber bellows between cars. Three services share the structure:
 //   • Orange Line circulating the Loop (clockwise: east on Lake)
 //   • Brown Line in from the north over the Wells St bridge, round the Loop, back out north
-//   • Green Line in from the west over the Lake St bridge, round the Loop, back out west
+//   • Green Line up from the South Side, north on Wabash, west on Lake and out over the Lake St bridge
+//     (and the other way on the next trip)
 // Trains keep right-hand running, ease into every station they pass, and hold back if another
-// train occupies the track ahead (block signalling, so they never overlap at Tower 18).
+// train occupies the track ahead (block signalling, so they never overlap at Tower 18). The legs run on
+// past the model's frame: a train leaving the map rolls off the edge car by car and is gone.
 import * as THREE from 'three';
 import { PartBuilder, assembleVehicle } from './car.js';
 import { Polyline, offsetPolyline } from './path.js';
@@ -72,9 +74,16 @@ class CtaTrain {
     this.route = route;
     this.railTop = E.railTop;
     this.closed = route.closed;
-    const centre = route.closed ? [...route.pts, route.pts[0]] : route.pts;
-    const track = offsetPolyline(centre, E.trackOffset); // right-hand running
-    this.path = new Polyline((route.closed ? track.slice(0, -1) : track).flat(), route.closed);
+    this.E = E;
+    const trip = (pts) => {
+      const centre = route.closed ? [...pts, pts[0]] : pts;
+      const track = offsetPolyline(centre, E.trackOffset); // right-hand running
+      return { path: new Polyline((route.closed ? track.slice(0, -1) : track).flat(), route.closed) };
+    };
+    // a through route (bidir) alternates direction trip by trip
+    this.trips = [trip(route.pts), ...(route.bidir && !route.closed ? [trip(route.pts.slice().reverse())] : [])];
+    this.trip = 0;
+    this.path = this.trips[0].path;
     this.length = CARS * CAR_LEN + (CARS - 1) * GAP;
     const lead = buildCtaCar(true, route.color), mid = buildCtaCar(false, route.color);
     this.cars = [];
@@ -93,21 +102,24 @@ class CtaTrain {
       scene.add(m);
       this.bellows.push(m);
     }
-    // stations this route passes (platform centre → arc length along this track)
+    // stations each trip passes (platform centre → arc length along its track)
     const tmp = {};
-    this.stops = [];
-    for (const st of E.stations) {
-      // every pass by the platform counts (the Brown Line calls at Merchandise Mart both ways)
-      let best = -1, bd = Infinity;
-      for (let s = 0; s <= this.path.length; s += 1) {
-        this.path.sample(s, tmp);
-        const d = (tmp.x - st.x) ** 2 + (tmp.z - st.z) ** 2;
-        if (d < 49) { if (d < bd) { bd = d; best = s; } }
-        else if (best >= 0) { this.stops.push({ name: st.name, s: best }); best = -1; bd = Infinity; }
+    for (const t of this.trips) {
+      t.stops = [];
+      for (const st of E.stations) {
+        // every pass by the platform counts (the Brown Line calls at Merchandise Mart both ways)
+        let best = -1, bd = Infinity;
+        for (let s = 0; s <= t.path.length; s += 1) {
+          t.path.sample(s, tmp);
+          const d = (tmp.x - st.x) ** 2 + (tmp.z - st.z) ** 2;
+          if (d < 49) { if (d < bd) { bd = d; best = s; } }
+          else if (best >= 0) { t.stops.push({ name: st.name, s: best }); best = -1; bd = Infinity; }
+        }
+        if (best >= 0) t.stops.push({ name: st.name, s: best });
       }
-      if (best >= 0) this.stops.push({ name: st.name, s: best });
+      t.stops.sort((a, b) => a.s - b.s);
     }
-    this.stops.sort((a, b) => a.s - b.s);
+    this.stops = this.trips[0].stops;
     this.head = this.length + startFrac * (this.path.length - this.length);
     this.speed = 0;
     this.maxSpeed = 15;
@@ -163,7 +175,12 @@ class CtaTrain {
     if (this.hiddenFor > 0) {
       this.hiddenFor -= dt;
       if (this.hiddenFor > 0) return;
-      // re-enter from the map edge once the first stretch of track is clear
+      // re-enter from beyond the frame once the first stretch of track is clear (the next trip the other way)
+      if (this.trips.length > 1) {
+        this.trip = (this.trip + 1) % this.trips.length;
+        this.path = this.trips[this.trip].path;
+        this.stops = this.trips[this.trip].stops;
+      }
       this.head = 0;
       this.passed.clear();
       this.path.sample(40, _a);
@@ -211,13 +228,14 @@ class CtaTrain {
       const g = this.cars[i];
       const sF = this.head - i * (CAR_LEN + GAP);
       const sR = sF - CAR_LEN;
-      const visible = this.closed || (sR > 0 && sF < P);
-      g.visible = visible;
-      if (!visible) { ends.push(null); continue; }
+      const onTrack = this.closed || (sR > 0 && sF < P);
+      if (!onTrack) { g.visible = false; ends.push(null); continue; }
       this.path.sample(sF - 2.4, _a);
       this.path.sample(sR + 2.4, _b);
-      const gF = groundAt(_a.x, _a.z), gR = groundAt(_b.x, _b.z);
       const cx = (_a.x + _b.x) / 2, cz = (_a.z + _b.z) / 2;
+      // past the model's frame: still on the track (it blocks the trains behind), just not drawn
+      g.visible = this.E.inFrame([cx, cz]);
+      const gF = groundAt(_a.x, _a.z) + this.E.liftAt(_a.x, _a.z), gR = groundAt(_b.x, _b.z) + this.E.liftAt(_b.x, _b.z);
       const yF = this.railTop + gF, yR = this.railTop + gR;
       const run = Math.hypot(_a.x - _b.x, _a.z - _b.z) || 1;
       g.position.set(cx, (yF + yR) / 2 + 0.02, cz);
@@ -233,7 +251,7 @@ class CtaTrain {
     }
     for (let i = 0; i < this.bellows.length; i++) {
       const m = this.bellows[i], a = ends[i], b = ends[i + 1];
-      m.visible = !!(a && b);
+      m.visible = !!(a && b) && this.cars[i].visible && this.cars[i + 1].visible;
       if (!m.visible) continue;
       const [x0, y0, z0] = a.rear, [x1, y1, z1] = b.front;
       const len = Math.hypot(x1 - x0, y1 - y0, z1 - z0) + 0.3;

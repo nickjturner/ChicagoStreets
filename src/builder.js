@@ -198,6 +198,15 @@ export class StaticBuilder {
     }
   }
 
+  /** Lift every vertex emitted since `mark` by fn(x, z) — bends straight runs into a climb (flat shading
+   *  derives its normals from the faces, so nothing else needs fixing). Plain triangles only. */
+  warpSince(mark, fn) {
+    for (const [k, b] of this.buckets) {
+      const m = mark.get(k) ?? { pos: 0, geos: 0 };
+      for (let i = m.pos; i < b.pos.length; i += 3) b.pos[i + 1] += fn(b.pos[i], b.pos[i + 2]);
+    }
+  }
+
   /** Flat quad with an explicit normal (window panes, facade stripes). */
   face(p0, p1, p2, p3, n, color, opts = {}) {
     this._quad(this.bucket(color, { cast: false, ...opts }), p0, p1, p2, p3, n[0], n[1], n[2]);

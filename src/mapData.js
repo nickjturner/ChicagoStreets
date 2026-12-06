@@ -19,6 +19,9 @@ export const SLAB_H = 0.25; // raised curb / sidewalk height
 export const WATER_Y = -5; // deep channel: tour boats clear the bascule decks
 /** Rendered height = real OSM height × this (1 = true Chicago skyline). */
 export const HEIGHT_SCALE = 1;
+export const FRINGE = 110; // the model carries on about a block past the map edge (freight.js), then the frame
+/** How much the 'L' climbs where a leg leaves the map, to clear the freight trains up on the embankment. */
+export const L_LIFT = 4.9;
 const MINOR = new Set(['service']);
 import { filletPolyline } from './path.js';
 
@@ -98,10 +101,13 @@ function prepareMap(d) {
       for (const [x, z] of p.outer) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
       return { p, x0, x1, z0, z1 };
     });
-  const waterBoxes = boxed(d.water), parkBoxes = boxed(d.parkAreas ?? []);
+  const areaOf = (r) => { let a = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += (r[j][0] + r[i][0]) * (r[j][1] - r[i][1]); return Math.abs(a / 2); };
+  // the most specific park wins (the Museum Campus over the Grant Park outline that takes it in)
+  const waterBoxes = boxed(d.water), parkBoxes = boxed((d.parkAreas ?? []).slice().sort((p, q) => areaOf(p.outer) - areaOf(q.outer)));
   const hit = (boxes, x, z) => boxes.find((b) => x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1 && inPoly(x, z, b.p))?.p;
   const michiganX = d.streets.Michigan?.x ?? Infinity;
   const chicagoZ = d.streets.Chicago?.z ?? -Infinity, oakZ = d.streets.Oak?.z ?? -Infinity, lasalleX = d.streets.LaSalle?.x ?? -Infinity;
+  const congressZ = d.streets['Ida B. Wells']?.z ?? d.streets.Congress?.z ?? Infinity;
   /** Neighbourhood / park / water name for the HUD. */
   const regionAt = (x, z) => {
     const w = hit(waterBoxes, x, z);
@@ -117,6 +123,7 @@ function prepareMap(d) {
       return x < lasalleX ? 'NEAR NORTH SIDE' : 'GOLD COAST';
     }
     if (north) return x > michiganX ? 'STREETERVILLE' : 'RIVER NORTH';
+    if (z > congressZ + 10) return west ? 'WEST LOOP' : 'SOUTH LOOP'; // south of Ida B. Wells Dr (Congress)
     return 'THE LOOP';
   };
 
@@ -126,7 +133,10 @@ function prepareMap(d) {
 // --- the 'L' ------------------------------------------------------------------------------------
 /**
  * Loop quadrilateral (fitted to Lake / Wabash / Van Buren / Wells), the Wells St (Brown) and Lake St
- * (Green) legs out over the river, structure centrelines, train routes and stations.
+ * (Green) legs out over the river and the South Side leg (Green) down the State / Wabash alley, structure
+ * centrelines, train routes and stations. Every leg runs on past the map edge — climbing over the freight
+ * line on the embankment and out across the city beyond — to the model's frame, where the structure stops
+ * like a cut-away and the trains run on out of sight.
  */
 function prepareElevated(d) {
   const st = d.streets, E = d.elevated ?? {};
@@ -141,16 +151,36 @@ function prepareElevated(d) {
   const unit = (p, q) => { const L = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1; return [(q[0] - p[0]) / L, (q[1] - p[1]) / L]; };
   const along = (p, dir, t) => [p[0] + dir[0] * t, p[1] + dir[1] * t];
   const legs = E.legs ?? {};
-  const legOut = (leg) => { let i = 1; while (i < leg.length - 1 && Math.hypot(leg[i][0] - NW[0], leg[i][1] - NW[1]) < 30) i++; return leg[i]; };
+  const legOut = (leg, from = NW) => { let i = 1; while (i < leg.length - 1 && Math.hypot(leg[i][0] - from[0], leg[i][1] - from[1]) < 30) i++; return leg[i]; };
+  // the structure stops at the model's frame (the routes run on past it, so trains leave the model whole)
+  const b = d.bounds;
+  const frame = { x0: b.minX - FRINGE, x1: b.maxX + FRINGE, z0: b.minZ - FRINGE, z1: b.maxZ + FRINGE };
+  const inFrame = (p) => p[0] > frame.x0 && p[0] < frame.x1 && p[1] > frame.z0 && p[1] < frame.z1;
+  const toFrame = (pts) => {
+    const out = [pts[0]];
+    for (let i = 1; i < pts.length; i++) {
+      if (inFrame(pts[i])) { out.push(pts[i]); continue; }
+      const [ax, az] = pts[i - 1], [bx, bz] = pts[i];
+      let t = 1;
+      for (const [v0, v1, lim] of [[ax, bx, frame.x0], [ax, bx, frame.x1], [az, bz, frame.z0], [az, bz, frame.z1]]) if ((v0 - lim) * (v1 - lim) < 0) t = Math.min(t, (lim - v0) / (v1 - v0));
+      out.push([ax + (bx - ax) * t, az + (bz - az) * t]);
+      break;
+    }
+    return out;
+  };
 
   // closed loop, starting mid-way along Lake St so the seam sits on a straight (clockwise: E on Lake)
   const loop = filletPolyline([mid(NW, NE), NE, SE, SW, NW], radius, true);
   const pieces = [{ pts: [...loop, loop[0]], kind: 'loop' }];
-  if (legs.wells) pieces.push({ pts: [along(NW, unit(NW, SW), radius + 4), ...legs.wells], kind: 'leg' });
-  if (legs.lake) pieces.push({ pts: [along(NW, unit(NW, NE), radius + 4), ...legs.lake], kind: 'leg' });
+  if (legs.wells) pieces.push({ pts: toFrame([along(NW, unit(NW, SW), radius + 4), ...legs.wells]), kind: 'leg' });
+  if (legs.lake) pieces.push({ pts: toFrame([along(NW, unit(NW, NE), radius + 4), ...legs.lake]), kind: 'leg' });
   if (legs.wells && legs.lake) {
     pieces.push({ pts: filletPolyline([along(NW, unit(NW, NE), 30), NW, legOut(legs.wells)], radius), kind: 'junction' });
     pieces.push({ pts: filletPolyline([along(NW, unit(NW, SW), 30), NW, legOut(legs.lake)], radius), kind: 'junction' });
+  }
+  if (legs.south) { // Tower 12: straight on down from Wabash, and the curve off Van Buren
+    pieces.push({ pts: toFrame([along(SE, unit(SE, NE), radius + 4), ...filletPolyline(legs.south, radius)]), kind: 'leg' });
+    pieces.push({ pts: filletPolyline([along(SE, unit(SE, SW), 30), SE, legOut(legs.south, SE)], radius), kind: 'junction' });
   }
 
   // train routes (centrelines; trains run on the right-hand track)
@@ -159,9 +189,16 @@ function prepareElevated(d) {
     const inbound = legs.wells.slice().reverse();
     routes.push({ id: 'brown', color: CTA.brown, label: 'Brown', closed: false, pts: filletPolyline([...inbound, SW, SE, NE, NW, ...legs.wells.slice(1)], radius) });
   }
-  if (legs.lake) {
+  if (legs.lake && legs.south) {
+    // the real Green Line: up from the South Side, north on Wabash, west on Lake and out over the river —
+    // and back the other way next time (bidir: alternate trips run the route in reverse)
+    routes.push({ id: 'green', color: CTA.green, label: 'Green', closed: false, bidir: true, pts: filletPolyline([...legs.south.slice().reverse(), NE, NW, ...legs.lake.slice(1)], radius) });
+  } else if (legs.lake) {
     const inbound = legs.lake.slice().reverse();
     routes.push({ id: 'green', color: CTA.green, label: 'Green', closed: false, pts: filletPolyline([...inbound, NE, SE, SW, NW, ...legs.lake.slice(1)], radius) });
+  } else if (legs.south) {
+    const inbound = legs.south.slice().reverse();
+    routes.push({ id: 'green', color: CTA.green, label: 'Green', closed: false, pts: filletPolyline([...inbound, NE, NW, SW, SE, ...legs.south.slice(1)], radius) });
   }
 
   // stations: real Loop stops (+ Merchandise Mart on the Wells leg), placed on the fitted sides
@@ -204,7 +241,29 @@ function prepareElevated(d) {
       }
     }
   }
-  return { corners, radius, trackOffset, railTop: 7.82, legs, loop, pieces, routes, stations };
+  // Roosevelt, on the South Side leg: the platform north of Roosevelt Rd, clear of the climb over the freight line
+  let southEnd = null;
+  const zR = sz('Roosevelt');
+  if (legs.south && zR != null) {
+    const target = zR - 105, leg = legs.south;
+    for (let i = 1; i < leg.length; i++) {
+      const [ax, az] = leg[i - 1], [bx, bz] = leg[i];
+      if ((az - target) * (bz - target) > 0) continue;
+      const t = (target - az) / (bz - az || 1), dir = unit(leg[i - 1], leg[i]);
+      stations.push({ name: 'Roosevelt', x: ax + (bx - ax) * t, z: target, dx: dir[0], dz: dir[1], lines: ['green', 'orange', 'red'] });
+      southEnd = target + 34;
+      break;
+    }
+  }
+  // the climb: full height over the freight corridor and beyond, easing down into the city over RAMP metres
+  const FULL = 21, RAMP = { west: 150, north: 150, south: southEnd != null ? Math.max(70, Math.min(150, b.maxZ - southEnd - FULL)) : 150 };
+  const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
+  const liftAt = (x, z) => {
+    let h = 0;
+    for (const [inward, ramp] of [[x - b.minX, RAMP.west], [z - b.minZ, RAMP.north], [b.maxZ - z, RAMP.south]]) if (inward < FULL + ramp) h = Math.max(h, smooth((FULL + ramp - inward) / ramp));
+    return h * L_LIFT;
+  };
+  return { corners, radius, trackOffset, railTop: 7.82, legs, loop, pieces, routes, stations, frame, inFrame, liftAt };
 }
 
 /** Distance from (x, z) to the nearest 'L' structure centreline. */

@@ -51,16 +51,20 @@ export class Sfx {
     this.eLfo.connect(this.eLfoG).connect(this.eAm.gain);
     for (const o of [this.eOsc, this.eSub, this.eLfo]) o.start();
 
-    // --- tyre squeal: narrow-band noise (tonal) + a broader scrub
+    // --- tyre squeal: looped noise through three parallel high-Q bandpasses (the rubber's resonances), so it
+    // sings rather than hisses; level and a slight pitch bend follow the sideways slip, every frame
     this.tGain = ctx.createGain();
     this.tGain.gain.value = 0;
     this.tGain.connect(out);
-    const tn = eng.noise(true), tb = ctx.createBiquadFilter(), tb2 = ctx.createBiquadFilter(), sq = ctx.createGain(), sc = ctx.createGain();
-    tb.type = 'bandpass'; tb.frequency.value = 2300; tb.Q.value = 14; sq.gain.value = 2.2;
-    tb2.type = 'bandpass'; tb2.frequency.value = 900; tb2.Q.value = 0.8; sc.gain.value = 0.25;
-    tn.connect(tb).connect(sq).connect(this.tGain);
-    tn.connect(tb2).connect(sc).connect(this.tGain);
-    this.tBand = tb;
+    const tn = eng.noise(true);
+    this.tBands = [[950, 12, 1], [1450, 13, 0.8], [2100, 11, 0.55]].map(([f, q, level]) => {
+      const b = ctx.createBiquadFilter(), g = ctx.createGain();
+      b.type = 'bandpass'; b.frequency.value = f; b.Q.value = q;
+      g.gain.value = level * 3.2; // (a narrow band of white noise is quiet: make-up gain)
+      tn.connect(b).connect(g).connect(this.tGain);
+      return { b, f };
+    });
+    this.tLevel = 0;
     tn.start();
 
     // --- fire hose: rushing water (two noise bands)
@@ -138,10 +142,15 @@ export class Sfx {
     const level = (0.006 + Math.min(1, sp / 6) * (0.05 + rpm * 0.05) + (throttle ? 0.02 : 0)) * (radioOn ? 0.55 : 1);
     this.eGain.gain.setTargetAtTime(paused ? 0 : level, now, 0.12);
 
-    // tyres
-    const squeal = paused ? 0 : skidding ? Math.min(1, 0.35 + Math.abs(slip) / 9 + sp / 60) : 0;
-    this.tGain.gain.setTargetAtTime(squeal * 0.11, now, squeal > 0 ? 0.04 : 0.09);
-    this.tBand.frequency.setTargetAtTime(2100 + Math.sin(now * 23) * 140 + Math.min(500, Math.abs(slip) * 40), now, 0.03);
+    // tyres: the squeal follows the lateral slip velocity continuously (a drift sings the whole way round); locked
+    // brakes / the handbrake scrub even with little sideways slip; nothing at walking pace
+    const lat = Math.min(1, Math.max(0, Math.abs(slip) - 1.2) / 6.5);
+    const squeal = paused ? 0 : Math.max(lat, skidding ? 0.38 : 0) * Math.min(1, sp / 5);
+    const tyre = squeal * 0.13;
+    this.tGain.gain.setTargetAtTime(tyre, now, tyre > this.tLevel ? 0.01 : 0.07); // ~30 ms attack, softer release
+    this.tLevel = tyre;
+    const bend = 1 + lat * 0.07 + Math.sin(now * 17) * 0.012 * squeal; // pitch rises a touch as it slides harder
+    for (const { b, f } of this.tBands) b.frequency.setTargetAtTime(f * bend, now, 0.03);
 
     // impacts: a low thud, plus crunch when hard
     this.impactCool -= dt;
@@ -224,6 +233,24 @@ export class Sfx {
     if (!eng.ready) return;
     const t = eng.now + 0.02;
     for (let i = 0; i < 4; i++) eng.hit(eng.sfx, t + i * 0.11 + Math.random() * 0.04, { gain: 0.05, decay: 0.035, freq: 3200 + Math.random() * 1500, q: 1.2 });
+  }
+
+  /** NOS: a rushing hiss that whips up in pitch, a deep thump under it, tailing off over the shot. */
+  nos() {
+    const eng = this.eng;
+    if (!eng.ready) return;
+    const ctx = eng.ctx, t = eng.now + 0.01, n = eng.noise(false), bp = ctx.createBiquadFilter(), g = ctx.createGain();
+    bp.type = 'bandpass'; bp.Q.value = 1.1;
+    bp.frequency.setValueAtTime(450, t);
+    bp.frequency.exponentialRampToValueAtTime(3400, t + 0.3);
+    bp.frequency.exponentialRampToValueAtTime(1300, t + 2.5);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.2, t + 0.05);
+    g.gain.setValueAtTime(0.14, t + 1.9);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 2.7);
+    n.connect(bp).connect(g).connect(eng.sfx);
+    n.start(t); n.stop(t + 2.8);
+    eng.kick(eng.sfx, t, { gain: 0.35, from: 110, to: 38, decay: 0.4 });
   }
 
   /** Race start lights: short beeps on 3-2-1, a long high one on GO. */

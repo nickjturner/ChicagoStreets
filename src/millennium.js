@@ -13,7 +13,7 @@ import * as THREE from 'three';
 import { GEO, place } from './builder.js';
 import { PALETTE } from './materials.js';
 import { vehicleMaterial } from './materials.js';
-import { SLAB_H, inRing } from './mapData.js';
+import { SLAB_H, inRing, mulberry32 } from './mapData.js';
 import { groundAt } from './terrain.js';
 import { person, SKIN } from './easter-eggs.js';
 import { chicagoDate } from './time-of-day.js';
@@ -289,33 +289,80 @@ function iceRink(ctx, a, y) {
   rimSweep(B, ring, false, 0.22, y, y + 0.75, C.board);
   rimSweep(B, ring, false, 0.24, y + 0.12, y + 0.26, C.boardTrim, { cast: false });
   world.addPolygon(ring); // the boards: the skaters' ice is off limits to cars
-  // skaters: little figures gliding round ellipses (one draw call each, moved in the update loop)
-  const cx = (a.x0 + a.x1) / 2, cz = (a.z0 + a.z1) / 2, ra = (a.x1 - a.x0) / 2 - 2.5, rb = (a.z1 - a.z0) / 2 - 3;
+  // skaters: instanced figures (one draw call per outfit), each with their own speed, orbit, wander and phase,
+  // skates on the ice wherever they are (the ice is draped on the ground relief, so each samples its own spot)
+  const cx = (a.x0 + a.x1) / 2, cz = (a.z0 + a.z1) / 2, ra = (a.x1 - a.x0) / 2 - 2.6, rb = (a.z1 - a.z0) / 2 - 3.2;
+  const ICE = y + 0.06; // the ice slab's top, above street level
+  const rinkTopY = (x, z) => groundAt(x, z) + ICE;
   const kit = [
     { coat: '#d64545', legs: '#2c2f3c', skin: SKIN[0] }, { coat: '#3f7fd0', legs: '#3a3a4a', skin: SKIN[2] },
     { coat: '#f0c040', legs: '#2c2f3c', skin: SKIN[1] }, { coat: '#6a4fb0', legs: '#24242e', skin: SKIN[3] },
   ];
-  const skaters = kit.map((o, i) => {
+  const PER = 3, BLADE = 0.07;
+  const rng = mulberry32(1120);
+  const agents = [], meshes = [];
+  kit.forEach((o, v) => {
+    // the figure stands on its blades: boots lifted by the blade height, blades from the ice up to the boots
     const pb = person({ ...o, scale: 0.95 });
-    for (const sx of [-1, 1]) pb.box(sx * 0.13, 0.03, 0.04, 0.12, 0.06, 0.5, '#d9dce6'); // blades
-    for (const sx of [-1, 1]) pb.box(sx * 0.42, 1.25, 0, 0.5, 0.12, 0.12, o.coat); // arms out for balance
-    const m = new THREE.Mesh(pb.build().geometry, vehicleMaterial());
+    for (let i = 0; i < pb.pos.length; i += 3) pb.pos[i + 1] += BLADE;
+    for (const sx of [-1, 1]) pb.box(sx * 0.13, BLADE / 2, 0.04, 0.05, BLADE, 0.5, '#d9dce6'); // blades
+    for (const sx of [-1, 1]) pb.box(sx * 0.42, 1.25 + BLADE, 0, 0.5, 0.12, 0.12, o.coat); // arms out for balance
+    const m = new THREE.InstancedMesh(pb.build().geometry, vehicleMaterial(), PER);
     m.castShadow = true;
-    m.name = 'skater';
-    return { m, k: 0.62 + i * 0.12, t: i * 1.7, w: (0.32 + (i % 2) * 0.07) / (0.62 + i * 0.12) };
+    m.name = 'skaters';
+    m.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, rinkTopY(cx, cz) + 1, cz), Math.hypot(ra, rb) + 3); // they move: cull by the rink
+    meshes.push(m);
+    for (let i = 0; i < PER; i++) {
+      const k = 0.42 + rng() * 0.55; // orbit size (fraction of the rink)
+      agents.push({
+        m, i, k,
+        t: rng() * Math.PI * 2, // where round the rink they start
+        v: 2.2 + rng() * 2.4, // cruising speed, m/s
+        wa: 0.04 + rng() * 0.08, wf: 1 + Math.floor(rng() * 3), wp: rng() * 6.28, // the path wanders in and out
+        ecc: 0.9 + rng() * 0.2, // a rounder or longer ellipse than the next skater
+        sf: 0.75 + rng() * 0.5, sp: rng() * 6.28, // stride rate and phase
+        h: 0, lean: 0, dir: rng() < 0.85 ? 1 : -1, // a few go the other way round
+      });
+    }
   });
   const group = new THREE.Group();
   group.name = 'ice-skaters';
-  for (const s of skaters) group.add(s.m);
+  group.add(...meshes);
   (ctx.dynamic ??= []).push(group);
-  const y0 = groundAt(cx, cz) + y + 0.06;
+  const dummy = new THREE.Object3D();
+  dummy.rotation.order = 'YXZ';
+  let clock = 0;
+  const at = (s, t, out) => { // a point on the skater's own wandering ellipse (written into out[0..1])
+    const r = s.k + s.wa * Math.sin(t * s.wf + s.wp);
+    out[0] = cx + Math.cos(t) * ra * Math.min(1, r * s.ecc);
+    out[1] = cz + Math.sin(t) * rb * Math.min(1, r / s.ecc);
+  };
+  const p0 = [0, 0], p1 = [0, 0];
   const update = (dt) => {
-    for (const s of skaters) {
-      s.t += dt * s.w;
-      const x = cx + Math.cos(s.t) * ra * s.k, z = cz + Math.sin(s.t) * rb * s.k;
-      s.m.position.set(x, y0 + Math.abs(Math.sin(s.t * 9)) * 0.03, z);
-      s.m.rotation.set(0, Math.atan2(-Math.sin(s.t) * ra, Math.cos(s.t) * rb), -0.12, 'YXZ'); // counter-clockwise, leaning in
+    clock += dt;
+    for (const s of agents) {
+      // advance by arc length: angular rate = speed / local radius (so the speed is the skater's own, wherever they are)
+      at(s, s.t, p0);
+      at(s, s.t + 0.01 * s.dir, p1);
+      const step = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) / 0.01 || 1;
+      s.t += ((s.v * dt) / step) * s.dir;
+      at(s, s.t, p0);
+      at(s, s.t + 0.01 * s.dir, p1);
+      const h = Math.atan2(p1[0] - p0[0], p1[1] - p0[1]);
+      // lean into the turn (roll from the turn rate × speed), eased; pivot at the blades so they stay on the ice
+      let dh = h - s.h;
+      dh -= Math.round(dh / (Math.PI * 2)) * Math.PI * 2;
+      const turn = dt > 0 ? dh / dt : 0;
+      s.lean += (Math.max(-0.3, Math.min(0.3, -turn * s.v * 0.09)) - s.lean) * Math.min(1, dt * 6);
+      s.h = h;
+      // the stride: a push from side to side and a slight forward bend, in time with each skater's own rhythm
+      const ph = clock * s.sf * Math.PI * 2 + s.sp;
+      dummy.position.set(p0[0], rinkTopY(p0[0], p0[1]), p0[1]);
+      dummy.rotation.set(0.1 + Math.abs(Math.sin(ph)) * 0.06, h, s.lean + Math.sin(ph) * 0.07);
+      dummy.updateMatrix();
+      s.m.setMatrixAt(s.i, dummy.matrix);
     }
+    for (const m of meshes) m.instanceMatrix.needsUpdate = true;
   };
   update(0);
   (ctx.animated ??= []).push({ update });

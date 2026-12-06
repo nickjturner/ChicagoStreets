@@ -6,7 +6,7 @@
 // plinth lip frames the model. All static geometry goes through the shared builder; only the train moves.
 import * as THREE from 'three';
 import { PALETTE, vehicleMaterial } from './materials.js';
-import { SLAB_H, WATER_Y, inRing } from './mapData.js';
+import { SLAB_H, WATER_Y, inRing, FRINGE } from './mapData.js';
 import { groundAt } from './terrain.js';
 import { Polyline } from './path.js';
 import { PartBuilder, LAMP } from './car.js';
@@ -395,7 +395,7 @@ export function buildFreight(ctx) {
 }
 
 // --- the city beyond the tracks ---------------------------------------------------------------------------
-export const FRINGE = 110; // how far the model carries on past the map edge (about a block)
+export { FRINGE }; // how far the model carries on past the map edge (about a block) — mapData.js
 
 /**
  * About a block of city past the freight line on the west, north and south (the lake on the east): the
@@ -435,7 +435,11 @@ function buildFringe(ctx) {
     }
     // the real streets carry on; between them, blocks of buildings
     const streets = fr.crossings[name].filter((c) => c.at > S.from && c.at < S.to && !isWet(c.at - c.w / 2, c.at + c.w / 2));
-    const cuts = [S.from - 1e3, ...streets.flatMap((c) => [c.at - c.w / 2, c.at + c.w / 2]), S.to + 1e3];
+    // gaps between the blocks: the streets, and the 'L' legs carrying on overhead (an alley under each)
+    const gaps = [...streets.map((c) => [c.at - c.w / 2, c.at + c.w / 2]), ...lGaps(map, name).map((at) => [at - 11, at + 11])].sort((p, q) => p[0] - q[0]);
+    const merged = [];
+    for (const g of gaps) { const last = merged[merged.length - 1]; if (last && g[0] <= last[1]) last[1] = Math.max(last[1], g[1]); else merged.push([...g]); }
+    const cuts = [S.from - 1e3, ...merged.flat(), S.to + 1e3];
     for (const c of streets) for (let o = 2; o < D - 3; o += 7) box(S, c.at - 0.12, c.at + 0.12, o, o + 3.5, 0, 0.03, PALETTE.laneYellow, { cast: false });
     for (let k = 0; k < cuts.length; k += 2) {
       const a0 = Math.max(S.from + 2, cuts[k]), a1 = Math.min(S.to - 2, cuts[k + 1]);
@@ -474,6 +478,23 @@ function buildFringe(ctx) {
   wl(fr.nLand, b.minZ - D, b.maxX, b.minZ);
   wl(fr.sLand, b.maxZ, b.maxX, b.maxZ + D);
 }
+/** Where the 'L' legs cross a map edge ('west' → z, 'north' / 'south' → x). */
+function lGaps(map, side) {
+  const b = map.bounds, out = [];
+  for (const p of map.elevated?.pieces ?? []) {
+    if (p.kind !== 'leg') continue;
+    for (let i = 1; i < p.pts.length; i++) {
+      const [ax, az] = p.pts[i - 1], [bx, bz] = p.pts[i];
+      const [va, vb, lim] = side === 'west' ? [ax, bx, b.minX] : side === 'north' ? [az, bz, b.minZ] : [az, bz, b.maxZ];
+      if ((va - lim) * (vb - lim) > 0 || va === vb) continue;
+      const t = (lim - va) / (vb - va);
+      out.push(side === 'west' ? az + (bz - az) * t : ax + (bx - ax) * t);
+      break;
+    }
+  }
+  return out;
+}
+
 function mulberry(a) {
   return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }

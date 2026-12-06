@@ -2,10 +2,12 @@
 // Loop intersection — someone down on the sidewalk, a patient by a building entrance, or a crash with the
 // driver beside the smoking car — marked by a pulsing red-cross beacon. Pull up and stop: the rear doors
 // swing open, two EMTs carry the stretcher out, load the patient and walk back in, the doors shut (about
-// 3½ s, driving locked, "Loading Patient…" on the HUD). Then it's a timed run to the nearest hospital's
-// glowing drop-off bay (Northwestern Memorial or Lurie Children's, Streeterville). Stop in the bay and the
-// clock stops: two of the hospital's EMTs come out of the emergency entrance with a stretcher, walk round
-// to the ambulance's back doors, take the patient off and wheel them inside.
+// 3½ s, driving locked, "Loading Patient…" on the HUD). Then it's a run to the nearest hospital's glowing
+// drop-off bay (Northwestern Memorial or Lurie Children's, Streeterville) with no clock — instead a Patient
+// Stability meter: it ebbs slowly on its own and drops for sliding, slamming the pedals, the handbrake and
+// (sharply) every crash. Hit 0% and the patient is lost. Stop in the bay and two of the hospital's EMTs come
+// out with a stretcher, take the patient off and wheel them inside; the delivery scores the stability you
+// kept, a smooth-ride bonus and beating par (saved / lost / best kept between visits).
 //
 // Figures, stretcher, beacon and bay are a handful of small meshes on the shared vehicle toon material;
 // glows are emissive lamp tags / unlit materials. Smoke is a tiny instanced pool. No lights.
@@ -21,6 +23,15 @@ const PICKUP_R = 13; // m from the patient to stop and load
 const STOP_SPEED = 1.3; // m/s
 const DROP_R = 8; // m into the hospital bay
 const LOAD_T = 3.5; // s
+// patient stability (from aboard to the hospital doors): it ebbs on its own, and rough driving costs more
+const STAB = {
+  drain: 0.3, // % / s just lying there (a long run across the Loop costs ~30%)
+  slide: 1.5, // % / s per m/s of sideways slip past 2.5 (drifting, sliding the back out)
+  handbrake: 3, // % / s on the handbrake at speed
+  jolt: 0.35, // % / s per m/s² of braking past 18 (or acceleration past 23): slamming the pedals
+  hit: 3, // % per m/s of impact past 1.5 (a big crash ≈ −40%)
+};
+const STORE = 'cs-medevac';
 // hospital emergency entrances (lat, lon), projected like the bake (fixed origin)
 const HOSPITALS = [
   ['Northwestern Memorial', 41.89406, -87.62124],
@@ -192,6 +203,7 @@ export class Medevac {
     for (const h of this.hospitals) h.glow.material.opacity = 0;
     this.setDoors(0);
     this.hud.toast(null);
+    this.hud.card(null);
     this.hud.setMission(null);
   }
 
@@ -344,16 +356,71 @@ export class Medevac {
     else if (this.state === 'unloading') this.updateUnloading(dt);
     else if (this.state === 'transport') {
       const h = this.dest;
-      this.left -= dt;
       for (const b of this.hospitals) b.glow.material.opacity = b === h ? 0.28 + 0.14 * Math.sin(this.clock * 5) : 0;
+      this.updateStability(dt);
       if (Math.hypot(P.pos.x - h.x, P.pos.z - h.z) < DROP_R && Math.abs(P.speed) < STOP_SPEED * 2) {
-        this.beginUnloading(); // the clock stops; the hospital's crew takes over
-      } else if (this.left <= 0) {
-        this.hud.toast('TIME EXPIRED!', 2800, 'lost');
-        this.finishRun();
-      }
+        this.beginUnloading(); // the hospital's crew takes over (and the meter stops)
+      } else if (this.run.stab <= 0) this.patientLost();
     }
     this.hudUpdate();
+  }
+
+  /** The patient's stability: a slow ebb, more for sliding, slamming the pedals and the handbrake; crashes cost a lump. */
+  updateStability(dt) {
+    const P = this.player, R = this.run;
+    R.time += dt;
+    const sp = Math.abs(P.speed), acc = dt > 0 ? (P.speed - R.lastSpeed) / dt : 0;
+    R.lastSpeed = P.speed;
+    let loss = STAB.drain;
+    loss += Math.max(0, Math.abs(P.slip) - 2.5) * STAB.slide * Math.min(1, sp / 6);
+    if (this.input.handbrake && sp > 5) loss += STAB.handbrake;
+    loss += (Math.max(0, -acc - 18) + Math.max(0, acc - 23)) * STAB.jolt;
+    R.stab -= loss * dt;
+    if (P.impact > 2.5 && this.clock - R.lastHit > 0.6) {
+      const hit = Math.min(40, (P.impact - 1.5) * STAB.hit);
+      R.stab -= hit;
+      R.hits++;
+      R.lastHit = this.clock;
+      if (hit >= 8 && R.stab > 0) this.hud.toast(`PATIENT JOLTED  −${Math.round(hit)}%`, 1100, 'lost');
+    }
+    R.stab = Math.max(0, R.stab);
+  }
+
+  loadStats() {
+    try { const s = JSON.parse(localStorage.getItem(STORE)); if (s && s.saved >= 0) return { saved: s.saved, lost: s.lost ?? 0, best: s.best ?? 0 }; } catch { /* first shift */ }
+    return { saved: 0, lost: 0, best: 0 };
+  }
+
+  saveStats(st) {
+    try { localStorage.setItem(STORE, JSON.stringify(st)); } catch { /* private mode */ }
+  }
+
+  patientLost() {
+    const st = this.loadStats();
+    st.lost++;
+    this.saveStats(st);
+    this.hud.toast('PATIENT LOST', 3200, 'lost');
+    this.hud.card('PATIENT LOST', [`Stability gave out after ${Math.floor(this.run.time / 60)}:${String(Math.floor(this.run.time % 60)).padStart(2, '0')}`, `Saved ${st.saved} · Lost ${st.lost} · Best ${st.best.toLocaleString('en-US')}`], 5000);
+    this.finishRun();
+  }
+
+  /** A delivery: points for the stability you kept and for beating par; saved / lost / best kept between visits. */
+  scoreDelivery() {
+    const R = this.run, stab = Math.round(R.stab);
+    const speed = Math.max(0, Math.round((R.par - R.time) * 12));
+    const smooth = R.hits === 0 ? 150 : 0;
+    const total = 100 + stab * 5 + speed + smooth;
+    const st = this.loadStats();
+    st.saved++;
+    const record = total > st.best;
+    st.best = Math.max(st.best, total);
+    this.saveStats(st);
+    const mmss = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+    this.hud.card(`PATIENT SAVED · ${total.toLocaleString('en-US')} PTS${record ? ' · NEW BEST' : ''}`, [
+      `Stability ${stab}% · ${R.hits ? `${R.hits} ${R.hits === 1 ? 'bump' : 'bumps'}` : 'smooth ride +150'}`,
+      `${mmss(R.time)} (par ${mmss(R.par)})${speed ? ` · fast +${speed}` : ''}`,
+      `Saved ${st.saved} · Lost ${st.lost} · Best ${st.best.toLocaleString('en-US')}`,
+    ], 5500);
   }
 
   finishRun() {
@@ -473,8 +540,8 @@ export class Medevac {
       this.clearIncident(); // patient aboard; the scene clears
       this.dest = this.nearestHospital();
       const d = this.dest ? Math.hypot(this.dest.x - P.pos.x, this.dest.z - P.pos.z) : 0;
-      this.limit = Math.round(15 + d / 15); // seconds: a brisk drive, not a stroll
-      this.left = this.limit;
+      // no clock: the patient's stability is the clock (par only sets the speed bonus)
+      this.run = { stab: 100, time: 0, par: Math.round(20 + d / 13), hits: 0, lastHit: -9, lastSpeed: P.speed, flash: 0 };
       this.state = this.dest ? 'transport' : 'idle';
       this.hud.toast(`PATIENT ON BOARD — TO ${this.dest ? this.dest.name.toUpperCase() : 'HOSPITAL'}`, 3200, 'dispatch');
     }
@@ -483,6 +550,7 @@ export class Medevac {
   // --- the hospital handover ------------------------------------------------------------------------------
   beginUnloading() {
     const P = this.player, h = this.dest;
+    this.scoreDelivery();
     this.state = 'unloading';
     this.loadT = 0;
     this.input.cutscene = true;
@@ -569,9 +637,9 @@ export class Medevac {
     if (!this.active) return;
     if (this.state === 'loading' || this.state === 'unloading') {
       this.hud.setMission({ timer: this.state === 'loading' ? 'LOADING PATIENT…' : 'HANDING OVER…', tank: `${Math.min(100, Math.round((this.loadT / (this.loadTotal ?? LOAD_T)) * 100))}%` });
-    } else if (this.state === 'transport') {
-      const s = Math.max(0, Math.ceil(this.left));
-      this.hud.setMission({ timer: `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`, urgent: s <= 10, tank: 'PATIENT ON BOARD' });
+    } else if (this.state === 'transport' && this.run) {
+      const k = this.run.stab / 100;
+      this.hud.setMission({ timer: `♥ ${Math.ceil(this.run.stab)}%`, urgent: k <= 0.25, meter: k, meterLabel: 'STABILITY', tank: (this.dest?.name ?? 'HOSPITAL').toUpperCase() });
     } else this.hud.setMission(this.state === 'enroute' ? { timer: null, tank: 'RESPOND' } : null);
   }
 

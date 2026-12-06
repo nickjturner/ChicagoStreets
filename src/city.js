@@ -5,6 +5,9 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { StaticBuilder, GEO, place } from './builder.js';
 import { buildLandmarks } from './landmarks.js';
+import { buildGrantParkSouth, GRANT_PARK_SOUTH } from './museum-campus.js';
+import { buildRails } from './rails.js';
+import { buildPrintersRow } from './south-loop.js';
 import { buildBridges, markOpenBridges, L_DECK } from './bridges.js';
 import { initTerrain, drapeGeometry, liftBox, groundAt } from './terrain.js';
 import { Decks } from './roads.js';
@@ -144,6 +147,9 @@ export function buildCity(map) {
   buildBridges(ctx);
   buildRailings(ctx);
   buildLandmarks(ctx);
+  if (map.landmarks?.some((l) => l.kind === 'field')) buildGrantParkSouth(ctx, GRANT_PARK_SOUTH); // ballfields and courts down by Roosevelt
+  ctx.railStats = buildRails(ctx); // the yards, the Rock Island embankment and the lines into the freight railway
+  ctx.printersRow = buildPrintersRow(ctx); // awnings, signs and café tables along Dearborn
   buildRiverwalk(ctx);
   buildGardens(ctx);
   buildBuildings(ctx);
@@ -197,6 +203,8 @@ export function buildCity(map) {
     dining,
     parkEvents,
     dibs,
+    railStats: ctx.railStats,
+    printersRow: ctx.printersRow,
     postOffice: ctx.postOffice,
     shops: ctx.shops,
     stats: B.stats,
@@ -503,15 +511,32 @@ function lCrossGirder(B, x, z, ux, uz, half, y0, y1) {
   B.obox(x, y0 + 0.07, z, span, 0.14, 0.55, rot, L_STEEL_DARK, { cast: false }); // bottom flange
 }
 
+/** The polyline with extra points so no segment is longer than `step` (keeps every original corner). */
+function resample(pts, step) {
+  const out = [pts[0]];
+  for (let i = 1; i < pts.length; i++) {
+    const [ax, az] = pts[i - 1], [bx, bz] = pts[i], n = Math.ceil(Math.hypot(bx - ax, bz - az) / step);
+    for (let k = 1; k <= n; k++) out.push([ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n]);
+  }
+  return out;
+}
+
 function buildElevated(ctx) {
   const { map, B, world, overheads } = ctx;
   const E = map.elevated;
   const Y_COL = L_DECK.beamBottom, Y_BEAM = L_DECK.beamTop, Y_GIRDER = 7.4, Y_TIE = 7.62, Y_RAIL = E.railTop;
   const tmp = {};
+  const lift = E.liftAt, fr = map.freight;
+  // where a leg crosses the freight line it spans the whole embankment (no columns among the tracks)
+  const overRail = (x, z) => { const inward = Math.min(x - fr.b.minX, z - fr.b.minZ, fr.b.maxZ - z); return inward > -4 && inward < fr.W + 4; };
   // --- track structure: twin girders, ties and rails for both tracks of every piece ----------------
   for (const piece of E.pieces) {
-    const pts = piece.kind === 'junction' ? piece.pts.slice(1, -1) : piece.pts; // junctions: just the curve
-    if (pts.length < 2) continue;
+    const pts0 = piece.kind === 'junction' ? piece.pts.slice(1, -1) : piece.pts; // junctions: just the curve
+    if (pts0.length < 2) continue;
+    // legs that climb over the freight line: resample finely so the girders bend smoothly up the ramp
+    const climbs = pts0.some((p) => lift(p[0], p[1]) > 0.01);
+    const pts = climbs ? resample(pts0, 4) : pts0;
+    const mark = climbs ? B.mark() : null;
     for (const off of [-E.trackOffset, E.trackOffset]) {
       const line = offsetPolyline(pts, off).flat();
       // plate girders under each rail
@@ -525,12 +550,14 @@ function buildElevated(ctx) {
         B.obox(tmp.x, (Y_GIRDER + Y_TIE) / 2, tmp.z, 2.6, Y_TIE - Y_GIRDER, 0.45, Math.atan2(tmp.dx, tmp.dz), PALETTE.tie);
       }
     }
+    if (mark) B.warpSince(mark, lift);
     // camera x-ray volumes, in ~40 m chunks so the boxes hug the structure
     for (let i = 0; i < pts.length - 1; ) {
       let j = i + 1, len = 0;
       while (j < pts.length - 1 && len < 40) { len += Math.hypot(pts[j][0] - pts[j - 1][0], pts[j][1] - pts[j - 1][1]); j++; }
       const xs = pts.slice(i, j + 1).map((p) => p[0]), zs = pts.slice(i, j + 1).map((p) => p[1]);
-      overheads.push({ minX: Math.min(...xs) - 4, maxX: Math.max(...xs) + 4, minY: Y_BEAM - 0.1, maxY: 7.9, minZ: Math.min(...zs) - 4, maxZ: Math.max(...zs) + 4 });
+      const ls = pts.slice(i, j + 1).map((p) => lift(p[0], p[1]));
+      overheads.push({ minX: Math.min(...xs) - 4, maxX: Math.max(...xs) + 4, minY: Y_BEAM - 0.1 + Math.min(...ls), maxY: 7.9 + Math.max(...ls), minZ: Math.min(...zs) - 4, maxZ: Math.max(...zs) + 4 });
       i = j;
     }
   }
@@ -550,7 +577,8 @@ function buildElevated(ctx) {
     for (let d = 12; d < centre.length - 4; d += 15) {
       centre.sample(d, tmp);
       const ux = tmp.dx, uz = tmp.dz, rx = -uz, rz = ux;
-      if (wet(tmp.x, tmp.z) || onBridge(tmp.x, tmp.z)) continue;
+      if (wet(tmp.x, tmp.z) || onBridge(tmp.x, tmp.z) || overRail(tmp.x, tmp.z) || !E.inFrame([tmp.x, tmp.z])) continue;
+      const up = lift(tmp.x, tmp.z);
       const roads = nearEdges(tmp.x, tmp.z);
       const crossing = (x, z) => roads.some((e) => { const [ex, ez] = edgeDir(e); return Math.abs(ex * ux + ez * uz) < 0.5 && distToPolyline(x, z, e.pts) < e.w / 2 + 1.5; });
       if (crossing(tmp.x, tmp.z)) continue;
@@ -563,11 +591,11 @@ function buildElevated(ctx) {
         const x = tmp.x + rx * l, z = tmp.z + rz * l;
         if (wet(x, z) || crossing(x, z) || world.hits(x, z, 0.6)) continue;
         if (roads.some((e) => distToPolyline(x, z, e.pts) < e.w / 2 - 1)) continue; // stay at the curb
-        lColumn(B, x, z, ux, uz, -Math.sign(l) * rx, -Math.sign(l) * rz, Y_COL);
+        lColumn(B, x, z, ux, uz, -Math.sign(l) * rx, -Math.sign(l) * rz, Y_COL + up);
         world.addCircle(x, z, 0.55);
         placed++;
       }
-      if (placed) lCrossGirder(B, tmp.x, tmp.z, ux, uz, LAT, Y_COL, Y_BEAM);
+      if (placed) lCrossGirder(B, tmp.x, tmp.z, ux, uz, LAT, Y_COL + up, Y_BEAM + up);
     }
   }
 

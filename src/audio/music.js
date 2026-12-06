@@ -188,6 +188,69 @@ class Amp {
   }
 }
 
+/**
+ * Karplus–Strong plucked strings: each note is a short white-noise burst (the pick) into a feedback DelayNode
+ * tuned to 1/f, with a lowpass in the loop (the string losing its top end as it rings) and a loop gain set from
+ * how long the note should ring. The strings go through a soft-clipping WaveShaper and a ~2.2 kHz cabinet
+ * (highpass + two lowpasses + a mid bump), so they sound like a real amp rather than a synth. (Web Audio's
+ * minimum delay in a feedback loop is one 128-frame block, ~2.7 ms: fine up to ~370 Hz — guitar power chords and
+ * bass sit well below that.)
+ */
+class PluckGuitar {
+  constructor(eng, out, { drive = 4, level = 1, cab = 2200, low = 95 } = {}) {
+    const ctx = eng.ctx;
+    this.eng = eng;
+    this.input = ctx.createGain();
+    const hp = ctx.createBiquadFilter(), pre = ctx.createBiquadFilter(), ws = ctx.createWaveShaper(), c1 = ctx.createBiquadFilter(), c2 = ctx.createBiquadFilter(), mid = ctx.createBiquadFilter(), post = ctx.createGain();
+    hp.type = 'highpass'; hp.frequency.value = low;
+    pre.type = 'lowpass'; pre.frequency.value = cab * 1.15; pre.Q.value = 0.6; // the pick's hiss stays out of the fuzz
+    ws.curve = eng.curve(drive); // soft clip
+    ws.oversample = '4x';
+    c1.type = c2.type = 'lowpass';
+    c1.frequency.value = cab; c1.Q.value = 0.9; // the cabinet: rolls off hard above ~2.2 kHz…
+    c2.frequency.value = cab; c2.Q.value = 0.6;
+    mid.type = 'peaking'; mid.frequency.value = cab * 0.5; mid.Q.value = 0.9; mid.gain.value = 3.5; // …with a speaker-cone honk below it
+    post.gain.value = level / Math.max(1, Math.sqrt(drive));
+    this.input.connect(hp).connect(pre).connect(ws).connect(c1).connect(c2).connect(mid).connect(post).connect(out);
+  }
+
+  /** One plucked string at frequency f, ringing for `dur` s (muted: a short palm-muted chug). */
+  pluck(t, f, dur, { gain = 0.5, muted = false, ring = 2.4, damp = 3400 } = {}) {
+    const ctx = this.eng.ctx, len = muted ? Math.min(dur, 0.11) : dur;
+    const src = ctx.createBufferSource(), burst = ctx.createGain(), delay = ctx.createDelay(0.1), loop = ctx.createBiquadFilter(), fb = ctx.createGain(), env = ctx.createGain();
+    const cut = muted ? 900 : damp;
+    // (a lowpass's Q is in dB here: −6 dB = no resonant bump, so the loop's gain never tops 1 at any frequency)
+    loop.type = 'lowpass'; loop.frequency.value = cut; loop.Q.value = -6;
+    // tune: one period, less the loop filter's own little delay; never below one render block
+    delay.delayTime.value = Math.max(128 / ctx.sampleRate, 1 / f - 0.2 / cut);
+    // loop gain from the ring time (to −40 dB): long for open chords, very short for palm mutes
+    fb.gain.setValueAtTime(10 ** (-2 / (f * (muted ? 0.09 : ring))), t);
+    fb.gain.setValueAtTime(0, t + len + 0.06); // then the string is let go
+    // the pick: a few ms of noise (one to two periods), a touch softer when muted
+    src.buffer = this.eng.noiseBuf;
+    const pick = Math.max(0.003, Math.min(0.012, 1.5 / f));
+    burst.gain.setValueAtTime(muted ? gain * 0.7 : gain, t);
+    burst.gain.setValueAtTime(0, t + pick);
+    env.gain.setValueAtTime(1, t);
+    env.gain.setValueAtTime(1, t + Math.max(0.02, len - 0.04));
+    env.gain.exponentialRampToValueAtTime(0.0001, t + len + 0.05);
+    src.connect(burst).connect(delay);
+    delay.connect(loop).connect(fb).connect(delay);
+    delay.connect(env).connect(this.input);
+    src.start(t, Math.random() * 1.5);
+    src.stop(t + pick + 0.01);
+    // let the loop go once it's silent (the feedback cycle would otherwise keep the nodes alive)
+    const ms = (t + len + 0.25 - ctx.currentTime) * 1000;
+    setTimeout(() => { for (const n of [src, burst, delay, loop, fb, env]) n.disconnect(); }, Math.max(50, ms));
+  }
+
+  /** A strum: the chord's strings a few ms apart, low → high (down) or high → low (up). */
+  strum(t, notes, dur, opts = {}, { stagger = 0.008, up = false } = {}) {
+    const order = up ? [...notes].reverse() : notes;
+    order.forEach((n, i) => this.pluck(t + i * stagger * (0.85 + Math.random() * 0.3), hz(n), dur - i * stagger, opts));
+  }
+}
+
 const rnd = (a) => a[Math.floor(Math.random() * a.length)];
 
 // --- stations --------------------------------------------------------------------------------------------
@@ -292,10 +355,12 @@ function indieStation(eng, out) {
   chain.frequency.value = 7000;
   chain.connect(out);
   const kit = new Kit(eng, chain, 1.3);
-  const amp = new Amp(eng, chain, { drive: 7, level: 1.05 }); // fuzzy, but through the cabinet
+  // Karplus–Strong strings: a crunchy guitar through the cabinet, and a clean-ish picked bass
+  const gtr = new PluckGuitar(eng, chain, { drive: 6, level: 0.95, cab: 2200 });
+  const bass = new PluckGuitar(eng, chain, { drive: 1.6, level: 1.1, cab: 900, low: 40 });
   const CHORDS = [[50, 57, 62], [45, 52, 57], [47, 54, 59], [43, 50, 55]]; // D5 · A5 · B5 · G5 power chords
   return {
-    name: 'WICKER PARK BEATS', out: chain,
+    name: 'WICKER PARK BEATS', out: chain, parts: { gtr, bass }, // (parts: for level checks)
     track: new Track(eng, {
       bpm: 130, perBeat: 4,
       step(t, i, bar, dur) {
@@ -305,12 +370,13 @@ function indieStation(eng, out) {
         if (i % 2 === 0) kit.hat(t, i % 4 === 0 ? 0.2 : 0.13);
         if (i === 0 && bar % 4 === 0) kit.crash(t, 0.3);
         if (i % 2) return;
-        // guitar: open ringing chords on 1 and 3, tight palm-muted 8th chugs between (and a push at the end of every 4th bar)
+        // guitar: open ringing power chords on 1 and 3, tight palm-muted 8th strums between (down-up, and a push at
+        // the end of every 4th bar)
         const ch = CHORDS[bar % 4], e = i / 2, open = e === 0 || e === 4 || (bar % 4 === 3 && e >= 6);
-        if (open) amp.strum(t, ch, dur * 3.6, { gain: 0.05, bright: 3800 }, { stagger: 0.006 });
-        else amp.strum(t, ch.slice(0, 2), 0.09, { gain: 0.07, muted: true }, { stagger: 0.004 });
-        // punchy bass on the root, every 8th
-        eng.saw(chain, t, hz(ch[0] - 12), dur * 1.7, { gain: 0.15, cutoff: 380, peak: 1100, decay: 0.08, type: 'square' });
+        if (open) gtr.strum(t, ch, dur * 3.6, { gain: 0.45, ring: 2.6, damp: 3000 }, { stagger: 0.007 });
+        else gtr.strum(t, ch.slice(0, 2), 0.1, { gain: 0.5, muted: true }, { stagger: 0.005, up: e % 2 === 1 });
+        // picked bass on the root, every 8th
+        bass.pluck(t, hz(ch[0] - 12), dur * 1.7, { gain: 0.55, ring: 0.9, damp: 1400 });
       },
     }),
   };

@@ -842,6 +842,7 @@ export class PlayerCar {
 
   step(dt, input, traffic) {
     const P = this.phys ?? PHYS;
+    input.vehicleSpeed = this.speed; // (touch controls: braking hard while steering at speed = the handbrake)
     const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
     const rx = -fz, rz = fx;
     let vF = this.vel.x * fx + this.vel.y * fz;
@@ -850,7 +851,10 @@ export class PlayerCar {
 
     let a = 0;
     const thr = input.throttleAxis, brk = input.brakeAxis; // analog (touch) or 0 / 1 (keys)
-    if (input.throttle) a += vF < -0.5 ? P.brake * thr : P.accel * thr * Math.max(0, 1 - (vF / P.maxSpeed) ** 2);
+    // race extras (race.js sets them each frame): drift-exit / slipstream acceleration, the NOS shot
+    const vmax = P.maxSpeed + (this.topBoost ?? 0), acc = P.accel * (this.accelMul ?? 1);
+    if (input.throttle) a += vF < -0.5 ? P.brake * thr : acc * thr * Math.max(0, 1 - (vF / vmax) ** 2);
+    else if (this.nos && vF > 2) a += acc * 0.6 * Math.max(0, 1 - (vF / vmax) ** 2); // NOS shoves you on even off the throttle
     if (input.brake) a -= vF > 0.5 ? P.brake * brk : P.reverseAccel * brk * Math.max(0, 1 - (-vF / P.reverseMax) ** 2);
     const sgn = Math.sign(vF);
     vF += a * dt;
@@ -870,7 +874,7 @@ export class PlayerCar {
     const keep = Math.exp(-grip * dt);
     const lost = vL * (1 - keep);
     vL *= keep;
-    if (!hb && vF > 2) vF = Math.min(P.maxSpeed, vF + Math.abs(lost) * P.slipToForward);
+    if (!hb && vF > 2) vF = Math.min(vmax, vF + Math.abs(lost) * P.slipToForward);
 
     const target = input.steerAxis;
     this.steer += (target - this.steer) * Math.min(1, dt * P.steerRate);

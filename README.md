@@ -1,7 +1,8 @@
 # Chicago Streets
 
 A toy-diorama driving game set in downtown Chicago: the Loop, the river, Streeterville, Navy Pier and the
-Magnificent Mile up to Division St, built from real map data with Three.js. Flat-shaded, outline-free,
+Magnificent Mile up to Division St, and south through the South Loop to Roosevelt Rd and the Museum Campus, built
+from real map data with Three.js. Flat-shaded, outline-free,
 cel-lit — drive under the L, over the river bridges and down Lower Wacker. The lighting follows the
 real time in Chicago: the sun takes its true path for today's date, and after dark the windows,
 streetlamps, theatre marquee and car lights come on.
@@ -19,16 +20,52 @@ quarter of the stalls taken.
 **Buckingham Fountain** stands in a great pink granite plaza between Columbus Drive and Lake Shore Drive: the
 quatrefoil basin with its lawn ring and stone coping, the three-tier pink marble fountain with its tall central jet,
 four pairs of bronze sea horses spouting arcs, hedged flower beds along the drives, four little statue fountains and
-green-roofed pavilions on the corners, and the round rose gardens north of the plaza. Hand-made grade
+green-roofed pavilions on the corners, and the round rose gardens north of the plaza.
+
+**The South Loop and the Museum Campus:** the map runs south to Roosevelt Rd, the last street before the freight line
+(nothing runs on south of it). Grant Park's south end has softball diamonds with backstops and benches, plus tennis
+and basketball courts. Lake Shore Drive swings west as it passes Balbo, round the Museum Campus, which has moved up
+from its real spot to just south of Balbo, each museum at its real east–west position, on land made out of the south
+end of Monroe Harbor:
+- the **Field Museum**, a long white-marble hall with Ionic porticoes up grand steps and the skylit central hall rising
+  above the wings;
+- the **Shedd Aquarium**, a Greek cross round an octagonal hall under a stepped roof and lantern, with a Doric portico
+  facing west and the curved glass Oceanarium on the lake side;
+- the **Adler Planetarium**, a twelve-sided rosy granite drum under a copper dome with its glass Sky Pavilion, out
+  at the end of the Solidarity Drive causeway (with a turning loop);
+- **Northerly Island**, carrying on south from the Adler with a lakefront path, a beach and the pavilion amphitheater.
+
+The South Loop itself:
+- **River City** curves along the South Branch: Goldberg's serpentine concrete block on its podium, stepping up in
+  terraces toward the middle, a scalloped balcony lip on every floor, and boats tied up at its marina.
+- **Printer's Row** lines Dearborn between Harrison and Polk: red-brick printing-house lofts with striped awnings,
+  blade signs and café tables, ending at Dearborn Station's clock tower at Polk.
+- Across the river stands the **Union Station power plant**: brick turbine hall, twin stacks and a fenced transformer yard.
+- The **Hilton Chicago** fills its block on Michigan at Balbo: buff brick, an E-shaped tower, a mansard roofline and
+  rooftop pavilions.
+- By Michigan and Roosevelt are Grant Park's **skate plaza** (quarter pipes, a funbox, ledges, a rail and a bowl) and
+  **"Agora"**: 106 headless iron figures striding every which way across their gravel field.
+
+The **railways** are real OSM tracks, drawn as ballast, ties and rails:
+- the Union Station / Amtrak / Metra yards on the west bank, and the Metra Electric down the Grant Park cut;
+- the Rock Island line out of LaSalle Street Station, on its embankment with girder spans over the cross streets.
+
+Every main line climbs to cross Roosevelt on a steel span, then curves onto the freight line's track at the edge, so
+it joins the freight railway round the model. Yard tracks end at buffer stops.
+
+In Taxi Driver and Open Tour Bus all three museums are destinations. The South Side 'L' leaves the Loop at Wabash and
+Van Buren and runs down the alley between State and Wabash, with a station at Roosevelt. The Green Line now runs
+through from the South Side to Lake St, one way, then back the other way on its next trip. Hand-made grade
 separations and lots like these live in the `SURFACE` / `DIVES` / `HOLD` / `LIDS` / `DIPS` / `JOINS` / `LOTS` tables in
 `scripts/fetch-chicago.js`.
 
 **Street life:** Michigan Avenue, State Street and Wacker Drive are lined with Chicago's classic dark-green twin-globe
 iron lamps, glowing warm white after dark. Tight clusters of blue, red and yellow newspaper boxes stand on the busy
 corners of the Loop and River North. On the river, four architecture tour boats cruise alongside four yellow-and-black
-water taxis. The taxis keep to the Chicago clock shown in the sky:
-they run from 7 am to 9 pm, then tie up at the Riverwalk stops for the night (any without a free berth slip away out
-of sight), so the river is quiet in the small hours.
+water taxis, and two more taxis run out on the lake between the pontoon on Navy Pier's south side and the Museum
+Campus stop on the Adler causeway (round the end of the harbour breakwaters). The taxis keep to the Chicago clock
+shown in the sky: they run from 7 am to 9 pm, then tie up at their stops for the night (any without a free berth
+slip away out of sight), so the water is quiet in the small hours.
 
 **Eating out:** all year, little sidewalk cafés (bistro tables, planters, a stanchion rope) line the Financial
 District's LaSalle, Adams, Monroe and Jackson sidewalks. From May to September the Riverwalk fills with summer patios
@@ -43,6 +80,8 @@ Diners fill the tables, and you hear the chatter as you pass.
 - **July:** Taste of Chicago's food tents ring Cloud Gate, with people queueing at the hatches. Lollapalooza takes
   over the park east of Millennium Park: a big stage with LED screens and a packed, bouncing crowd, with Wicker Park
   Beats blasting out of the PA as you drive by.
+- **May to September:** concerts at the Northerly Island pavilion. A band plays under the white tent peaks and a crowd
+  bounces across the seating fan; drive out along the causeway and you hear the PA carrying over the water.
 - **August:** Movies in the Park. A big screen on the Pritzker stage plays in the evening, and the lawn is covered in
   picnic blankets. A soft soundtrack drifts over the park.
 
@@ -59,7 +98,9 @@ corners so you can see a slide, then settles back behind you. It behaves the sam
 concrete embankment, with steel girder bridges over the river and tunnel portals at the lakefront. A freight
 train comes by now and then (it tends to turn up wherever you are). Streets stop at the embankment with a kerb
 and a barricade, and the big ones run into dark viaduct openings under the tracks. Past it, the city carries on
-for about a block to the model's frame. Near the edge the camera rises, and right beside the wall it looks almost straight down.
+for about a block to the model's frame. The 'L' legs carry on too: each climbs over the freight line, runs out
+across the blocks beyond and stops at the frame like a cut-away. The trains run on past it, rolling off the model car
+by car, and come back in from out of sight. Near the edge the camera rises, and right beside the wall it looks almost straight down.
 
 **Millennium Park** stands on raised levels, as the real park sits over the rail yards and garages. A 1.6 m
 paved deck sits inside a concrete retaining wall along Michigan Ave, with stairs and gentle ramps you can drive
@@ -69,8 +110,9 @@ down to the plaza and ramps down to the deck. You'll find:
 
 - Crown Fountain's two glass-block towers either side of a shallow pool you can splash through (their faces
   glow after dark)
-- McCormick Tribune Plaza: the cafe's glass front faces tables and umbrellas, or the ice rink with skaters
-  from Nov 20 to Jan 31
+- McCormick Tribune Plaza: the cafe's glass front faces tables and umbrellas, or the ice rink from Nov 20 to Jan 31:
+  a dozen skaters, each at their own pace and on their own wandering loop (a few go the other way round), blades on
+  the ice, pushing from side to side and leaning into the turns
 - a Cloud Gate-sized polished-silver Chicago hot dog curving up at both ends (where the Bean is)
 - Wrigley Square's peristyle, the Pritzker Pavilion's trellis over an oval Great Lawn, Lurie Garden, and
   just a few trees
@@ -83,6 +125,7 @@ down to the plaza and ramps down to the deck. You'll find:
 | S / ↓ | Brake / reverse |
 | A D / ← → | Steer |
 | Space | Handbrake |
+| Shift / N | NOS (Street Race: once per race) |
 | R | Tap: next radio station (Blues → House → Indie → Off). Hold: reset onto the nearest road |
 | H | Mute / unmute the siren (lights keep flashing) |
 | T | Cycle time of day: Live → Dawn → Noon → Dusk → Night |
@@ -105,9 +148,9 @@ Your Fares count, earnings and overall driver rating are saved between visits.
 
 **Open Tour Bus:** an open-top double-decker that starts at the Wrigley Building's gold curb zone on Michigan Avenue.
 Hold still there for two seconds and a group of sightseers climbs aboard, filling the top-deck seats one by one, and
-a 5:00 clock starts. Eight landmarks show at once as flashing minimap markers and glowing magenta curb rings:
-Millennium Park, the Water Tower, the Art Institute, Willis Tower, Daley Plaza, the Merchandise Mart, Navy Pier and
-Buckingham Fountain. They're on the minimap (on its rim when out of range), the big map (Tab) and the street all the
+a 5:00 clock starts. Eleven landmarks show at once as flashing minimap markers and glowing magenta curb rings:
+Millennium Park, the Water Tower, the Art Institute, Willis Tower, Daley Plaza, the Merchandise Mart, Navy Pier,
+Buckingham Fountain, the Field Museum, the Shedd Aquarium and the Adler Planetarium. They're on the minimap (on its rim when out of range), the big map (Tab) and the street all the
 time, even before you board: magenta still to see, green once photographed. Pick your own route and order; the arrow
 only points you back to the Wrigley Building when it's time. The double-decker is slow to pull away, heavy in the corners and
 shrugs off bumps with other cars. Stop in a ring for a Photo Op (camera flashes on the top deck) and that sight is ticked off.
@@ -118,10 +161,12 @@ next group boards.
 
 **Medevac:** calls come in for medical emergencies at Loop intersections: someone down on the sidewalk, a patient by a
 building entrance, or a crash with the driver beside the smoking car, marked by a pulsing red cross. Pull up and stop:
-the rear doors open, two EMTs carry the stretcher out, load the patient and climb back in. Then race the clock to the
-nearest hospital drop-off bay (Northwestern Memorial or Lurie Children's) and stop in it: the clock stops, and two of
-the hospital's EMTs come out of the emergency entrance with a stretcher, take the patient from the back doors and wheel
-them inside.
+the rear doors open, two EMTs carry the stretcher out, load the patient and climb back in. Then get them to the nearest
+hospital drop-off bay (Northwestern Memorial or Lurie Children's). There's no clock: instead a **Patient Stability**
+meter ebbs slowly on its own and drops for rough driving — sliding the back out, slamming the pedals, the handbrake —
+and sharply for every crash. If it hits 0% the patient is lost. Stop in the bay and two of the hospital's EMTs come out
+with a stretcher, take the patient from the back doors and wheel them inside. The delivery is scored on the stability
+you kept, a smooth-ride bonus and beating par for the distance. Saved / lost counts and your best are kept.
 
 **Fire Dispatch:** the fire engine handles like the heavy rig it is (slow to pull away, wide in the corners, and other
 cars bounce off it). You start parked outside the nearest firehouse. Calls come in for building fires and burning cars at
@@ -137,7 +182,16 @@ fastback and a green winged coupe) at a Loop intersection, on the street that fa
 junction at another intersection or a landmark (Daley Plaza, Millennium Park, Willis Tower …), which you can arrive at
 from any direction. At Buckingham Fountain the finish is out on the plaza right beside the fountain: off Columbus Drive
 and up the walk. No race starts or finishes where the previous one did. Rivals take the quickest route on the real street grid — one-way streets
-included, either way. Your position and time are on the HUD; the next race lines up a few
+included, either way. They're quick, with a little smooth rubber-banding to keep the pack tight.
+
+There's nothing on screen to watch, you feel it in the car:
+- hold a drift and you come out of it accelerating extra hard;
+- tuck in behind another car and the slipstream pulls you along faster.
+
+Once per race you get a **NOS** shot (Shift / N, or the NOS button on a phone): a blue flame out of the exhausts and a
+hard shove for a couple of seconds. It doesn't come back until the next race. Every race is a fresh mini-league: points
+for your place (25 / 18 / 15 / 12) plus style points for drifting, slipstreaming and a clean run. The league table
+shows at the line and your best total is kept. Your position and time are on the HUD; the next race lines up a few
 seconds after you cross the line.
 
 In the emergency missions (police, fire, ambulance) the lightbar only runs on a live call, and traffic ahead of you pulls over to the curb to let you
@@ -150,15 +204,20 @@ call comes in 5–15 seconds later. Every chase lasts at least a minute; after t
 got away.
 
 On phones and tablets (landscape): drag up / down with your **left thumb** to accelerate / brake, and
-drag sideways with your **right thumb** to steer. The small car icon in the corner opens the Car Selection Screen (swipe
+drag sideways with your **right thumb** to steer. For the handbrake (drifts), pull the left thumb hard down while steering
+hard at speed: it becomes a handbrake flick, mostly sliding rather than braking. In a street race a round NOS button
+sits on the right. The small car icon in the corner opens the Car Selection Screen (swipe
 to browse, tap a car to drive it). Tap the minimap for the big map of the whole city, and tap again to close it. The RADIO button changes station. The game can be added to the home screen as an
 app.
 
 **Sound:** everything is synthesised live with the Web Audio API (no audio files; `src/audio/`), starting on your first
 key press, click or tap. The car radio has three stations: **Maxwell Street Blues FM** (a slow shuffle 12-bar blues
 with electric piano and vinyl crackle), **Warehouse Jams FM** (Chicago house with an acid bassline) and **Wicker Park
-Beats** (indie rock with palm-muted guitar chugs). The drums are a synthesised kit, and the guitars run
-through a simulated overdrive amp and speaker cabinet. You also hear the engine (revving through the gears), tyre squeal, crash thuds, sirens on a
+Beats** (indie rock: ringing power chords and palm-muted 8th-note strums). The drums are a synthesised kit. Wicker
+Park's guitars and bass are Karplus–Strong plucked strings: a burst of noise rings a tuned feedback delay through a
+soft-clipping amp and a ~2.2 kHz speaker cabinet. The other guitars run through a simulated overdrive amp and cabinet.
+You also hear the engine (revving through the gears), the tyres (a resonant squeal that follows how hard the car is
+sliding sideways, so a drift sings the whole way round), crash thuds, sirens on a
 live call (police wail, ambulance yelp, the fire truck's slow growl), the fire hose, and chimes when a mission succeeds
 or fails. Two singers in black suits, hats and dark glasses are always out dancing by their old cruiser somewhere inside
 the L's loop (a new spot each visit). Get within a block of them and you hear their harmonica-and-horns shuffle; near

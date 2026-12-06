@@ -709,6 +709,55 @@ body,
   font-size: 16px;
   letter-spacing: 0.08em;
 }
+.hud-mission-meter {
+  position: relative;
+  align-self: center;
+  width: 150px;
+  height: 16px;
+  border: 2px solid #fff;
+  border-radius: 999px;
+  background: rgba(30, 18, 52, 0.55);
+  overflow: hidden;
+}
+.hud-mission-meter i {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  border-radius: 999px;
+  transition: width 0.15s linear;
+}
+.hud-mission-meter b {
+  position: absolute;
+  inset: 0;
+  font-size: 11px;
+  line-height: 13px;
+  letter-spacing: 0.1em;
+  text-align: center;
+}
+.hud-mission-meter.full i {
+  animation: mission-pulse 0.35s ease-in-out infinite alternate;
+}
+.hud-nos {
+  position: absolute;
+  right: 22px;
+  top: 38%;
+  display: none;
+  width: 92px;
+  height: 92px;
+  border-radius: 50%;
+  border: 3px solid #fff;
+  background: rgba(40, 120, 255, 0.72);
+  font: inherit;
+  font-size: 20px;
+  letter-spacing: 0.08em;
+  color: #fff;
+  touch-action: none;
+}
+.touch-device .hud-nos.show {
+  display: block;
+}
 .hud-mission.urgent .hud-mission-timer {
   color: #ff5a4a;
   animation: mission-pulse 0.5s ease-in-out infinite alternate;

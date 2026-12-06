@@ -26,14 +26,43 @@ export function prepBuckingham(map) {
   const xs = blk.outer.map((p) => p[0]), zs = blk.outer.map((p) => p[1]);
   const wallZ = map.freight ? map.freight.Z1 - 4 : Infinity;
   const area = { x0: Math.min(...xs) + 9, x1: Math.max(...xs) - 5, z0: Math.min(...zs) + 4, z1: Math.min(Math.max(...zs) - 4, wallZ) };
+  // the block isn't a rectangle any more (Lake Shore Drive swings west at Balbo): working south from the fountain,
+  // stop where the block's east side (measured, not assumed straight — the Drive's old line leans a little) cuts in
+  const eastEdge = (z) => {
+    let e = -Infinity;
+    const r = blk.outer;
+    for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+      const [ax, az] = r[j], [bx, bz] = r[i];
+      if ((az > z) !== (bz > z)) e = Math.max(e, ax + ((bx - ax) * (z - az)) / (bz - az));
+    }
+    return e;
+  };
+  for (let z = lm.z; z <= area.z1; z += 2) if (eastEdge(z) < area.x1 - 1) { area.z1 = z - 6; break; }
   const centroidIn = (o) => {
     const cx = o.reduce((s, p) => s + p[0], 0) / o.length, cz = o.reduce((s, p) => s + p[1], 0) / o.length;
     return cx > area.x0 - 6 && cx < area.x1 + 6 && cz > area.z0 - 6 && cz < area.z1 + 6;
   };
+  // lawns reaching on south past the designed layout keep their southern part (the block below the plaza and Balbo)
+  const zCut = area.z1 + 3;
+  const south = (map.parks ?? []).filter((p) => centroidIn(p.outer) && p.outer.some(([, z]) => z > zCut + 10))
+    .map((p) => ({ ...p, outer: clipSouth(p.outer, zCut), holes: [] })).filter((p) => p.outer.length >= 3 && ringArea(p.outer) > 60);
   for (const k of ['parks', 'gardens', 'plazas', 'basins']) if (map[k]) map[k] = map[k].filter((p) => !centroidIn(p.outer));
+  if (map.parks) map.parks.push(...south);
   map.buckingham = { x: lm.x, z: lm.z, area };
   return map.buckingham;
 }
+
+/** The part of a ring with z ≥ zCut (Sutherland–Hodgman against one horizontal line). */
+function clipSouth(ring, zCut) {
+  const out = [];
+  for (let i = 0; i < ring.length; i++) {
+    const p = ring[i], q = ring[(i + 1) % ring.length], ip = p[1] >= zCut, iq = q[1] >= zCut;
+    if (ip) out.push(p);
+    if (ip !== iq) { const t = (zCut - p[1]) / (q[1] - p[1]); out.push([p[0] + (q[0] - p[0]) * t, zCut]); }
+  }
+  return out;
+}
+const ringArea = (r) => { let a = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += (r[j][0] + r[i][0]) * (r[j][1] - r[i][1]); return Math.abs(a / 2); };
 
 function inside(x, z, ring) {
   let c = false;

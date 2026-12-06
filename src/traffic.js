@@ -366,13 +366,13 @@ export class TrafficSystem {
    * Street race: a rival tuner on the grid — edge / dir / lane / s given — holding until the start.
    * `goal` = { node, dist } (shortest distances to the finish), shared by every racer.
    */
-  addRacer({ variant, color, edge, dir, lane, s, goal, cruise, wander }) {
+  addRacer({ variant, color, edge, dir, lane, s, goal, cruise, wander, accel = 20, turnV = 20 }) {
     const model = buildCarModel('tuner', color, { variant });
     this.scene.add(model.root);
     const offsets = [1.45, 0, -1.45];
     const car = {
       id: `racer-${variant}`, kind: 'tuner', racer: true, agile: true, bus: false, model, half: model.length / 2, offsets,
-      cruise, base: cruise, accel: 20, brakeRate: 30, turnV: 20, mass: 1.2, goal, wander, hold: true, finished: false,
+      cruise, base: cruise, accel, brakeRate: 30, turnV, baseTurn: turnV, mass: 1.2, goal, wander, hold: true, finished: false,
       knock: null, soft: 0, pull: 0, dwell: 0, served: null, caught: false,
       pos: { x: 0, z: 0, dx: 0, dz: 1 }, bump: { x: 0, z: 0, vx: 0, vz: 0 },
       circles: offsets.map(() => ({ x: 0, z: 0, r: 1.1 })), speed: 0, stuck: 0, ghost: 0, path: null,

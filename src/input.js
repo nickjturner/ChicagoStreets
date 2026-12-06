@@ -8,7 +8,8 @@ export class Input {
     this.keys = new Set();
     this.handlers = new Map();
     this.upHandlers = new Map();
-    this.touch = { steer: 0, throttle: 0, brake: 0 }; // analog, written by TouchControls
+    this.touch = { steer: 0, throttle: 0, brake: 0, handbrake: false }; // analog, written by TouchControls
+    this.vehicleSpeed = 0; // the player's forward speed (car.js writes it): touch braking turns into the handbrake at speed
     this.paused = false;
     this.menu = false;
     this.throttleLock = false; // a race countdown: steer and brake, but no go until GO!
@@ -40,6 +41,11 @@ export class Input {
     return Math.max(-1, Math.min(1, kb + this.touch.steer));
   }
   /** 0 … 1 */
+  /** Race NOS: Shift (either) or N, or the touch NOS button. */
+  get nos() {
+    return !this.blocked && (this.has('ShiftLeft', 'ShiftRight', 'KeyN') || !!this.touch.nos);
+  }
+
   get throttleAxis() {
     return this.blocked || this.throttleLock ? 0 : Math.max(this.has('KeyW', 'ArrowUp') ? 1 : 0, this.touch.throttle);
   }
@@ -60,6 +66,6 @@ export class Input {
     return this.steerAxis < -0.04;
   }
   get handbrake() {
-    return !this.blocked && this.has('Space');
+    return !this.blocked && (this.has('Space') || !!this.touch.handbrake);
   }
 }

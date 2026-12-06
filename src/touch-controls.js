@@ -125,6 +125,10 @@ export class TouchControls {
     out.steer += (T.steer - out.steer) * ks;
     out.throttle += (T.throttle - out.throttle) * kp;
     out.brake += (T.brake - out.brake) * kp;
+    // the handbrake on a phone: pull the pedal thumb well down while steering hard at speed — the brake turns into
+    // a handbrake flick (mostly sliding, only a little braking) so you can throw the car into a drift
+    out.handbrake = T.brake > 0.55 && Math.abs(T.steer) > 0.5 && this.input.vehicleSpeed > 9;
+    if (out.handbrake) out.brake = Math.min(out.brake, 0.15);
     if (Math.abs(out.steer) < 1e-3) out.steer = 0;
     if (out.throttle < 1e-3) out.throttle = 0;
     if (out.brake < 1e-3) out.brake = 0;

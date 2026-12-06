@@ -35,6 +35,7 @@ const PLACES = [
   ['Harold Washington Library', 'library'], ['the Board of Trade', 'cbot'], ['Tribune Tower', 'tribune'], ['the Wrigley Building', 'wrigley'],
   ['the Water Tower', 'watertower'], ['the Hancock Center', 'hancock'], ['Navy Pier', 'wheel'], ['Federal Plaza', 'flamingo'],
   ['Marina City', 'marina'], ['Pritzker Pavilion', 'pritzker'],
+  ['the Field Museum', 'field', /Solidarity/], ['the Shedd Aquarium', 'shedd', /Solidarity/], ['the Adler Planetarium', 'adler', /Solidarity/],
 ];
 const COATS = ['#c8323c', '#2f6fd6', '#2f7a4a', '#6b4a32', '#7b3fa0', '#e0b33a', '#d86a2c', '#1f4f7a', '#b84c78', '#24242c'];
 const HAIRS = ['#2a1d16', '#4a3426', '#7a5a3a', '#c9a35a', '#1a1a1a', '#8c8c8c'];
@@ -114,8 +115,8 @@ export class TaxiDriver {
     }
     // landmark drop-offs: the curb lane of the nearest street, on the landmark's side
     this.places = [];
-    for (const [label, kind] of PLACES) {
-      const stop = landmarkStop(map, decks, kind);
+    for (const [label, kind, street] of PLACES) {
+      const stop = landmarkStop(map, decks, kind, 180, street ?? null);
       if (stop && inPlay(stop.x, stop.z)) this.places.push({ label, ...stop });
     }
     this.corners = this.corners.filter((c) => inPlay(c.x, c.z));
