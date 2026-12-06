@@ -75,9 +75,9 @@ export class HUD {
       </div>
       <div class="hud-toast outline-w"></div>
       <div class="hud-card"><div class="hud-card-stars outline-y"></div><div class="hud-card-lines outline-w"></div></div>
-      <div class="hud-mission"><span class="hud-mission-timer outline-w"></span><span class="hud-mission-meter"><i></i><b class="outline-w"></b></span><span class="hud-mission-tank outline-y"></span></div>
+      <div class="hud-mission"><span class="hud-mission-heart"><svg viewBox="0 0 32 28" aria-hidden="true"><path d="M16 26.5 3.6 14.2C.4 11 .5 5.8 3.8 2.9c3-2.6 7.5-2.2 10.2.8L16 5.9l2-2.2c2.7-3 7.2-3.4 10.2-.8 3.3 2.9 3.4 8.1.2 11.3z" fill="#ff4a5a" stroke="#fff" stroke-width="2.6" stroke-linejoin="round"/></svg></span><span class="hud-mission-timer outline-w"></span><span class="hud-mission-meter"><i></i><b class="outline-w"></b></span><span class="hud-mission-tank outline-y"></span></div>
       <button class="hud-nos" type="button" aria-label="NOS">${NOS_SVG}</button>
-      <div class="hud-help">WASD / ARROWS drive &nbsp;·&nbsp; SPACE handbrake &nbsp;·&nbsp; SHIFT NOS (race) &nbsp;·&nbsp; R radio (hold: reset) &nbsp;·&nbsp; H siren &nbsp;·&nbsp; T time of day &nbsp;·&nbsp; M cars &nbsp;·&nbsp; TAB map</div>
+      <div class="hud-help"><span>WASD / ARROWS drive</span> · <span>SPACE handbrake</span> · <span>SHIFT NOS (race)</span> · <span>R radio (hold: reset)</span> · <span>H siren</span> · <span>T time of day</span> · <span>M cars</span> · <span>TAB map</span></div>
       <a class="hud-attrib" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">Map data © OpenStreetMap contributors</a>
     `;
     document.body.appendChild(root);
@@ -93,6 +93,7 @@ export class HUD {
       mission: root.querySelector('.hud-mission'),
       missionTimer: root.querySelector('.hud-mission-timer'),
       missionTank: root.querySelector('.hud-mission-tank'),
+      missionHeart: root.querySelector('.hud-mission-heart'),
       missionMeter: root.querySelector('.hud-mission-meter'),
       missionMeterFill: root.querySelector('.hud-mission-meter i'),
       missionMeterLabel: root.querySelector('.hud-mission-meter b'),
@@ -128,7 +129,7 @@ export class HUD {
     this.el.bigmap.addEventListener('click', () => this.toggleBigMap(false));
     window.addEventListener('resize', () => { if (this.bigOpen) this.sizeBigMap(); });
     if (document.documentElement.classList.contains('touch-device'))
-      this.el.help.textContent = 'LEFT THUMB: drag up to go, down to brake (hard down + hard steer = handbrake)  ·  RIGHT THUMB: drag to steer  ·  TAP THE MAP TO OPEN IT';
+      this.el.help.innerHTML = '<span>LEFT THUMB: drag up to go, down to brake</span> · <span>hard down + hard steer = handbrake</span> · <span>RIGHT THUMB: drag to steer</span> · <span>TAP THE MAP TO OPEN IT</span>';
     setTimeout(() => this.el.help.classList.add('fade'), 9000);
   }
 
@@ -149,7 +150,11 @@ export class HUD {
     if (this.el.missionTank.textContent !== (m.tank ?? '')) this.el.missionTank.textContent = m.tank ?? '';
     this.el.missionTimer.style.display = m.timer ? '' : 'none';
     this.el.missionTank.style.display = m.tank ? '' : 'none';
-    // an optional meter (0…1): the EMT's patient stability, the racer's boost
+    // a beating heart (the EMT): `beat` = seconds per beat, quicker as the patient weakens
+    this.el.missionHeart.style.display = m.heart ? '' : 'none';
+    if (m.heart) this.el.missionHeart.style.setProperty('--beat', `${(m.beat ?? 0.9).toFixed(2)}s`);
+    el.classList.toggle('minimal', !!m.heart);
+    // an optional meter (0…1): the EMT's patient stability
     const hasMeter = m.meter != null;
     this.el.missionMeter.style.display = hasMeter ? '' : 'none';
     if (hasMeter) {
@@ -158,6 +163,7 @@ export class HUD {
       this.el.missionMeterFill.style.background = m.meterColor ?? (k > 0.6 ? '#5fe08a' : k > 0.3 ? '#ffc23d' : '#ff5a4a');
       if (this.el.missionMeterLabel.textContent !== (m.meterLabel ?? '')) this.el.missionMeterLabel.textContent = m.meterLabel ?? '';
       this.el.missionMeter.classList.toggle('full', !!m.meterFull);
+      this.el.missionMeter.classList.toggle('hit', !!m.meterHit);
     }
     el.classList.toggle('urgent', !!m.urgent);
   }

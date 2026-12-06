@@ -162,9 +162,10 @@ next group boards.
 **Medevac:** calls come in for medical emergencies at Loop intersections: someone down on the sidewalk, a patient by a
 building entrance, or a crash with the driver beside the smoking car, marked by a pulsing red cross. Pull up and stop:
 the rear doors open, two EMTs carry the stretcher out, load the patient and climb back in. Then get them to the nearest
-hospital drop-off bay (Northwestern Memorial or Lurie Children's). There's no clock: instead a **Patient Stability**
-meter ebbs slowly on its own and drops for rough driving — sliding the back out, slamming the pedals, the handbrake —
-and sharply for every crash. If it hits 0% the patient is lost. Stop in the bay and two of the hospital's EMTs come out
+drop-off bay: Northwestern Memorial, Lurie Children's, or Urgent Care at UChicago Medicine Dearborn Station (Polk &
+Dearborn, under the clock tower). There's no clock. The HUD is just a beating heart and the **Patient Stability**
+bar, which ebbs slowly on its own and drops for rough driving: sliding the back out, slamming the pedals, the
+handbrake. Each crash shakes the bar and costs at most 10%. If it hits 0% the patient is lost. Stop in the bay and two of the hospital's EMTs come out
 with a stretcher, take the patient from the back doors and wheel them inside. The delivery is scored on the stability
 you kept, a smooth-ride bonus and beating par for the distance. Saved / lost counts and your best are kept.
 

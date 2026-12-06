@@ -29,7 +29,8 @@ const STAB = {
   slide: 1.5, // % / s per m/s of sideways slip past 2.5 (drifting, sliding the back out)
   handbrake: 3, // % / s on the handbrake at speed
   jolt: 0.35, // % / s per m/s² of braking past 18 (or acceleration past 23): slamming the pedals
-  hit: 3, // % per m/s of impact past 1.5 (a big crash ≈ −40%)
+  hit: 3, // % per m/s of impact past 1.5 …
+  hitMax: 10, // … but never more than 10% from any one collision
 };
 const STORE = 'cs-medevac';
 // hospital emergency entrances (lat, lon), projected like the bake (fixed origin)
@@ -68,6 +69,16 @@ export class Medevac {
       if (names.length >= 2) this.calls.push({ node: n, label: `${names[0]} & ${names[1]}`, adj });
     }
     this.hospitals = HOSPITALS.map(([name, lat, lon]) => this.makeBay(name, ...proj(lat, lon))).filter(Boolean);
+    // Urgent Care at UChicago Medicine Dearborn Station (Polk & Dearborn): the bay on Polk St in front of the
+    // station, the entrance under its clock tower (the station is a landmark, so its own outline gets the door)
+    const ds = map.landmarks?.find((l) => l.kind === 'dearborn');
+    const ring = ds?.outlines?.[0];
+    if (ring) {
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity;
+      for (const [x, z] of ring) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); }
+      const bay = this.makeBay('UChicago Medicine Urgent Care', (x0 + x1) / 2 + 24, z0 - 4, [ring]); // (on Polk's station-side curb, east of the Dearborn T)
+      if (bay) this.hospitals.push(bay);
+    }
     // the crew: two EMTs carrying a stretcher (one group, walked about as a unit); the hospital's own pair
     // (teal scrubs) meets the ambulance at the emergency entrance
     const makeCrew = (coat, band) => {
@@ -116,7 +127,7 @@ export class Medevac {
   }
 
   /** A hospital drop-off bay on the street nearest the emergency entrance: glowing pad + an H sign. */
-  makeBay(name, hx, hz) {
+  makeBay(name, hx, hz, rings = null) {
     let best = null;
     for (const e of this.map.edges) {
       if (e.minor || !e.ai || this.traffic.decks?.byEdge?.get(e)) continue;
@@ -154,9 +165,7 @@ export class Medevac {
     // the emergency entrance: the hospital wall nearest the bay, across the sidewalk — a door under a red
     // canopy with a lit EMERGENCY band. The hospital's EMTs come out of it.
     let door = null;
-    for (const b of this.map.buildings) {
-      if (b.m || (b.H ?? 0) < 6) continue;
-      const r = b.o;
+    for (const r of rings ?? this.map.buildings.filter((b) => !b.m && (b.H ?? 0) >= 6).map((b) => b.o)) {
       if (Math.abs(r[0][0] - x) > 150 || Math.abs(r[0][1] - z) > 150) continue;
       for (let i = 0; i < r.length; i++) {
         const [ax, az] = r[i], [bx, bz] = r[(i + 1) % r.length], L = Math.hypot(bx - ax, bz - az);
@@ -377,12 +386,12 @@ export class Medevac {
     loss += (Math.max(0, -acc - 18) + Math.max(0, acc - 23)) * STAB.jolt;
     R.stab -= loss * dt;
     if (P.impact > 2.5 && this.clock - R.lastHit > 0.6) {
-      const hit = Math.min(40, (P.impact - 1.5) * STAB.hit);
-      R.stab -= hit;
+      R.stab -= Math.min(STAB.hitMax, (P.impact - 1.5) * STAB.hit);
       R.hits++;
       R.lastHit = this.clock;
-      if (hit >= 8 && R.stab > 0) this.hud.toast(`PATIENT JOLTED  −${Math.round(hit)}%`, 1100, 'lost');
+      R.flash = 0.35; // the bar shakes for a moment (no banner)
     }
+    R.flash = Math.max(0, R.flash - dt);
     R.stab = Math.max(0, R.stab);
   }
 
@@ -633,14 +642,13 @@ export class Medevac {
     return best;
   }
 
+  /** Just a heart and the Patient Stability bar while the patient's aboard (and during the handover). */
   hudUpdate() {
     if (!this.active) return;
-    if (this.state === 'loading' || this.state === 'unloading') {
-      this.hud.setMission({ timer: this.state === 'loading' ? 'LOADING PATIENT…' : 'HANDING OVER…', tank: `${Math.min(100, Math.round((this.loadT / (this.loadTotal ?? LOAD_T)) * 100))}%` });
-    } else if (this.state === 'transport' && this.run) {
+    if ((this.state === 'transport' || this.state === 'unloading') && this.run) {
       const k = this.run.stab / 100;
-      this.hud.setMission({ timer: `♥ ${Math.ceil(this.run.stab)}%`, urgent: k <= 0.25, meter: k, meterLabel: 'STABILITY', tank: (this.dest?.name ?? 'HOSPITAL').toUpperCase() });
-    } else this.hud.setMission(this.state === 'enroute' ? { timer: null, tank: 'RESPOND' } : null);
+      this.hud.setMission({ heart: true, beat: 0.45 + k * 0.55, meter: k, urgent: k <= 0.25 && this.state === 'transport', meterHit: this.run.flash > 0 });
+    } else this.hud.setMission(null);
   }
 
   /** Minimap objective: the patient, then the hospital bay. */
