@@ -11,6 +11,7 @@ const VOICE = {
   police: { base: 36, bright: 0.9, sub: 0.45, siren: 'wail' },
   fire: { base: 26, bright: 0.7, sub: 0.7, siren: 'mech' },
   ambulance: { base: 30, bright: 0.75, sub: 0.6, siren: 'yelp' },
+  taxi: { base: 31, bright: 0.85, sub: 0.5 }, // a tired six
 };
 const GEARS = [0, 8, 15, 23, 31, 44]; // m/s at the top of each gear (the car tops out near 44)
 
@@ -205,6 +206,15 @@ export class Sfx {
     eng.hit(eng.sfx, t, { gain: 0.05, decay: 0.18, freq: 1800, q: 0.5 });
     eng.tone(eng.sfx, t + 0.05, 1320, 0.07, { type: 'square', gain: 0.035, release: 0.02 });
     eng.tone(eng.sfx, t + 0.16, 1760, 0.09, { type: 'square', gain: 0.035, release: 0.03 });
+  }
+
+  /** A street-corner taxi whistle: two quick sine pitch sweeps, up then a long one down (a fare hailing you). */
+  whistle() {
+    const eng = this.eng;
+    if (!eng.ready) return;
+    const t = eng.now + 0.02;
+    eng.tone(eng.sfx, t, 1250, 0.2, { gain: 0.07, attack: 0.02, release: 0.04, glideTo: 2500 });
+    eng.tone(eng.sfx, t + 0.28, 2700, 0.42, { gain: 0.07, attack: 0.02, release: 0.08, glideTo: 1500 });
   }
 
   /** Race start lights: short beeps on 3-2-1, a long high one on GO. */

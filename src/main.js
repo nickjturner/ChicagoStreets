@@ -219,11 +219,12 @@ async function start() {
     if (rDown != null && !rDone && input.has('KeyR') && performance.now() - rDown > 420) { rDone = true; player.resetToRoad(map); }
     player.update(dt, input, traffic);
     if (player.impact > 6) rig.addShake(Math.min(1.2, player.impact * 0.06));
-    if (city.props.update(dt, player)) { rig.addShake(0.18); audio.sfx.clatter(); } // smashed some street furniture
+    const smashed = city.props.update(dt, player);
+    if (smashed) { rig.addShake(0.18); audio.sfx.clatter(); player.smashes = (player.smashes ?? 0) + smashed; } // smashed some street furniture (a taxi fare notices)
     for (const a of city.animated) a.update(dt);
     city.eggs.update(dt, player); // pop-up movie nods appear out of sight and leave once you're far away (the singers stay put)
     train.update(dt);
-    boats.update(dt);
+    boats.update(dt, { hour: tod.hour, player: player.pos }); // water taxis keep Chicago hours
     effects.smoke.update(dt);
     effects.skids.flush();
     city.glints.update(dt);
@@ -244,6 +245,7 @@ async function start() {
       boats: boats.positions(),
       clock: tod.label,
       target: modes.target,
+      blips: modes.mission?.blips?.(), // extra minimap markers (the taxi's waiting fares)
     });
     audio.update(dt, {
       vehicle: MODES[modes.id].car[0],

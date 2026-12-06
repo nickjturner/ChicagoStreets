@@ -316,8 +316,11 @@ export class TrafficSystem {
     car.s = Math.min(s, car.path.length);
     const endNode = dir > 0 ? edge.b : edge.a;
     car.next = this.chooseNext(edge, dir, endNode, lane, car.path, car);
+    // a racer reaching the junction at the foot of an off-road finish (Buckingham's plaza): its last leg is
+    // its own line up the walk into the checkered box (race.js builds it)
+    if (car.racer && car.goal?.finale && endNode === car.goal.finale.node) car.next = { finale: car.goal.finale.path(car) };
     if (car.next) {
-      const t = this.turnPath(car.path, car.next.path ?? this.lanePath(car.next.edge, car.next.dir, car.next.lane));
+      const t = this.turnPath(car.path, car.next.finale ?? car.next.path ?? this.lanePath(car.next.edge, car.next.dir, car.next.lane));
       car.turn = t.path;
       car.turnKind = t.kind;
     } else {
@@ -670,11 +673,13 @@ export class TrafficSystem {
   }
 
   updateCar(car, dt, player) {
-    if (car.caught || car.hold || car.finished) { car.speed = 0; car.model.brake.visible = true; return; } // pulled over / on the grid / past the line
+    if (car.caught || car.hold || (car.finished && car.mode !== 'finale')) { car.speed = 0; car.model.brake.visible = true; return; } // pulled over / on the grid / past the line (an off-road finish rolls on to its spot)
     if (car.knock) { this.updateKnocked(car, dt, player); return; }
     let target = car.cruise;
     car.waiting = false;
-    if (car.mode === 'turn') {
+    if (car.mode === 'finale') {
+      target = Math.min(target, car.finished ? 9 : 22, Math.sqrt(2 * 6 * Math.max(0, car.path.length - car.s - 0.3))); // across the park, then pull up in the box
+    } else if (car.mode === 'turn') {
       if (car.turnKind !== 'straight') target = Math.min(target, car.agile ? (car.racer ? car.turnV : car.chased ? 15 : 9) : 7);
     } else {
       const remain = car.path.length - car.s;
@@ -763,6 +768,7 @@ export class TrafficSystem {
     car.s += car.speed * dt;
     let guard = 0;
     while (car.s > car.path.length && guard++ < 8) {
+      if (car.mode === 'finale') { car.s = car.path.length; break; } // parked in the box
       if (car.mode === 'edge') {
         if (!car.next) {
           // dead end (barricaded exit): recycle this car somewhere near the player (the suspect nearby)
@@ -773,6 +779,12 @@ export class TrafficSystem {
         car.s -= car.path.length;
         car.mode = 'turn';
         car.path = car.turn;
+      } else if (car.next.finale) {
+        car.s -= car.path.length;
+        car.mode = 'finale';
+        car.path = car.next.finale;
+        car.turnKind = 'end';
+        car.next = null;
       } else {
         car.s -= car.path.length;
         this.enterEdge(car, car.next.edge, car.next.dir, car.next.lane, car.s, car.next.path);
@@ -905,6 +917,10 @@ export class TrafficSystem {
         // on an edge: its own height profile (0 for streets at grade, incl. those passing underneath)
         const d = this.decks.byEdge.get(car.edge);
         car.elev = d ? this.decks.heightAt(d, this.decks.nearest(d, px, pz, this._dn ?? (this._dn = {})).s) : 0;
+      } else if (car.mode === 'finale') {
+        // off the road (up a park walk): ride the curb and the paving like the player's car does
+        const h = this.city?.surface?.heightAt(px, pz) ?? 0;
+        car.elev += (h - car.elev) * Math.min(1, dt * 14 || 1);
       } else {
         // junction connector: carry on at whichever surface (deck or street) is nearest our height
         const q = this.decks.query(px, pz, this._dq ?? (this._dq = []));

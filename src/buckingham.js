@@ -76,6 +76,10 @@ export function buildBuckingham(ctx) {
   // --- the plaza: long north–south, chamfered corners -------------------------------------------------------
   const PX = Math.min(100, (A.x1 - A.x0) / 2 - 12), PZ0 = Math.max(A.z0 + 120, fz - 120), PZ1 = Math.min(A.z1 - 4, fz + 120), C = 50;
   const px0 = fx - PX, px1 = fx + PX;
+  // the street race's finish (race.js): on the paving right beside the fountain's lawn, on the axis of the
+  // east–west walk in from Columbus Drive — racers come off the drive and up the walk to it
+  const lawnW = rWater(Math.PI) + 9.8;
+  bk.finish = { x: fx - lawnW - 9.5, z: fz, y: Y0 + 0.09, ux: 1, uz: 0, half: 8, entry: { x: A.x0, z: fz }, walk: 7 };
   const plaza = [[px0 + C, PZ0], [px1 - C, PZ0], [px1, PZ0 + C], [px1, PZ1 - C], [px1 - C, PZ1], [px0 + C, PZ1], [px0, PZ1 - C], [px0, PZ0 + C]];
 
   // ground: lawn everywhere round the plaza (paths on top), the pink plaza, the fountain's lawn, the kerb,

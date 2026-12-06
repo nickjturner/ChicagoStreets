@@ -30,6 +30,7 @@ export class HUD {
         <div class="hud-gear outline-y">D</div>
       </div>
       <div class="hud-toast outline-w"></div>
+      <div class="hud-card"><div class="hud-card-stars outline-y"></div><div class="hud-card-lines outline-w"></div></div>
       <div class="hud-mission"><span class="hud-mission-timer outline-w"></span><span class="hud-mission-tank outline-y"></span></div>
       <div class="hud-help">WASD / ARROWS drive &nbsp;·&nbsp; SPACE handbrake &nbsp;·&nbsp; R radio (hold: reset) &nbsp;·&nbsp; H siren &nbsp;·&nbsp; T time of day &nbsp;·&nbsp; M cars</div>
       <a class="hud-attrib" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">Map data © OpenStreetMap contributors</a>
@@ -48,6 +49,9 @@ export class HUD {
       missionTimer: root.querySelector('.hud-mission-timer'),
       missionTank: root.querySelector('.hud-mission-tank'),
       toast: root.querySelector('.hud-toast'),
+      card: root.querySelector('.hud-card'),
+      cardStars: root.querySelector('.hud-card-stars'),
+      cardLines: root.querySelector('.hud-card-lines'),
       speed: root.querySelector('.hud-speed-num'),
       bar: root.querySelector('.hud-bar-fill'),
       gear: root.querySelector('.hud-gear'),
@@ -97,6 +101,25 @@ export class HUD {
     el.textContent = text;
     el.className = `hud-toast outline-w show ${kind}`;
     this._toastT = setTimeout(() => el.classList.remove('show'), ms);
+  }
+
+  /**
+   * A brief rating card under the top edge (the taxi's trip summary): a big headline (stars) and a few
+   * smaller lines. null clears it.
+   */
+  card(headline, lines = [], ms = 4500) {
+    clearTimeout(this._cardT);
+    const el = this.el.card;
+    if (!headline) { el.classList.remove('show'); return; }
+    this.el.cardStars.textContent = headline;
+    this.el.cardLines.replaceChildren(...lines.map((t) => Object.assign(document.createElement('div'), { textContent: t })));
+    el.classList.add('show');
+    this._cardT = setTimeout(() => el.classList.remove('show'), ms);
+  }
+
+  /** A one-off sound a mission asks for by name (wired to the audio by audio/index.js). */
+  cue(name) {
+    this.onCue?.(name);
   }
 
   /** A small, brief line under the radio button: the station name, "RADIO OFF", siren muted… */
@@ -270,6 +293,18 @@ export class HUD {
       g.arc(p.x - s.x, p.z - s.z, 5, 0, Math.PI * 2);
       g.fill();
     }
+    // mission extras (the taxi's waiting fares): small yellow diamonds with a dark rim
+    for (const p of s.blips ?? []) {
+      const bx = p.x - s.x, bz = p.z - s.z, r = 9;
+      g.beginPath();
+      g.moveTo(bx, bz - r); g.lineTo(bx + r, bz); g.lineTo(bx, bz + r); g.lineTo(bx - r, bz);
+      g.closePath();
+      g.fillStyle = '#ffd23f';
+      g.strokeStyle = '#1d1d24';
+      g.lineWidth = 3;
+      g.fill();
+      g.stroke();
+    }
     g.restore();
 
     // mission target (suspect / fire / firehouse): a pulsing blip on the map while it's in range; out of
@@ -281,7 +316,8 @@ export class HUD {
       const kind = s.target.kind ?? 'suspect'; // suspect: red / blue · fire: orange / yellow · station: white / red · finish: yellow / black
       const col = kind === 'fire' ? (pulse > 0.5 ? '#ff7a1a' : '#ffd23f') : kind === 'station' ? (pulse > 0.5 ? '#ffffff' : '#ff3b4a')
         : kind === 'finish' ? (pulse > 0.5 ? '#ffe14a' : '#1d1d24') : kind === 'medical' ? (pulse > 0.5 ? '#ff3b4a' : '#ffffff')
-        : kind === 'hospital' ? (pulse > 0.5 ? '#2a5ac8' : '#ffffff') : pulse > 0.5 ? '#ff3b4a' : '#3a7dff';
+        : kind === 'hospital' ? (pulse > 0.5 ? '#2a5ac8' : '#ffffff') : kind === 'fare' ? (pulse > 0.5 ? '#ffd23f' : '#1d1d24')
+        : kind === 'dropoff' ? (pulse > 0.5 ? '#3ddc84' : '#ffffff') : pulse > 0.5 ? '#ff3b4a' : '#3a7dff';
       const ca = Math.cos(alpha), sa = Math.sin(alpha);
       const px = (dx * ca - dz * sa) * scale, py = (dx * sa + dz * ca) * scale; // radar pixels from centre
       const br = Math.max(5 * this.dpr, (7 + pulse * 3) * scale), d = Math.hypot(px, py);

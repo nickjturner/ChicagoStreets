@@ -23,6 +23,12 @@ green-roofed pavilions on the corners, and the round rose gardens north of the p
 separations and lots like these live in the `SURFACE` / `DIVES` / `HOLD` / `LIDS` / `DIPS` / `JOINS` / `LOTS` tables in
 `scripts/fetch-chicago.js`.
 
+**Street life:** Michigan Avenue, State Street and Wacker Drive are lined with Chicago's classic dark-green twin-globe
+iron lamps, glowing warm white after dark. Tight clusters of blue, red and yellow newspaper boxes stand on the busy
+corners of the Loop and River North. The yellow-and-black water taxis keep to the Chicago clock shown in the sky:
+they run from 7 am to 9 pm, then tie up at the Riverwalk stops for the night (any without a free berth slip away out
+of sight), so the river is quiet in the small hours.
+
 **The camera** flies like a helicopter chasing the car: it trails a little at speed, swings out wide through
 corners so you can see a slide, then settles back behind you. It behaves the same at 60 Hz and on 120 Hz+ displays.
 
@@ -61,7 +67,17 @@ down to the plaza and ramps down to the deck. You'll find:
 | M | Car Selection Screen (or click the corner garage button): ← → / A D to browse, Enter / Space to pick, Esc / M to close |
 
 **Cars and modes:** the Red Sports Car plays **Free Drive**; the Police Cruiser plays **Police Pursuit**; the Fire
-Truck plays **Fire Dispatch**; the Ambulance plays **Medevac**; the Import Tuner plays **Street Race**.
+Truck plays **Fire Dispatch**; the Ambulance plays **Medevac**; the Import Tuner plays **Street Race**; the Yellow
+Cab plays **Taxi Driver**.
+
+**Taxi Driver:** two or three people stand hailing on street corners round the Loop, River North and Streeterville:
+one arm up and waving, with a big yellow diamond spinning over their heads and a yellow diamond on the minimap for
+each. Drive near one and you hear their whistle. Pull up beside them under 5 mph and they climb in. The cab's TAXI
+topper goes dark, the HUD names where they're going (a landmark or a street corner), and a glowing green ring waits
+there. Stop inside it under 5 mph to finish the trip. Every ride is rated out of five stars: you lose one for each
+collision on the way (two for a big crash, and smashed street furniture counts) and one for going over the par time
+for the distance. The meter (flag fall plus a per-mile rate) and a tip scaled by the stars are shown on a rating card.
+Your Fares count, earnings and overall driver rating are saved between visits.
 
 **Medevac:** calls come in for medical emergencies at Loop intersections: someone down on the sidewalk, a patient by a
 building entrance, or a crash with the driver beside the smoking car, marked by a pulsing red cross. Pull up and stop:
@@ -80,8 +96,9 @@ suspects steer away from it.
 
 **Street Race:** the orange Import Tuner lines up beside three rival tuners (a blue coupe with racing stripes, a red
 fastback and a green winged coupe) at a Loop intersection, on the street that faces the finish. After a 3-2-1-GO countdown it's a run across the Loop to a checkered finish
-junction at another intersection or a landmark (Daley Plaza, Millennium Park, Willis Tower, Union Station …), which
-you can arrive at from any direction. Rivals take the quickest route on the real street grid — one-way streets
+junction at another intersection or a landmark (Daley Plaza, Millennium Park, Willis Tower …), which you can arrive at
+from any direction. At Buckingham Fountain the finish is out on the plaza right beside the fountain: off Columbus Drive
+and up the walk. No race starts or finishes where the previous one did. Rivals take the quickest route on the real street grid — one-way streets
 included, either way. Your position and time are on the HUD; the next race lines up a few
 seconds after you cross the line.
 

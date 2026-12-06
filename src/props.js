@@ -2,7 +2,8 @@
 // manhole covers, in the outline-free flat toon style.
 //
 //   • Smashables (hydrants, newspaper boxes, mailboxes, Loop litter baskets, street-name posts, bus shelters) are drawn
-//     as one InstancedMesh per type. A spatial grid answers "what is the car touching?"; a hit hides the
+//     as one InstancedMesh per type (the newspaper boxes: one mesh, each box tinted blue / red / yellow with
+//     setColorAt; tight clusters of 3–4 on the signalised corners of the Loop and River North). A spatial grid answers "what is the car touching?"; a hit hides the
 //     instance and hands the prop to a pooled physics body that tumbles under gravity and settles.
 //     Hydrants burst into a water geyser. Smashed props quietly reset once you're far away.
 //   • CTA bus shelters are smashable too, but heavy: below ~20 km/h they stop you like a wall; faster,
@@ -45,9 +46,7 @@ const MODELS = {
     cyl(pb, 0, 0.78, 0, 0.12, 0.1, SILVER);
     pb.box(0, 0.86, 0, 0.07, 0.07, 0.07, SILVER);
   } },
-  newsBlue: { r: 0.36, h: 1.0, build: (pb) => newsbox(pb, '#2f6fd6') },
-  newsYellow: { r: 0.36, h: 1.0, build: (pb) => newsbox(pb, '#f2c21a') },
-  newsRed: { r: 0.36, h: 1.0, build: (pb) => newsbox(pb, '#d8343e') },
+  news: { r: 0.3, h: 0.95, tints: ['#2f6fd6', '#d8343e', '#f2c21a'], build: (pb) => newsbox(pb) }, // white body, tinted per box
   mailbox: { r: 0.36, h: 1.2, build(pb) { // USPS blue collection box
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) pb.box(sx * 0.2, 0.1, sz * 0.18, 0.06, 0.2, 0.06, DARK);
     pb.box(0, 0.6, 0, 0.52, 0.8, 0.48, '#2a5bb8');
@@ -86,12 +85,13 @@ MODELS.shelter = { r: 0.95, h: 2.7, heavy: true, circles: [-1.55, 0, 1.55], buil
   pb.box(-(D / 2 - 0.35), 0.48, 0, 0.42, 0.07, L - 1.2, '#8d97a6'); // bench
   for (const z of [-1.2, 1.2]) pb.box(-(D / 2 - 0.35), 0.23, z, 0.08, 0.46, 0.08, STEEL);
 } };
-function newsbox(pb, color) {
-  pb.box(0, 0.06, 0, 0.42, 0.12, 0.36, DARK);
-  pb.box(0, 0.55, 0, 0.55, 0.86, 0.5, color);
-  pb.box(0, 0.73, 0.255, 0.44, 0.34, 0.03, '#cfe4f2');
-  pb.box(0, 1.0, 0, 0.58, 0.06, 0.53, DARK);
-  pb.box(0.16, 0.42, 0.26, 0.12, 0.1, 0.03, DARK);
+/** A small coin-op newspaper box: white body (the instance colour tints it), dark window, lid and coin slot. */
+function newsbox(pb) {
+  pb.box(0, 0.06, 0, 0.38, 0.12, 0.32, DARK);
+  pb.box(0, 0.52, 0, 0.5, 0.8, 0.44, '#ffffff');
+  pb.box(0, 0.69, 0.225, 0.4, 0.3, 0.03, '#59616c'); // the window (stays dark under any tint)
+  pb.box(0, 0.94, 0, 0.53, 0.06, 0.47, DARK);
+  pb.box(0.15, 0.4, 0.23, 0.1, 0.09, 0.03, DARK);
 }
 function modelGeometry(kind) {
   const pb = new PartBuilder();
@@ -258,9 +258,9 @@ export function buildProps(ctx) {
     !bridgeBoxes.some(({ b, x0, x1, z0, z1 }) => x > x0 && x < x1 && z > z0 && z < z1 && distTo(x, z, b.pts) < b.w / 2 + 14) &&
     !map.barricades.some((b) => Math.hypot(b.x - x, b.z - z) < 8) &&
     !(decks?.query(x, z).length);
-  const put = (kind, x, z, rot) => {
+  const put = (kind, x, z, rot, tint = null) => {
     if (!free(x, z, MODELS[kind].r)) return false;
-    placed[kind].push({ x, z, rot });
+    placed[kind].push({ x, z, rot, tint });
     const k = `${Math.floor(x / 4)},${Math.floor(z / 4)}`;
     (spots.get(k) ?? spots.set(k, []).get(k)).push([x, z]);
     return true;
@@ -280,6 +280,20 @@ export function buildProps(ctx) {
     (spots.get(k) ?? spots.set(k, []).get(k)).push([s.x, s.z]);
   }
   const inLoop = (x, z) => loop && inRing(x, z, loop);
+  // River North: north of the Main Branch, from the North Branch to Michigan Ave, up to Chicago Ave
+  const riverNorth = (x, z) => x > -760 && x < 175 && z > -1220 && z < -300;
+  const newsCluster = (x0, z0, rot, n, ux, uz) => { // tight row of boxes side by side, facing the street
+    const tints = MODELS.news.tints, first = Math.floor(rng() * tints.length);
+    // the whole row is checked before any of it goes down (the props' spacing rule would keep the boxes apart)
+    const row = Array.from({ length: n }, (_, i) => [x0 + ux * (i - (n - 1) / 2) * 0.58, z0 + uz * (i - (n - 1) / 2) * 0.58]);
+    if (!row.every(([x, z]) => free(x, z, MODELS.news.r))) return false;
+    row.forEach(([x, z], i) => {
+      placed.news.push({ x, z, rot, tint: tints[(first + i) % tints.length] });
+      const k = `${Math.floor(x / 4)},${Math.floor(z / 4)}`;
+      (spots.get(k) ?? spots.set(k, []).get(k)).push([x, z]);
+    });
+    return true;
+  };
   const t = {};
   for (const e of map.edges) {
     if (e.minor || e.bridge || e.openBridge || e.len < 30) continue;
@@ -299,15 +313,14 @@ export function buildProps(ctx) {
         pl.sample(s, t);
         const corner = farNode.clear > 0 && (side > 0 ? s + 9 > s1 : k === 0);
         const r = rng();
-        if (corner) {
+        if (corner && farNode.signal && (inLoop(t.x, t.z) || riverNorth(t.x, t.z)) && rng() < 0.5) {
+          // a major corner: a tight cluster of 3–4 newspaper boxes, facing the street
+          const [x0, z0, rot] = curb(1.45);
+          newsCluster(x0, z0, rot, 3 + Math.floor(rng() * 2), t.dx, t.dz);
+        } else if (corner) {
           if (r < 0.2) put('hydrant', ...curb(0.75));
           else if (r < 0.42) put('trash', ...curb(1.25));
-          else if (r < 0.66 && inLoop(t.x, t.z)) {
-            // a cluster of 2–3 news boxes side by side, facing the street
-            const [x0, z0, rot] = curb(1.5);
-            const n = 2 + Math.floor(rng() * 2), kinds = ['newsBlue', 'newsYellow', 'newsRed'];
-            for (let i = 0; i < n; i++) put(kinds[(i + Math.floor(rng() * 3)) % 3], x0 + t.dx * (i - (n - 1) / 2) * 0.72, z0 + t.dz * (i - (n - 1) / 2) * 0.72, rot);
-          } else if (r < 0.7) put('mailbox', ...curb(1.3));
+          else if (r < 0.48) put('mailbox', ...curb(1.3));
         } else if (r < 0.02) put('hydrant', ...curb(0.75));
         else if (r < 0.04) put('trash', ...curb(1.25));
       }
@@ -319,7 +332,7 @@ export function buildProps(ctx) {
       const rx = -st.dz, rz = st.dx, lat = 9.5;
       const x = st.x + st.dx * a + rx * lat * sd, z = st.z + st.dz * a + rz * lat * sd;
       const rot = Math.atan2(-rx * sd, -rz * sd);
-      for (let i = 0; i < 2; i++) put(['newsBlue', 'newsRed', 'newsYellow'][(i + (a > 0 ? 1 : 0)) % 3], x + st.dx * (i - 0.5) * 0.72, z + st.dz * (i - 0.5) * 0.72, rot);
+      newsCluster(x, z, rot, 2, st.dx, st.dz);
     }
   }
   return new PropSystem(ctx, placed, manholes, { shelters: shelterSpots.length });
@@ -347,20 +360,24 @@ class PropSystem {
       list.forEach((it, i) => {
         const y = groundAt(it.x, it.z) + SLAB_H;
         mesh.setMatrixAt(i, m.compose(p.set(it.x, y, it.z), q.setFromAxisAngle(up, it.rot), one));
+        if (it.tint) mesh.setColorAt(i, new THREE.Color(it.tint));
         const M = MODELS[kind];
         const sn = Math.sin(it.rot), cs = Math.cos(it.rot);
         const circles = (M.circles ?? [0]).map((o) => ({ x: it.x + sn * o, z: it.z + cs * o }));
-        const prop = { kind, i, x: it.x, z: it.z, y, rot: it.rot, r: M.r, circles, heavy: !!M.heavy, smashed: false, t: 0 };
+        const prop = { kind, i, x: it.x, z: it.z, y, rot: it.rot, r: M.r, circles, heavy: !!M.heavy, smashed: false, t: 0, tint: it.tint };
         this.props.push(prop);
         const key = this.key(it.x, it.z);
         (this.grid.get(key) ?? this.grid.set(key, []).get(key)).push(prop);
       });
       mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
       this.group.add(mesh);
-      // pooled tumbling bodies (geometry re-centred on its middle so it spins about its centre)
+      // pooled tumbling bodies (geometry re-centred on its middle so it spins about its centre); tinted
+      // kinds give each body its own material so it takes the smashed box's colour
       const centred = geo.clone().translate(0, -MODELS[kind].h / 2, 0);
+      const tinted = !!MODELS[kind].tints;
       const pool = Array.from({ length: 8 }, () => {
-        const b = new THREE.Mesh(centred, mat);
+        const b = new THREE.Mesh(centred, tinted ? toon('#ffffff', { vertexColors: true }).clone() : mat);
         b.castShadow = true;
         b.visible = false;
         this.group.add(b);
@@ -507,6 +524,7 @@ class PropSystem {
     b.t = 0;
     b.settled = false;
     const m = b.mesh;
+    if (pr.tint) m.material.color.set(pr.tint);
     m.visible = true;
     m.position.set(pr.x, pr.y + T.h / 2, pr.z);
     m.quaternion.setFromAxisAngle(this._up, pr.rot);

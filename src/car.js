@@ -21,7 +21,7 @@ const _c = new THREE.Color();
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _n = new THREE.Vector3();
 
 // Lamp tags for vehicle lenses (read by vehicleMaterial: they light up after dark).
-export const LAMP = { none: 0, head: 1, tail: 2, sign: 3, policeR: 4, policeB: 5, fireW: 6 };
+export const LAMP = { none: 0, head: 1, tail: 2, sign: 3, policeR: 4, policeB: 5, fireW: 6, topper: 7 };
 
 export class PartBuilder {
   constructor() {
@@ -219,6 +219,18 @@ function beamGeometry(length, width) {
  * Vehicle factory. Local +Z is forward, y = 0 is the road.
  * kinds: 'sport' (player), 'police' (player, pursuit mode), 'sedan', 'taxi', 'van', 'bus'
  */
+/** "TAXI" in a chunky 3×5 pixel font on both faces of a roof topper (centre y, z; faces at z ± half). */
+const TAXI_FONT = { T: ['###', '.#.', '.#.', '.#.', '.#.'], A: ['.#.', '#.#', '###', '#.#', '#.#'], X: ['#.#', '#.#', '.#.', '#.#', '#.#'], I: ['###', '.#.', '.#.', '.#.', '###'] };
+function taxiLettering(pb, cy, cz, half) {
+  const px = 0.064, cols = 15; // 4 letters × 3 + 3 gaps
+  [...'TAXI'].forEach((ch, li) => TAXI_FONT[ch].forEach((row, ry) => [...row].forEach((c, rx) => {
+    if (c !== '#') return;
+    const x = (-cols / 2 + li * 4 + rx + 0.5) * px, y = cy + (2 - ry) * px;
+    pb.box(x, y, cz + half + 0.008, px * 0.92, px * 0.92, 0.02, '#1d1d24'); // front face
+    pb.box(-x, y, cz - half - 0.008, px * 0.92, px * 0.92, 0.02, '#1d1d24'); // back face, reading from behind
+  })));
+}
+
 export function buildCarModel(kind, color, { steerable = false, variant = 0 } = {}) {
   const pb = new PartBuilder();
   const root = new THREE.Group();
@@ -469,8 +481,16 @@ export function buildCarModel(kind, color, { steerable = false, variant = 0 } = 
       for (const s of [-1, 1]) pb.box(s * (width / 2 - 0.55), 0.5, length / 2 + 0.25, 0.1, 0.6, 0.12, '#2a2b32');
     }
     if (kind === 'taxi') {
-      pb.box(0, cabTop + 0.28, -0.3, 0.95, 0.36, 0.42, '#fffbe8', LAMP.sign);
-      pb.box(0, 0.98, 0, width + 0.03, 0.16, length - 1.4, '#3d385e'); // checker band
+      // a black-and-white checker band along both flanks
+      const run = length - 1.4, n = Math.round(run / 0.17), sq = run / n;
+      for (const sx of [-1, 1]) for (let i = 0; i < n; i++) for (let r = 0; r < 2; r++) {
+        pb.box(sx * (width / 2 + 0.012), 0.98 + (r - 0.5) * 0.15, -run / 2 + (i + 0.5) * sq, 0.03, 0.15, sq, (i + r) % 2 ? '#f4f4f0' : '#1d1d24');
+      }
+      // the roof topper with TAXI on both faces; the player's cab switches it (lit = for hire, taxi.js)
+      const topY = cabTop + 0.36, topZ = -0.3;
+      pb.box(0, cabTop + 0.15, topZ, 0.56, 0.08, 0.22, '#2a2b32'); // mount
+      pb.box(0, topY, topZ, 1.12, 0.36, 0.4, '#fff3c4', steerable ? LAMP.topper : LAMP.sign);
+      taxiLettering(pb, topY, topZ, 0.2);
     }
   }
 

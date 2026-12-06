@@ -4,13 +4,16 @@
 // shortest-path tree grown back from the finish, one-way streets taken either way (they're street
 // racers) — weave through traffic and crash like the stolen cars do, with a little rubber-banding to keep
 // it close. Position and time on the HUD; the whole finish junction is a checkered box with glowing
-// checkered posts on its corners (you can arrive from any direction); the next race sets itself up a
-// few seconds after the line.
+// checkered posts on its corners (you can arrive from any direction) — except at Buckingham Fountain,
+// where the box sits on the plaza beside the fountain and the racers come off Columbus Drive up the walk
+// to it. The next race sets itself up a few seconds after the line, never starting or finishing where
+// the last one did.
 import * as THREE from 'three';
 import { BOUNDARY_CLEAR } from '../traffic.js';
 import { PartBuilder, LAMP, setUnderglowNight } from '../car.js';
 import { vehicleMaterial, lampLevels } from '../materials.js';
 import { groundAt } from '../terrain.js';
+import { Polyline } from '../path.js';
 
 // curated race points: intersections (start or finish) and landmarks (finish, at the nearest junction)
 const CROSSINGS = [
@@ -33,6 +36,8 @@ const RIVALS = [
 ];
 const MIN_DIST = 650; // m, start to finish as the crow flies
 const FINISH_R = 14; // m round the finish junction (resized to the checkered box per race)
+const FRESH = 60; // m: a new race starts and finishes at least this far from the last one's start and finish
+const LANE_OFF = { 'racer-0': -4, 'racer-1': 0, 'racer-2': 4 }; // up an off-road finish walk side by side
 const ORD = (n) => `${n}${n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th'}`;
 const fmt = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
 const _p = {};
@@ -72,6 +77,12 @@ export class StreetRace {
     for (const [label, kind] of LANDMARKS) {
       const l = map.landmarks.find((q) => q.kind === kind || q.id === kind);
       if (!l) continue;
+      const fin = kind === 'buckingham' ? map.buckingham?.finish : null;
+      if (fin) { // a finish on the plaza by the fountain: race to the junction at the walk, then up it
+        let best = null, bd = 60;
+        for (const n of hubs) { const d = Math.hypot(n.x - fin.entry.x, n.z - fin.entry.z); if (d < bd) { bd = d; best = n; } }
+        if (best) { spots.push({ label, node: best, landmark: true, at: fin }); continue; }
+      }
       const lx = l.x ?? l.obb?.cx ?? l.outlines?.[0]?.[0]?.[0], lz = l.z ?? l.obb?.cz ?? l.outlines?.[0]?.[0]?.[1];
       if (lx == null) continue;
       let best = null, bd = 220;
@@ -129,14 +140,24 @@ export class StreetRace {
     this.clearRace();
     const starts = this.spots.filter((s) => !s.landmark);
     let start = force ? starts.find((s) => s.label === force.start) : null, fin = force ? this.spots.find((s) => s.label === force.finish) : null;
-    for (let k = 0; k < 60 && !fin; k++) {
-      const s = starts[Math.floor(Math.random() * starts.length)];
-      const f = this.spots[Math.floor(Math.random() * this.spots.length)];
-      if (f.node === s.node || Math.hypot(f.node.x - s.node.x, f.node.z - s.node.z) < MIN_DIST) continue;
-      start = s; fin = f;
+    // never where the last race started or finished (landmarks can share a junction with a crossing,
+    // so it's by place, not by name)
+    const last = this.lastRace ?? [];
+    const fresh = (s) => !last.some((p) => [s.node, s.at].some((q) => q && Math.hypot(q.x - p.x, q.z - p.z) < FRESH));
+    for (const strict of [true, false]) {
+      for (let k = 0; k < 120 && !fin; k++) {
+        const s = starts[Math.floor(Math.random() * starts.length)];
+        const f = this.spots[Math.floor(Math.random() * this.spots.length)];
+        if (f.node === s.node || Math.hypot(f.node.x - s.node.x, f.node.z - s.node.z) < MIN_DIST) continue;
+        if (strict && (!fresh(s) || !fresh(f))) continue;
+        start = s; fin = f;
+      }
+      if (fin) break;
     }
     if (!fin) { start = starts[0]; fin = this.spots[this.spots.length - 1]; }
+    this.lastRace = [start.node, fin.node, ...(fin.at ? [fin.at] : [])];
     const dist = this.distancesTo(fin.node.id);
+    const at = fin.at ?? fin.node; // where the finish line really is
     // the grid: on the street out of the start junction that heads best towards the finish
     const T = this.traffic;
     // grid candidates: each street out of the start junction long enough for the grid — or, where the first
@@ -152,7 +173,7 @@ export class StreetRace {
     // of those about as short as the best route, start on the one that faces the finish (so the grid isn't
     // pointing away from the objective with everyone turning round at GO)
     const best = Math.min(...opts.map((c) => c.cost));
-    const bx = fin.node.x - start.node.x, bz = fin.node.z - start.node.z, bl = Math.hypot(bx, bz) || 1;
+    const bx = at.x - start.node.x, bz = at.z - start.node.z, bl = Math.hypot(bx, bz) || 1;
     const facing = (c) => {
       const path = T.lanePath(c.o.edge, c.o.dir, 0);
       path.sample(Math.min(path.length, 40), _p);
@@ -169,12 +190,12 @@ export class StreetRace {
     T.lanePath(o.edge, o.dir, pl).sample(ps, _p);
     this.player.reset(_p.x, _p.z, Math.atan2(_p.dx, _p.dz));
     this.player.vel.set(0, 0);
-    this.goal = { node: fin.node, dist };
+    this.goal = { node: fin.node, dist, at, finale: fin.at ? this.finale(fin.node, fin.at) : null };
     this.rivals = RIVALS.map((r, i) => T.addRacer({ ...r, edge: o.edge, dir: o.dir, lane: slots[i + 1][0], s: slots[i + 1][1], goal: this.goal }));
     // clear ordinary traffic off the grid
     for (const c of T.cars) if (!c.agile && c.path && Math.hypot(c.pos.x - _p.x, c.pos.z - _p.z) < 70) T.spawnNear(c, _p.x, _p.z, 120, 220);
     this.rig?.snap(this.player);
-    this.buildGate(fin.node);
+    this.buildGate(fin.at ? this.plazaBox(fin.at) : this.junctionBox(fin.node));
     this.label = `${start.label} to ${fin.label}`;
     this.hud.toast(`STREET RACE: ${this.label}`, 3600, 'dispatch');
     this.state = 'grid';
@@ -188,8 +209,29 @@ export class StreetRace {
     this.ranks = [];
   }
 
-  /** The finish: the whole junction checkered, with glowing checkered posts on its four corners. */
-  buildGate(node) {
+  /**
+   * An off-road finish: from the junction at the foot of the walk, each racer's own line up the walk into the
+   * checkered box, ending side by side inside it (traffic.js drives it as the racer's last leg).
+   */
+  finale(node, f) {
+    const rx = -f.uz, rz = f.ux; // across the walk
+    return {
+      node: node.id,
+      path: (car) => {
+        const o = Math.max(-f.walk + 2, Math.min(f.walk - 2, LANE_OFF[car.id] ?? 0)), at = (along, lat) => [f.x + f.ux * along + rx * lat, f.z + f.uz * along + rz * lat];
+        const back = (f.x - node.x) * f.ux + (f.z - node.z) * f.uz; // the junction, measured back down the walk
+        return new Polyline([...at(-back + 7, o), ...at(-back + 16, o), ...at(-f.half, o * 0.9), ...at(f.half * 0.35, o * 0.9)]);
+      },
+    };
+  }
+
+  /** The finish box on the plaza: square on the paving, lined up with the walk. */
+  plazaBox(f) {
+    return { x: f.x, z: f.z, y: f.y ?? 0, ux: f.ux, uz: f.uz, hx: f.half, hz: f.half };
+  }
+
+  /** The finish box at a junction: the whole junction, lined up with its widest street. */
+  junctionBox(node) {
     const adj = (this.map.adjacency[node.id] ?? []).filter((a) => !a.edge.minor);
     const e = adj.reduce((a, b) => (b.edge.w > a.edge.w ? b : a), adj[0])?.edge;
     let ux = 0, uz = 1;
@@ -206,7 +248,12 @@ export class StreetRace {
       const par = Math.abs(((pts[1][0] - pts[0][0]) * ux + (pts[1][1] - pts[0][1]) * uz) / L);
       if (par > 0.7) across = Math.max(across, a.edge.w); else along = Math.max(along, a.edge.w);
     }
-    const hx = across / 2 + 0.5, hz = along / 2 + 0.5, sq = 1.6;
+    return { x: node.x, z: node.z, y: 0, ux, uz, hx: across / 2 + 0.5, hz: along / 2 + 0.5 };
+  }
+
+  /** The finish: a checkered box, with glowing checkered posts on its four corners. */
+  buildGate({ x: gx, z: gz, y: gy, ux, uz, hx, hz }) {
+    const sq = 1.6;
     const pb = new PartBuilder();
     const nx = Math.max(4, Math.round((hx * 2) / sq)), nz = Math.max(4, Math.round((hz * 2) / sq));
     for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
@@ -219,7 +266,7 @@ export class StreetRace {
     }
     const mesh = new THREE.Mesh(pb.build().geometry, vehicleMaterial());
     mesh.name = 'race-finish';
-    mesh.position.set(node.x, groundAt(node.x, node.z), node.z);
+    mesh.position.set(gx, groundAt(gx, gz) + gy, gz);
     mesh.rotation.y = Math.atan2(ux, uz);
     mesh.receiveShadow = true;
     this.scene.add(mesh);
@@ -247,7 +294,7 @@ export class StreetRace {
     }
     if (this.state === 'race' || this.state === 'done') {
       if (this.state === 'race') this.elapsed += dt;
-      const g = this.goal.node;
+      const g = this.goal.at;
       // finishers
       for (const r of this.rivals) {
         if (r.finished || !r.path) continue;
@@ -302,6 +349,6 @@ export class StreetRace {
   /** Minimap objective: the finish line. */
   target() {
     if (!this.active || !this.goal || this.state === 'done') return null;
-    return { x: this.goal.node.x, z: this.goal.node.z, kind: 'finish' };
+    return { x: this.goal.at.x, z: this.goal.at.z, kind: 'finish' };
   }
 }

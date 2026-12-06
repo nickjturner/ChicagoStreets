@@ -87,7 +87,7 @@ export function unlit(color) {
 // Night lighting (driven by time-of-day.js). Everything that glows after dark reads one shared
 // uniform, so dusk → night is a single number change: no per-lamp lights, no shader recompiles.
 export const nightLevel = { value: 0 }; // 0 = day … 1 = full night
-export const lampLevels = { head: { value: 0 }, tail: { value: 0 }, polR: { value: 0 }, polB: { value: 0 }, polW: { value: 0 } }; // vehicle lenses + police / fire lightbars
+export const lampLevels = { head: { value: 0 }, tail: { value: 0 }, polR: { value: 0 }, polB: { value: 0 }, polW: { value: 0 }, top: { value: 0 } }; // vehicle lenses + police / fire lightbars + the player cab's TAXI topper
 /** Materials only worth drawing after dark (light pools, headlight beams): hidden by day. */
 export const nightOnly = new Set();
 
@@ -175,18 +175,21 @@ function lampToonMaterial(key, extra = null) {
     sh.uniforms.uPolR = lampLevels.polR;
     sh.uniforms.uPolB = lampLevels.polB;
     sh.uniforms.uPolW = lampLevels.polW;
+    sh.uniforms.uTop = lampLevels.top;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float lamp;\nvarying float vLamp;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLamp = lamp;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uHead;\nuniform float uTail;\nuniform float uPolR;\nuniform float uPolB;\nuniform float uPolW;\nvarying float vLamp;')
+      .replace('#include <common>', '#include <common>\nuniform float uHead;\nuniform float uTail;\nuniform float uPolR;\nuniform float uPolB;\nuniform float uPolW;\nuniform float uTop;\nvarying float vLamp;')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         float isHead = 1.0 - step( 0.5, abs( vLamp - 1.0 ) ), isTail = 1.0 - step( 0.5, abs( vLamp - 2.0 ) );
         float isSign = 1.0 - step( 0.5, abs( vLamp - 3.0 ) );
         float isPolR = 1.0 - step( 0.5, abs( vLamp - 4.0 ) ), isPolB = 1.0 - step( 0.5, abs( vLamp - 5.0 ) ), isPolW = 1.0 - step( 0.5, abs( vLamp - 6.0 ) );
+        float isTop = 1.0 - step( 0.5, abs( vLamp - 7.0 ) );
         totalEmissiveRadiance += isHead * uHead * vec3( 1.0, 0.93, 0.72 ) + isTail * uTail * vec3( 0.95, 0.1, 0.14 )
           + isSign * uHead * vec3( 1.0, 0.66, 0.22 )
-          + isPolR * uPolR * vec3( 1.6, 0.12, 0.14 ) + isPolB * uPolB * vec3( 0.2, 0.45, 1.8 ) + isPolW * uPolW * vec3( 1.5, 1.45, 1.35 );`);
+          + isPolR * uPolR * vec3( 1.6, 0.12, 0.14 ) + isPolB * uPolB * vec3( 0.2, 0.45, 1.8 ) + isPolW * uPolW * vec3( 1.5, 1.45, 1.35 )
+          + isTop * uTop * vec3( 1.0, 0.78, 0.22 );`);
     extra?.(sh);
   };
   mat.customProgramCacheKey = () => key;

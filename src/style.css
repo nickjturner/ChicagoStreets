@@ -423,6 +423,35 @@ body,
   font-size: 30px;
   border: 3px solid var(--yellow);
 }
+/* the taxi's trip rating card */
+.hud-card {
+  position: absolute;
+  top: 150px;
+  left: 50%;
+  transform: translate(-50%, -8px);
+  padding: 10px 26px 12px;
+  border-radius: 16px;
+  border: 3px solid var(--yellow);
+  background: rgba(58, 42, 104, 0.9);
+  text-align: center;
+  opacity: 0;
+  transition: opacity 0.25s, transform 0.25s;
+  pointer-events: none;
+}
+.hud-card.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+.hud-card-stars {
+  font-size: 34px;
+  letter-spacing: 0.08em;
+}
+.hud-card-lines {
+  font-size: 17px;
+  letter-spacing: 0.04em;
+  line-height: 1.35;
+  margin-top: 2px;
+}
 
 .hud-radar {
   position: absolute;
@@ -566,6 +595,16 @@ body,
   }
   .hud-toast.caught {
     font-size: 19px;
+  }
+  .hud-card {
+    top: 92px;
+    padding: 6px 16px 8px;
+  }
+  .hud-card-stars {
+    font-size: 22px;
+  }
+  .hud-card-lines {
+    font-size: 12px;
   }
   .hud-help {
     top: 12px;

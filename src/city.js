@@ -6,11 +6,12 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { StaticBuilder, GEO, place } from './builder.js';
 import { buildLandmarks } from './landmarks.js';
 import { buildBridges, markOpenBridges, L_DECK } from './bridges.js';
-import { initTerrain, drapeGeometry, liftBox } from './terrain.js';
+import { initTerrain, drapeGeometry, liftBox, groundAt } from './terrain.js';
 import { Decks } from './roads.js';
 import { buildRiverwalk, RW_Y } from './riverwalk.js';
 import { buildProps } from './props.js';
-import { PALETTE, signalMaterials, beaconMaterials } from './materials.js';
+import { PALETTE, signalMaterials, beaconMaterials, lightPool, vehicleMaterial } from './materials.js';
+import { PartBuilder, LAMP } from './car.js';
 import { CollisionWorld, SurfaceMap } from './collision.js';
 import { SLAB_H, WATER_Y, HEIGHT_SCALE, CTA, mulberry32, inRing, inPoly, distToL } from './mapData.js';
 import { Polyline, offsetPolyline } from './path.js';
@@ -844,9 +845,74 @@ function buildSignals(ctx) {
 // --- lamp posts & trees --------------------------------------------------------------------------
 const LAMP_GLOW = '#ffdc9a'; // sodium-warm lamp heads after dark
 const POOL_DISC = new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2);
+// Michigan Ave, State St and Wacker Dr get Chicago's classic twin-globe iron lamps instead (every ~24 m)
+const TWIN_STREETS = /\b(Michigan|State|Wacker)\b/i;
+const TWIN_GAP = 24, TWIN_CHUNK = 260;
+const IRON_GREEN = '#22382c', IRON_BLACK = '#16181d', GLOBE = '#f6efe2';
+/**
+ * One twin-globe lamp (local +x along the crossbar; base on the sidewalk at y 0): the dark-green / black
+ * iron and two frosted globes, tagged as lamps so they glow warm white after dark (vehicleMaterial).
+ */
+function twinLamp() {
+  const pb = new PartBuilder();
+  pb.box(0, 0.22, 0, 0.46, 0.44, 0.46, IRON_BLACK); // cast base
+  pb.box(0, 0.5, 0, 0.34, 0.14, 0.34, IRON_GREEN);
+  pb.box(0, 2.1, 0, 0.16, 3.1, 0.16, IRON_GREEN); // fluted post
+  pb.box(0, 3.62, 0, 0.24, 0.12, 0.24, IRON_BLACK); // collar under the crossbar
+  pb.box(0, 3.76, 0, 1.36, 0.1, 0.12, IRON_GREEN); // crossbar
+  for (const sx of [-1, 1]) {
+    pb.box(sx * 0.6, 3.6, 0, 0.06, 0.26, 0.06, IRON_GREEN); // scroll bracket under each end
+    pb.box(sx * 0.62, 3.86, 0, 0.2, 0.1, 0.2, IRON_BLACK); // globe holder
+  }
+  pb.box(0, 4.0, 0, 0.08, 0.36, 0.08, IRON_BLACK); // centre finial
+  pb.box(0, 4.22, 0, 0.14, 0.08, 0.14, IRON_BLACK);
+  const ball = new THREE.IcosahedronGeometry(0.27, 1);
+  for (const sx of [-1, 1]) {
+    const g = ball.clone().scale(1, 1.12, 1).translate(sx * 0.62, 4.17, 0);
+    g.computeVertexNormals(); // non-indexed: flat facets
+    const p = g.getAttribute('position'), n = g.getAttribute('normal'), c = new THREE.Color(GLOBE);
+    for (let i = 0; i < p.count; i++) { pb.pos.push(p.getX(i), p.getY(i), p.getZ(i)); pb.nrm.push(n.getX(i), n.getY(i), n.getZ(i)); pb.col.push(c.r, c.g, c.b); pb.lamp.push(LAMP.head); }
+    g.dispose();
+  }
+  ball.dispose();
+  return pb.build().geometry;
+}
+// the night pool under each lamp: two stacked discs of one additive material (the inner one doubles up)
+const TWIN_POOL = mergeGeometries([POOL_DISC.clone().scale(3.4, 1, 3.4).translate(0, 0.03, 0), POOL_DISC.clone().scale(1.9, 1, 1.9).translate(0, 0.04, 0)], false);
+
+/**
+ * The twin-globe lamps as instanced meshes, one pair per ~260 m chunk so the off-screen ones are culled:
+ * the lamps themselves (iron + globes in one mesh) and the flat night-only pools of lamplight on the
+ * sidewalk under them. No real lights.
+ */
+function buildTwinLamps(ctx, twins) {
+  if (!twins.length) return;
+  const lamp = twinLamp(), lampMat = vehicleMaterial(), poolMat = lightPool('#211a0e');
+  const chunks = new Map();
+  for (const l of twins) {
+    const k = `${Math.floor(l.x / TWIN_CHUNK)},${Math.floor(l.z / TWIN_CHUNK)}`;
+    (chunks.get(k) ?? chunks.set(k, []).get(k)).push(l);
+  }
+  const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(), UPV = new THREE.Vector3(0, 1, 0);
+  for (const list of chunks.values()) {
+    const lampM = new THREE.InstancedMesh(lamp, lampMat, list.length), poolM = new THREE.InstancedMesh(TWIN_POOL, poolMat, list.length);
+    list.forEach((l, i) => {
+      const y = groundAt(l.x, l.z) + SLAB_H;
+      lampM.setMatrixAt(i, M.compose(P.set(l.x, y, l.z), Q.setFromAxisAngle(UPV, l.rot), S.set(1, 1, 1)));
+      poolM.setMatrixAt(i, M.compose(P.set(l.x, y, l.z), Q.identity(), S));
+    });
+    lampM.castShadow = true;
+    lampM.receiveShadow = true;
+    lampM.name = 'twin-lamps';
+    poolM.name = 'twin-lamp-pools';
+    for (const m of [lampM, poolM]) { m.instanceMatrix.needsUpdate = true; m.computeBoundingSphere(); (ctx.dynamic ??= []).push(m); }
+  }
+}
+
 function buildFurniture(ctx) {
   const { map, B, world } = ctx;
   const nearL = (x, z) => distToL(map.elevated, x, z) < 10;
+  const twins = []; // { x, z, rot }
   // tall cream lamp posts, swan-neck arm reaching over the road (every ~32 m along real streets)
   const t = {};
   const placed = [];
@@ -854,6 +920,23 @@ function buildFurniture(ctx) {
     if (!e.ai) continue;
     const A = map.nodes[e.a], N = map.nodes[e.b];
     const pl = new Polyline(flat(e.pts));
+    if (TWIN_STREETS.test(e.name ?? '')) {
+      // twin-globe lamps along the curb, crossbar parallel to the street (not on / under the raised decks)
+      if (ctx.decks?.byEdge?.get(e)) continue;
+      for (let s = A.clear + 6; s < e.len - N.clear - 6; s += TWIN_GAP) {
+        pl.sample(s, t);
+        for (const side of [-1, 1]) {
+          const off = side * (e.w / 2 + 0.75);
+          const x = t.x - t.dz * off, z = t.z + t.dx * off;
+          if (nearL(x, z) || placed.some(([px, pz]) => Math.abs(px - x) < 9 && Math.abs(pz - z) < 9)) continue;
+          if (!ctx.onSidewalk(x, z, 0.5) || ctx.decks?.query(x, z).length) continue;
+          placed.push([x, z]);
+          twins.push({ x, z, rot: Math.atan2(t.dz, -t.dx) });
+          world.addCircle(x, z, 0.3);
+        }
+      }
+      continue;
+    }
     for (let s = A.clear + 9; s < e.len - N.clear - 9; s += 32) {
       pl.sample(s, t);
       for (const side of [-1, 1]) {
@@ -876,6 +959,7 @@ function buildFurniture(ctx) {
       }
     }
   }
+  buildTwinLamps(ctx, twins);
   // Park trees only: a controlled, low-density scatter of stylised clusters inside park / garden lawns
   // (no OSM street trees), kept clear of lawn edges (so never on roads or sidewalks), landmarks,
   // plazas, water and buildings, with a minimum spacing between trunks.

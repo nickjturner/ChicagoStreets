@@ -1,6 +1,12 @@
 // boats.js — Chicago architecture tour boats cruising the river, passing under the bascule
-// bridges (the CJS2 bridge shot has one alongside: navy/red hull, tan deck, passengers).
+// bridges (the CJS2 bridge shot has one alongside: navy/red hull, tan deck, passengers), and the
+// yellow-and-black water taxis calling at the Riverwalk stops. The taxis keep to the Chicago clock
+// shown in the sky (main.js hands over the hour): they run 07:00–21:00; after that each finishes its
+// run to a free stop and ties up there for the night (no wake), and any without a berth slips away
+// out of sight, so the river is quiet in the small hours. Morning: they cast off one by one.
+import * as THREE from 'three';
 import { PartBuilder, assembleVehicle } from './car.js';
+import { vehicleMaterial } from './materials.js';
 import { Polyline, offsetPolyline } from './path.js';
 import { WATER_Y, mulberry32, inPoly } from './mapData.js';
 
@@ -110,9 +116,12 @@ function buildTaxi({ hull, band, roof }) {
   pb.box(0, 1.95, mid + 0.6, W - 0.44, 0.7, len - 4, '#2f3a55');
   pb.box(0, 2.58, mid + 0.6, W - 0.3, 0.18, len - 3.2, roof);
   pb.box(0, 1.6, stern + 1.4, W - 0.4, 0.08, 0.08, WHITE);
-  for (const sd of [-1, 1]) slab(pb, sd * (W / 2 - 0.2), stern, sd * (W / 2 + 2.6), stern - 7, 0.45, 0.01, 0.04, FOAM);
-  return pb.build();
+  const wake = new PartBuilder(); // its own mesh: gone while the taxi sits at a stop
+  for (const sd of [-1, 1]) slab(wake, sd * (W / 2 - 0.2), stern, sd * (W / 2 + 2.6), stern - 7, 0.45, 0.01, 0.04, FOAM);
+  return { ...pb.build(), wake: wake.build() };
 }
+const RUNS = [7, 21]; // water-taxi service hours (Chicago time)
+const OUT_OF_SIGHT = 260; // m from the player before a berthless taxi may vanish (or come back)
 
 const lengthOf = (pts) => pts.slice(1).reduce((a, p, i) => a + Math.hypot(p[0] - pts[i][0], p[1] - pts[i][1]), 0);
 /** Drop `d` metres from both ends of a polyline. */
@@ -171,7 +180,13 @@ export class Boats {
     const lines = [map.river.main, map.river.branch].filter((l) => l && l.length >= 2).map((l) => smooth(trim(onWater(smooth(l, 2)), 20), 2)).filter((p) => lengthOf(p) >= 120);
     const tourLoops = lines.map((pts) => new Polyline(loopAround(pts, 9), true));
     const taxiLoops = lines.map((pts) => new Polyline(loopAround(pts, 13), true));
-    const make = (built, name) => { const g = assembleVehicle(built); g.name = name; scene.add(g); return g; };
+    const make = (built, name) => {
+      const g = assembleVehicle(built);
+      g.name = name;
+      if (built.wake) { const w = new THREE.Mesh(built.wake.geometry, vehicleMaterial()); w.name = 'wake'; g.add(w); g.userData.wake = w; }
+      scene.add(g);
+      return g;
+    };
     const CRUISE = [
       { hull: WHITE, band: '#22305c', canopy: '#22305c' }, // Chicago's First Lady
       { hull: '#2f63c9', band: WHITE, canopy: '#2f63c9' }, // Wendella blue
@@ -179,7 +194,7 @@ export class Boats {
     ];
     const TAXI = { yellow: { hull: '#ffcc12', band: '#1f2230', roof: '#1f2230' }, shoreline: { hull: WHITE, band: '#2f63c9', roof: '#2f63c9' } };
     this.boats = [];
-    const add = (path, s, speed, group, taxi = false) => this.boats.push({ path, s, speed, cruise: speed, group, taxi, dwell: 0, phase: this.boats.length * 1.7, lastStop: -1 });
+    const add = (path, s, speed, group, taxi = false) => this.boats.push({ path, s, speed, cruise: speed, group, taxi, dwell: 0, phase: this.boats.length * 1.7, lastStop: -1, berth: null, moored: false, hidden: false });
     const main = tourLoops[0], branch = tourLoops[1];
     if (main) {
       const L = main.length;
@@ -221,18 +236,48 @@ export class Boats {
     this.update(0);
   }
 
-  update(dt) {
+  /** `hour` = Chicago hour being shown (fractional; taxis run all day without it); `player` = for out-of-sight moves. */
+  update(dt, { hour = null, player = null } = {}) {
     this.t += dt;
     const p = this._p;
+    const running = hour == null || (hour >= RUNS[0] && hour < RUNS[1]);
+    const far = (b) => !player || Math.hypot(b.group.position.x - player.x, b.group.position.z - player.z) > OUT_OF_SIGHT;
+    let launch = 0;
+    if (hour != null && !this.clocked) { // first look at the clock: loading at night finds them already tied up
+      this.clocked = true;
+      if (!running) for (const b of this.boats) {
+        if (!b.taxi) continue;
+        const taken = new Set(this.boats.filter((o) => o !== b && o.path === b.path && o.berth != null).map((o) => o.berth));
+        const st = (b.path.stops ?? []).find((q) => !taken.has(q));
+        if (st != null) { b.berth = st; b.s = st; b.moored = true; b.speed = 0; } else { b.hidden = true; b.group.visible = false; }
+      }
+    }
     for (const b of this.boats) {
+      if (!b.taxi) continue;
+      if (running) {
+        if (b.hidden && far(b)) { b.hidden = false; b.group.visible = true; } // back on the water, unseen
+        if (b.moored) { b.moored = false; b.lastStop = b.berth; b.berth = null; b.dwell = 3 + launch++ * 7; } // cast off, staggered
+      } else if (!b.moored && !b.hidden && b.berth == null) {
+        // closing time: the next stop ahead that no other taxi has claimed; none free → slip away unseen
+        const P = b.path.length, taken = new Set(this.boats.filter((o) => o !== b && o.path === b.path && o.berth != null).map((o) => o.berth));
+        const free = (b.path.stops ?? []).filter((st) => !taken.has(st)).sort((x, y) => (((x - b.s) % P) + P) % P - ((((y - b.s) % P) + P) % P));
+        if (free.length) b.berth = free[0];
+        else if (far(b)) { b.hidden = true; b.group.visible = false; }
+      }
+    }
+    for (const b of this.boats) {
+      if (b.hidden) continue;
       const P = b.path.length;
       // keep station behind the boat ahead on the same loop
       let gap = Infinity;
-      for (const o of this.boats) if (o !== b && o.path === b.path) gap = Math.min(gap, (((o.s - b.s) % P) + P) % P);
+      for (const o of this.boats) if (o !== b && o.path === b.path && !o.hidden) gap = Math.min(gap, (((o.s - b.s) % P) + P) % P);
       let target = b.cruise;
       if (gap < 45) target = Math.min(target, Math.max(0, (gap - 25) * 0.25));
-      // water taxis call at their stops
-      if (b.taxi && b.path.stops) {
+      if (b.taxi && !running && b.berth != null) { // heading in to tie up for the night
+        const d = (((b.berth - b.s) % P) + P) % P;
+        if (b.moored || d < 0.6) { b.moored = true; target = 0; b.speed = 0; }
+        else if (d < 35) target = Math.min(target, Math.max(0.4, Math.sqrt(2 * 0.6 * d)));
+      } else if (b.taxi && b.path.stops) { // water taxis call at their stops
         if (b.dwell > 0) { b.dwell -= dt; target = 0; }
         else for (const st of b.path.stops) {
           const d = (((st - b.s) % P) + P) % P;
@@ -245,6 +290,7 @@ export class Boats {
       b.s += b.speed * dt;
       b.path.sample(b.s, p);
       const g = b.group;
+      if (g.userData.wake) g.userData.wake.visible = b.speed > 0.6;
       g.position.set(p.x, WATER_Y, p.z);
       g.rotation.set(Math.sin(this.t * 0.8 + b.phase) * 0.012, Math.atan2(p.dx, p.dz), Math.sin(this.t * 1.1 + b.phase) * 0.02);
     }

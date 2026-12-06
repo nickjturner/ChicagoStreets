@@ -53,6 +53,11 @@ function clockLabel(ms) {
   const w = wall(ms), h = w.hour % 12 || 12;
   return `${h}:${String(w.minute).padStart(2, '0')} ${w.hour < 12 ? 'AM' : 'PM'}`;
 }
+/** The Chicago wall-clock hour (fractional, 0–24) at `ms`. */
+export function chicagoHour(ms = Date.now()) {
+  const w = wall(ms);
+  return w.hour + w.minute / 60 + w.second / 3600;
+}
 
 // --- the four looks (calibrated against the CJS2 daylight palette for Noon) --------------------------
 const LOOKS = {
@@ -183,5 +188,6 @@ export class TimeOfDay {
     for (const m of nightOnly) m.visible = this.night > 0.01;
 
     this.label = `${this.mode === 'live' ? 'LIVE' : this.mode.toUpperCase()} · ${clockLabel(this.vt)}`;
+    this.hour = chicagoHour(this.vt); // the Chicago hour being shown (water-taxi service follows it)
   }
 }
