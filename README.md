@@ -11,7 +11,8 @@ streetlamps, theatre marquee and car lights come on.
 **Bi-level River North:** Upper Wabash rides over the streets beneath it: Hubbard and Illinois pass under and come
 back up, and Kinzie slopes down into a tunnel mouth below it. Grand drops into a tunnel under the Shops at North Bridge
 and a flat Michigan Avenue, Illinois dives into a tunnel just short of Michigan, and Rush passes under the Gwen's bridge
-through the North Bridge building. Street-level parking lots fill the block between Wabash, Rush, Hubbard and Illinois
+through the North Bridge building. East of Michigan, Illinois runs on from the Cityfront turnaround straight through to
+Columbus Drive. Street-level parking lots fill the block between Wabash, Rush, Hubbard and Illinois
 and the gaps by Illinois & Columbus and Fairbanks & Ohio: painted stalls, lot lights, an attendant's booth and about a
 quarter of the stalls taken.
 
@@ -19,7 +20,7 @@ quarter of the stalls taken.
 quatrefoil basin with its lawn ring and stone coping, the three-tier pink marble fountain with its tall central jet,
 four pairs of bronze sea horses spouting arcs, hedged flower beds along the drives, four little statue fountains and
 green-roofed pavilions on the corners, and the round rose gardens north of the plaza. Hand-made grade
-separations and lots like these live in the `SURFACE` / `DIVES` / `HOLD` / `LIDS` / `DIPS` / `LOTS` tables in
+separations and lots like these live in the `SURFACE` / `DIVES` / `HOLD` / `LIDS` / `DIPS` / `JOINS` / `LOTS` tables in
 `scripts/fetch-chicago.js`.
 
 **The camera** flies like a helicopter chasing the car: it trails a little at speed, swings out wide through
@@ -104,8 +105,9 @@ with electric piano and vinyl crackle), **Warehouse Jams FM** (Chicago house wit
 Beats** (indie rock with palm-muted guitar chugs). The drums are a synthesised kit, and the guitars run
 through a simulated overdrive amp and speaker cabinet. You also hear the engine (revving through the gears), tyre squeal, crash thuds, sirens on a
 live call (police wail, ambulance yelp, the fire truck's slow growl), the fire hose, and chimes when a mission succeeds
-or fails. Drive near the singers by the old cruiser and you hear a harmonica-and-horns shuffle; near the parade, an
-upbeat 1960s rock-and-roll groove. The radio fades down while you're close.
+or fails. Two singers in black suits, hats and dark glasses are always out dancing by their old cruiser somewhere inside
+the L's loop (a new spot each visit). Get within a block of them and you hear their harmonica-and-horns shuffle; near
+the parade, an upbeat 1960s rock-and-roll groove. The radio fades down while you're close.
 
 ## Running locally
 

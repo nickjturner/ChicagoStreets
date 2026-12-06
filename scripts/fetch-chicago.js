@@ -473,6 +473,10 @@ const HOLD = [{ name: 'N Wabash Ave', box: [-60, -25, -572, -390] }]; // Upper W
 // junctions stay at grade) — Grand's tunnel under the Shops at North Bridge and Michigan.
 const LIDS = [{ upper: 'N Michigan Ave', lower: 'E Grand Ave', y: 0.08 }];
 const DIPS = [{ name: 'E Grand Ave', box: [100, 192, -675, -655], depth: 4.92, grade: 0.12 }];
+// JOINS: a street OSM leaves dead-ended a few metres short of another at the same level (where the hidden
+// lower level surfaces between them) is carried on to meet it at the vertex `to`; the portal at its old
+// end stays open (no barricade, no ramp pit).
+const JOINS = [{ name: 'E Illinois St', end: [465, -584], to: [454, -583] }]; // Illinois from Columbus → the Cityfront turnaround
 const surfaced = (t, pts) => SURFACE.some((c) => shortName(t.name) === c.name && pts.every(([x, z]) => x >= c.box[0] && x <= c.box[1] && z >= c.box[2] && z <= c.box[3]));
 
 // --- roads ---------------------------------------------------------------------------------
@@ -611,6 +615,20 @@ DIVES.forEach((dv, k) => {
   const under = dv.under ? [[ex, ez], [ex + ((ex - fx) / ul) * dv.under, ez + ((ez - fz) / ul) * dv.under]] : null; // the tunnel's line beyond the mouth
   diveRamps.push({ road: r, id, top, ramp, back: fromStart ? r.pts[r.pts.length - 2] : r.pts[1], under });
 });
+const joinedIds = new Set(); // old dead ends of JOINS streets: their portals stay open
+for (const j of JOINS) {
+  const near = ([x, z], [qx, qz]) => Math.hypot(x - qx, z - qz) < 2;
+  const r = roads.find((o) => o.name === j.name && (near(o.pts[0], j.end) || near(o.pts[o.pts.length - 1], j.end)));
+  let hit = null;
+  for (const o of roads) {
+    const i = o === r ? -1 : o.pts.findIndex((p) => near(p, j.to));
+    if (i >= 0) { hit = { o, i }; break; }
+  }
+  if (!r || !hit) { console.warn(`  ! join ${j.name}: no dead end at ${j.end} or no street vertex at ${j.to}`); continue; }
+  const atStart = near(r.pts[0], j.end), id = hit.o.ids[hit.i], p = hit.o.pts[hit.i];
+  joinedIds.add(atStart ? r.ids[0] : r.ids[r.ids.length - 1]);
+  if (atStart) { r.ids.unshift(id); r.pts.unshift(p); } else { r.ids.push(id); r.pts.push(p); }
+}
 const refs = new Map();
 for (const r of roads) r.ids.forEach((id, i) => refs.set(id, (refs.get(id) ?? 0) + (i === 0 || i === r.ids.length - 1 ? 2 : 1)));
 const isGraphNode = (id) => (refs.get(id) ?? 0) >= 2;
@@ -1764,6 +1782,7 @@ for (const r of roads) r.ids.forEach((id, i) => {
 });
 let portals = 0;
 for (const [id, uw] of undergroundNodes) {
+  if (joinedIds.has(id)) continue;
   const uses = keptAt.get(id)?.filter((u) => u.r.cls !== 'service');
   const p = P(id);
   if (!uses?.length || !p || !inBounds(...p)) continue;
@@ -1772,7 +1791,11 @@ for (const [id, uw] of undergroundNodes) {
   if (!nb) continue;
   portals++;
   const rampW = roadWidth(uw.tags, onewayDir(uw.tags) !== 0);
-  const deadEnd = uses.length === 1 && (uses[0].i === 0 || uses[0].i === uses[0].r.ids.length - 1);
+  // a dead end: the street ends here — or a fork of streets all starting here and heading away from the tunnel
+  // (Lower Wacker surfacing into its Lake Shore Drive links), so the pit opens right where they start
+  const ends = uses.every((u) => u.i === 0 || u.i === u.r.ids.length - 1);
+  const away = uses.every((u) => { const q = u.r.pts[u.i === 0 ? 1 : u.i - 1]; return (q[0] - p[0]) * (nb[0] - p[0]) + (q[1] - p[1]) * (nb[1] - p[1]) < 0; });
+  const deadEnd = ends && (uses.length === 1 || away);
   // the underground way, walking away from the portal node into the tunnel
   const tunnel = (ui === 0 ? uw.nodes : uw.nodes.slice(0, ui + 1).reverse()).map(P).filter(Boolean);
   let rec = null, pitStart = null;
@@ -1831,7 +1854,7 @@ for (const pr of portalRamps) {
   for (let s = 0; s <= len; s += 0.5) { const [x, z] = plSample(pts, s); if (inPoly(x, z, pit[0])) reach = s; else if (s > 2) break; }
   if (reach < 10) continue;
   pr.rec.ramp = ramps.length;
-  ramps.push({ pts: rp(plSub(pts, 0, reach)), w: r1(pr.w), depth: RAMP_DEPTH * Math.min(1, reach / RAMP_LEN) + 0.0, poly: roundPoly(pit[0]) });
+  ramps.push({ pts: rp(plSub(pts, 0, reach).filter((q, i, a) => i === 0 || Math.hypot(q[0] - a[i - 1][0], q[1] - a[i - 1][1]) > 0.05)), w: r1(pr.w), depth: RAMP_DEPTH * Math.min(1, reach / RAMP_LEN) + 0.0, poly: roundPoly(pit[0]) });
 }
 if (ramps.length) {
   const pitPaths = normPaths(ramps.map((r) => r.poly));

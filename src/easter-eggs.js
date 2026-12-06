@@ -4,10 +4,11 @@
 //                 platform at LaSalle/Van Buren
 //               • a scaffolded building on Dearborn St (sidewalk shed + pipe scaffold) with a giant
 //                 inflatable union rat and picket signs on the sidewalk beside it — see SCAFFOLD below
+//               • an old black-and-white cruiser with two singers in black suits, hats and dark glasses
+//                 dancing at their mic stands: always out, somewhere inside the L's loop (a new spot each visit)
 //   Pop-ups     • a street parade on the Dearborn St block beside Federal Plaza: marching band, a float
-//                 with dancers and a performer up top, crowds behind barriers; the block is closed to traffic
-//               • an old black-and-white cruiser with two suited singers at mic stands (random Loop spots)
-//               They appear out of sight at random intervals and vanish once you're far away.
+//                 with dancers and a performer up top, crowds behind barriers; the block is closed to traffic.
+//                 It appears out of sight at random intervals and vanishes once you're far away.
 //   Seasonal    • March: the river runs Kelly green (city.js reads SEASON)
 //   (Chicago    • December: Christkindlmarket fills Daley Plaza (stalls, light-wrapped trees, crowds, crowd
 //    date)        barriers); Macy's State St with Marshall Field's gold Christmas horns,
@@ -196,16 +197,27 @@ function cruiser() {
   return pb;
 }
 
-/** Two singers in dark suits at microphone stands, beside the cruiser. */
+/**
+ * Two singers at microphone stands beside the cruiser — the tall thin one and the short stocky one, in
+ * black suits, skinny ties, black hats and dark glasses — dancing in step like the parade's dancers.
+ */
 function singers() {
   const pb = new PartBuilder();
   const suit = { coat: '#1c1d25', legs: '#1c1d25', shirt: '#f4f4f0', tie: '#16161c', shoes: '#111' };
-  merge(pb, person({ ...suit, hair: '#2d2018', skin: SKIN[3] }), -0.75, 0, 0, 0);
-  merge(pb, person({ ...suit, wide: true, hair: '#4a3426', skin: SKIN[0] }), 0.85, 0, 0, 0);
-  for (const x of [-0.75, 0.85]) {
+  const black = '#121217';
+  const step = { bounce: 0.22, sway: 0.15, freq: 104 / 120 }; // a bob on every beat of their 104 BPM cue (music.js)
+  for (const [x, o] of [[-0.75, { scale: 1.2, hair: '#2d2018', skin: SKIN[3] }], [0.85, { wide: true, hair: '#4a3426', skin: SKIN[0] }]]) {
+    const p = person({ ...suit, ...o });
+    const k = o.scale ?? 1.12, sh = 1.6 * k, hw = 0.28 * k * (o.wide ? 1.12 : 1), hd = 0.28 * k; // as person() builds the head
+    p.box(0, sh + 0.47 * k, 0, hw + 0.15, 0.035, hd + 0.15, black); // hat brim
+    p.box(0, sh + 0.58 * k, -0.005, hw - 0.02, 0.2 * k, hd - 0.02, black); // crown
+    p.box(0, sh + 0.51 * k, -0.005, hw, 0.05 * k, hd, '#34343e'); // hat band
+    p.box(0, sh + 0.3 * k, hd / 2 + 0.012, hw + 0.012, 0.075 * k, 0.025, '#0b0b0e'); // dark glasses
+    dance(pb, p, x, 0, 0, 0, step);
+    const mouth = sh + 0.2 * k;
     geo(pb, CYL8, mat(x, 0.02, 0.75, 0.22, 0.04, 0.22), '#2b2b30');
-    beam(pb, [x, 0, 0.75], [x, 1.62, 0.66], 0.04, '#8c8f99');
-    beam(pb, [x, 1.62, 0.66], [x, 1.7, 0.5], 0.07, '#2b2b30'); // the mic
+    beam(pb, [x, 0, 0.75], [x, mouth - 0.1, 0.66], 0.04, '#8c8f99');
+    beam(pb, [x, mouth - 0.1, 0.66], [x, mouth - 0.02, 0.48], 0.07, '#2b2b30'); // the mic
   }
   return pb;
 }
@@ -513,7 +525,7 @@ function rectRing(x, z, rot, hx, hz) {
 
 // --- the system ----------------------------------------------------------------------------------------
 // proximity music (src/audio/music.js): full volume inside the first radius, silent beyond the second
-const SOUND_RANGE = { singers: [16, 80], parade: [40, 170] };
+const SOUND_RANGE = { singers: [18, 110], parade: [40, 170] }; // the singers carry about a block: follow your ears
 
 export class EasterEggs {
   constructor(ctx) {
@@ -522,20 +534,22 @@ export class EasterEggs {
     this.group.name = 'easter-eggs';
     this.free = makeFree(ctx);
     this.rng = mulberry32((Date.now() / 1000) | 0);
-    this.pops = []; // pop-up eggs
+    this.pops = []; // pop-up eggs (and the singers, which never leave)
+    this.claims = []; // { x, z, r }: ground other nods stand on, kept clear of the singers
     this.clock = 1;
     this.stats = {};
     const tryBuild = (name, fn) => { try { this.stats[name] = fn.call(this) ?? true; } catch (err) { console.warn(`easter egg "${name}" skipped:`, err); this.stats[name] = false; } };
     tryBuild('travellers', this.placeTravellers);
     tryBuild('scaffold', this.placeScaffold);
     tryBuild('parade', this.placeParade);
-    tryBuild('singers', this.placeSingers);
     if (SEASON.holidays) {
       tryBuild('christkindlmarket', this.placeMarket);
       tryBuild('macys', this.placeMacys);
     }
+    tryBuild('singers', this.placeSingers); // last: clear of everything above
     const force = params.get('eggs');
     for (const p of this.pops) {
+      if (p.fixed) continue;
       p.cool = force === 'all' || force?.split(',').includes(p.id) ? 0 : 8 + this.rng() * 50;
       if (p.cool === 0) this.spawn(p, p.spots[0]);
     }
@@ -614,6 +628,7 @@ export class EasterEggs {
     const tx2 = best.nz, tz2 = -best.nx; // along the wall (the mesh's local +x)
     for (let a = -width / 2; a <= width / 2 + 0.01; a += 3) this.ctx.world.addCircle(ox + tx2 * a + best.nx * depth, oz + tz2 * a + best.nz * depth, 0.14);
     this.ctx.keepClear.push({ x0: Math.min(best.ax, best.bx) - 2, x1: Math.max(best.ax, best.bx) + 2, z0: Math.min(best.az, best.bz) - 2, z1: Math.max(best.az, best.bz) + 2 });
+    this.claims.push({ x: best.mx, z: best.mz, r: width / 2 + 25 }); // the shed, and the rat just past it
     // the rat on the sidewalk just past one end of the shed, facing the street, picket signs beside it
     for (const [end, gap] of [[1, 3.4], [-1, 3.4], [1, 7], [-1, 7], [1, 11], [-1, 11]]) {
       const a = end * (width / 2 + gap), d = Math.max(1.7, depth / 2 + 0.3); // mid-sidewalk, clear of the shed
@@ -677,34 +692,59 @@ export class EasterEggs {
     const cols = [];
     for (const lz of [-L / 2, L / 2]) { const [x, z] = world(0, lz); cols.push({ ring: rectRing(x, z, rot, w / 2 + 0.6, 0.45) }); } // the closed ends
     for (const sd of [-1, 1]) { const [x, z] = world(sd * (w / 2 + 1.75), 0); cols.push({ ring: rectRing(x, z, rot, 1.3, L / 2) }); } // barrier + crowd strips
+    this.claims.push({ x: m.x, z: m.z, r: L / 2 + 15 });
     const rng = mulberry32(1986);
     const floatAt = (fl.x - m.x) * sn + (fl.z - m.z) * c; // opposite the open plaza by the Flamingo
     return this.addPop('parade', () => streetParade(L, w, onWalk, rng, floatAt), [{ x: m.x, z: m.z, rot, y: 0, colliders: cols, edges: [e] }]);
   }
 
+  /**
+   * The singers and their cruiser never leave: one spot inside the L's loop, picked afresh each visit —
+   * mid-block on a sidewalk, out from under the tracks and clear of the other nods.
+   */
   placeSingers() {
     const { map } = this.ctx;
-    const loop = map.elevated.corners;
-    const spots = [], t = {};
+    const loop = map.elevated?.corners;
+    if (!loop) return false;
+    const ringDist = (x, z) => {
+      let d = Infinity;
+      for (let i = 0; i < loop.length; i++) {
+        const [ax, az] = loop[i], [bx, bz] = loop[(i + 1) % loop.length], dx = bx - ax, dz = bz - az;
+        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+        d = Math.min(d, Math.hypot(x - ax - dx * t, z - az - dz * t));
+      }
+      return d;
+    };
+    const cands = [];
     for (const e of map.edges) {
-      if (e.minor || !e.name || !loop || !inRing(e.pts[0][0], e.pts[0][1], loop)) continue;
+      if (e.minor || !e.name || e.br || this.ctx.decks?.byEdge?.get(e)) continue;
       for (let i = 1; i < e.pts.length; i++) {
         const [ax, az] = e.pts[i - 1], [bx, bz] = e.pts[i], L = Math.hypot(bx - ax, bz - az);
         if (L < 40) continue;
         const ux = (bx - ax) / L, uz = (bz - az) / L;
-        for (let s = 18; s < L - 18; s += 9) for (const side of [-1, 1]) {
+        for (let s = 18; s < L - 18; s += 12) for (const side of [-1, 1]) {
           const off = side * (e.w / 2 + 2.0);
           const cx = ax + ux * s - uz * off, cz = az + uz * s + ux * off;
+          if (!inRing(cx, cz, loop) || ringDist(cx, cz) < 18) continue; // inside the loop, out from under the L
+          if (this.claims.some((c) => Math.hypot(c.x - cx, c.z - cz) < c.r)) continue;
+          if ((map.subway ?? []).some((q) => Math.hypot(q.x - cx, q.z - cz) < 10)) continue; // not on the subway stairs
           const rot = Math.atan2(ux, uz); // the car points along the street
-          if (spots.some((p) => Math.hypot(p.x - cx, p.z - cz) < 140)) continue;
-          if (!rectFree(this.free, cx, cz, rot, 1.25, 5.2)) continue; // car + singers in a row on the sidewalk
-          spots.push({ x: cx, z: cz, rot, side, colliders: [{ ring: rectRing(cx, cz, rot, 1.1, 2.9) }, { x: cx + ux * 4.1, z: cz + uz * 4.1, r: 1.2 }] });
+          if (!rectFree(this.free, cx + ux * 1.4, cz + uz * 1.4, rot, 1.25, 4.6)) continue; // car + singers in a row on the sidewalk
+          cands.push({ x: cx, z: cz, rot, side, ux, uz, street: e.name });
         }
       }
-      if (spots.length >= 6) break;
     }
+    if (!cands.length) return false;
+    const spot = cands[Math.floor(this.rng() * cands.length)];
+    const { x, z, rot, ux, uz } = spot;
+    spot.colliders = [{ ring: rectRing(x, z, rot, 1.1, 2.9) }, { x: x + ux * 4.7, z: z + uz * 4.7, r: 1.3 }];
     // the street lies along the cluster's local +x on side +1 (−x on side −1): the singers face it
-    return this.addPop('singers', (s) => { const pb = cruiser(); merge(pb, singers(), -0.1, 0, 4.0, (s.side > 0 ? 1 : -1) * Math.PI / 2); return pb; }, spots);
+    this.addPop('singers', (s) => { const pb = cruiser(); merge(pb, singers(), -0.1, 0, 4.6, (s.side > 0 ? 1 : -1) * Math.PI / 2); return pb; }, [spot]);
+    const pop = this.pops[this.pops.length - 1];
+    pop.fixed = true;
+    this.spawn(pop, pop.spots[0]);
+    this.ctx.keepClear.push({ x: x + ux * 1.6, z: z + uz * 1.6, r: 8 }); // no lamp posts or hydrants in the act
+    return { x: Math.round(x), z: Math.round(z), street: spot.street, of: cands.length };
   }
 
   spawn(pop, spot) {
@@ -741,7 +781,7 @@ export class EasterEggs {
     return out;
   }
 
-  /** Every couple of seconds: spawn pop-ups out of sight, retire them once the player is far away. */
+  /** Every couple of seconds: spawn pop-ups out of sight, retire them once the player is far away (the singers stay put). */
   update(dt, player) {
     crowdTime.value = (crowdTime.value + dt) % 3600; // the parade crowd's dance (vertex shader)
     if ((this.clock -= dt) > 0) return;
@@ -749,6 +789,7 @@ export class EasterEggs {
     this.clock = step;
     const px = player.pos.x, pz = player.pos.z;
     for (const p of this.pops) {
+      if (p.fixed) continue;
       if (p.active) {
         p.alive += step;
         if (p.alive > 25 && Math.hypot(p.active.x - px, p.active.z - pz) > 650) this.despawn(p);
@@ -787,6 +828,7 @@ export class EasterEggs {
       stalls.push({ ...c, style: rng() < 0.6 ? 'hut' : 'tent' });
     }
     if (!stalls.length) return false;
+    this.claims.push({ x: pic.x, z: pic.z, r: 85 });
     const inStall = (x, z, pad = 0.6) => stalls.some((h) => Math.abs(h.x - x) < 2.2 + pad && Math.abs(h.z - z) < 1.5 + pad + 0.35);
     // light-wrapped trees and the big tree in the aisles / clearing
     const trees = [];
@@ -903,6 +945,7 @@ export class EasterEggs {
       }
     }
     this.group.add(mesh(pb, fx, fz, Math.atan2(nx, nz), 0, 'egg-macys-holiday'));
+    this.claims.push({ x: fx, z: fz, r: half + 10 });
     return true;
   }
 }

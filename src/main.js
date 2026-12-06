@@ -221,7 +221,7 @@ async function start() {
     if (player.impact > 6) rig.addShake(Math.min(1.2, player.impact * 0.06));
     if (city.props.update(dt, player)) { rig.addShake(0.18); audio.sfx.clatter(); } // smashed some street furniture
     for (const a of city.animated) a.update(dt);
-    city.eggs.update(dt, player); // pop-up movie nods appear out of sight and leave once you're far away
+    city.eggs.update(dt, player); // pop-up movie nods appear out of sight and leave once you're far away (the singers stay put)
     train.update(dt);
     boats.update(dt);
     effects.smoke.update(dt);

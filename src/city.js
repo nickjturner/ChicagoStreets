@@ -249,6 +249,9 @@ function buildMarkings({ map, B, decks }) {
   const dashes = (pl, s0, s1, l, color) => {
     for (let s = s0 + 1; s + 3 <= s1 - 1; s += 7.5) strip(pl, s, s + 3, l - 0.08, l + 0.08, color);
   };
+  // where highway links merge or fork (every street meeting there a *_link) nobody crosses on foot and nobody
+  // stops: no zebras, no stop bars (their arms meet at shallow angles, so the stripes would pile up)
+  const rampJoin = (n) => map.adjacency[n.id].every(({ edge }) => /_link$/.test(edge.cls ?? ''));
   for (const e of map.edges) {
     if (e.minor || e.len < 6 || e.openBridge) continue;
     lift = (s) => decks.edgeY(e, s);
@@ -266,12 +269,12 @@ function buildMarkings({ map, B, decks }) {
       for (let k = 1; k < e.lanes; k++) dashes(pl, s0, s1, -hw + k * lw, PALETTE.laneWhite);
     }
     // stop bars across the lanes arriving at a junction
-    if (N.clear && e.one !== -1) strip(pl, s1 - 0.6, s1, e.one ? -hw + 0.4 : 0.3, hw - 0.4, PALETTE.laneWhite);
-    if (A.clear && e.one !== 1) strip(pl, s0, s0 + 0.6, -hw + 0.4, e.one ? hw - 0.4 : -0.3, PALETTE.laneWhite);
+    if (N.clear && e.one !== -1 && !rampJoin(N)) strip(pl, s1 - 0.6, s1, e.one ? -hw + 0.4 : 0.3, hw - 0.4, PALETTE.laneWhite);
+    if (A.clear && e.one !== 1 && !rampJoin(A)) strip(pl, s0, s0 + 0.6, -hw + 0.4, e.one ? hw - 0.4 : -0.3, PALETTE.laneWhite);
   }
   // zebra crosswalks on every approach of every junction
   for (const n of map.nodes) {
-    if (!n.clear) continue;
+    if (!n.clear || rampJoin(n)) continue;
     for (const { edge: e, atStart } of map.adjacency[n.id]) {
       if (e.minor || e.len < n.clear + 7) continue;
       lift = (s) => decks.edgeY(e, s);
@@ -667,8 +670,9 @@ function buildRamps({ map, B, world, surface }) {
   const stoneC = '#cfc6b4', wallC = '#b4aec4', dark = '#121318';
   const ease = (t) => t * t * (3 - 2 * t);
   for (const r of map.ramps ?? []) {
-    if (r.pts.length < 2) continue;
-    const pl = new Polyline(r.pts.flat());
+    const pts = r.pts.filter((p, i) => i === 0 || Math.hypot(p[0] - r.pts[i - 1][0], p[1] - r.pts[i - 1][1]) > 0.05); // no zero-length legs (they'd turn the tunnel mouth)
+    if (pts.length < 2) continue;
+    const pl = new Polyline(pts.flat());
     const L = pl.length, hw = r.w / 2 + 0.8, D = r.depth;
     const yAt = (s) => -D * (0.15 * ease(Math.min(1, s / (L * 0.3))) + 0.85 * Math.max(0, (s - L * 0.15) / (L * 0.85)));
     const a = {}, b = {};
