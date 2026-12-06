@@ -7,6 +7,7 @@
 // checkered posts on its corners (you can arrive from any direction); the next race sets itself up a
 // few seconds after the line.
 import * as THREE from 'three';
+import { BOUNDARY_CLEAR } from '../traffic.js';
 import { PartBuilder, LAMP, setUnderglowNight } from '../car.js';
 import { vehicleMaterial, lampLevels } from '../materials.js';
 import { groundAt } from '../terrain.js';
@@ -77,7 +78,9 @@ export class StreetRace {
       for (const n of hubs) { const d = Math.hypot(n.x - lx, n.z - lz); if (d < bd) { bd = d; best = n; } }
       if (best) spots.push({ label, node: best, landmark: true });
     }
-    return spots;
+    // starts and finishes stay at least a block from the boundary freight track (Union Station sits right on it)
+    const wall = map.freight?.wallDist;
+    return wall ? spots.filter((s) => wall(s.node.x, s.node.z) >= BOUNDARY_CLEAR) : spots;
   }
 
   /** Shortest road distance from every node to `goal` (Dijkstra on the reversed one-way graph). */
@@ -136,10 +139,29 @@ export class StreetRace {
     const dist = this.distancesTo(fin.node.id);
     // the grid: on the street out of the start junction that heads best towards the finish
     const T = this.traffic;
-    const opts = (T.outAll[start.node.id] ?? []).filter((o) => !o.edge.closed && o.edge.len > 40 && dist[o.to] != null);
+    // grid candidates: each street out of the start junction long enough for the grid — or, where the first
+    // street is only a short link (to the far carriageway of a boulevard), the street that carries on from it
+    const ok = (q) => !q.edge.closed && dist[q.to] != null;
+    const opts = [];
+    for (const q of T.outAll[start.node.id] ?? []) {
+      if (!ok(q)) continue;
+      if (q.edge.len > 40) { opts.push({ o: q, from: start.node, cost: q.edge.len + dist[q.to] }); continue; }
+      for (const q2 of T.outAll[q.to] ?? []) if (ok(q2) && q2.to !== start.node.id && q2.edge.len > 40) opts.push({ o: q2, from: this.map.nodes[q.to], cost: q.edge.len + q2.edge.len + dist[q2.to] });
+    }
     if (!opts.length) { this.state = 'done'; this.next = 0.5; return; }
-    opts.sort((a, b) => a.edge.len + dist[a.to] - (b.edge.len + dist[b.to]));
-    const o = opts[0], lanes = T.lanesFor(o.edge).length, s0 = (start.node.clear ?? 8) + 6;
+    // of those about as short as the best route, start on the one that faces the finish (so the grid isn't
+    // pointing away from the objective with everyone turning round at GO)
+    const best = Math.min(...opts.map((c) => c.cost));
+    const bx = fin.node.x - start.node.x, bz = fin.node.z - start.node.z, bl = Math.hypot(bx, bz) || 1;
+    const facing = (c) => {
+      const path = T.lanePath(c.o.edge, c.o.dir, 0);
+      path.sample(Math.min(path.length, 40), _p);
+      const dx = _p.x - start.node.x, dz = _p.z - start.node.z, l = Math.hypot(dx, dz) || 1;
+      return (dx * bx + dz * bz) / (l * bl);
+    };
+    const near = opts.filter((c) => c.cost <= best * 1.15 + 60);
+    near.sort((a, b) => facing(b) - facing(a) || a.cost - b.cost);
+    const o = near[0].o, lanes = T.lanesFor(o.edge).length, s0 = (near[0].from.clear ?? 8) + 6;
     const slots = lanes >= 2
       ? [[0, s0 + 9], [1, s0 + 9], [0, s0], [1, s0]] // two rows of two, the player front left
       : [[0, s0 + 24], [0, s0 + 16], [0, s0 + 8], [0, s0]];

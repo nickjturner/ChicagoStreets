@@ -21,6 +21,8 @@ import { buildShopfronts, prepShoppingStreets } from './shopfronts.js';
 import { EasterEggs, SEASON, KELLY_GREEN } from './easter-eggs.js';
 import { prepMillennium, buildMillennium } from './millennium.js';
 import { prepFreight, buildFreight, FRINGE } from './freight.js';
+import { buildParking } from './parking.js';
+import { prepBuckingham, buildBuckingham } from './buckingham.js';
 
 const UP = [0, 1, 0];
 
@@ -125,10 +127,13 @@ export function buildCity(map) {
   markOpenBridges(map); // the raised Ida B. Wells bascule: no paint, props or traffic on its leaves
   prepShoppingStreets(map); // the Sullivan Center's rounded corner (its iron front comes with the shops)
   prepMillennium(map); // the park's generic lawns / beds / pools make way for the raised deck
+  prepBuckingham(map); // ditto round Buckingham Fountain: the plaza, basin and gardens are built from reference
   buildTerrain(ctx);
   buildFreight(ctx); // its embankment, tracks, bridges, portals, street ends, the plinth lip and the train
   buildBlocks(ctx);
   buildMillennium(ctx); // Millennium Park: the 1.6 m deck, its stairs and ramps, and what stands on it
+  buildParking(ctx); // surface parking lots: stalls, lot lights, the booth, parked cars
+  buildBuckingham(ctx); // Buckingham Fountain: pink granite plaza, quatrefoil basin, the fountain and its gardens
   buildMarkings(ctx);
   buildBridges(ctx);
   buildRailings(ctx);
@@ -177,6 +182,7 @@ export function buildCity(map) {
     taxiDocks: ctx.taxiDocks ?? [],
     animated: ctx.animated ?? [],
     freightTrain: ctx.freightTrain ?? null,
+    wallDist: map.freight?.wallDist ?? null, // distance to the boundary wall (the camera looks down beside it)
     props,
     eggs,
     postOffice: ctx.postOffice,
@@ -619,7 +625,7 @@ function buildElevated(ctx) {
 // sidewalks above. The floor is a sloped strip in the surface map, so the car simply drives down it.
 function buildCuts({ map, B, world, surface, decks }) {
   const WALL = '#c3bcae', BAND = '#a9a293', CAP = '#ddd7ca', RAIL = '#55606e';
-  const P = {}, Q = {};
+  const P = {}, Q = {}, lidQ = [];
   const Lp = (p, l, y) => [p.x - p.dz * l, y, p.z + p.dx * l];
   for (const e of map.edges) {
     if (!e.prof || Math.min(...e.prof) > -5) continue;
@@ -638,7 +644,8 @@ function buildCuts({ map, B, world, surface, decks }) {
         const band = (y0a, y0b, y1a, y1b) => B.face(Lp(P, sd * (hw - 0.02), y0a), Lp(Q, sd * (hw - 0.02), y0b), Lp(Q, sd * (hw - 0.02), y1b), Lp(P, sd * (hw - 0.02), y1a), [nx, 0, nz], BAND, { sunk: true });
         band(ya, yb, Math.min(0, ya + 0.6), Math.min(0, yb + 0.6)); // darker kerb course along the floor
         const deep = Math.min(ya, yb) < -0.35;
-        if (deep) {
+        const lidded = deep && decks.query((P.x + Q.x) / 2 - P.dz * sd * (hw + 0.2), (P.z + Q.z) / 2 + P.dx * sd * (hw + 0.2), lidQ).some((c) => c.y < 1); // under a flat lid (Michigan over Grand)
+        if (deep && !lidded) {
           // capping stone + a steel railing on the sidewalk edge above the drop
           const mx = (P.x + Q.x) / 2 - P.dz * sd * (hw + 0.2), mz = (P.z + Q.z) / 2 + P.dx * sd * (hw + 0.2);
           const len = Math.hypot(Q.x - P.x, Q.z - P.z) + 0.04, rot = Math.atan2(P.dx, P.dz);

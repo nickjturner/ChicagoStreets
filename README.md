@@ -8,11 +8,28 @@ streetlamps, theatre marquee and car lights come on.
 
 **Play:** https://nickjturner.github.io/ChicagoStreets/
 
+**Bi-level River North:** Upper Wabash rides over the streets beneath it: Hubbard and Illinois pass under and come
+back up, and Kinzie slopes down into a tunnel mouth below it. Grand drops into a tunnel under the Shops at North Bridge
+and a flat Michigan Avenue, Illinois dives into a tunnel just short of Michigan, and Rush passes under the Gwen's bridge
+through the North Bridge building. Street-level parking lots fill the block between Wabash, Rush, Hubbard and Illinois
+and the gaps by Illinois & Columbus and Fairbanks & Ohio: painted stalls, lot lights, an attendant's booth and about a
+quarter of the stalls taken.
+
+**Buckingham Fountain** stands in a great pink granite plaza between Columbus Drive and Lake Shore Drive: the
+quatrefoil basin with its lawn ring and stone coping, the three-tier pink marble fountain with its tall central jet,
+four pairs of bronze sea horses spouting arcs, hedged flower beds along the drives, four little statue fountains and
+green-roofed pavilions on the corners, and the round rose gardens north of the plaza. Hand-made grade
+separations and lots like these live in the `SURFACE` / `DIVES` / `HOLD` / `LIDS` / `DIPS` / `LOTS` tables in
+`scripts/fetch-chicago.js`.
+
+**The camera** flies like a helicopter chasing the car: it trails a little at speed, swings out wide through
+corners so you can see a slide, then settles back behind you. It behaves the same at 60 Hz and on 120 Hz+ displays.
+
 **The edge of the model:** a Chicago-style freight line runs round the west, north and south edges on a
 concrete embankment, with steel girder bridges over the river and tunnel portals at the lakefront. A freight
 train comes by now and then (it tends to turn up wherever you are). Streets stop at the embankment with a kerb
 and a barricade, and the big ones run into dark viaduct openings under the tracks. Past it, the city carries on
-for about a block to the model's frame. Near the edge, the camera rises and looks down so it stays on the city.
+for about a block to the model's frame. Near the edge the camera rises, and right beside the wall it looks almost straight down.
 
 **Millennium Park** stands on raised levels, as the real park sits over the rail yards and garages. A 1.6 m
 paved deck sits inside a concrete retaining wall along Michigan Ave, with stairs and gentle ramps you can drive
@@ -48,15 +65,20 @@ Truck plays **Fire Dispatch**; the Ambulance plays **Medevac**; the Import Tuner
 **Medevac:** calls come in for medical emergencies at Loop intersections: someone down on the sidewalk, a patient by a
 building entrance, or a crash with the driver beside the smoking car, marked by a pulsing red cross. Pull up and stop:
 the rear doors open, two EMTs carry the stretcher out, load the patient and climb back in. Then race the clock to the
-nearest hospital drop-off bay (Northwestern Memorial or Lurie Children's).
+nearest hospital drop-off bay (Northwestern Memorial or Lurie Children's) and stop in it: the clock stops, and two of
+the hospital's EMTs come out of the emergency entrance with a stretcher, take the patient from the back doors and wheel
+them inside.
 
 **Fire Dispatch:** you start parked outside the nearest firehouse. Calls come in for building fires and burning cars at
 Loop intersections (the firehouses' dispatch lights flash), with a countdown set by the distance. Pull up close and
 slow down and the roof deck gun swings round and puts the fire out. The tank holds enough for two fires; then the
 minimap points you back to the nearest firehouse, where driving into the bay refills it and the next calls begin.
 
+Every mode's calls, starts and finishes stay at least a block (120 m) from the boundary freight line, and fleeing
+suspects steer away from it.
+
 **Street Race:** the orange Import Tuner lines up beside three rival tuners (a blue coupe with racing stripes, a red
-fastback and a green winged coupe) at a Loop intersection. After a 3-2-1-GO countdown it's a run across the Loop to a checkered finish
+fastback and a green winged coupe) at a Loop intersection, on the street that faces the finish. After a 3-2-1-GO countdown it's a run across the Loop to a checkered finish
 junction at another intersection or a landmark (Daley Plaza, Millennium Park, Willis Tower, Union Station …), which
 you can arrive at from any direction. Rivals take the quickest route on the real street grid — one-way streets
 included, either way. Your position and time are on the HUD; the next race lines up a few

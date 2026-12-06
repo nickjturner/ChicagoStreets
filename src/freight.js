@@ -77,6 +77,23 @@ export function prepFreight(map) {
     return false;
   };
 
+  /** Distance from (x, z) to the embankment's inner face (the wall you drive beside): the camera looks
+   *  straight down as you get close to it. */
+  fr.wallDist = (x, z) => {
+    let d = Infinity;
+    const seg = (ax, az, bx, bz) => {
+      const ux = bx - ax, uz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * ux + (z - az) * uz) / (ux * ux + uz * uz)));
+      d = Math.min(d, Math.hypot(x - ax - ux * t, z - az - uz * t));
+    };
+    seg(X0, Z0 + F, X0, Z1 - F); // west
+    seg(X0 + F, Z0, fr.nLand, Z0); // north
+    seg(X0 + F, Z1, fr.sLand, Z1); // south
+    const cx = X0 + F; // the rounded inner corners
+    if (x <= cx && z <= Z0 + F) d = Math.min(d, Math.abs(F - Math.hypot(x - cx, z - (Z0 + F))));
+    if (x <= cx && z >= Z1 - F) d = Math.min(d, Math.abs(F - Math.hypot(x - cx, z - (Z1 - F))));
+    return d;
+  };
+
   // where real streets crossed the map edge: the city beyond the tracks continues them (merged for dual carriageways)
   fr.crossings = { west: [], north: [], south: [] };
   for (const e of map.edges) {

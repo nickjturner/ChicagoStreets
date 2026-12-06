@@ -2,6 +2,7 @@
 // flees along the road graph (traffic.js suspect mode), and ramming it at 15 mph or more pulls it over.
 // The cruiser's roof lightbar flashes red / blue through emissive lamp tags — no real lights.
 import * as THREE from 'three';
+import { BOUNDARY_CLEAR } from '../traffic.js';
 import { lampLevels } from '../materials.js';
 import { inRing } from '../mapData.js';
 
@@ -31,7 +32,7 @@ export class PolicePursuit {
     const loop = map.elevated.corners;
     this.calls = [];
     for (const n of map.nodes) {
-      if (!loop || !inRing(n.x, n.z, loop) || !traffic.out[n.id]?.length) continue;
+      if (!loop || !inRing(n.x, n.z, loop) || !traffic.out[n.id]?.length || map.freight?.wallDist?.(n.x, n.z) < BOUNDARY_CLEAR) continue; // (a block clear of the boundary track)
       const names = [...new Set((map.adjacency[n.id] ?? []).filter((a) => !a.edge.minor).map((a) => baseName(a.edge.name)).filter(Boolean))];
       if (names.length >= 2) this.calls.push({ node: n, label: `${names[0]} & ${names[1]}` });
     }

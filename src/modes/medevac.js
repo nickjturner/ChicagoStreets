@@ -3,11 +3,14 @@
 // driver beside the smoking car — marked by a pulsing red-cross beacon. Pull up and stop: the rear doors
 // swing open, two EMTs carry the stretcher out, load the patient and walk back in, the doors shut (about
 // 3½ s, driving locked, "Loading Patient…" on the HUD). Then it's a timed run to the nearest hospital's
-// glowing drop-off bay (Northwestern Memorial or Lurie Children's, Streeterville).
+// glowing drop-off bay (Northwestern Memorial or Lurie Children's, Streeterville). Stop in the bay and the
+// clock stops: two of the hospital's EMTs come out of the emergency entrance with a stretcher, walk round
+// to the ambulance's back doors, take the patient off and wheel them inside.
 //
 // Figures, stretcher, beacon and bay are a handful of small meshes on the shared vehicle toon material;
 // glows are emissive lamp tags / unlit materials. Smoke is a tiny instanced pool. No lights.
 import * as THREE from 'three';
+import { BOUNDARY_CLEAR } from '../traffic.js';
 import { lampLevels, vehicleMaterial, getGradientMap } from '../materials.js';
 import { inRing, SLAB_H } from '../mapData.js';
 import { buildCarModel, PartBuilder, LAMP } from '../car.js';
@@ -42,39 +45,44 @@ export class Medevac {
     Object.assign(this, { traffic, hud, map, scene, player, camera, city, input });
     this.active = false;
     this.siren = false;
-    this.state = 'idle'; // idle · enroute (to the patient) · loading · transport (to hospital)
+    this.state = 'idle'; // idle · enroute (to the patient) · loading · transport (to hospital) · unloading
     this.timer = 0;
     this.clock = 0;
     const loop = map.elevated.corners;
     this.calls = [];
     for (const n of map.nodes) {
-      if (!loop || !inRing(n.x, n.z, loop)) continue;
+      if (!loop || !inRing(n.x, n.z, loop) || map.freight?.wallDist?.(n.x, n.z) < BOUNDARY_CLEAR) continue; // (a block clear of the boundary track)
       const adj = (map.adjacency[n.id] ?? []).filter((a) => !a.edge.minor);
       const names = [...new Set(adj.map((a) => baseName(a.edge.name)).filter(Boolean))];
       if (names.length >= 2) this.calls.push({ node: n, label: `${names[0]} & ${names[1]}`, adj });
     }
     this.hospitals = HOSPITALS.map(([name, lat, lon]) => this.makeBay(name, ...proj(lat, lon))).filter(Boolean);
-    // the crew: two EMTs carrying a stretcher (one group, walked about as a unit)
-    this.crew = new THREE.Group();
-    this.crew.name = 'emt-crew';
-    const emt = () => {
-      const pb = person({ coat: '#22314f', legs: '#22314f', shirt: '#f2f2ee', cap: '#22314f', skin: SKIN[Math.floor(Math.random() * 4)] });
-      pb.box(0, 1.25, 0.18, 0.62, 0.06, 0.02, '#f2d24a'); // reflective band
-      pb.box(0, 1.25, -0.18, 0.62, 0.06, 0.02, '#f2d24a');
-      return mesh(pb);
+    // the crew: two EMTs carrying a stretcher (one group, walked about as a unit); the hospital's own pair
+    // (teal scrubs) meets the ambulance at the emergency entrance
+    const makeCrew = (coat, band) => {
+      const g = new THREE.Group();
+      const emt = () => {
+        const pb = person({ coat, legs: coat, shirt: '#f2f2ee', cap: coat, skin: SKIN[Math.floor(Math.random() * 4)] });
+        pb.box(0, 1.25, 0.18, 0.62, 0.06, 0.02, band); // reflective band
+        pb.box(0, 1.25, -0.18, 0.62, 0.06, 0.02, band);
+        return mesh(pb);
+      };
+      const a = emt(), b = emt();
+      a.position.set(0, 0, 1.25);
+      b.position.set(0, 0, -1.25); // both face the walking direction (+z)
+      const sb = new PartBuilder();
+      sb.box(0, 0.62, 0, 0.62, 0.06, 1.9, '#9aa0ad'); // frame
+      sb.box(0, 0.72, 0, 0.6, 0.14, 1.85, '#f4f4f0'); // mattress
+      for (const sx of [-0.26, 0.26]) for (const sz of [-0.8, 0.8]) { sb.box(sx, 0.33, sz, 0.04, 0.58, 0.04, '#9aa0ad'); sb.box(sx, 0.08, sz, 0.08, 0.14, 0.14, '#2a2b32'); }
+      g.add(a, b, mesh(sb));
+      g.visible = false;
+      scene.add(g);
+      return g;
     };
-    this.emts = [emt(), emt()];
-    this.emts[0].position.set(0, 0, 1.25);
-    this.emts[1].position.set(0, 0, -1.25);
-    this.emts[1].rotation.y = 0; // both face the walking direction (+z)
-    const sb = new PartBuilder();
-    sb.box(0, 0.62, 0, 0.62, 0.06, 1.9, '#9aa0ad'); // frame
-    sb.box(0, 0.72, 0, 0.6, 0.14, 1.85, '#f4f4f0'); // mattress
-    for (const sx of [-0.26, 0.26]) for (const sz of [-0.8, 0.8]) { sb.box(sx, 0.33, sz, 0.04, 0.58, 0.04, '#9aa0ad'); sb.box(sx, 0.08, sz, 0.08, 0.14, 0.14, '#2a2b32'); }
-    this.stretcher = mesh(sb);
-    this.crew.add(this.emts[0], this.emts[1], this.stretcher);
-    this.crew.visible = false;
-    scene.add(this.crew);
+    this.crew = makeCrew('#22314f', '#f2d24a');
+    this.crew.name = 'emt-crew';
+    this.hcrew = makeCrew('#2a9d8f', '#f4f4f0');
+    this.hcrew.name = 'hospital-crew';
     // the pulsing red-cross beacon over the scene
     this.beacon = new THREE.Group();
     const disc = new THREE.Mesh(new THREE.CylinderGeometry(1.25, 1.25, 0.14, 12).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ffffff' }));
@@ -132,7 +140,36 @@ export class Medevac {
     const glow = new THREE.Mesh(new THREE.PlaneGeometry(W + 1.2, L + 1.2).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ff4a5a', transparent: true, opacity: 0.0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
     glow.position.set(0, 0.09, 0);
     m.add(glow);
-    return { name, x, z, mesh: m, glow };
+    // the emergency entrance: the hospital wall nearest the bay, across the sidewalk — a door under a red
+    // canopy with a lit EMERGENCY band. The hospital's EMTs come out of it.
+    let door = null;
+    for (const b of this.map.buildings) {
+      if (b.m || (b.H ?? 0) < 6) continue;
+      const r = b.o;
+      if (Math.abs(r[0][0] - x) > 150 || Math.abs(r[0][1] - z) > 150) continue;
+      for (let i = 0; i < r.length; i++) {
+        const [ax, az] = r[i], [bx, bz] = r[(i + 1) % r.length], L = Math.hypot(bx - ax, bz - az);
+        if (L < 4) continue;
+        const dx = bx - ax, dz = bz - az, t = Math.max(1.5 / L, Math.min(1 - 1.5 / L, ((x - ax) * dx + (z - az) * dz) / (L * L)));
+        const px = ax + dx * t, pz = az + dz * t, d = Math.hypot(px - x, pz - z);
+        if (door && d >= door.d) continue;
+        let nx = dz / L, nz = -dx / L;
+        if ((x - px) * nx + (z - pz) * nz < 0) { nx = -nx; nz = -nz; }
+        door = { d, x: px, z: pz, nx, nz };
+      }
+    }
+    if (!door || door.d > 30) door = { x: x + rx * 7, z: z + rz * 7, nx: -rx, nz: -rz, d: 7 };
+    const dp = new PartBuilder();
+    dp.box(0, 1.4, 0.06, 2.4, 2.8, 0.12, '#2a2b32'); // the doorway
+    dp.box(0, 3.1, 0.9, 3.6, 0.22, 1.8, '#c8323c'); // canopy
+    dp.box(0, 3.1, 1.81, 3.4, 0.2, 0.04, '#ffffff', LAMP.sign); // EMERGENCY band
+    for (const sx of [-1.65, 1.65]) dp.box(sx, 1.5, 1.7, 0.1, 3.0, 0.1, '#cfd2da'); // canopy posts
+    const dm = mesh(dp);
+    dm.position.set(door.x, groundAt(door.x, door.z) + SLAB_H, door.z);
+    dm.rotation.y = Math.atan2(door.nx, door.nz);
+    dm.name = 'hospital-door';
+    this.scene.add(dm);
+    return { name, x, z, mesh: m, glow, door: [door.x + door.nx * 0.4, door.z + door.nz * 0.4] };
   }
 
   // --- lifecycle ------------------------------------------------------------------------------------------
@@ -150,6 +187,7 @@ export class Medevac {
     this.clearIncident();
     this.crew.visible = false;
     this.input.cutscene = false;
+    this.dropHandover();
     lampLevels.polR.value = lampLevels.polW.value = 0;
     for (const h of this.hospitals) h.glow.material.opacity = 0;
     this.setDoors(0);
@@ -303,13 +341,13 @@ export class Medevac {
       const d = Math.hypot(P.pos.x - this.inc.x, P.pos.z - this.inc.z);
       if (d < PICKUP_R && Math.abs(P.speed) < STOP_SPEED) this.beginLoading();
     } else if (this.state === 'loading') this.updateLoading(dt);
+    else if (this.state === 'unloading') this.updateUnloading(dt);
     else if (this.state === 'transport') {
       const h = this.dest;
       this.left -= dt;
       for (const b of this.hospitals) b.glow.material.opacity = b === h ? 0.28 + 0.14 * Math.sin(this.clock * 5) : 0;
-      if (Math.hypot(P.pos.x - h.x, P.pos.z - h.z) < DROP_R) {
-        this.hud.toast('PATIENT DELIVERED!', 2800, 'caught');
-        this.finishRun();
+      if (Math.hypot(P.pos.x - h.x, P.pos.z - h.z) < DROP_R && Math.abs(P.speed) < STOP_SPEED * 2) {
+        this.beginUnloading(); // the clock stops; the hospital's crew takes over
       } else if (this.left <= 0) {
         this.hud.toast('TIME EXPIRED!', 2800, 'lost');
         this.finishRun();
@@ -442,6 +480,84 @@ export class Medevac {
     }
   }
 
+  // --- the hospital handover ------------------------------------------------------------------------------
+  beginUnloading() {
+    const P = this.player, h = this.dest;
+    this.state = 'unloading';
+    this.loadT = 0;
+    this.input.cutscene = true;
+    P.vel.set(0, 0);
+    for (const b of this.hospitals) b.glow.material.opacity = 0;
+    // the hospital crew's route: out of the emergency entrance, across the sidewalk to the ambulance's flank
+    // on the hospital side, round its rear corner and up to the back doors — never through the ambulance
+    const fx = Math.sin(P.heading), fz = Math.cos(P.heading), rx = fz, rz = -fx;
+    const half = P.half, clear = (P.model.width ?? 2.45) / 2 + 1.1;
+    const at = (a, l) => [P.pos.x + fx * a + rx * l, P.pos.z + fz * a + rz * l];
+    const [dx, dz] = h.door;
+    const da = (dx - P.pos.x) * fx + (dz - P.pos.z) * fz, dl = (dx - P.pos.x) * rx + (dz - P.pos.z) * rz;
+    const side = dl >= 0 ? 1 : -1;
+    const pts = [[dx, dz]];
+    const along = Math.max(-half - 1.0, Math.min(half + 1.0, da));
+    if (along > -half - 0.9) pts.push(at(along, side * clear)); // straight out to the flank
+    pts.push(at(-half - 1.0, side * clear), at(-half - 1.0, 0), at(-half - 0.15, 0)); // the rear corner, behind the doors, at the doors
+    const cum = [0];
+    for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+    this.route = { pts, cum, len: cum[cum.length - 1] };
+    const walk = Math.max(1.2, Math.min(3.2, this.route.len / 6.5));
+    this.tl = { out: walk, slide: 0.8, back: walk, shut: 0.6 };
+    this.loadTotal = walk + 0.8 + walk + 0.4;
+    this.pin = { x: P.pos.x, z: P.pos.z, h: P.heading };
+    this.rear = at(-half + 0.8, 0); // the patient rides just inside the back doors
+    // the patient, aboard: slides out onto the stretcher
+    const pb = person({ coat: ['#c8323c', '#2f6fd6', '#6b4a32', '#e0b33a'][Math.floor(Math.random() * 4)], legs: '#2e3a5c', skin: SKIN[Math.floor(Math.random() * 4)] });
+    this.handPatient = mesh(pb);
+    this.handPatient.rotation.order = 'YXZ';
+    this.handPatient.visible = false;
+    this.scene.add(this.handPatient);
+    this.hcrew.visible = true;
+  }
+
+  updateUnloading(dt) {
+    const P = this.player;
+    P.vel.set(0, 0);
+    P.pos.x = this.pin.x; P.pos.z = this.pin.z; P.heading = this.pin.h;
+    this.loadT += dt;
+    const t = this.loadT, T = this.tl, len = this.route.len;
+    const t1 = T.out, t2 = t1 + T.slide, t3 = t2 + T.back;
+    // the back doors open as the crew reaches them and shut once they've wheeled the patient away
+    this.setDoors(ease(clamp01((t - (t1 - 0.6)) / 0.5)) * (1 - ease(clamp01((t - t2 - 0.4) / T.shut))));
+    let cx, cz, face, walking = false;
+    if (t < t1) { const p = this.routeAt(ease(t / T.out) * len); cx = p.x; cz = p.z; face = p.face; walking = true; }
+    else if (t < t2) { const p = this.routeAt(len); cx = p.x; cz = p.z; face = Math.atan2(this.rear[0] - p.x, this.rear[1] - p.z); }
+    else { const p = this.routeAt((1 - ease(clamp01((t - t2) / T.back))) * len); cx = p.x; cz = p.z; face = p.face + Math.PI; walking = true; }
+    const bob = walking ? Math.abs(Math.sin(t * 14)) * 0.08 : 0;
+    const surf = Math.max(0, this.city.surface.heightAt(cx, cz));
+    this.hcrew.position.set(cx, groundAt(cx, cz) + surf + bob, cz);
+    this.hcrew.rotation.y = face;
+    this.hcrew.visible = t < t3 - 0.05; // in through the doors
+    const pt = this.handPatient;
+    if (t >= t1 - 0.1) {
+      const k = ease(clamp01((t - t1) / T.slide));
+      const [ix, iz] = this.rear, iy = groundAt(ix, iz) + 0.95;
+      const sx = this.hcrew.position.x, sz = this.hcrew.position.z, sy = this.hcrew.position.y + 0.95;
+      pt.position.set(lerp(ix, sx, k), lerp(iy, sy, k), lerp(iz, sz, k));
+      pt.rotation.set(-Math.PI / 2, face, 0); // lying on the stretcher, along it
+      pt.visible = t < t3 - 0.05;
+    }
+    if (t >= this.loadTotal) {
+      this.input.cutscene = false;
+      this.setDoors(0);
+      this.dropHandover();
+      this.hud.toast('PATIENT DELIVERED!', 2800, 'caught');
+      this.finishRun();
+    }
+  }
+
+  dropHandover() {
+    this.hcrew.visible = false;
+    if (this.handPatient) { this.scene.remove(this.handPatient); this.handPatient.geometry.dispose(); this.handPatient = null; }
+  }
+
   nearestHospital() {
     const p = this.player.pos;
     let best = null, bd = Infinity;
@@ -451,8 +567,8 @@ export class Medevac {
 
   hudUpdate() {
     if (!this.active) return;
-    if (this.state === 'loading') {
-      this.hud.setMission({ timer: 'LOADING PATIENT…', tank: `${Math.min(100, Math.round((this.loadT / (this.loadTotal ?? LOAD_T)) * 100))}%` });
+    if (this.state === 'loading' || this.state === 'unloading') {
+      this.hud.setMission({ timer: this.state === 'loading' ? 'LOADING PATIENT…' : 'HANDING OVER…', tank: `${Math.min(100, Math.round((this.loadT / (this.loadTotal ?? LOAD_T)) * 100))}%` });
     } else if (this.state === 'transport') {
       const s = Math.max(0, Math.ceil(this.left));
       this.hud.setMission({ timer: `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`, urgent: s <= 10, tank: 'PATIENT ON BOARD' });

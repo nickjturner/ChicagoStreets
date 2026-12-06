@@ -7,6 +7,7 @@
 // Everything is emissive / flat: flames, smoke and water are pooled instanced low-poly pieces (three
 // draw calls in all), the lightbar and station lights are lamp tags and an unlit material. No lights.
 import * as THREE from 'three';
+import { BOUNDARY_CLEAR } from '../traffic.js';
 import { lampLevels, getGradientMap } from '../materials.js';
 import { inRing, SLAB_H } from '../mapData.js';
 import { buildCarModel } from '../car.js';
@@ -44,7 +45,7 @@ export class FireDispatch {
     const loop = map.elevated.corners;
     this.calls = [];
     for (const n of map.nodes) {
-      if (!loop || !inRing(n.x, n.z, loop)) continue;
+      if (!loop || !inRing(n.x, n.z, loop) || map.freight?.wallDist?.(n.x, n.z) < BOUNDARY_CLEAR) continue; // (a block clear of the boundary track)
       const adj = (map.adjacency[n.id] ?? []).filter((a) => !a.edge.minor);
       const names = [...new Set(adj.map((a) => baseName(a.edge.name)).filter(Boolean))];
       if (names.length >= 2) this.calls.push({ node: n, label: `${names[0]} & ${names[1]}`, adj });

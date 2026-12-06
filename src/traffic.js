@@ -43,6 +43,9 @@ export class Signals {
   }
 }
 
+// missions start and end at least a block from the boundary freight track (user): chases steer clear of it
+export const BOUNDARY_CLEAR = 120; // m (a Chicago block is ~100 m)
+
 const FLEET = [
   // saturated toy paints: they pop against the lavender asphalt and pastel blocks
   { kind: 'taxi', color: '#ffcc12' },
@@ -84,6 +87,7 @@ export class TrafficSystem {
     this.map = map;
     this.nodes = map.nodes;
     this.signals = signals;
+    this.wallDist = map.freight?.wallDist ?? null; // metres to the boundary track (suspects keep away from it)
     this.rng = mulberry32(seed);
     // directed AI graph: out[node] = [{edge, dir, to}]
     this.out = map.nodes.map(() => []);
@@ -269,7 +273,8 @@ export class TrafficSystem {
       const dot = a.dx * b.dx + a.dz * b.dz;
       if (p) { // the suspect flees: streets leading away from the police car win, with some unpredictability
         const n = this.nodes[o.to], d = Math.hypot(n.x - p.x, n.z - p.z);
-        return (0.15 + (d / 120) ** 2) * (0.5 + this.rng()) * (dot > -0.3 ? 1 : 0.3);
+        const edge = this.wallDist && this.wallDist(n.x, n.z) < BOUNDARY_CLEAR ? 0.04 : 1; // never flee out toward the boundary track
+        return (0.15 + (d / 120) ** 2) * (0.5 + this.rng()) * (dot > -0.3 ? 1 : 0.3) * edge;
       }
       return dot > 0.8 ? (car?.bus ? 6 : 2.4) : dot > -0.3 ? 1 : 0.05;
     });

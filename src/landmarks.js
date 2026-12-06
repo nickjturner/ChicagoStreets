@@ -765,7 +765,8 @@ const BUILDERS = {
   },
 
   // Buckingham Fountain: tiered pink Georgia-marble fountain in Grant Park.
-  buckingham({ B, world, surface, keepClear }, lm) {
+  buckingham({ B, world, surface, keepClear, map }, lm) {
+    if (map.buckingham) return; // rebuilt with its plaza and gardens (buckingham.js)
     const { x, z } = lm;
     keepClear.push({ x, z, r: 23 });
     let y = surface.heightAt(x, z);

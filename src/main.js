@@ -127,6 +127,7 @@ async function start() {
   const rig = new CameraRig(camera, city.occluders, { mobile }); // phones: closer, slightly lower framing
   rig.ceilings = city.overheads; // rises over the Old Post Office while you're in its tunnel
   rig.bounds = city.bounds; // and looks down near the model's edge, so you don't see past the freight line
+  rig.wallDist = city.wallDist; // right beside the boundary wall it looks straight down
   city.props.prewarm(renderer, scene, camera);
   rig.snap(player);
 

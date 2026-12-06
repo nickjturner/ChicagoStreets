@@ -110,6 +110,19 @@ export class Decks {
       return { o, x0: Math.min(...xs) - o.w, x1: Math.max(...xs) + o.w, z0: Math.min(...zs) - o.w, z1: Math.max(...zs) + o.w };
     });
     const onStreet = (x, z, pad) => streets.some((b) => x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1 && distTo(x, z, b.o.pts) < b.o.w / 2 + pad);
+    // streets sunk in a tunnel trench: a low deck over one (Michigan over Grand) is a flat lid with a full
+    // slab edge — the tunnel mouth's headwall
+    const sunkList = this.list.filter((o) => Math.min(...o.prof) < -1);
+    const sunkBelow = (x, z) => {
+      let y = 0;
+      for (const o of sunkList) {
+        const b = o.box;
+        if (x < b.x0 || x > b.x1 || z < b.z0 || z > b.z1) continue;
+        const n = this.nearest(o, x, z, this._sb ?? (this._sb = {}));
+        if (n.d < o.w / 2 + 0.5) y = Math.min(y, this.heightAt(o, n.s));
+      }
+      return y;
+    };
     for (const d of this.list) {
       const e = d.edge, hw = d.w / 2;
       const step = 2;
@@ -127,10 +140,11 @@ export class Decks {
         B.face(L(P, -hw, ya), L(P, hw, ya), L(Q, hw, yb), L(Q, -hw, yb), UP, PALETTE.asphalt, { cast: false, surface: 'asphalt' });
         // sides: slab when the street passes underneath, solid embankment / ramp wall otherwise
         const overStreet = onStreet((P.x + Q.x) / 2, (P.z + Q.z) / 2, hw);
-        const openA = ya > OPEN_BELOW || overStreet, openB = yb > OPEN_BELOW || overStreet;
+        const lid = Math.max(ya, yb) < OPEN_BELOW && sunkBelow((P.x + Q.x) / 2, (P.z + Q.z) / 2) < -1.5;
+        const openA = ya > OPEN_BELOW || overStreet || lid, openB = yb > OPEN_BELOW || overStreet || lid;
         const rot = Math.atan2(P.dx, P.dz), segLen = Math.hypot(Q.x - P.x, Q.z - P.z);
         for (const sd of [-1, 1]) {
-          const bA = openA ? Math.max(0, ya - SLAB) : 0, bB = openB ? Math.max(0, yb - SLAB) : 0;
+          const bA = lid ? ya - SLAB : openA ? Math.max(0, ya - SLAB) : 0, bB = lid ? yb - SLAB : openB ? Math.max(0, yb - SLAB) : 0;
           const nx = -P.dz * sd, nz = P.dx * sd;
           const mx = (P.x + Q.x) / 2 - P.dz * sd * (hw + PAR_W / 2), mz = (P.z + Q.z) / 2 + P.dx * sd * (hw + PAR_W / 2);
           const my = (ya + yb) / 2;
@@ -171,7 +185,7 @@ export class Decks {
         }
         void rot;
         // underside of the open slab
-        if (openA && openB && ya > SLAB && yb > SLAB) B.face(L(P, -hw - PAR_W, ya - SLAB), L(Q, -hw - PAR_W, yb - SLAB), L(Q, hw + PAR_W, yb - SLAB), L(P, hw + PAR_W, ya - SLAB), [0, -1, 0], FASCIA_DARK);
+        if (lid || (openA && openB && ya > SLAB && yb > SLAB)) B.face(L(P, -hw - PAR_W, ya - SLAB), L(Q, -hw - PAR_W, yb - SLAB), L(Q, hw + PAR_W, yb - SLAB), L(P, hw + PAR_W, ya - SLAB), [0, -1, 0], FASCIA_DARK);
         // camera x-ray volumes, ~20 m chunks
         if (!chunk || s - chunk.s0 > 20) {
           chunk = { s0: s, box: { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity, minZ: Infinity, maxZ: -Infinity } };
