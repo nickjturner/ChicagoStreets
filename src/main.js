@@ -150,8 +150,17 @@ async function start() {
   // game modes: Free Drive ↔ Police Pursuit (M, or the corner button)
   const modes = new ModeManager({ player, traffic, hud, map, scene, camera, city, rig, input });
   const carSelect = new CarSelect({ modes, input, renderer }); // the garage: pick a car, play its mode
-  input.on('KeyM', () => carSelect.show());
-  hud.onModeClick = () => carSelect.toggle();
+  input.on('KeyM', () => { hud.toggleBigMap(false); carSelect.show(); });
+  hud.onModeClick = () => { hud.toggleBigMap(false); carSelect.toggle(); };
+  // the big map (north up): Tab, or tap / click the minimap; driving waits while it's open
+  input.on('Tab', () => { if (!carSelect.open) hud.toggleBigMap(); });
+  hud.onBigMap = (open) => {
+    input.menu = open;
+    input.intercept = open ? (e) => {
+      if (e.code === 'Tab' || e.code === 'Escape') { e.preventDefault(); if (!e.repeat) hud.toggleBigMap(false); return true; }
+      return false; // the other shortcuts (time of day, radio …) still work
+    } : null;
+  };
 
   // Phones don't reliably say when the viewport settles: an iOS home-screen app launched sideways can start
   // with a portrait-shaped (or stale) viewport and report old sizes in its resize events. So the size is

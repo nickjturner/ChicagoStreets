@@ -5,6 +5,28 @@ import { distToL } from './mapData.js';
 const RADAR_PX = 190; // CSS px
 const RADAR_RANGE = 170; // world units from centre to edge
 const RADAR_RES = 0.5; // px per metre in the pre-rendered map
+/** The mission target's blip colour (pulsing between two): suspect red / blue · fire orange / yellow · station white / red … */
+function targetColor(kind, pulse) {
+  const on = pulse > 0.5;
+  switch (kind) {
+    case 'fire': return on ? '#ff7a1a' : '#ffd23f';
+    case 'station': return on ? '#ffffff' : '#ff3b4a';
+    case 'finish': return on ? '#ffe14a' : '#1d1d24';
+    case 'medical': return on ? '#ff3b4a' : '#ffffff';
+    case 'hospital': return on ? '#2a5ac8' : '#ffffff';
+    case 'fare': return on ? '#ffd23f' : '#1d1d24';
+    case 'dropoff': return on ? '#3ddc84' : '#ffffff';
+    case 'sight': return on ? '#ff4fd8' : '#ffffff';
+    case 'depot': return on ? '#ffd84a' : '#c8282f';
+    default: return on ? '#ff3b4a' : '#3a7dff';
+  }
+}
+// labels on the big map (world x, z): districts, water, a few landmarks
+const MAP_LABELS = [
+  ['THE LOOP', -310, 520, 1], ['RIVER NORTH', -330, -800, 1], ['STREETERVILLE', 560, -980, 1], ['GOLD COAST', -60, -1720, 1],
+  ['GRANT PARK', 600, 760, 1], ['WEST LOOP', -960, 250, 1], ['SOUTH LOOP', -250, 1180, 1], ['NAVY PIER', 1560, -560, 0],
+  ['LAKE MICHIGAN', 1500, 300, 2], ['CHICAGO RIVER', -150, -255, 2],
+];
 
 export class HUD {
   constructor(map) {
@@ -23,7 +45,8 @@ export class HUD {
         <button class="hud-radio" type="button" title="Radio: next station (R)" aria-label="Next radio station"><svg viewBox="0 0 28 22" aria-hidden="true"><path fill="#ffd84a" d="M4 7.5h20c1.4 0 2.5 1.1 2.5 2.5v8c0 1.4-1.1 2.5-2.5 2.5H4c-1.4 0-2.5-1.1-2.5-2.5v-8C1.5 8.6 2.6 7.5 4 7.5Z"/><path fill="none" stroke="#ffd84a" stroke-width="1.8" stroke-linecap="round" d="M6 7 20 1.8"/><circle cx="19.5" cy="14" r="3.6" fill="#2a1f4a"/><circle cx="19.5" cy="14" r="1.3" fill="#ffd84a"/><path fill="#2a1f4a" d="M5 11h8v1.6H5zm0 3.2h8v1.6H5z"/></svg><span class="hud-radio-label">RADIO · R</span><span class="hud-radio-short">RADIO</span></button>
         <div class="hud-audio outline-w"></div>
       </div>
-      <div class="hud-radar"><canvas></canvas><div class="hud-radar-pin"></div></div>
+      <div class="hud-radar" title="Big map (Tab)"><canvas></canvas><div class="hud-radar-pin"></div></div>
+      <div class="hud-bigmap"><div class="hud-bigmap-frame"><canvas></canvas><div class="hud-bigmap-where outline-w"></div><div class="hud-bigmap-hint outline-w"></div></div></div>
       <div class="hud-speedo">
         <div class="hud-speed"><span class="hud-speed-num outline-w">0</span><span class="hud-speed-unit outline-y">MPH</span></div>
         <div class="hud-bar"><div class="hud-bar-fill"></div></div>
@@ -32,7 +55,7 @@ export class HUD {
       <div class="hud-toast outline-w"></div>
       <div class="hud-card"><div class="hud-card-stars outline-y"></div><div class="hud-card-lines outline-w"></div></div>
       <div class="hud-mission"><span class="hud-mission-timer outline-w"></span><span class="hud-mission-tank outline-y"></span></div>
-      <div class="hud-help">WASD / ARROWS drive &nbsp;·&nbsp; SPACE handbrake &nbsp;·&nbsp; R radio (hold: reset) &nbsp;·&nbsp; H siren &nbsp;·&nbsp; T time of day &nbsp;·&nbsp; M cars</div>
+      <div class="hud-help">WASD / ARROWS drive &nbsp;·&nbsp; SPACE handbrake &nbsp;·&nbsp; R radio (hold: reset) &nbsp;·&nbsp; H siren &nbsp;·&nbsp; T time of day &nbsp;·&nbsp; M cars &nbsp;·&nbsp; TAB map</div>
       <a class="hud-attrib" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">Map data © OpenStreetMap contributors</a>
     `;
     document.body.appendChild(root);
@@ -56,7 +79,14 @@ export class HUD {
       bar: root.querySelector('.hud-bar-fill'),
       gear: root.querySelector('.hud-gear'),
       help: root.querySelector('.hud-help'),
+      radar: root.querySelector('.hud-radar'),
+      bigmap: root.querySelector('.hud-bigmap'),
+      bigWhere: root.querySelector('.hud-bigmap-where'),
+      bigHint: root.querySelector('.hud-bigmap-hint'),
     };
+    this.bigCanvas = root.querySelector('.hud-bigmap canvas');
+    this.bigCtx = this.bigCanvas.getContext('2d');
+    this.bigOpen = false;
     this.canvas = root.querySelector('.hud-radar canvas');
     this.ctx = this.canvas.getContext('2d');
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -67,8 +97,12 @@ export class HUD {
     this.lastText = {};
     this.el.mode.addEventListener('click', () => this.onModeClick?.());
     this.el.radio.addEventListener('click', () => this.onRadioClick?.());
+    // the big map: tap / click the minimap to open it, anywhere on it to close (Tab on a keyboard, main.js)
+    this.el.radar.addEventListener('click', () => this.toggleBigMap(true));
+    this.el.bigmap.addEventListener('click', () => this.toggleBigMap(false));
+    window.addEventListener('resize', () => { if (this.bigOpen) this.sizeBigMap(); });
     if (document.documentElement.classList.contains('touch-device'))
-      this.el.help.textContent = 'LEFT THUMB: drag up to go, down to brake  ·  RIGHT THUMB: drag to steer';
+      this.el.help.textContent = 'LEFT THUMB: drag up to go, down to brake  ·  RIGHT THUMB: drag to steer  ·  TAP THE MAP TO OPEN IT';
     setTimeout(() => this.el.help.classList.add('fade'), 9000);
   }
 
@@ -256,6 +290,131 @@ export class HUD {
       this.text('area', this.el.area, loc.area);
     }
     this.drawRadar(s);
+    if (this.bigOpen) this.drawBigMap(s);
+  }
+
+  /** Open / close (or flip) the full-city map; onBigMap(open) lets main.js pause driving while it's up. */
+  toggleBigMap(open = !this.bigOpen) {
+    if (open === this.bigOpen) return;
+    this.bigOpen = open;
+    this.el.bigmap.classList.toggle('show', open);
+    if (open) {
+      this.sizeBigMap();
+      this.el.bigHint.textContent = document.documentElement.classList.contains('touch-device') ? 'TAP TO CLOSE' : 'TAB OR CLICK TO CLOSE';
+    }
+    this.onBigMap?.(open);
+  }
+
+  /** Fit the whole map (north up) into the screen, keeping its shape. */
+  sizeBigMap() {
+    const { minX, maxX, minZ, maxZ } = this.map.bounds;
+    const W = maxX - minX, H = maxZ - minZ;
+    const k = Math.min((window.innerWidth * 0.94 - 10) / W, (window.innerHeight * 0.9 - 10) / H);
+    this.bigK = k;
+    this.bigCanvas.style.width = `${Math.round(W * k)}px`;
+    this.bigCanvas.style.height = `${Math.round(H * k)}px`;
+    this.bigCanvas.width = Math.round(W * k * this.dpr);
+    this.bigCanvas.height = Math.round(H * k * this.dpr);
+  }
+
+  /** The full-city map: north up, where you are, the objective and a dashed line pointing the way. */
+  drawBigMap(s) {
+    const g = this.bigCtx, { minX, minZ } = this.map.bounds, k = this.bigK * this.dpr, d = this.dpr;
+    const X = (x) => (x - minX) * k, Z = (z) => (z - minZ) * k;
+    const now = performance.now(), pulse = 0.5 + 0.5 * Math.sin(now / 140);
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.imageSmoothingEnabled = true;
+    g.drawImage(this.worldImage, 0, 0, this.bigCanvas.width, this.bigCanvas.height);
+    // labels
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.lineJoin = 'round';
+    const ls = Math.max(0.55, Math.min(1, this.bigK / 0.25)); // labels shrink with a small (phone) map
+    for (const [text, x, z, kind] of MAP_LABELS) {
+      if (x < minX || z < minZ || X(x) > this.bigCanvas.width || Z(z) > this.bigCanvas.height) continue;
+      g.font = `${kind === 2 ? 'italic ' : ''}bold ${Math.round((kind === 1 ? 15 : 12) * ls * d)}px "Arial Rounded MT Bold", "Nunito", system-ui, sans-serif`;
+      const half = g.measureText(text).width / 2 + 4 * d, lx = Math.max(half, Math.min(this.bigCanvas.width - half, X(x))); // kept inside the frame
+      g.lineWidth = 4 * ls * d;
+      g.strokeStyle = kind === 2 ? '#2f6d8a' : '#3a2a68';
+      g.fillStyle = kind === 2 ? '#e8fbff' : '#ffffff';
+      g.globalAlpha = kind === 1 ? 0.92 : 0.85;
+      g.strokeText(text, lx, Z(z));
+      g.fillText(text, lx, Z(z));
+    }
+    g.globalAlpha = 1;
+    // mission extras (waiting fares, unvisited sights)
+    for (const p of s.blips ?? []) {
+      const done = p.kind === 'sightDone';
+      g.beginPath();
+      g.arc(X(p.x), Z(p.z), (p.kind === 'sight' ? 6 + pulse * 2 : done ? 6 : 4.5) * d, 0, Math.PI * 2);
+      g.fillStyle = done ? '#3ddc84' : p.kind === 'sight' ? (pulse > 0.5 ? '#ff4fd8' : '#ffffff') : '#ffd23f';
+      g.strokeStyle = '#1d1d24';
+      g.lineWidth = 2 * d;
+      g.fill();
+      g.stroke();
+      if (done) { // a tick
+        g.beginPath();
+        g.moveTo(X(p.x) - 3 * d, Z(p.z));
+        g.lineTo(X(p.x) - 0.5 * d, Z(p.z) + 2.5 * d);
+        g.lineTo(X(p.x) + 3.5 * d, Z(p.z) - 2.5 * d);
+        g.strokeStyle = '#ffffff';
+        g.lineWidth = 1.8 * d;
+        g.stroke();
+      }
+    }
+    const px = X(s.x), pz = Z(s.z);
+    // the objective, and a dashed line from you to it
+    if (s.target) {
+      const tx = X(s.target.x), tz = Z(s.target.z), col = targetColor(s.target.kind ?? 'suspect', pulse);
+      g.setLineDash([7 * d, 6 * d]);
+      g.lineDashOffset = -now / 40;
+      g.lineWidth = 3 * d;
+      g.strokeStyle = '#ffffff';
+      g.beginPath();
+      g.moveTo(px, pz);
+      g.lineTo(tx, tz);
+      g.stroke();
+      g.setLineDash([]);
+      for (const [r, c] of [[(9 + pulse * 5) * d, 'rgba(255,255,255,0.35)'], [7 * d, col]]) {
+        g.beginPath();
+        g.arc(tx, tz, r, 0, Math.PI * 2);
+        g.fillStyle = c;
+        g.fill();
+      }
+      g.lineWidth = 2.5 * d;
+      g.strokeStyle = '#ffffff';
+      g.stroke();
+    }
+    // you: a halo and an arrow pointing where the car faces (north up: heading 0 faces south, down the page)
+    g.beginPath();
+    g.arc(px, pz, (13 + pulse * 3) * d, 0, Math.PI * 2);
+    g.fillStyle = 'rgba(239, 91, 46, 0.25)';
+    g.fill();
+    g.save();
+    g.translate(px, pz);
+    g.rotate(Math.PI - s.heading);
+    const a = 10 * d;
+    g.beginPath();
+    g.moveTo(0, -a);
+    g.lineTo(a * 0.72, a * 0.78);
+    g.lineTo(0, a * 0.36);
+    g.lineTo(-a * 0.72, a * 0.78);
+    g.closePath();
+    g.fillStyle = '#ef5b2e';
+    g.strokeStyle = '#ffffff';
+    g.lineWidth = 2.5 * d;
+    g.fill();
+    g.stroke();
+    g.restore();
+    // north
+    g.font = `bold ${16 * d}px "Arial Rounded MT Bold", "Nunito", system-ui, sans-serif`;
+    g.lineWidth = 4 * d;
+    g.strokeStyle = '#4a2d7d';
+    g.fillStyle = '#ffd84a';
+    g.strokeText('N ▲', this.bigCanvas.width - 30 * d, 22 * d);
+    g.fillText('N ▲', this.bigCanvas.width - 30 * d, 22 * d);
+    const where = `${this.el.street.textContent}${this.el.area.textContent ? ` · ${this.el.area.textContent}` : ''}`;
+    if (this.el.bigWhere.textContent !== where) this.el.bigWhere.textContent = where;
   }
 
   drawRadar(s) {
@@ -298,10 +457,10 @@ export class HUD {
     const flash = Math.sin(performance.now() / 140) > 0;
     for (const p of s.blips ?? []) {
       const bx = p.x - s.x, bz = p.z - s.z, r = 9;
-      if (p.kind === 'sight') {
+      if (p.kind === 'sight' || p.kind === 'sightDone') {
         g.beginPath();
-        g.arc(bx, bz, r, 0, Math.PI * 2);
-        g.fillStyle = flash ? '#ff4fd8' : '#ffffff';
+        g.arc(bx, bz, p.kind === 'sightDone' ? r * 0.75 : r, 0, Math.PI * 2);
+        g.fillStyle = p.kind === 'sightDone' ? '#3ddc84' : flash ? '#ff4fd8' : '#ffffff';
         g.strokeStyle = '#2a1f4a';
         g.lineWidth = 3;
         g.fill();
@@ -319,6 +478,24 @@ export class HUD {
     }
     g.restore();
 
+    // mission extras out of range (the tour's sights still to see, waiting fares): small dots on the rim, in
+    // their direction, so every one of them is always on the radar
+    {
+      const ca = Math.cos(alpha), sa = Math.sin(alpha), rim = half - 4 * this.dpr;
+      for (const p of s.blips ?? []) {
+        if (p.kind === 'sightDone') continue;
+        const dx = p.x - s.x, dz = p.z - s.z, px = (dx * ca - dz * sa) * scale, py = (dx * sa + dz * ca) * scale, d = Math.hypot(px, py);
+        if (d <= half - 9 * this.dpr) continue; // on the map itself
+        g.beginPath();
+        g.arc(half + (px / d) * rim, half + (py / d) * rim, 4.5 * this.dpr, 0, Math.PI * 2);
+        g.fillStyle = p.kind === 'sight' ? (flash ? '#ff4fd8' : '#ffffff') : '#ffd23f';
+        g.strokeStyle = '#2a1f4a';
+        g.lineWidth = 2 * this.dpr;
+        g.fill();
+        g.stroke();
+      }
+    }
+
     // mission target (suspect / fire / firehouse): a pulsing blip on the map while it's in range; out of
     // range it sits on the radar's outline ring, in its direction
     const pin = this.el.pin;
@@ -326,11 +503,7 @@ export class HUD {
       const dx = s.target.x - s.x, dz = s.target.z - s.z;
       const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 120);
       const kind = s.target.kind ?? 'suspect'; // suspect: red / blue · fire: orange / yellow · station: white / red · finish: yellow / black
-      const col = kind === 'fire' ? (pulse > 0.5 ? '#ff7a1a' : '#ffd23f') : kind === 'station' ? (pulse > 0.5 ? '#ffffff' : '#ff3b4a')
-        : kind === 'finish' ? (pulse > 0.5 ? '#ffe14a' : '#1d1d24') : kind === 'medical' ? (pulse > 0.5 ? '#ff3b4a' : '#ffffff')
-        : kind === 'hospital' ? (pulse > 0.5 ? '#2a5ac8' : '#ffffff') : kind === 'fare' ? (pulse > 0.5 ? '#ffd23f' : '#1d1d24')
-        : kind === 'dropoff' ? (pulse > 0.5 ? '#3ddc84' : '#ffffff') : kind === 'sight' ? (pulse > 0.5 ? '#ff4fd8' : '#ffffff')
-        : kind === 'depot' ? (pulse > 0.5 ? '#ffd84a' : '#c8282f') : pulse > 0.5 ? '#ff3b4a' : '#3a7dff';
+      const col = targetColor(kind, pulse);
       const ca = Math.cos(alpha), sa = Math.sin(alpha);
       const px = (dx * ca - dz * sa) * scale, py = (dx * sa + dz * ca) * scale; // radar pixels from centre
       const br = Math.max(5 * this.dpr, (7 + pulse * 3) * scale), d = Math.hypot(px, py);

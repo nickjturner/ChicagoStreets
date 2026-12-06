@@ -466,6 +466,55 @@ body,
   border: 5px solid #fff;
   box-shadow: 0 0 0 4px var(--purple), 0 6px 0 4px var(--purple);
 }
+.hud-radar {
+  pointer-events: auto; /* tap / click for the big map */
+  cursor: pointer;
+}
+/* the full-city map (north up) */
+.hud-bigmap {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: none;
+  place-items: center;
+  background: rgba(36, 26, 72, 0.62);
+  pointer-events: auto;
+  cursor: pointer;
+}
+.hud-bigmap.show {
+  display: grid;
+}
+.hud-bigmap-frame {
+  position: relative;
+}
+.hud-bigmap canvas {
+  display: block;
+  border: 5px solid #fff;
+  border-radius: 14px;
+  box-shadow: 0 0 0 4px var(--purple), 0 8px 0 4px var(--purple);
+}
+.hud-bigmap-where {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-size: 16px;
+  letter-spacing: 0.05em;
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: rgba(58, 42, 104, 0.85);
+}
+.hud-bigmap-hint {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  opacity: 0.85;
+}
 .hud-radar canvas {
   width: 100%;
   height: 100%;
@@ -602,6 +651,15 @@ body,
   .hud-card {
     top: 92px;
     padding: 6px 16px 8px;
+  }
+  .hud-bigmap-where {
+    top: 8px;
+    font-size: 11px;
+    padding: 3px 10px;
+  }
+  .hud-bigmap-hint {
+    bottom: 8px;
+    font-size: 10px;
   }
   .hud-card-stars {
     font-size: 22px;

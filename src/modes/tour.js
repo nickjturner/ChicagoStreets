@@ -149,8 +149,13 @@ export class OpenTour {
     const pulse = 0.5 + 0.5 * Math.sin(this.clock * 5);
     this.depot.ring.children[1].material.opacity = (this.state === 'boarding' || (R && (R.late || R.time < 60 || R.seen.size === this.sights.length))) ? 0.18 + 0.2 * pulse : 0.08;
     for (const s of this.sights) {
-      s.ring.visible = !!R && !R.late && !R.seen.has(s);
-      if (s.ring.visible) { const on = Math.sin(this.clock * 9) > 0; s.ring.children[0].material.color.set(on ? '#ff4fd8' : '#ffffff'); s.ring.children[1].material.opacity = on ? 0.3 : 0.14; }
+      // every sight is always out there — your route, your order: magenta (flashing while a tour is on and it's
+      // still to see), green once it's been photographed this run
+      s.ring.visible = true;
+      const done = R?.seen.has(s), live = R && !R.late && !done, on = live && Math.sin(this.clock * 9) > 0;
+      s.ring.children[0].material.color.set(done ? '#3ddc84' : on ? '#ffffff' : '#ff4fd8');
+      s.ring.children[1].material.color.set(done ? '#3ddc84' : '#ff4fd8');
+      s.ring.children[1].material.opacity = done ? 0.12 : on ? 0.3 : 0.18;
     }
     if (R && this.state !== 'disembark') this.trackKnocks(R);
     if (R && (this.state === 'touring' || this.state === 'photo')) {
@@ -269,20 +274,21 @@ export class OpenTour {
     }
   }
 
-  /** Minimap objective: the Wrigley zone when boarding / heading back, else the nearest unvisited sight. */
+  /**
+   * Minimap objective: only the Wrigley zone, when it matters (boarding, under a minute left, every sight
+   * seen, or late). The sights themselves are all on the maps all the time (blips) — no suggested order.
+   */
   target() {
     if (!this.active || !this.depot) return null;
-    const R = this.run, depot = { x: this.depot.x, z: this.depot.z, kind: 'depot' };
-    if (!R || R.late || R.time < 60 || R.seen.size === this.sights.length) return depot;
-    const p = this.player.pos;
-    let best = null, bd = Infinity;
-    for (const s of this.sights) { if (R.seen.has(s)) continue; const d = Math.hypot(s.x - p.x, s.z - p.z); if (d < bd) { bd = d; best = s; } }
-    return best ? { x: best.x, z: best.z, kind: 'sight' } : depot;
+    const R = this.run;
+    if (!R || R.late || R.time < 60 || R.seen.size === this.sights.length) return { x: this.depot.x, z: this.depot.z, kind: 'depot' };
+    return null;
   }
 
-  /** All the unvisited sights, flashing on the minimap, while a tour is running. */
+  /** Every sight, always: still to see (magenta, flashing on the maps) or done this run (green). */
   blips() {
+    if (!this.active) return null;
     const R = this.run;
-    return this.active && R && !R.late ? this.sights.filter((s) => !R.seen.has(s)).map((s) => ({ x: s.x, z: s.z, kind: 'sight' })) : null;
+    return this.sights.map((s) => ({ x: s.x, z: s.z, kind: R?.seen.has(s) ? 'sightDone' : 'sight' }));
   }
 }

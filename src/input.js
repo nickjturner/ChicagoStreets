@@ -1,7 +1,7 @@
 // input.js — keyboard state (WASD / arrows / space) plus one-shot key callbacks, merged with the
 // analog touch axes from touch-controls.js. `paused` (phone held in portrait) and `menu` (the Car
 // Selection Screen is up) zero all driving input; `intercept` lets an open menu take every key.
-const BLOCK = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space']);
+const BLOCK = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab']); // (Tab = the big map, not focus hopping)
 
 export class Input {
   constructor(target = window) {

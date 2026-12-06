@@ -88,6 +88,7 @@ down to the plaza and ramps down to the deck. You'll find:
 | T | Cycle time of day: Live → Dawn → Noon → Dusk → Night |
 | 1 – 4 / 0 | Jump to Dawn / Noon / Dusk / Night, or back to Live |
 | M | Car Selection Screen (or click the corner garage button): ← → / A D to browse, Enter / Space to pick, Esc / M to close |
+| Tab | Big map: the whole city, north up, with you, the objective and a dashed line pointing the way (or click the minimap; Tab / Esc / click to close) |
 
 **Cars and modes:** the Red Sports Car plays **Free Drive**; the Police Cruiser plays **Police Pursuit**; the Fire
 Truck plays **Fire Dispatch**; the Ambulance plays **Medevac**; the Import Tuner plays **Street Race**; the Yellow
@@ -106,7 +107,9 @@ Your Fares count, earnings and overall driver rating are saved between visits.
 Hold still there for two seconds and a group of sightseers climbs aboard, filling the top-deck seats one by one, and
 a 5:00 clock starts. Eight landmarks show at once as flashing minimap markers and glowing magenta curb rings:
 Millennium Park, the Water Tower, the Art Institute, Willis Tower, Daley Plaza, the Merchandise Mart, Navy Pier and
-Buckingham Fountain. Visit them in any order. The double-decker is slow to pull away, heavy in the corners and
+Buckingham Fountain. They're on the minimap (on its rim when out of range), the big map (Tab) and the street all the
+time, even before you board: magenta still to see, green once photographed. Pick your own route and order; the arrow
+only points you back to the Wrigley Building when it's time. The double-decker is slow to pull away, heavy in the corners and
 shrugs off bumps with other cars. Stop in a ring for a Photo Op (camera flashes on the top deck) and that sight is ticked off.
 Every photo stop scores 100 × your Sightseeing Combo, which climbs with each landmark you reach cleanly. A collision
 resets the combo and costs points and Smoothness. Get back to the Wrigley zone before 0:00 for the tour summary
@@ -148,7 +151,7 @@ got away.
 
 On phones and tablets (landscape): drag up / down with your **left thumb** to accelerate / brake, and
 drag sideways with your **right thumb** to steer. The small car icon in the corner opens the Car Selection Screen (swipe
-to browse, tap a car to drive it). The RADIO button changes station. The game can be added to the home screen as an
+to browse, tap a car to drive it). Tap the minimap for the big map of the whole city, and tap again to close it. The RADIO button changes station. The game can be added to the home screen as an
 app.
 
 **Sound:** everything is synthesised live with the Web Audio API (no audio files; `src/audio/`), starting on your first
