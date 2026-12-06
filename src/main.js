@@ -16,6 +16,7 @@ import { CameraRig } from './cameraRig.js';
 import { HUD } from './hud.js';
 import { Input } from './input.js';
 import { TouchControls, isTouchDevice } from './touch-controls.js';
+import { Winter } from './winter.js';
 import { ModeManager } from './modes/mode-manager.js';
 import { CarSelect } from './car-select.js';
 import { segmentHitsBox } from './collision.js';
@@ -143,6 +144,7 @@ async function start() {
   input.on('KeyH', () => audio.toggleSiren());
   // real Chicago time of day, with preview keys: T cycles, 1–4 = dawn / noon / dusk / night, 0 = live
   const tod = new TimeOfDay({ scene, hemi, sun, sky });
+  const winter = new Winter(scene); // (does nothing outside January–February)
   input.on('KeyT', () => tod.cycle());
   ['live', 'dawn', 'noon', 'dusk', 'night'].forEach((m, i) => input.on(`Digit${i}`, () => tod.set(m)));
   // game modes: Free Drive ↔ Police Pursuit (M, or the corner button)
@@ -228,6 +230,12 @@ async function start() {
 
   // --- main loop -----------------------------------------------------------------------------
   let last = performance.now(), clock = 0;
+  /** Proximity sound for the spot (x, z): easter-egg music, Millennium Park events, patio chatter. */
+  function soundLevels(x, z) {
+    const levels = city.parkEvents.soundLevels(x, z, city.eggs.soundLevels(x, z));
+    levels.chatter = Math.max(levels.chatter ?? 0, city.dining.chatterLevel(x, z)); // patios + Taste of Chicago
+    return levels;
+  }
   renderer.setAnimationLoop((now) => {
     const dt = Math.min(Math.max((now - last) / 1000, 0), 1 / 20);
     last = now;
@@ -249,6 +257,8 @@ async function start() {
     if (smashed) { rig.addShake(0.18); audio.sfx.clatter(); player.smashes = (player.smashes ?? 0) + smashed; } // smashed some street furniture (a taxi fare notices)
     for (const a of city.animated) a.update(dt);
     city.eggs.update(dt, player); // pop-up movie nods appear out of sight and leave once you're far away (the singers stay put)
+    city.parkEvents.update(dt, { hour: tod.hour, night: tod.night }); // Millennium Park's summer events
+    winter.update(dt, player, traffic); // January–February: tire tracks in the slush, the plows' beacons
     train.update(dt);
     boats.update(dt, { hour: tod.hour, player: player.pos }); // water taxis keep Chicago hours
     effects.smoke.update(dt);
@@ -284,7 +294,7 @@ async function start() {
       spraying: !!modes.mission?.spraying,
       paused: input.paused,
       radioOn: audio.music.index >= 0,
-    }, city.eggs.soundLevels(player.pos.x, player.pos.z));
+    }, soundLevels(player.pos.x, player.pos.z));
     renderer.render(scene, camera);
   });
 

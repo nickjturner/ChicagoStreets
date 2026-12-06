@@ -87,7 +87,7 @@ export function unlit(color) {
 // Night lighting (driven by time-of-day.js). Everything that glows after dark reads one shared
 // uniform, so dusk → night is a single number change: no per-lamp lights, no shader recompiles.
 export const nightLevel = { value: 0 }; // 0 = day … 1 = full night
-export const lampLevels = { head: { value: 0 }, tail: { value: 0 }, polR: { value: 0 }, polB: { value: 0 }, polW: { value: 0 }, top: { value: 0 } }; // vehicle lenses + police / fire lightbars + the player cab's TAXI topper
+export const lampLevels = { head: { value: 0 }, tail: { value: 0 }, polR: { value: 0 }, polB: { value: 0 }, polW: { value: 0 }, top: { value: 0 }, amber: { value: 0 } }; // vehicle lenses + police / fire lightbars + the player cab's TAXI topper + the winter plows' beacons
 /** Materials only worth drawing after dark (light pools, headlight beams): hidden by day. */
 export const nightOnly = new Set();
 
@@ -176,20 +176,21 @@ function lampToonMaterial(key, extra = null) {
     sh.uniforms.uPolB = lampLevels.polB;
     sh.uniforms.uPolW = lampLevels.polW;
     sh.uniforms.uTop = lampLevels.top;
+    sh.uniforms.uAmber = lampLevels.amber;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float lamp;\nvarying float vLamp;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLamp = lamp;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uHead;\nuniform float uTail;\nuniform float uPolR;\nuniform float uPolB;\nuniform float uPolW;\nuniform float uTop;\nvarying float vLamp;')
+      .replace('#include <common>', '#include <common>\nuniform float uHead;\nuniform float uTail;\nuniform float uPolR;\nuniform float uPolB;\nuniform float uPolW;\nuniform float uTop;\nuniform float uAmber;\nvarying float vLamp;')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         float isHead = 1.0 - step( 0.5, abs( vLamp - 1.0 ) ), isTail = 1.0 - step( 0.5, abs( vLamp - 2.0 ) );
         float isSign = 1.0 - step( 0.5, abs( vLamp - 3.0 ) );
         float isPolR = 1.0 - step( 0.5, abs( vLamp - 4.0 ) ), isPolB = 1.0 - step( 0.5, abs( vLamp - 5.0 ) ), isPolW = 1.0 - step( 0.5, abs( vLamp - 6.0 ) );
-        float isTop = 1.0 - step( 0.5, abs( vLamp - 7.0 ) );
+        float isTop = 1.0 - step( 0.5, abs( vLamp - 7.0 ) ), isAmber = 1.0 - step( 0.5, abs( vLamp - 8.0 ) );
         totalEmissiveRadiance += isHead * uHead * vec3( 1.0, 0.93, 0.72 ) + isTail * uTail * vec3( 0.95, 0.1, 0.14 )
           + isSign * uHead * vec3( 1.0, 0.66, 0.22 )
           + isPolR * uPolR * vec3( 1.6, 0.12, 0.14 ) + isPolB * uPolB * vec3( 0.2, 0.45, 1.8 ) + isPolW * uPolW * vec3( 1.5, 1.45, 1.35 )
-          + isTop * uTop * vec3( 1.0, 0.78, 0.22 );`);
+          + isTop * uTop * vec3( 1.0, 0.78, 0.22 ) + isAmber * uAmber * vec3( 1.7, 0.85, 0.12 );`);
     extra?.(sh);
   };
   mat.customProgramCacheKey = () => key;
@@ -474,6 +475,15 @@ float sNoise( vec2 p ) {
 }
 `;
 const SURFACE_APPLY = {
+  // winter: matte packed snow, soft drifts (low-frequency light / shade, the hollows a touch bluer)
+  snow: /* glsl */ `
+    if ( vSurfN.y > 0.5 ) {
+      vec2 p = vSurfW.xz;
+      float drift = sNoise( p / 16.0 ) * 0.6 + sNoise( p / 4.5 ) * 0.4;
+      diffuseColor.rgb *= 0.955 + drift * 0.06;
+      diffuseColor.b *= 1.0 + ( 1.0 - drift ) * 0.035;
+    }
+  `,
   asphalt: /* glsl */ `
     if ( vSurfN.y > 0.5 ) {
       vec2 p = vSurfW.xz;
@@ -523,7 +533,10 @@ const SURFACE_APPLY = {
 };
 const surfaceCache = new Map();
 /** Toon material for ground surfaces (asphalt / paving / water). */
+/** Surface patterns swapped for the season (winter.js: lawns and paving under snow). */
+export const surfaceRemap = {};
 export function toonSurface(color, kind, { offset = 0 } = {}) {
+  kind = surfaceRemap[kind] ?? kind;
   const key = `${color}|${kind}|${offset}`;
   let m = surfaceCache.get(key);
   if (m) return m;

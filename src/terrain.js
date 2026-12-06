@@ -96,6 +96,10 @@ function weight(y) {
   const t = Math.max(0, Math.min(1, (y - (WATER_Y + 0.2)) / (-2 - (WATER_Y + 0.2))));
   return t * t * (3 - 2 * t);
 }
+/** Where a point built at height `y` (street level 0, Riverwalk / river below) ends up once draped. */
+export function drapeY(x, y, z) {
+  return y + groundAt(x, z) * weight(y);
+}
 
 /**
  * Drape a static geometry onto the terrain: split triangles whose horizontal edges are long enough

@@ -21,7 +21,7 @@ const _c = new THREE.Color();
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _n = new THREE.Vector3();
 
 // Lamp tags for vehicle lenses (read by vehicleMaterial: they light up after dark).
-export const LAMP = { none: 0, head: 1, tail: 2, sign: 3, policeR: 4, policeB: 5, fireW: 6, topper: 7 };
+export const LAMP = { none: 0, head: 1, tail: 2, sign: 3, policeR: 4, policeB: 5, fireW: 6, topper: 7, amber: 8 };
 
 export class PartBuilder {
   constructor() {
@@ -219,6 +219,14 @@ function beamGeometry(length, width) {
  * Vehicle factory. Local +Z is forward, y = 0 is the road.
  * kinds: 'sport' (player), 'police' (player, pursuit mode), 'sedan', 'taxi', 'van', 'bus'
  */
+/** A three.js geometry pushed into a PartBuilder at (x, y, z), flat facets, one colour. */
+function pushGeoBox(pb, geo, x, y, z, color) {
+  const g = geo.toNonIndexed().translate(x, y, z);
+  g.computeVertexNormals();
+  const p = g.getAttribute('position'), n = g.getAttribute('normal'), c = new THREE.Color(color);
+  for (let i = 0; i < p.count; i++) { pb.pos.push(p.getX(i), p.getY(i), p.getZ(i)); pb.nrm.push(n.getX(i), n.getY(i), n.getZ(i)); pb.col.push(c.r, c.g, c.b); pb.lamp.push(0); }
+}
+
 /** "TAXI" in a chunky 3×5 pixel font on both faces of a roof topper (centre y, z; faces at z ± half). */
 const TAXI_FONT = { T: ['###', '.#.', '.#.', '.#.', '.#.'], A: ['.#.', '#.#', '###', '#.#', '#.#'], X: ['#.#', '#.#', '.#.', '#.#', '#.#'], I: ['###', '.#.', '.#.', '.#.', '###'] };
 function taxiLettering(pb, cy, cz, half) {
@@ -278,6 +286,36 @@ export function buildCarModel(kind, color, { steerable = false, variant = 0 } = 
         pb.box(x, deck + 0.14, z, 0.1, 0.26, 0.1, '#3d4250'); // pedestal
         seats.push({ x, y: deck + 0.35, z: z + 0.02 });
       }
+    }
+  } else if (kind === 'plow') {
+    // Streets & Sanitation winter truck: orange cab and salt hopper, a yellow plow blade angled across the
+    // front, a spinner spreading salt at the back, amber beacons flashing on the cab roof (winter.js)
+    length = 8.0; width = 2.5; wheelZ = 2.6; wheelX = 1.1; wheelR = 0.6;
+    const L = length, W = width, DARK = '#2a2b32', DARKGLASS = '#27303f';
+    pb.box(0, 0.78, 0, W - 0.2, 0.36, L - 0.6, DARK); // chassis
+    pb.box(0, 1.85, L / 2 - 1.25, W, 1.9, 2.1, color); // cab
+    pb.box(0, 2.3, L / 2 - 0.18, W - 0.3, 0.75, 0.05, DARKGLASS); // windscreen
+    for (const s of [-1, 1]) pb.box(s * (W / 2 + 0.02), 2.3, L / 2 - 1.1, 0.05, 0.7, 1.3, DARKGLASS);
+    pb.box(0, 2.84, L / 2 - 1.25, 1.4, 0.12, 0.4, DARK); // beacon bar
+    for (const s of [-1, 1]) pb.box(s * 0.5, 3.02, L / 2 - 1.25, 0.34, 0.26, 0.3, '#ffb02e', LAMP.amber);
+    pb.box(0, 1.95, -1.05, W, 1.7, 4.5, color); // salt hopper
+    pb.box(0, 2.82, -1.05, W - 0.3, 0.06, 4.2, '#5a3d2a');
+    pb.box(0, 2.9, -1.05, W - 0.5, 0.18, 3.6, '#e4ded6'); // the load of salt
+    pb.box(0, 0.95, -L / 2 + 0.25, 0.9, 0.5, 0.5, DARK); // spreader chute
+    pushGeoBox(pb, new THREE.CylinderGeometry(0.45, 0.45, 0.06, 10), 0, 0.62, -L / 2 + 0.25, '#9aa1ad'); // spinner
+    // the blade: a slanted slab across the nose (left end forward), black cutting edge underneath
+    const blade = (x0, z0, x1, z1, w, y0, y1, c) => {
+      const dx = x1 - x0, dz = z1 - z0, l = Math.hypot(dx, dz), fx = dx / l, fz = dz / l, lx = fz * w / 2, lz = -fx * w / 2, pts = [];
+      for (let i = 0; i < 8; i++) { const [bx, bz] = i & 4 ? [x1, z1] : [x0, z0], s = i & 1 ? 1 : -1; pts.push([bx + lx * s, i & 2 ? y1 : y0, bz + lz * s]); }
+      pb.hexa(pts, c);
+    };
+    blade(-1.65, L / 2 + 1.35, 1.65, L / 2 + 0.65, 0.16, 0.3, 1.3, '#ffc21a');
+    blade(-1.65, L / 2 + 1.42, 1.65, L / 2 + 0.72, 0.1, 0.18, 0.32, '#1d1d24');
+    for (const s of [-1, 1]) pb.box(s * 0.6, 0.8, L / 2 + 0.35, 0.16, 0.16, 0.8, DARK); // blade arms
+    for (const s of [-1, 1]) {
+      pb.box(s * (W / 2 - 0.35), 1.15, L / 2 + 0.03, 0.4, 0.22, 0.06, '#fffbe6', LAMP.head);
+      pb.box(s * (W / 2 - 0.3), 0.95, -L / 2 - 0.02, 0.3, 0.35, 0.06, '#ff3046', LAMP.tail);
+      pb.box(s * (W / 2 - 0.2), 0.45, -L / 2 + 0.1, 0.5, 0.5, 0.04, '#1d1d24'); // mud flaps
     }
   } else if (kind === 'bus') {
     // CTA 40-ft low-floor bus: white body, dark window band, blue skirt, red pinstripe, amber sign
@@ -569,7 +607,7 @@ export function buildCarModel(kind, color, { steerable = false, variant = 0 } = 
   root.add(contactShadow(length, width));
   // brake lights: a bright overlay just proud of the tail lenses, shown while braking (rides with the body)
   const bp = new PartBuilder();
-  if (kind === 'bus' || kind === 'tourbus') for (const s of [-1, 1]) bp.box(s * (width / 2 - 0.3), kind === 'bus' ? 0.82 : 0.85, -length / 2 - 0.08, 0.34, 0.44, 0.04, '#ffffff');
+  if (kind === 'bus' || kind === 'tourbus' || kind === 'plow') for (const s of [-1, 1]) bp.box(s * (width / 2 - 0.3), kind === 'bus' ? 0.82 : kind === 'plow' ? 0.95 : 0.85, -length / 2 - 0.06, 0.34, 0.44, 0.04, '#ffffff');
   else if (kind === 'van') for (const s of [-1, 1]) bp.box(s * 0.95, 0.95, -2.86, 0.44, 0.34, 0.04, '#ffffff');
   else if (kind === 'sport') for (const s of [-1, 1]) bp.box(s * 0.6, 0.86, -length / 2 - 0.085, 0.92, 0.24, 0.03, '#ffffff');
   else if (kind === 'fire') for (const s of [-1, 1]) bp.box(s * (width / 2 - 0.25), 1.05, -length / 2 + 0.13, 0.36, 0.36, 0.03, '#ffffff');

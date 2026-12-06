@@ -30,6 +30,28 @@ water taxis. The taxis keep to the Chicago clock shown in the sky:
 they run from 7 am to 9 pm, then tie up at the Riverwalk stops for the night (any without a free berth slip away out
 of sight), so the river is quiet in the small hours.
 
+**Eating out:** all year, little sidewalk cafés (bistro tables, planters, a stanchion rope) line the Financial
+District's LaSalle, Adams, Monroe and Jackson sidewalks. From May to September the Riverwalk fills with summer patios
+(umbrellas, bar counters, strings of warm bulbs), and the 400 block of N Clark St (Kinzie to Hubbard) closes for street
+dining: barricades, tables down the middle of the street, lights strung overhead, and traffic routes round it.
+Diners fill the tables, and you hear the chatter as you pass.
+
+**Summer in the park** (by the Chicago calendar; preview with `?month=6` … `?month=9`):
+- **June and September:** the Blues Festival and the Jazz Festival. A band plays on the Pritzker Pavilion stage, the
+  Great Lawn is full of blankets with dancers down at the front, and a pop-up stage by Cloud Gate has its own crowd.
+  The singers' soul-revue shuffle drifts over the park.
+- **July:** Taste of Chicago's food tents ring Cloud Gate, with people queueing at the hatches. Lollapalooza takes
+  over the park east of Millennium Park: a big stage with LED screens and a packed, bouncing crowd, with Wicker Park
+  Beats blasting out of the PA as you drive by.
+- **August:** Movies in the Park. A big screen on the Pritzker stage plays in the evening, and the lawn is covered in
+  picnic blankets. A soft soundtrack drifts over the park.
+
+**Winter** (January and February; preview with `?month=1`): snow covers the sidewalks, plazas, parks and flat roofs,
+the trees are frosted and the planters wear snow caps, and the streets turn to grey slush. Your rear wheels leave
+dark tire tracks, and so do the cars around you. Two orange Streets & Sanitation salt trucks with yellow plow blades
+work the main routes, amber beacons flashing. Along the residential and side streets, folding chairs (and the odd
+bucket or cone) hold shovelled-out parking spots: Chicago "dibs".
+
 **The camera** flies like a helicopter chasing the car: it trails a little at speed, swings out wide through
 corners so you can see a slide, then settles back behind you. It behaves the same at 60 Hz and on 120 Hz+ displays.
 

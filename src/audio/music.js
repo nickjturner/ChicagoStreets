@@ -402,6 +402,44 @@ function paradeCue(eng, out) {
   });
 }
 
+/**
+ * Movies in the Park: a soft, slow soundtrack drifting over the lawn — warm triangle pads through a
+ * C maj7 · A m7 · F maj7 · G sus4 cycle, a quiet sine bass and an electric-piano melody (original).
+ */
+function movieCue(eng, out) {
+  const CHORDS = [[48, 52, 55, 59], [45, 48, 52, 55], [41, 45, 48, 52], [43, 48, 50, 55]];
+  const MEL = [[0, 76, 2], [2, 74, 1], [3, 72, 1], [4, 72, 3], [8, 69, 2], [10, 71, 1], [11, 72, 1], [12, 74, 3.5]];
+  return new Track(eng, {
+    bpm: 66, perBeat: 1, beatsPerBar: 16, // four bars of 4/4 per loop
+    step(t, i, bar, dur) {
+      if (i % 4 === 0) {
+        const ch = CHORDS[i / 4];
+        for (const n of ch) eng.tone(out, t, hz(n), dur * 4, { type: 'triangle', gain: 0.026, attack: 0.6, release: 1.1 });
+        eng.tone(out, t, hz(ch[0] - 12), dur * 4, { type: 'sine', gain: 0.07, attack: 0.25, release: 0.8 });
+      }
+      for (const [at, n, len] of MEL) if (at === i && bar % 2 === 0) eng.ep(out, t, hz(n), dur * len, 0.05);
+      if (bar % 2 === 1 && i % 2 === 0) eng.ep(out, t, hz(CHORDS[Math.floor(i / 4)][(i / 2) % 4] + 12), dur * 1.6, 0.03); // answering arpeggio
+    },
+  });
+}
+
+/**
+ * Restaurant patios: the murmur of a busy crowd — overlapping soft vowel-ish noise blips at talking pace
+ * (band-passed through speech formants), now and then a laugh and the clink of glasses and cutlery.
+ */
+function chatterCue(eng, out) {
+  const r = Math.random;
+  return new Track(eng, {
+    bpm: 150, perBeat: 4, beatsPerBar: 4, // ten steps a second
+    step(t) {
+      const n = r() < 0.9 ? 1 + (r() < 0.55 ? 1 : 0) + (r() < 0.2 ? 1 : 0) : 0;
+      for (let k = 0; k < n; k++) eng.hit(out, t + r() * 0.09, { gain: 0.02 + r() * 0.03, attack: 0.025 + r() * 0.03, decay: 0.09 + r() * 0.16, freq: 320 + r() * 1400, q: 3 + r() * 5 });
+      if (r() < 0.018) for (let k = 0; k < 4; k++) eng.hit(out, t + k * 0.13, { gain: 0.045, attack: 0.02, decay: 0.1, freq: 950 - k * 80, q: 7 }); // somebody laughs
+      if (r() < 0.035) eng.hit(out, t + r() * 0.1, { gain: 0.018, decay: 0.06, freq: 4200 + r() * 2200, q: 16 }); // a glass, a fork
+    },
+  });
+}
+
 // --- the radio + cues ---------------------------------------------------------------------------------------
 export class Music {
   constructor(eng, { onLabel } = {}) {
@@ -418,7 +456,8 @@ export class Music {
     const mk = (fn, level = 1) => { const g = eng.ctx.createGain(); g.gain.value = 0; g.connect(eng.music); const s = fn(eng, g); s.gain = g; s.level = level; sched.add(s.track); return s; };
     this.stations = [mk(bluesStation, 0.72), mk(houseStation, 0.85), mk(indieStation, 0.55)];
     const cue = (fn, k = 1) => { const g = eng.ctx.createGain(); g.gain.value = 0; g.connect(eng.eggs); const tr = sched.add(fn(eng, g)); return { g, tr, level: 0, k }; };
-    this.cues = { singers: cue(soulRevueCue), parade: cue(paradeCue, 0.6) };
+    // (lolla: the Wicker Park Beats station itself, bleeding out of the festival stage's PA, loud)
+    this.cues = { singers: cue(soulRevueCue), parade: cue(paradeCue, 0.6), movie: cue(movieCue, 0.8), chatter: cue(chatterCue, 1), lolla: cue((e, out) => indieStation(e, out).track, 1.25) };
     this.apply(false);
   }
 

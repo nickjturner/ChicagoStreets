@@ -762,6 +762,8 @@ const BUILDERS = {
     }
     overheads.push({ minX: cx - W, maxX: cx + W, minY: y0 + 14, maxY: TOP + 3, minZ: L0, maxZ: L1 });
     keepClear.push({ x0: cx - W - 2, x1: cx + W + 2, z0: z0 - 2, z1: L1 + 2 }); // the Great Lawn stays open
+    // for Movies in the Park (movie-night.js): the stage opening, its height and the lawn (stage faces +z)
+    if (map) map.pritzker = { cx, FZ, y0, OPEN, HOUSE, APRON, lawn, lawnZ0: SEATS0 + ROWS * ROW + 3, ZC, RB, W };
   },
 
   // Buckingham Fountain: tiered pink Georgia-marble fountain in Grant Park.

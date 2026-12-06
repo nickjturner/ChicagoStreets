@@ -49,7 +49,7 @@ export function landmarkStop(map, decks, kind, maxDist = 180, street = null) {
   if (!l || l.x == null) return null;
   let best = null;
   for (const e of map.edges) {
-    if (e.minor || !e.ai || e.br || decks?.byEdge?.get(e) || (street && !street.test(e.name ?? ''))) continue;
+    if (e.minor || !e.ai || e.br || e.closed || decks?.byEdge?.get(e) || (street && !street.test(e.name ?? ''))) continue;
     for (let i = 1; i < e.pts.length; i++) {
       const [ax, az] = e.pts[i - 1], [bx, bz] = e.pts[i], dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1;
       const t = Math.max(0.2, Math.min(0.8, ((l.x - ax) * dx + (l.z - az) * dz) / L2));
@@ -91,7 +91,7 @@ export class TaxiDriver {
     this.corners = []; // street-corner destinations
     for (const n of map.nodes) {
       if (!inPlay(n.x, n.z)) continue;
-      const adj = (map.adjacency[n.id] ?? []).filter((a) => !a.edge.minor && !a.edge.br && !decks?.byEdge?.get(a.edge));
+      const adj = (map.adjacency[n.id] ?? []).filter((a) => !a.edge.minor && !a.edge.br && !a.edge.closed && !decks?.byEdge?.get(a.edge)); // (not the summer dining block)
       const names = [...new Set(adj.map((a) => baseName(a.edge.name)).filter(Boolean))];
       if (names.length < 2) continue;
       const label = `${names[0]} & ${names[1]}`;

@@ -22,12 +22,12 @@ import { PartBuilder, LAMP } from './car.js';
 import { vehicleMaterial, dancerMaterial, crowdTime } from './materials.js';
 import { groundAt } from './terrain.js';
 import { SLAB_H, inRing, mulberry32 } from './mapData.js';
-import { chicagoDate } from './time-of-day.js';
+import { MONTH } from './calendar.js';
 import { Polyline } from './path.js';
 
 // --- calendar --------------------------------------------------------------------------------------
 const params = new URLSearchParams(typeof location !== 'undefined' ? location.search : '');
-const MONTH = Number(params.get('month')) || chicagoDate().month;
+export { MONTH }; // the Chicago calendar month (calendar.js; preview: ?month=8)
 export const SEASON = { stPatricks: MONTH === 3, holidays: MONTH === 12 };
 export const KELLY_GREEN = '#33b24a';
 
@@ -72,7 +72,7 @@ const mat = (x, y, z, sx = 1, sy = 1, sz = 1, ry = 0, rx = 0, rz = 0) => M.compo
 const CYL8 = new THREE.CylinderGeometry(1, 1, 1, 8), CONE8 = new THREE.ConeGeometry(1, 1, 8), ICO = new THREE.IcosahedronGeometry(1, 0);
 const RING = new THREE.TorusGeometry(1, 0.28, 5, 12);
 /** Copy another builder's parts in, turned by `rot` about Y and moved to (x, y, z). */
-function merge(pb, sub, x, y, z, rot = 0) {
+export function merge(pb, sub, x, y, z, rot = 0) {
   const c = Math.cos(rot), s = Math.sin(rot), base = pb.pos.length / 3;
   for (let i = 0; i < sub.pos.length; i += 3) {
     const px = sub.pos[i], pz = sub.pos[i + 2], nx = sub.nrm[i], nz = sub.nrm[i + 2];
@@ -89,7 +89,7 @@ function merge(pb, sub, x, y, z, rot = 0) {
  * merge() a figure that dances: bobs `bounce` m and leans `sway` (per m of height) side to side,
  * `freq` beats a second from `phase` — animated in the vertex shader (dancerMaterial).
  */
-function dance(pb, sub, x, y, z, rot, { phase = 0, bounce = 0.1, sway = 0.08, freq = 1 } = {}) {
+export function dance(pb, sub, x, y, z, rot, { phase = 0, bounce = 0.1, sway = 0.08, freq = 1 } = {}) {
   const start = pb.pos.length / 3;
   merge(pb, sub, x, y, z, rot);
   (pb.dances ??= []).push({ start, end: pb.pos.length / 3, base: y, ax: Math.cos(rot), az: -Math.sin(rot), phase, bounce, sway, freq });
@@ -443,7 +443,7 @@ function streetParade(L, w, onWalk, rng, floatAt = null) {
 }
 
 /** Christkindlmarket stalls: 'hut' = timber with a red-and-white striped roof, 'tent' = white chalet tent. */
-function stall(style, rng) {
+export function stall(style, rng, { wreath = true } = {}) {
   const pb = new PartBuilder();
   const W = 4.4, D = 3.0, EAVE = 2.7, RIDGE = 3.9;
   const wall = style === 'hut' ? '#a8754a' : '#f2efe6';
@@ -463,8 +463,10 @@ function stall(style, rng) {
   }
   // gable ends + a wreath over the hatch, string lights on the front eave
   for (const s of [-1, 1]) pb.hexa([[s * W / 2, EAVE, -D / 2], [s * W / 2 + 0.02 * s, EAVE, -D / 2], [s * W / 2, RIDGE, 0], [s * W / 2 + 0.02 * s, RIDGE, 0], [s * W / 2, EAVE, D / 2], [s * W / 2 + 0.02 * s, EAVE, D / 2], [s * W / 2, RIDGE, 0], [s * W / 2 + 0.02 * s, RIDGE, 0]].map((p, i, a) => (s > 0 ? p : a[i ^ 1])), wall);
-  geo(pb, RING, mat(0, 3.15, D / 2 + 0.12, 0.42, 0.42, 0.42), '#2f6b3c');
-  pb.box(0, 2.82, D / 2 + 0.2, 0.22, 0.16, 0.06, '#c8323c');
+  if (wreath) {
+    geo(pb, RING, mat(0, 3.15, D / 2 + 0.12, 0.42, 0.42, 0.42), '#2f6b3c');
+    pb.box(0, 2.82, D / 2 + 0.2, 0.22, 0.16, 0.06, '#c8323c');
+  }
   let k = 0;
   for (let x = -W / 2; x <= W / 2 + 0.01; x += 0.36, k++) pb.box(x, EAVE - 0.06, D / 2 + 0.38, 0.13, 0.13, 0.13, k % 3 ? '#fff4d6' : '#ffc24a', k % 3 ? LAMP.head : LAMP.sign);
   if (rng() < 0.5) pb.box(-W / 2 + 0.6, 1.2, D / 2 + 0.55, 0.5, 0.4, 0.4, '#c8323c'); // goods on the counter

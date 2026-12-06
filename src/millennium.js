@@ -17,6 +17,7 @@ import { SLAB_H, inRing } from './mapData.js';
 import { groundAt } from './terrain.js';
 import { person, SKIN } from './easter-eggs.js';
 import { chicagoDate } from './time-of-day.js';
+import { WINTER } from './calendar.js';
 
 export const DECK_Y = 1.6, TERRACE_Y = 3.6;
 const BASIN_Y = 1.5;
@@ -460,8 +461,8 @@ function lurieGarden({ B, world, map }) {
   const L = Math.hypot(sx1 - sx0, sz1 - sz0), ux = (sx1 - sx0) / L, uz = (sz1 - sz0) / L, rx = uz, rz = -ux;
   B.obox((sx0 + sx1) / 2, y + 0.05, (sz0 + sz1) / 2, 4, 0.1, L, Math.atan2(ux, uz), C.wood, { cast: false });
   B.obox((sx0 + sx1) / 2 + rx * 2.9, y + 0.03, (sz0 + sz1) / 2 + rz * 2.9, 1.6, 0.06, L, Math.atan2(ux, uz), PALETTE.water, { cast: false });
-  // two big perennial beds (raised, kerbed), drifts of muted colour
-  const DRIFT = ['#9b72c8', '#c86f9e', '#e8c45a', '#f0eee8', '#7a9a48'];
+  // two big perennial beds (raised, kerbed), drifts of muted colour (in January–February: dormant under snow)
+  const DRIFT = WINTER ? ['#eef0f6', '#e4e7ef', '#d9d2c4', '#eef0f6', '#c9c2b2'] : ['#9b72c8', '#c86f9e', '#e8c45a', '#f0eee8', '#7a9a48'];
   const sideOf = (x, z) => (x - sx0) * rx + (z - sz0) * rz;
   const xd = (z) => sx0 + ((z - sz0) * ux) / uz; // the boardwalk's centre line
   const za = z0 + 4.5, zb = z1 - 3;
@@ -469,7 +470,7 @@ function lurieGarden({ B, world, map }) {
     const ring = side < 0
       ? [[x0 + 4.5, za], [xd(za) - 3.4, za], [xd(zb) - 3.4, zb], [x0 + 4.5, zb]]
       : [[xd(za) + 5.4, za], [x1 - 3, za], [x1 - 3, zb], [xd(zb) + 5.4, zb]];
-    B.extrude({ outer: ring, holes: [] }, y, y + 0.35, C.bed, '#c9bfa8');
+    B.extrude({ outer: ring, holes: [] }, y, y + 0.35, WINTER ? '#e6e9f1' : C.bed, '#c9bfa8');
     world.addPolygon(ring);
     map.parks.push({ outer: ring, holes: [], deck: true });
     // long soft drifts of perennials laid roughly along the boardwalk (not a grid)
@@ -483,7 +484,7 @@ function lurieGarden({ B, world, map }) {
       const ex = Math.sin(rot) * len / 2, ez = Math.cos(rot) * len / 2;
       if (!inRing(px - ex, pz - ez, ring) || !inRing(px + ex, pz + ez, ring)) continue;
       B.obox(px, y + 0.5, pz, wid, 0.3, len, rot + (r - 0.5) * 0.5, DRIFT[k++ % DRIFT.length], { cast: false });
-      if (k % 2 === 0) B.geometry(GEO.ico, place(px + 2.5, y + 0.95, pz, 1.1, 0.75, 1.1, k), '#5f8a3a');
+      if (k % 2 === 0) B.geometry(GEO.ico, place(px + 2.5, y + 0.95, pz, 1.1, 0.75, 1.1, k), WINTER ? '#b9b19c' : '#5f8a3a'); // (winter: dry seed heads)
     }
   }
 }

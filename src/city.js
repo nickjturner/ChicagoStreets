@@ -24,6 +24,10 @@ import { prepMillennium, buildMillennium } from './millennium.js';
 import { prepFreight, buildFreight, FRINGE } from './freight.js';
 import { buildParking } from './parking.js';
 import { prepBuckingham, buildBuckingham } from './buckingham.js';
+import { buildStreetDining } from './street-dining.js';
+import { applyWinterLook, buildDibs } from './winter.js';
+import { WINTER } from './calendar.js';
+import { ParkEvents } from './park-events.js';
 
 const UP = [0, 1, 0];
 
@@ -95,6 +99,7 @@ function paletteFor(b, rng) {
 
 // ===========================================================================================
 export function buildCity(map) {
+  applyWinterLook(FAMILIES); // January–February: snow on the ground and the roofs, slush on the streets
   prepFreight(map); // the freight corridor round the edge: streets and buildings trimmed back from it
   const terrain = initTerrain(map); // must exist before anything is draped
   const B = new StaticBuilder();
@@ -154,6 +159,9 @@ export function buildCity(map) {
   buildFurniture(ctx);
   buildStreetDetails(ctx);
   const eggs = new EasterEggs(ctx); // before the props, so street furniture keeps clear of them
+  const dining = buildStreetDining(ctx); // sidewalk cafés (all year), Riverwalk patios + the Clark St dining block (summer)
+  const parkEvents = new ParkEvents(ctx); // Millennium Park's summer (Movies in the Park in August …)
+  const dibs = buildDibs(ctx); // January–February: chairs holding shovelled-out parking spots
   buildBounds(ctx);
   const props = buildProps(ctx); // subway entrances, shelters, manholes (static) + smashables (instanced)
 
@@ -186,6 +194,9 @@ export function buildCity(map) {
     wallDist: map.freight?.wallDist ?? null, // distance to the boundary wall (the camera looks down beside it)
     props,
     eggs,
+    dining,
+    parkEvents,
+    dibs,
     postOffice: ctx.postOffice,
     shops: ctx.shops,
     stats: B.stats,
@@ -1053,7 +1064,7 @@ function buildGardens(ctx) {
     const [cx, cz] = centre(g.outer);
     if (cleared(cx, cz) || ringArea(g.outer) < 20) continue;
     const y0 = SLAB_H, y1 = SLAB_H + 0.42;
-    B.extrude(g, y0, y1, '#5f8c3a', '#c9bfa8'); // raised bed: planting on top, stone planter walls
+    B.extrude(g, y0, y1, WINTER ? '#e6e9f1' : '#5f8c3a', '#c9bfa8'); // raised bed: planting on top (snow in winter), stone planter walls
     const big = ringArea(g.outer) > 120;
     if (g.outer.length < 400) {
       // low clipped hedge on the rim
@@ -1072,8 +1083,8 @@ function buildGardens(ctx) {
         if (!inPoly(px, pz, g) || edgeDist(px, pz, g.outer) < 0.8) continue;
         // perennial drifts: the flower colour follows big soft patches, not per-plant noise
         const drift = Math.floor((Math.sin(px * 0.09 + pz * 0.05) + Math.sin(px * 0.04 - pz * 0.11) + 2) * 1.6) % (FLOWERS.length + 2);
-        if (drift >= FLOWERS.length || rng() < 0.35) B.geometry(GEO.ico, place(px, y1 + 0.3, pz, 0.6 + rng() * 0.3, 0.4, 0.6 + rng() * 0.3, rng() * 6), rng() < 0.5 ? '#4f7f36' : '#6a9a3e');
-        else B.box(px - 0.45, y1, pz - 0.45, px + 0.45, y1 + 0.28, pz + 0.45, FLOWERS[drift], { cast: false });
+        if (drift >= FLOWERS.length || rng() < 0.35) B.geometry(GEO.ico, place(px, y1 + 0.3, pz, 0.6 + rng() * 0.3, 0.4, 0.6 + rng() * 0.3, rng() * 6), WINTER ? (rng() < 0.5 ? '#c9d3c0' : '#eef0f6') : rng() < 0.5 ? '#4f7f36' : '#6a9a3e');
+        else if (!WINTER) B.box(px - 0.45, y1, pz - 0.45, px + 0.45, y1 + 0.28, pz + 0.45, FLOWERS[drift], { cast: false }); // (no flowers in January)
       }
     }
     if (ringArea(g.outer) >= 25) world.addPolygon(g.outer);

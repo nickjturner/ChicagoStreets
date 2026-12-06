@@ -2,6 +2,7 @@
 // real OSM street graph: lane-following on actual street polylines, one-way rules, stops at the
 // real signalised junctions, queueing behind each other / the player, and recycling around the
 // player so the streets always feel busy.
+import { WINTER } from './calendar.js';
 import { buildCarModel } from './car.js';
 import { mulberry32 } from './mapData.js';
 import { groundAt } from './terrain.js';
@@ -68,6 +69,8 @@ const FLEET = [
   { kind: 'bus', color: '#f4f6fa' },
   { kind: 'bus', color: '#f4f6fa' },
 ];
+// January–February: two Streets & Sanitation salt / plow trucks work the main routes (in place of two sedans)
+if (WINTER) FLEET.splice(FLEET.findIndex((s) => s.kind === 'sedan'), 2, { kind: 'plow', color: '#f07a1a' }, { kind: 'plow', color: '#f07a1a' });
 const BUS_ROADS = new Set(['primary', 'secondary', 'tertiary', 'trunk']);
 
 /** Flat point list of a polyline between arc lengths s0..s1. */
@@ -113,18 +116,19 @@ export class TrafficSystem {
       const model = buildCarModel(spec.kind, spec.color);
       model.root.visible = false;
       scene.add(model.root);
-      const van = spec.kind === 'van', bus = spec.kind === 'bus';
-      const offsets = bus ? [4.5, 1.5, -1.5, -4.5] : van ? [1.6, -0.2, -1.9] : [1.45, 0, -1.45];
+      const van = spec.kind === 'van', bus = spec.kind === 'bus', plow = spec.kind === 'plow';
+      const offsets = bus ? [4.5, 1.5, -1.5, -4.5] : plow ? [3.0, 1.0, -1.0, -3.0] : van ? [1.6, -0.2, -1.9] : [1.45, 0, -1.45];
       return {
         id: i,
         kind: spec.kind,
         bus,
+        plow,
         model,
         half: model.length / 2,
         offsets,
-        cruise: bus ? 8.5 + this.rng() * 1.5 : (spec.kind === 'taxi' ? 14 : van ? 11 : 12.5) + this.rng() * 2.5,
-        accel: bus ? 3.2 : 6.5,
-        mass: bus ? 5 : van ? 1.6 : 1,
+        cruise: bus ? 8.5 + this.rng() * 1.5 : plow ? 9 + this.rng() : (spec.kind === 'taxi' ? 14 : van ? 11 : 12.5) + this.rng() * 2.5,
+        accel: bus || plow ? 3.2 : 6.5,
+        mass: bus ? 5 : plow ? 4 : van ? 1.6 : 1,
         knock: null, // set while a hard hit has the car sliding free of its lane
         soft: 0,     // seconds of gentle spring while it eases back into its lane
         pull: 0,
@@ -132,7 +136,7 @@ export class TrafficSystem {
         served: null,
         pos: { x: 0, z: 0, dx: 0, dz: 1 },
         bump: { x: 0, z: 0, vx: 0, vz: 0 },
-        circles: offsets.map(() => ({ x: 0, z: 0, r: bus ? 1.38 : van ? 1.2 : 1.12 })),
+        circles: offsets.map(() => ({ x: 0, z: 0, r: bus ? 1.38 : plow ? 1.3 : van ? 1.2 : 1.12 })),
         speed: 0,
         stuck: 0,
         ghost: 0,
@@ -260,7 +264,7 @@ export class TrafficSystem {
       const lanes = this.lanesFor(pick.edge);
       return { edge: pick.edge, dir: pick.dir, lane: Math.floor(this.rng() * lanes.length) };
     }
-    if (car?.bus) {
+    if (car?.bus || car?.plow) { // buses keep to their routes, plows to the main roads
       const onRoute = opts.filter((o) => BUS_ROADS.has(o.edge.cls));
       if (onRoute.length) opts = onRoute;
     }
@@ -437,7 +441,7 @@ export class TrafficSystem {
     for (let tries = 0; tries < 80; tries++) {
       const d = this.directed[Math.floor(this.rng() * this.directed.length)];
       if (!d) break;
-      if (d.edge.closed || d.trap || (car.bus && !BUS_ROADS.has(d.edge.cls))) continue;
+      if (d.edge.closed || d.trap || ((car.bus || car.plow) && !BUS_ROADS.has(d.edge.cls))) continue;
       const nLanes = this.lanesFor(d.edge).length;
       const lane = car.bus ? nLanes - 1 : Math.floor(this.rng() * nLanes); // buses keep to the curb lane
       const path = this.lanePath(d.edge, d.dir, lane);

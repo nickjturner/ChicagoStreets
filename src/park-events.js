@@ -1,0 +1,551 @@
+// park-events.js — Millennium Park and Grant Park through the summer, on the Chicago calendar (preview with
+// ?month=6 … 9; each event keeps its hours on the clock shown in the sky):
+//   • June & September — the Blues Festival / Jazz Festival: a band playing on the Jay Pritzker Pavilion stage
+//     (bobbing in time), the Great Lawn full of blankets with dancers down at the front, and a small pop-up
+//     stage by Cloud Gate with its own band and crowd. Near the park you hear the singers' soul-revue shuffle.
+//   • July — Taste of Chicago: food tents (the Christkindlmarket huts and tents, minus the wreaths) in rings
+//     round Cloud Gate and along the walks, people queueing at the hatches, and the chatter of the crowd.
+//   • July — Lollapalooza: a big festival stage in the park block east of Millennium Park (Maggie Daley Park,
+//     between Columbus and Lake Shore Drive) with LED screens, a band and a packed, bouncing crowd; Wicker
+//     Park Beats pours out of the PA as you drive near.
+//   • August — Movies in the Park at the Pritzker: a big outdoor screen on the stage (blank by day; in the
+//     evening it lights up and plays a few low-poly film scenes in turn, a faint projector beam after dark)
+//     and a crowd on picnic blankets across the Great Lawn. Near the park, a soft soundtrack.
+// Crowds are instanced (blankets, bodies, heads; standing crowds bounce in the vertex shader with their
+// own timing per person); stages are merged vertex-coloured toon; screens are unlit vertex colour. No lights.
+import * as THREE from 'three';
+import { vehicleMaterial, dancerMaterial } from './materials.js';
+import { drapeY, groundAt } from './terrain.js';
+import { inRing, mulberry32 } from './mapData.js';
+import { MONTH, SKIN, person, merge, dance, stall } from './easter-eggs.js';
+import { PartBuilder, LAMP } from './car.js';
+
+const BLANKETS = ['#e8505b', '#3fa7d6', '#f2c94c', '#3fae6b', '#f08a4b', '#9b6fd6', '#f4f2ec', '#e85a8a'];
+const SHIRTS = ['#c8323c', '#2f6fd6', '#2f7a4a', '#e0b33a', '#7b3fa0', '#d86a2c', '#f4f2ec', '#1f4f7a', '#e85a8a', '#3fae6b', '#24242c'];
+const HAIRS = ['#2a1d16', '#4a3426', '#7a5a3a', '#c9a35a', '#1a1a1a', '#8c8c8c'];
+const MOVIE_HOURS = (h) => h >= 19 || h < 0.5; // the film runs from dusk to after midnight
+const FEST_HOURS = (h) => h >= 11 && h < 22.5; // festival gates open → curfew
+const TASTE_HOURS = (h) => h >= 11 && h < 21;
+const near = (x, z, cx, cz, r0, r1) => { const d = Math.hypot(x - cx, z - cz); return d >= r1 ? 0 : Math.min(1, (r1 - d) / (r1 - r0)) ** 2; };
+
+export class ParkEvents {
+  constructor(ctx) {
+    this.ctx = ctx;
+    this.clock = 0;
+    this.stats = {};
+    this.events = []; // { hours, show(on), update?(dt, night, on), sound?(x, z, out, on), on }
+    const P = ctx.map.pritzker;
+    const tryBuild = (name, fn) => { try { const e = fn(); if (e) { this.events.push(e); this.stats[name] = e.stats ?? true; } } catch (err) { console.warn(`park event "${name}" skipped:`, err); } };
+    if (MONTH === 8 && P) tryBuild('movies', () => this.buildMovieNight(ctx));
+    if ((MONTH === 6 || MONTH === 9) && P) tryBuild(MONTH === 6 ? 'bluesFest' : 'jazzFest', () => this.buildMusicFest(ctx, MONTH === 6 ? 'blues' : 'jazz'));
+    if (MONTH === 7) {
+      tryBuild('taste', () => this.buildTaste(ctx));
+      tryBuild('lollapalooza', () => this.buildLolla(ctx));
+    }
+  }
+
+  // --- shared pieces ----------------------------------------------------------------------------------------
+  /** People sitting on picnic blankets across the Pritzker's Great Lawn, facing the stage; `dayShare` of them first. */
+  blanketCrowd(P, rng, { dayShare = 0.25, zFrom = P.lawnZ0 + 3 } = {}) {
+    const spots = [];
+    for (let z = zFrom; z < P.ZC + P.RB - 8; z += 5.1) for (let x = P.cx - P.W; x <= P.cx + P.W; x += 5.4) {
+      const px = x + (rng() - 0.5) * 1.6, pz = z + (rng() - 0.5) * 1.4;
+      if (!inRing(px, pz, P.lawn) || !inRing(px + 1.3, pz, P.lawn) || !inRing(px - 1.3, pz, P.lawn) || rng() < 0.12) continue;
+      spots.push({ x: px, z: pz, day: rng() < dayShare, rot: Math.PI + (rng() - 0.5) * 0.5 });
+    }
+    spots.sort((a, b) => (b.day ? 1 : 0) - (a.day ? 1 : 0));
+    const blanketGeo = boxGeo([[0, 0.02, 0, 2.0, 0.04, 1.6]]);
+    const torso = boxGeo([[0, 0.38, 0, 0.42, 0.5, 0.26], [0, 0.1, 0.3, 0.38, 0.16, 0.56]]);
+    const headGeo = boxGeo([[0, 0.8, 0, 0.26, 0.28, 0.25]]);
+    const mat = vehicleMaterial();
+    const blankets = new THREE.InstancedMesh(blanketGeo, mat, spots.length), people = [];
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1), p3 = new THREE.Vector3(), c = new THREE.Color();
+    let day = [0, 0];
+    spots.forEach((s, i) => {
+      const y = drapeY(s.x, P.y0 + 0.07, s.z);
+      blankets.setMatrixAt(i, m4.compose(p3.set(s.x, y, s.z), q.setFromAxisAngle(up, s.rot), one));
+      blankets.setColorAt(i, c.set(BLANKETS[Math.floor(rng() * BLANKETS.length)]));
+      const n = 1 + Math.floor(rng() * 4), cs = Math.cos(s.rot), sn = Math.sin(s.rot);
+      for (let k = 0; k < n; k++) {
+        const lx = (k - (n - 1) / 2) * 0.55 + (rng() - 0.5) * 0.1, lz = -0.2 + (rng() - 0.5) * 0.3;
+        people.push({ x: s.x + lx * cs + lz * sn, y: y + 0.04, z: s.z - lx * sn + lz * cs, rot: s.rot + (rng() - 0.5) * 0.4 });
+      }
+      if (s.day) day = [i + 1, people.length];
+    });
+    const bodies = new THREE.InstancedMesh(torso, mat, people.length), heads = new THREE.InstancedMesh(headGeo, mat, people.length);
+    people.forEach((p, i) => {
+      m4.compose(p3.set(p.x, p.y, p.z), q.setFromAxisAngle(up, p.rot), one);
+      bodies.setMatrixAt(i, m4);
+      heads.setMatrixAt(i, m4);
+      bodies.setColorAt(i, c.set(SHIRTS[Math.floor(rng() * SHIRTS.length)]));
+      heads.setColorAt(i, c.set(SKIN[Math.floor(rng() * SKIN.length)]));
+    });
+    const meshes = [blankets, bodies, heads];
+    for (const m of meshes) finishInstanced(m, false);
+    return {
+      meshes, n: [spots.length, people.length],
+      /** all: everyone; otherwise just the daytime picnickers. */
+      show(all) { const [b, p] = all ? [spots.length, people.length] : day; blankets.count = b; bodies.count = heads.count = p; },
+    };
+  }
+
+  // --- August: Movies in the Park ----------------------------------------------------------------------------
+  buildMovieNight(ctx) {
+    const P = ctx.map.pritzker, rng = mulberry32(808);
+    const group = new THREE.Group();
+    group.name = 'movies-in-the-park';
+    // the screen: a dark frame on two truss legs, standing on the stage in front of the proscenium
+    const SW = 22, SH = 10, sx = P.cx, sz = P.FZ + 2.5, base = P.y0 + 3.2;
+    const frame = new PartBuilder();
+    frame.box(0, 0, 0, SW + 0.8, SH + 0.8, 0.3, '#1d1e24');
+    for (const s of [-1, 1]) frame.box(s * (SW / 2 - 1.5), -(base - P.y0 - 1.75) / 2 - SH / 2 - 0.2, -0.5, 0.35, base - P.y0 - 1.75 + 0.4, 0.35, '#3a3b44');
+    const fm = new THREE.Mesh(frame.build().geometry, vehicleMaterial());
+    fm.position.set(sx, drapeY(sx, base + SH / 2, sz), sz); // the screen's centre
+    fm.castShadow = true;
+    group.add(fm);
+    // the picture: a blank screen surface + film scenes, unlit vertex colour (brightness set per frame)
+    const picMat = new THREE.MeshBasicMaterial({ vertexColors: true });
+    const surf = new THREE.Mesh(quads([[[-SW / 2, -SH / 2, SW / 2, SH / 2], '#ffffff']]), new THREE.MeshBasicMaterial({ color: '#c9ccd6' }));
+    surf.position.set(0, 0, 0.17);
+    fm.add(surf);
+    const scenes = movieScenes(SW, SH).map((g) => { const m = new THREE.Mesh(g, picMat); m.position.z = 0.19; m.visible = false; fm.add(m); return m; });
+    // a faint projector beam from the back of the lawn after dark
+    const bz = P.ZC + P.RB * 0.55, by = P.y0 + 4.5, sy = fm.position.y;
+    const corners = [[-SW / 2, -SH / 2], [SW / 2, -SH / 2], [SW / 2, SH / 2], [-SW / 2, SH / 2]].map(([x, y]) => [sx + x, sy + y, sz + 0.3]);
+    const apex = [sx, drapeY(sx, by, bz), bz], tri = [];
+    for (let i = 0; i < 4; i++) tri.push(...apex, ...corners[i], ...corners[(i + 1) % 4]);
+    const beamGeo = new THREE.BufferGeometry();
+    beamGeo.setAttribute('position', new THREE.Float32BufferAttribute(tri, 3));
+    const beam = new THREE.Mesh(beamGeo, new THREE.MeshBasicMaterial({ color: '#fff3d0', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    beam.visible = false;
+    group.add(beam);
+    const crowd = this.blanketCrowd(P, rng);
+    group.add(...crowd.meshes);
+    (ctx.dynamic ??= []).push(group);
+    let scene = 0, swap = 0;
+    return {
+      hours: MOVIE_HOURS,
+      stats: { blankets: crowd.n[0], people: crowd.n[1] },
+      show(on) { crowd.show(on); scenes.forEach((s, i) => { s.visible = on && i === scene; }); },
+      update(dt, night, on) {
+        if (on) {
+          picMat.color.setScalar(0.8 + 0.35 * night); // the picture glows brighter as it gets dark
+          if ((swap -= dt) <= 0) { swap = 8; scene = (scene + 1) % scenes.length; scenes.forEach((s, i) => { s.visible = i === scene; }); }
+        }
+        beam.visible = on && night > 0.25;
+        beam.material.opacity = 0.07 * Math.min(1, (night - 0.25) / 0.4);
+      },
+      sound(x, z, out, on) { if (on) out.movie = Math.max(out.movie, near(x, z, P.cx, P.ZC, 70, 260)); },
+    };
+  }
+
+  // --- June / September: Blues / Jazz Festival ----------------------------------------------------------------
+  buildMusicFest(ctx, kind) {
+    const { map } = ctx, P = map.pritzker, rng = mulberry32(kind === 'blues' ? 606 : 909);
+    const group = new THREE.Group();
+    group.name = `${kind}-festival`;
+    const jazz = kind === 'jazz';
+    // the band on the Pritzker stage, facing the lawn (+z), bobbing in time (stage-local: z from the proscenium)
+    const band = new PartBuilder(), stageY = P.y0 + 1.75;
+    const lineup = jazz
+      ? [['drums', 0, 4], ['bass', 6, 6.5], ['keys', -7, 5.5], ['sax', 3, 9.5], ['trumpet', -3, 9.5], ['singer', 0, 11.5]]
+      : [['drums', 0, 4], ['bass', 6.5, 6.5], ['keys', -7.5, 5.5], ['guitar', -3.5, 9], ['harp', 3.5, 9], ['singer', 0, 11.5]];
+    lineup.forEach(([role, x, z], i) => musician(band, role, x, z, i, rng, jazz));
+    const bandMesh = dancerMesh(band);
+    bandMesh.position.set(P.cx, drapeY(P.cx, stageY, P.FZ), P.FZ);
+    group.add(bandMesh);
+    // the lawn: blankets all over, dancers standing down at the front
+    const lawn = this.blanketCrowd(P, rng, { dayShare: 1, zFrom: P.lawnZ0 + 16 });
+    const front = [];
+    for (let z = P.lawnZ0 + 1.5; z < P.lawnZ0 + 13; z += 1.35) for (let x = P.cx - 26; x <= P.cx + 26; x += 1.3) {
+      const px = x + (rng() - 0.5) * 0.7, pz = z + (rng() - 0.5) * 0.6;
+      if (!inRing(px, pz, P.lawn) || rng() < 0.18) continue;
+      front.push({ x: px, y: drapeY(px, P.y0 + 0.06, pz), z: pz, rot: Math.PI + (rng() - 0.5) * 0.5 });
+    }
+    const dancers = standingCrowd(front, rng, { bounce: jazz ? 0.09 : 0.13, sway: 0.1, freq: jazz ? 0.85 : 0.95 });
+    group.add(...lawn.meshes, ...dancers.meshes);
+    // the pop-up stage by Cloud Gate, its band and crowd
+    const pop = popUpStage(ctx, rng, jazz);
+    if (pop) group.add(...pop.meshes);
+    (ctx.dynamic ??= []).push(group);
+    const bean = map.landmarks.find((l) => l.kind === 'bean');
+    return {
+      hours: FEST_HOURS,
+      stats: { lawn: lawn.n[1], dancers: front.length, popUp: pop ? pop.n : 0 },
+      show(on) { lawn.show(on); bandMesh.visible = on; dancers.show(on); pop?.show(on); },
+      sound(x, z, out, on) { // the soul-revue shuffle drifting over the park
+        if (!on) return;
+        out.singers = Math.max(out.singers, near(x, z, P.cx, P.ZC, 70, 260), bean ? near(x, z, bean.x, bean.z, 40, 180) : 0);
+      },
+    };
+  }
+
+  // --- July: Taste of Chicago --------------------------------------------------------------------------------
+  buildTaste(ctx) {
+    const { map, surface, world } = ctx;
+    const bean = map.landmarks.find((l) => l.kind === 'bean');
+    if (!bean) return null;
+    const rng = mulberry32(707), h0 = surface.heightAt(bean.x, bean.z), y0 = groundAt(bean.x, bean.z) + h0;
+    const flat = (x, z, h) => Math.abs(surface.heightAt(x, z) - h) < 0.05 && !world.hits(x, z, 0.4);
+    const tents = [], pb = new PartBuilder();
+    for (const r of [24, 33, 43, 54, 66]) {
+      const n = Math.floor((2 * Math.PI * r) / 7.5), a0 = rng() * 6.28;
+      for (let k = 0; k < n && tents.length < 46; k++) {
+        const a = a0 + (k / n) * Math.PI * 2, x = bean.x + Math.cos(a) * r, z = bean.z + Math.sin(a) * r;
+        const rot = Math.atan2(bean.x - x, bean.z - z); // the hatch faces in towards the Bean
+        const h = surface.heightAt(x, z);
+        if (h < 0.1) continue; // keep to the park, off the streets
+        const c = Math.cos(rot), s = Math.sin(rot), pts = [];
+        for (const a2 of [-2.6, 0, 2.6]) for (const b2 of [-2.0, 0, 2.3]) pts.push([x + a2 * c + b2 * s, z - a2 * s + b2 * c]);
+        if (!pts.every(([px, pz]) => flat(px, pz, h)) || tents.some((t) => Math.hypot(t.x - x, t.z - z) < 6.2)) continue;
+        tents.push({ x, z, rot, h });
+      }
+    }
+    if (!tents.length) return null;
+    const SIGNS = ['#e8505b', '#f2c94c', '#3fa7d6', '#3fae6b', '#f08a4b', '#9b6fd6'];
+    for (const t of tents) {
+      const st = stall(rng() < 0.55 ? 'tent' : 'hut', rng, { wreath: false });
+      st.box(0, 3.05, 1.62, 2.6, 0.5, 0.08, SIGNS[Math.floor(rng() * SIGNS.length)]); // the food stand's sign
+      merge(pb, st, t.x - bean.x, groundAt(t.x, t.z) + t.h - y0, t.z - bean.z, t.rot);
+      const c = Math.cos(t.rot), s = Math.sin(t.rot);
+      world.addPolygon([[-2.3, -1.6], [2.3, -1.6], [2.3, 2.0], [-2.3, 2.0]].map(([a, b]) => [t.x + a * c + b * s, t.z - a * s + b * c]));
+    }
+    const m = new THREE.Mesh(pb.build().geometry, vehicleMaterial());
+    m.position.set(bean.x, y0, bean.z);
+    m.castShadow = m.receiveShadow = true;
+    m.name = 'taste-of-chicago';
+    // people at the hatches, queueing out in front
+    const spots = [];
+    for (const t of tents) {
+      const c = Math.cos(t.rot), s = Math.sin(t.rot), n = 1 + Math.floor(rng() * 4);
+      for (let k = 0; k < n; k++) {
+        const a = (rng() - 0.5) * 3.6, b = 2.6 + k * 0.75 + rng() * 0.4, px = t.x + a * c + b * s, pz = t.z - a * s + b * c;
+        if (world.hits(px, pz, 0.3)) continue;
+        spots.push({ x: px, y: groundAt(px, pz) + surface.heightAt(px, pz), z: pz, rot: t.rot + Math.PI + (rng() - 0.5) * 0.6 });
+      }
+    }
+    const people = standingCrowd(spots, rng, { bounce: 0.02, sway: 0.03, freq: 0.5, armsUp: 0 });
+    const group = new THREE.Group();
+    group.name = 'taste-of-chicago-event';
+    group.add(m, ...people.meshes);
+    (ctx.dynamic ??= []).push(group);
+    return {
+      hours: TASTE_HOURS,
+      stats: { tents: tents.length, visitors: spots.length },
+      show(on) { people.show(on); },
+      sound(x, z, out, on) { if (on) out.chatter = Math.max(out.chatter, 0.6 * near(x, z, bean.x, bean.z, 30, 120)); },
+    };
+  }
+
+  // --- July: Lollapalooza ------------------------------------------------------------------------------------
+  buildLolla(ctx) {
+    const { world, surface } = ctx;
+    const rng = mulberry32(1991);
+    // the park block east of Millennium Park (Columbus Dr → Lake Shore Dr, Randolph → Monroe): the stage
+    // at its south end facing north up the lawns, as far south as it fits clear of the buildings
+    const X0 = 480, X1 = 730, Z0 = 175, Z1 = 520;
+    const open = (x, z) => !world.hits(x, z, 1.2) && surface.heightAt(x, z) > -0.5;
+    let stage = null;
+    for (let z = Z1 - 12; z > Z0 + 120 && !stage; z -= 4) {
+      for (const x of [600, 590, 610, 580, 620, 570, 630, 560, 640, 550, 650]) {
+        const fp = [];
+        for (let a = -18; a <= 18; a += 3) for (let b = -8; b <= 8; b += 4) fp.push([x + a, z + b]);
+        if (fp.every(([px, pz]) => open(px, pz))) { stage = { x, z }; break; }
+      }
+    }
+    if (!stage) return null;
+    const { x: SX, z: SZ } = stage, sy = groundAt(SX, SZ) + Math.max(0, surface.heightAt(SX, SZ));
+    // the stage, built facing +z and turned to face north (−z): deck, back wall, roof on truss towers,
+    // speaker stacks, a row of lamps along the roof edge (they glow after dark)
+    const pb = new PartBuilder(), W = 34, D = 14, ROOF = 15;
+    pb.box(0, 1.0, 0, W, 2.0, D, '#2a2b32');
+    pb.box(0, 2.05, 0.5, W - 1, 0.1, D - 2, '#3a3b44');
+    pb.box(0, 8, -D / 2 + 0.3, W, 12, 0.6, '#16171c');
+    pb.box(0, ROOF, -0.5, W + 4, 0.9, D + 2, '#2f3138');
+    for (const tx of [-W / 2 - 1, W / 2 + 1]) for (const tz of [-D / 2, D / 2]) {
+      pb.box(tx, ROOF / 2, tz, 1.0, ROOF, 1.0, '#9aa1ad');
+      for (let y = 2; y < ROOF; y += 2.5) pb.box(tx, y, tz, 1.15, 0.12, 1.15, '#c9ced8');
+    }
+    for (const s of [-1, 1]) {
+      for (let k = 0; k < 3; k++) pb.box(s * (W / 2 - 1.6), 3.1 + k * 1.6, D / 2 - 1.2, 2.4, 1.5, 1.6, '#1a1b20'); // PA stacks
+      pb.box(s * (W / 2 + 6), 7.5, D / 2 - 3, 9, 7, 0.6, '#16171c'); // LED screen housings
+      pb.box(s * (W / 2 + 6), 2.0, D / 2 - 3, 0.6, 4, 0.6, '#9aa1ad');
+    }
+    const LIGHTS = ['#ff4fd8', '#3fe0ff', '#ffe14a', '#7cff6a'];
+    for (let k = 0; k < 14; k++) pb.box(-W / 2 + 2 + k * ((W - 4) / 13), ROOF - 0.7, D / 2 + 0.6, 0.5, 0.45, 0.5, LIGHTS[k % 4], LAMP.sign);
+    const stageMesh = new THREE.Mesh(pb.build().geometry, vehicleMaterial());
+    stageMesh.position.set(SX, sy, SZ);
+    stageMesh.rotation.y = Math.PI; // facing north, up the lawn
+    stageMesh.castShadow = stageMesh.receiveShadow = true;
+    stageMesh.name = 'lolla-stage';
+    world.addBox(SX - W / 2 - 1.5, SZ - D / 2, SX + W / 2 + 1.5, SZ + D / 2);
+    // the LED screens (6×4 panels each side) and the backdrop strips: unlit vertex colour, flipping colour on the beat
+    const ledList = [];
+    for (const s of [-1, 1]) for (let i = 0; i < 6; i++) for (let j = 0; j < 4; j++) {
+      const x0 = s * (W / 2 + 6) - 4.2 + i * 1.4, y = 4.3 + j * 1.6;
+      ledList.push([[x0, y, x0 + 1.35, y + 1.55], LIGHTS[(i + j) % 4]]);
+    }
+    const screenQuads = ledList.length;
+    for (let i = 0; i < 10; i++) ledList.push([[-W / 2 + 4 + i * 2.6, 3.5, -W / 2 + 6.5 + i * 2.6, 13], LIGHTS[i % 4]]); // the backdrop
+    const ledGeo = quads(ledList), pos = ledGeo.getAttribute('position');
+    for (let v = 0; v < pos.count; v++) pos.setZ(v, v < screenQuads * 6 ? D / 2 - 2.65 : -D / 2 + 0.65);
+    const led = new THREE.Mesh(ledGeo, new THREE.MeshBasicMaterial({ vertexColors: true }));
+    stageMesh.add(led);
+    // the band, bouncing (stage-local, facing +z)
+    const band = new PartBuilder();
+    [['drums', 0, -3], ['guitar', -7, 1], ['bass', 7, 1], ['singer', 0, 3.5], ['keys', -12, -1]].forEach(([role, x, z], i) => musician(band, role, x, z, i, rng, false, { bounce: 0.2, freq: 1.05 }));
+    const bandMesh = dancerMesh(band);
+    bandMesh.position.y = 2.1;
+    stageMesh.add(bandMesh);
+    // the crowd: packed in a fan up the lawn in front of the stage (north of it), bouncing
+    const spots = [];
+    for (let d = 5; d < 88; d += 1.75) { // (~1000 people: a packed field without a phone-melting vertex count)
+      const half = 15 + d * 0.42;
+      for (let a = -half; a <= half; a += 1.65) {
+        const px = SX + a + (rng() - 0.5) * 0.8, pz = SZ - D / 2 - d + (rng() - 0.5) * 0.7;
+        if (px < X0 || px > X1 || pz < Z0 || rng() < 0.12 + d * 0.004 || world.hits(px, pz, 0.35)) continue;
+        spots.push({ x: px, y: groundAt(px, pz) + Math.max(0, surface.heightAt(px, pz)), z: pz, rot: Math.atan2(SX - px, SZ - pz) + (rng() - 0.5) * 0.4 });
+      }
+    }
+    const crowd = standingCrowd(spots, rng, { bounce: 0.2, sway: 0.07, freq: 1.05, armsUp: 0.5 });
+    const group = new THREE.Group();
+    group.name = 'lollapalooza';
+    group.add(stageMesh, ...crowd.meshes);
+    (ctx.dynamic ??= []).push(group);
+    const colors = LIGHTS.map((c) => new THREE.Color(c)), col = ledGeo.getAttribute('color'), tmp = new THREE.Color();
+    let t = 0, lastBeat = -1;
+    return {
+      hours: FEST_HOURS,
+      stats: { crowd: spots.length, stage: [Math.round(SX), Math.round(SZ)] },
+      show(on) { crowd.show(on); bandMesh.visible = on; led.visible = on; },
+      update(dt, night, on) {
+        if (!on) return;
+        t += dt;
+        const beat = Math.floor(t * 2.17); // ≈130 BPM, the station's tempo
+        if (beat === lastBeat) return;
+        lastBeat = beat;
+        for (let k = 0; k < col.count / 6; k++) { // each panel jumps to a new colour on the beat
+          tmp.copy(colors[(k * 7 + beat * (1 + (k % 3))) % colors.length]).multiplyScalar(0.85 + 0.3 * night);
+          for (let v = 0; v < 6; v++) col.setXYZ(k * 6 + v, tmp.r, tmp.g, tmp.b);
+        }
+        col.needsUpdate = true;
+      },
+      sound(x, z, out, on) { if (on) out.lolla = Math.max(out.lolla, near(x, z, SX, SZ - 40, 70, 330)); },
+    };
+  }
+
+  // --- per frame ------------------------------------------------------------------------------------------
+  /** `hour` = Chicago hour shown in the sky, `night` = 0 (day) … 1 (night). */
+  update(dt, { hour = 12, night = 0 } = {}) {
+    this.clock += dt;
+    for (const e of this.events) {
+      const on = e.hours(hour);
+      if (on !== e.on) { e.on = on; e.show(on); }
+      e.update?.(dt, night, on);
+    }
+  }
+
+  /** Proximity music / crowd noise for the listener at (x, z), merged into `out` (the egg levels). */
+  soundLevels(x, z, out) {
+    out.movie = 0;
+    out.lolla = 0;
+    out.chatter = 0;
+    for (const e of this.events) e.sound?.(x, z, out, e.on);
+    return out;
+  }
+}
+
+// --- helpers ----------------------------------------------------------------------------------------------
+/** A small vertex-coloured (white) geometry from boxes [cx, cy, cz, sx, sy, sz]. */
+function boxGeo(list) {
+  const pb = new PartBuilder();
+  for (const [x, y, z, sx, sy, sz] of list) pb.box(x, y, z, sx, sy, sz, '#ffffff');
+  return pb.build().geometry;
+}
+
+function finishInstanced(m, shadow) {
+  m.instanceMatrix.needsUpdate = true;
+  if (m.instanceColor) m.instanceColor.needsUpdate = true;
+  m.computeBoundingSphere();
+  m.castShadow = shadow;
+  m.receiveShadow = true;
+}
+
+/**
+ * A standing crowd at `spots` ({ x, y, z, rot }): instanced bodies (an `armsUp` share with an arm in the air)
+ * and heads, each person bobbing and swaying on their own beat (per-instance timing for the dancer shader).
+ * show(on) brings them out / sends them home.
+ */
+function standingCrowd(spots, rng, { bounce = 0.14, sway = 0.1, freq = 1, armsUp = 0.35 } = {}) {
+  const legs = [[-0.11, 0.42, 0, 0.17, 0.84, 0.2], [0.11, 0.42, 0, 0.17, 0.84, 0.2], [0, 1.15, 0, 0.44, 0.62, 0.26]];
+  const down = boxGeo([...legs, [-0.3, 1.12, 0, 0.13, 0.6, 0.16], [0.3, 1.12, 0, 0.13, 0.6, 0.16]]);
+  const up = boxGeo([...legs, [-0.3, 1.12, 0, 0.13, 0.6, 0.16], [0.3, 1.78, 0.04, 0.13, 0.64, 0.16]]);
+  const head = boxGeo([[0, 1.62, 0, 0.28, 0.3, 0.27], [0, 1.8, -0.02, 0.3, 0.08, 0.29]]);
+  const cheering = spots.map(() => rng() < armsUp);
+  const groups = [spots.filter((_, i) => !cheering[i]), spots.filter((_, i) => cheering[i])];
+  const mat = dancerMaterial(), meshes = [], c = new THREE.Color();
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), upV = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1), p3 = new THREE.Vector3();
+  groups.forEach((list, gi) => {
+    if (!list.length) return;
+    const n = list.length, A = new Float32Array(n * 4), X = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+      A[i * 4] = rng() * 6.28; A[i * 4 + 1] = bounce * (0.6 + rng() * 0.8); A[i * 4 + 2] = sway * (0.5 + rng()); A[i * 4 + 3] = 0;
+      X[i * 3] = 1; X[i * 3 + 1] = 0; X[i * 3 + 2] = freq * (0.92 + rng() * 0.16);
+    }
+    for (const [g, body] of [[gi ? up : down, true], [head, false]]) {
+      const geo = g.clone();
+      geo.setAttribute('anim', new THREE.InstancedBufferAttribute(A, 4)); // per person: phase, bounce, sway, base
+      geo.setAttribute('animAxis', new THREE.InstancedBufferAttribute(X, 3)); // per person: sway axis (local x), beats / s
+      const m = new THREE.InstancedMesh(geo, mat, n);
+      list.forEach((s, i) => {
+        m.setMatrixAt(i, m4.compose(p3.set(s.x, s.y, s.z), q.setFromAxisAngle(upV, s.rot), one));
+        m.setColorAt(i, c.set(body ? SHIRTS[Math.floor(rng() * SHIRTS.length)] : SKIN[Math.floor(rng() * SKIN.length)]));
+      });
+      finishInstanced(m, false);
+      meshes.push(m);
+    }
+  });
+  return { meshes, show(on) { for (const m of meshes) m.visible = on; } };
+}
+
+/** A musician (facing +z) with their instrument, merged into `pb` at (x, z) — dancing in time. */
+function musician(pb, role, x, z, i, rng, jazz, { bounce = 0.12, freq = 0.95 } = {}) {
+  const suit = jazz ? { coat: ['#24242c', '#3a2f55', '#6b2433'][i % 3], legs: '#1c1d25', shirt: '#f4f2ec', tie: '#16161c' } : { coat: SHIRTS[(i * 3) % SHIRTS.length], legs: '#2c2f3c' };
+  const p = person({ ...suit, skin: SKIN[i % 4], hair: HAIRS[i % HAIRS.length] });
+  const step = { phase: i * 0.7, bounce: role === 'drums' ? 0.05 : bounce, sway: 0.12, freq };
+  if (role === 'drums') { // sitting behind the kit
+    const kit = new PartBuilder();
+    kit.box(0, 0.5, 0.9, 0.8, 0.8, 0.6, '#c8323c'); // bass drum
+    for (const [dx, dz] of [[-0.6, 0.6], [0.6, 0.6]]) kit.box(dx, 0.75, dz, 0.45, 0.3, 0.45, '#c8323c');
+    for (const [dx, h] of [[-1.0, 1.35], [1.0, 1.5]]) { kit.box(dx, h / 2, 0.8, 0.04, h, 0.04, '#9aa1ad'); kit.box(dx, h, 0.8, 0.65, 0.03, 0.65, '#e6b84e'); }
+    merge(pb, kit, x, 0, z, 0);
+    dance(pb, p, x, -0.35, z - 0.2, 0, step);
+    return;
+  }
+  if (role === 'keys') {
+    const kb = new PartBuilder();
+    kb.box(0, 0.95, 0.55, 1.3, 0.12, 0.4, '#1d1e24');
+    kb.box(0, 1.02, 0.6, 1.2, 0.02, 0.25, '#f4f2ec');
+    kb.box(0, 0.45, 0.55, 0.08, 0.9, 0.08, '#9aa1ad');
+    merge(pb, kb, x, 0, z, 0);
+  }
+  if (role === 'singer' || role === 'harp') {
+    const ms = new PartBuilder();
+    ms.box(0, 0.85, 0.5, 0.04, 1.7, 0.04, '#9aa1ad');
+    ms.box(0, 1.75, 0.4, 0.07, 0.07, 0.2, '#2b2b30');
+    merge(pb, ms, x, 0, z, 0);
+  }
+  if (role === 'guitar' || role === 'bass') {
+    p.box(0.05, 1.2, 0.22, role === 'bass' ? 0.36 : 0.32, 0.42, 0.08, role === 'bass' ? '#3a5fb8' : '#c8323c'); // body
+    p.box(0.42, 1.38, 0.22, 0.55, 0.06, 0.05, '#6b4a32'); // neck
+  }
+  if (role === 'sax') p.box(0.08, 1.25, 0.25, 0.14, 0.5, 0.14, '#e6b84e');
+  if (role === 'trumpet') p.box(0, 1.62, 0.45, 0.1, 0.1, 0.55, '#e6b84e');
+  dance(pb, p, x, 0, z, 0, step);
+}
+
+/** A merged PartBuilder of dancing figures → a mesh on the dancer material (anim / animAxis attributes). */
+function dancerMesh(pb) {
+  const g = pb.build().geometry;
+  const n = g.getAttribute('position').count, A = new Float32Array(n * 4), X = new Float32Array(n * 3);
+  for (const d of pb.dances ?? []) for (let i = d.start; i < d.end; i++) {
+    A[i * 4] = d.phase; A[i * 4 + 1] = d.bounce; A[i * 4 + 2] = d.sway; A[i * 4 + 3] = d.base;
+    X[i * 3] = d.ax; X[i * 3 + 1] = d.az; X[i * 3 + 2] = d.freq;
+  }
+  g.setAttribute('anim', new THREE.BufferAttribute(A, 4));
+  g.setAttribute('animAxis', new THREE.BufferAttribute(X, 3));
+  const m = new THREE.Mesh(g, dancerMaterial());
+  m.castShadow = true;
+  m.name = 'festival-band';
+  return m;
+}
+
+/** A small pop-up stage on the plaza by Cloud Gate, facing it, with a three-piece band and a crowd. */
+function popUpStage(ctx, rng, jazz) {
+  const { map, world, surface } = ctx;
+  const bean = map.landmarks.find((l) => l.kind === 'bean');
+  if (!bean) return null;
+  const hb = surface.heightAt(bean.x, bean.z);
+  const flat = (x, z) => Math.abs(surface.heightAt(x, z) - hb) < 0.05 && !world.hits(x, z, 0.5);
+  let spot = null;
+  for (let r = 26; r <= 60 && !spot; r += 4) for (let a = 0; a < Math.PI * 2 && !spot; a += Math.PI / 12) {
+    const x = bean.x + Math.cos(a) * r, z = bean.z + Math.sin(a) * r, rot = Math.atan2(bean.x - x, bean.z - z);
+    const c = Math.cos(rot), s = Math.sin(rot), pts = [];
+    for (let u = -6; u <= 6; u += 2) for (let v = -4; v <= 14; v += 2) pts.push([x + u * c + v * s, z - u * s + v * c]); // the stage and its crowd in front
+    if (pts.every(([px, pz]) => flat(px, pz))) spot = { x, z, rot };
+  }
+  if (!spot) return null;
+  const y = groundAt(spot.x, spot.z) + hb;
+  const pb = new PartBuilder(), accent = jazz ? '#5b3f9e' : '#1f4f9e';
+  pb.box(0, 0.5, 0, 10, 1.0, 6, '#3a3b44');
+  pb.box(0, 3.2, -2.9, 10, 4.4, 0.25, accent);
+  pb.box(0, 4.6, -2.75, 6, 0.9, 0.08, '#ffe14a', LAMP.sign); // the banner
+  for (const sx of [-4.8, 4.8]) for (const sz of [-2.8, 2.8]) pb.box(sx, 2.9, sz, 0.18, 5.8, 0.18, '#9aa1ad');
+  pb.box(0, 5.85, 0, 10.6, 0.25, 6.6, accent);
+  for (const s of [-1, 1]) pb.box(s * 4.2, 1.8, 2.2, 1.0, 1.6, 0.9, '#1a1b20');
+  const stageMesh = new THREE.Mesh(pb.build().geometry, vehicleMaterial());
+  stageMesh.position.set(spot.x, y, spot.z);
+  stageMesh.rotation.y = spot.rot;
+  stageMesh.castShadow = stageMesh.receiveShadow = true;
+  stageMesh.name = 'popup-stage';
+  const c = Math.cos(spot.rot), s = Math.sin(spot.rot);
+  world.addPolygon([[-5, -3], [5, -3], [5, 3], [-5, 3]].map(([a, b]) => [spot.x + a * c + b * s, spot.z - a * s + b * c]));
+  const band = new PartBuilder();
+  [['guitar', -2.6, 0], ['singer', 0, 1.2], ['bass', 2.6, 0]].forEach(([role, x, z], i) => musician(band, role, x, z, i + 3, rng, jazz));
+  const bandMesh = dancerMesh(band);
+  bandMesh.position.y = 1.0;
+  stageMesh.add(bandMesh);
+  const spots = [];
+  for (let v = 5; v <= 13; v += 1.3) for (let u = -5; u <= 5; u += 1.3) {
+    if (rng() < 0.25) continue;
+    const uu = u + (rng() - 0.5) * 0.6, vv = v + (rng() - 0.5) * 0.5;
+    spots.push({ x: spot.x + uu * c + vv * s, y, z: spot.z - uu * s + vv * c, rot: spot.rot + Math.PI + (rng() - 0.5) * 0.5 });
+  }
+  const crowd = standingCrowd(spots, rng, { bounce: 0.1, sway: 0.1, freq: 0.9 });
+  return { meshes: [stageMesh, ...crowd.meshes], n: spots.length, show(on) { bandMesh.visible = on; crowd.show(on); } };
+}
+
+// --- the film -------------------------------------------------------------------------------------------
+/** Flat coloured quads / triangles on the screen plane: [[x0, y0, x1, y1] | [[x, y] ×3], colour]. */
+function quads(list) {
+  const pos = [], col = [], c = new THREE.Color();
+  for (const [shape, color] of list) {
+    c.set(color);
+    const tris = shape.length === 4 && typeof shape[0] === 'number'
+      ? [[shape[0], shape[1]], [shape[2], shape[1]], [shape[2], shape[3]], [shape[0], shape[1]], [shape[2], shape[3]], [shape[0], shape[3]]]
+      : shape;
+    for (const [x, y] of tris) { pos.push(x, y, 0); col.push(c.r, c.g, c.b); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  return g;
+}
+
+/** Three little films: a skyline at dusk over the lake, a red car on a summer road, a ringed planet. */
+function movieScenes(W, H) {
+  const x0 = -W / 2, x1 = W / 2, y0 = -H / 2, y1 = H / 2, rng = mulberry32(35);
+  const band = (a, b, color) => [[x0, y0 + H * a, x1, y0 + H * b], color];
+  const skyline = [band(0.62, 1, '#3b2a6e'), band(0.42, 0.62, '#8a3f8e'), band(0.26, 0.42, '#e8735a'), band(0.16, 0.26, '#f2b35a'), band(0, 0.16, '#2f4f8f')];
+  for (let x = x0 + 0.4; x < x1 - 1; x += 1.3 + rng() * 1.2) {
+    const w = 0.9 + rng() * 1.3, h = H * (0.12 + rng() * 0.38);
+    skyline.push([[x, y0 + H * 0.16, x + w, y0 + H * 0.16 + h], '#1d1b2e']);
+    for (let k = 0; k < 3; k++) if (rng() < 0.6) skyline.push([[x + 0.25, y0 + H * 0.2 + k * 0.7, x + 0.45, y0 + H * 0.2 + k * 0.7 + 0.3], '#ffd97a']);
+  }
+  const road = [band(0.45, 1, '#7ec8f0'), [[x1 - 5, y1 - 3.6, x1 - 2.6, y1 - 1.2], '#ffe27a'], band(0, 0.45, '#4f9a4a')];
+  for (const [cx, w, h] of [[x0 + 4, 8, 3.2], [0, 10, 2.4], [x1 - 5, 9, 3.6]]) road.push([[[cx - w / 2, y0 + H * 0.45], [cx + w / 2, y0 + H * 0.45], [cx, y0 + H * 0.45 + h]], '#3f8a44']);
+  road.push([[x0, y0 + H * 0.1, x1, y0 + H * 0.32], '#5a5f6e']);
+  for (let x = x0 + 1; x < x1; x += 3) road.push([[x, y0 + H * 0.2, x + 1.4, y0 + H * 0.22], '#f4f2ec']);
+  road.push([[-2.4, y0 + H * 0.22, 2.4, y0 + H * 0.36], '#e0303a'], [[-1.4, y0 + H * 0.36, 1.6, y0 + H * 0.46], '#e0303a'], [[-1.1, y0 + H * 0.37, 1.3, y0 + H * 0.44], '#a9d4f0']);
+  for (const wx of [-1.5, 1.5]) road.push([[wx - 0.5, y0 + H * 0.17, wx + 0.5, y0 + H * 0.25], '#1d1d24']);
+  const space = [band(0, 1, '#0e1a3a')];
+  for (let i = 0; i < 70; i++) { const x = x0 + rng() * W, y = y0 + rng() * H, s = 0.08 + rng() * 0.1; space.push([[x, y, x + s, y + s], '#ffffff']); }
+  const ring = [], disc = [];
+  for (let k = 0; k < 16; k++) {
+    const a0 = (k / 16) * Math.PI * 2, a1 = ((k + 1) / 16) * Math.PI * 2;
+    disc.push([[[2, 0.5], [2 + Math.cos(a0) * 2.6, 0.5 + Math.sin(a0) * 2.6], [2 + Math.cos(a1) * 2.6, 0.5 + Math.sin(a1) * 2.6]], k < 8 ? '#f08a4b' : '#d8663a']);
+    ring.push([[[2 + Math.cos(a0) * 5, 0.5 + Math.sin(a0) * 0.9], [2 + Math.cos(a1) * 5, 0.5 + Math.sin(a1) * 0.9], [2 + Math.cos(a1) * 4, 0.5 + Math.sin(a1) * 0.7]], '#f2d6a0']);
+  }
+  space.push(...disc, ...ring);
+  return [skyline, road, space].map(quads);
+}
