@@ -257,6 +257,14 @@ export class TrafficSystem {
     let opts = out[node].filter((o) => !(o.edge === edge && o.dir === -dir) && !o.edge.closed); // closed = a parade block
     if (!car?.racer && !car?.agile) { const open = opts.filter((o) => !o.trap); if (open.length) opts = open; } // no dead ends
     if (!opts.length && car?.agile) opts = out[node].filter((o) => !o.edge.closed); // a fleeing car / racer U-turns
+    if (car?.racer && car.goal && opts.length && (car.finished || node === car.goal.node)) { // over the line: straight on through it
+      const a = this._a, b = this._b;
+      this.lanePath(edge, dir, 0).sample(Infinity, a);
+      const dot = (o) => { this.lanePath(o.edge, o.dir, 0).sample(0, b); return a.dx * b.dx + a.dz * b.dz; };
+      const pick = opts.reduce((p, o) => (dot(o) > dot(p) ? o : p));
+      const lanes = this.lanesFor(pick.edge);
+      return { edge: pick.edge, dir: pick.dir, lane: Math.min(curLane ?? 0, lanes.length - 1) };
+    }
     if (car?.racer && car.goal && opts.length) { // street race: the quickest way to the finish (now and then the next-best)
       const g = car.goal.dist, score = (o) => o.edge.len + (g[o.to] ?? Infinity);
       const ranked = opts.slice().sort((a, b) => score(a) - score(b));
@@ -371,7 +379,7 @@ export class TrafficSystem {
     this.scene.add(model.root);
     const offsets = [1.45, 0, -1.45];
     const car = {
-      id: `racer-${variant}`, kind: 'tuner', racer: true, agile: true, bus: false, model, half: model.length / 2, offsets,
+      id: `racer-${variant}`, kind: 'tuner', racer: true, agile: true, bus: false, model, half: model.length / 2, offsets, color, // (its minimap dot)
       cruise, base: cruise, accel, brakeRate: 30, turnV, baseTurn: turnV, mass: 1.2, goal, wander, hold: true, finished: false,
       knock: null, soft: 0, pull: 0, dwell: 0, served: null, caught: false,
       pos: { x: 0, z: 0, dx: 0, dz: 1 }, bump: { x: 0, z: 0, vx: 0, vz: 0 },
@@ -677,10 +685,11 @@ export class TrafficSystem {
   }
 
   updateCar(car, dt, player) {
-    if (car.caught || car.hold || (car.finished && car.mode !== 'finale')) { car.speed = 0; car.model.brake.visible = true; return; } // pulled over / on the grid / past the line (an off-road finish rolls on to its spot)
+    if (car.caught || car.hold || (car.finished && car.mode !== 'finale' && !(car.rollOn > 0))) { car.speed = 0; car.model.brake.visible = true; return; } // pulled over / on the grid / parked past the line (an off-road finish rolls on to its spot)
     if (car.knock) { this.updateKnocked(car, dt, player); return; }
     let target = car.cruise;
     car.waiting = false;
+    if (car.rollOn > 0) target = Math.min(target, Math.sqrt(2 * 9 * Math.max(0, car.rollOn - 0.3))); // over the line: on through the box, pulling up past it
     if (car.mode === 'finale') {
       target = Math.min(target, car.finished ? 9 : 22, Math.sqrt(2 * 6 * Math.max(0, car.path.length - car.s - 0.3))); // across the park, then pull up in the box
     } else if (car.mode === 'turn') {
@@ -770,6 +779,7 @@ export class TrafficSystem {
     } else car.stuck = 0;
 
     car.s += car.speed * dt;
+    if (car.rollOn > 0 && (car.rollOn -= car.speed * dt) < 0.5) car.rollOn = 0; // pulled up: parked from here on
     let guard = 0;
     while (car.s > car.path.length && guard++ < 8) {
       if (car.mode === 'finale') { car.s = car.path.length; break; } // parked in the box

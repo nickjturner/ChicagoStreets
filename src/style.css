@@ -719,6 +719,11 @@ body,
   font-size: 16px;
   letter-spacing: 0.08em;
 }
+/* the street race: just the position (1ST · 2ND · 3RD · 4TH), at the countdown's size */
+.hud-mission.place .hud-mission-tank {
+  font-size: 26px;
+  letter-spacing: 0.06em;
+}
 .hud-mission-meter {
   position: relative;
   align-self: center;
@@ -830,4 +835,5 @@ body,
   .hud-mission { top: 8px; padding: 2px 12px 4px; }
   .hud-mission-timer { font-size: 20px; }
   .hud-mission-tank { font-size: 13px; }
+  .hud-mission.place .hud-mission-tank { font-size: 20px; }
 }

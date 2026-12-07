@@ -235,21 +235,21 @@ export class Sfx {
     for (let i = 0; i < 4; i++) eng.hit(eng.sfx, t + i * 0.11 + Math.random() * 0.04, { gain: 0.05, decay: 0.035, freq: 3200 + Math.random() * 1500, q: 1.2 });
   }
 
-  /** NOS: a rushing hiss that whips up in pitch, a deep thump under it, tailing off over the shot. */
-  nos() {
+  /** NOS: a rushing hiss that whips up in pitch, a deep thump under it, tailing off over the `len` s shot. */
+  nos(len = 2.6) {
     const eng = this.eng;
     if (!eng.ready) return;
     const ctx = eng.ctx, t = eng.now + 0.01, n = eng.noise(false), bp = ctx.createBiquadFilter(), g = ctx.createGain();
     bp.type = 'bandpass'; bp.Q.value = 1.1;
     bp.frequency.setValueAtTime(450, t);
     bp.frequency.exponentialRampToValueAtTime(3400, t + 0.3);
-    bp.frequency.exponentialRampToValueAtTime(1300, t + 2.5);
+    bp.frequency.exponentialRampToValueAtTime(1300, t + len - 0.1);
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(0.2, t + 0.05);
-    g.gain.setValueAtTime(0.14, t + 1.9);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 2.7);
+    g.gain.setValueAtTime(0.14, t + len - 0.7);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + len + 0.1);
     n.connect(bp).connect(g).connect(eng.sfx);
-    n.start(t); n.stop(t + 2.8);
+    n.start(t); n.stop(t + len + 0.2);
     eng.kick(eng.sfx, t, { gain: 0.35, from: 110, to: 38, decay: 0.4 });
   }
 

@@ -3,22 +3,25 @@
 // box at another intersection or landmark. Rivals follow the quickest route on the real road graph — a
 // shortest-path tree grown back from the finish, one-way streets taken either way (they're street
 // racers) — weave through traffic and crash like the stolen cars do, with a little rubber-banding to keep
-// it close. Position and time on the HUD; the whole finish junction is a checkered box with glowing
-// checkered posts on its corners (you can arrive from any direction) — except at Buckingham Fountain,
-// where the box sits on the plaza beside the fountain and the racers come off Columbus Drive up the walk
-// to it. The next race sets itself up a few seconds after the line, never starting or finishing where
+// it close. Your position on the HUD, the rivals as dots in their own colours on the minimap; the whole
+// finish junction is a checkered box, the checks running right out to glowing checkered posts on the
+// sidewalk corners (you can arrive from any direction) — except at Buckingham Fountain, where the box sits
+// on the plaza beside the fountain and the racers come off Columbus Drive up the walk to it. Rivals over
+// the line roll on through the box and pull up past it (at Buckingham: at the back of it), leaving the way
+// in clear. The next race sets itself up a few seconds after the line, never starting or finishing where
 // the last one did.
 //   • The rivals are quick (higher cruise, acceleration and cornering speed), with mild, smooth rubber-banding
-//     that keeps the pack tight without making it a procession.
+//     that keeps the pack tight without making it a procession. In Race 1 they launch off the grid a touch
+//     softer than your own car can for the first few seconds, so a clean start gets you away in front.
 //   • Hold a drift and you come out of it accelerating extra hard; tuck in behind another car and the
 //     slipstream gives you stronger acceleration and a little more top speed. Nothing on screen — you feel it.
 //   • One NOS shot per race (Shift / N, or the touch NOS button): a blue flame out of the exhausts and a hard
-//     shove for a couple of seconds. It doesn't come back until the next race.
+//     shove for nearly four seconds. It doesn't come back until the next race.
 //   • A winning streak: every 1st place adds one, anything else ends it; the best streak is kept. Each win
 //     makes the next race harder — quicker, sharper rivals who get less help from the rubber-banding.
 import * as THREE from 'three';
 import { BOUNDARY_CLEAR } from '../traffic.js';
-import { PartBuilder, LAMP, setUnderglowNight } from '../car.js';
+import { PartBuilder, LAMP, setUnderglowNight, PHYS } from '../car.js';
 import { vehicleMaterial, lampLevels } from '../materials.js';
 import { groundAt } from '../terrain.js';
 import { Polyline } from '../path.js';
@@ -51,14 +54,16 @@ const level = (n) => ({
   push: 6 + Math.min(4, n * 0.6), // the most a trailing rival is pushed on
   ease: Math.max(0, 5 - n * 0.8), // the most a leading rival eases off for you
   wander: Math.max(0.35, 1 - n * 0.12), // rivals take the best line more often
+  launch: n ? 0 : 0.85, // Race 1: off the grid the rivals accelerate at this share of what your car can (0 = their own full pace)
 });
-const NOS_T = 2.6; // s of NOS
+const LAUNCH_T = 5, LAUNCH_FADE = 2; // s after GO the softer launch holds, then s it takes to come up to full pace
+const NOS_T = 3.9; // s of NOS
 const MIN_DIST = 650; // m, start to finish as the crow flies
-const FINISH_R = 14; // m round the finish junction (resized to the checkered box per race)
+const POST_OUT = 1.6; // m the corner posts (and the checks) reach past the junction, out on the sidewalk corners
 const FRESH = 60; // m: a new race starts and finishes at least this far from the last one's start and finish
 const LANE_OFF = { 'racer-0': -4, 'racer-1': 0, 'racer-2': 4 }; // up an off-road finish walk side by side
 const ORD = (n) => `${n}${n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th'}`;
-const fmt = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
+const smoothstep = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const _p = {};
 
 /** The NOS flame: twin blue cones out of the exhausts (unlit, additive), pointing back (−z) from z = 0. */
@@ -243,11 +248,14 @@ export class StreetRace {
     this.goal = { node: fin.node, dist, at, finale: fin.at ? this.finale(fin.node, fin.at) : null };
     const L = (this.lv = level(this.streak ?? 0));
     this.rivals = RIVALS.map((r, i) => T.addRacer({ ...r, cruise: r.cruise + L.cruise, accel: r.accel + L.accel, turnV: r.turnV + L.turn, wander: r.wander * L.wander, edge: o.edge, dir: o.dir, lane: slots[i + 1][0], s: slots[i + 1][1], goal: this.goal }));
+    for (const r of this.rivals) r.fullAccel = r.accel; // (Race 1's soft launch eases them up to it)
+    this.launching = L.launch > 0;
     // clear ordinary traffic off the grid
     for (const c of T.cars) if (!c.agile && c.path && Math.hypot(c.pos.x - _p.x, c.pos.z - _p.z) < 70) T.spawnNear(c, _p.x, _p.z, 120, 220);
     this.rig?.snap(this.player);
     this.buildGate(fin.at ? this.plazaBox(fin.at) : this.junctionBox(fin.node));
     this.label = `${start.label} to ${fin.label}`;
+    if (!this.streak) this.recordBefore = this.best(); // the record this streak is out to beat
     const n = (this.streak ?? 0) + 1;
     this.hud.toast(`RACE ${n}${n > 1 ? ` · STREAK ${n - 1}` : ''}: ${this.label}`, 3600, 'dispatch');
     // a full NOS bottle (held keys don't fire it on the grid)
@@ -260,6 +268,7 @@ export class StreetRace {
     this.input.throttleLock = true;
     this.finishers = [];
     this.playerPlace = 0;
+    this.position = 1; // on the grid: the front row, the player's slot first
     this.elapsed = 0;
     this.rankClock = 0;
     this.ranks = [];
@@ -276,7 +285,7 @@ export class StreetRace {
       path: (car) => {
         const o = Math.max(-f.walk + 2, Math.min(f.walk - 2, LANE_OFF[car.id] ?? 0)), at = (along, lat) => [f.x + f.ux * along + rx * lat, f.z + f.uz * along + rz * lat];
         const back = (f.x - node.x) * f.ux + (f.z - node.z) * f.uz; // the junction, measured back down the walk
-        return new Polyline([...at(-back + 7, o), ...at(-back + 16, o), ...at(-f.half, o * 0.9), ...at(f.half * 0.35, o * 0.9)]);
+        return new Polyline([...at(-back + 7, o), ...at(-back + 16, o), ...at(-f.half, o * 0.9), ...at(f.half - 1, o * 0.9)]); // (pulled up at the back of the box)
       },
     };
   }
@@ -307,16 +316,19 @@ export class StreetRace {
     return { x: node.x, z: node.z, y: 0, ux, uz, hx: across / 2 + 0.5, hz: along / 2 + 0.5 };
   }
 
-  /** The finish: a checkered box, with glowing checkered posts on its four corners. */
-  buildGate({ x: gx, z: gz, y: gy, ux, uz, hx, hz }) {
-    const sq = 1.6;
+  /**
+   * The finish: a checkered box with glowing checkered posts on its four corners — the posts stand out on the
+   * sidewalk corners and the checks run right out to them (across each street mouth, from post to post).
+   */
+  buildGate({ x: gx, z: gz, y: gy, ux, uz, hx: bx, hz: bz }) {
+    const sq = 1.6, hx = bx + POST_OUT, hz = bz + POST_OUT;
     const pb = new PartBuilder();
     const nx = Math.max(4, Math.round((hx * 2) / sq)), nz = Math.max(4, Math.round((hz * 2) / sq));
     for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
       pb.box(-hx + (i + 0.5) * ((hx * 2) / nx), 0.035, -hz + (j + 0.5) * ((hz * 2) / nz), (hx * 2) / nx, 0.05, (hz * 2) / nz, (i + j) % 2 ? '#f4f4f0' : '#1d1d24');
     }
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) { // corner posts, out on the sidewalk corners
-      const x = sx * (hx + 1.6), z = sz * (hz + 1.6);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) { // corner posts, on the checks' corners
+      const x = sx * hx, z = sz * hz;
       for (let k = 0; k < 5; k++) pb.box(x, 0.5 + k * 0.95, z, 0.7, 0.95, 0.7, k % 2 ? '#f4f4f0' : '#1d1d24');
       pb.box(x, 5.2, z, 0.9, 0.5, 0.9, '#ffe14a', LAMP.sign); // glowing cap
     }
@@ -327,7 +339,32 @@ export class StreetRace {
     mesh.receiveShadow = true;
     this.scene.add(mesh);
     this.gate = mesh;
-    this.finishR = Math.max(hx, hz) + 2.5; // reaching the checkered box counts
+    this.box = { x: gx, z: gz, ux, uz, hx, hz }; // reaching the checks counts
+  }
+
+  /** (x, z) in the box's own frame: `a` across it, `l` along it. */
+  local(x, z) {
+    const B = this.box, dx = x - B.x, dz = z - B.z;
+    return { a: dx * B.uz - dz * B.ux, l: dx * B.ux + dz * B.uz };
+  }
+
+  /** On the checks (within `m` m of them — a car's nose over the edge counts). */
+  inBox(x, z, m = 1) {
+    const B = this.box, p = this.local(x, z);
+    return Math.abs(p.a) <= B.hx + m && Math.abs(p.l) <= B.hz + m;
+  }
+
+  /**
+   * A rival over the line rolls straight on through the box and pulls up past its far side, clear of it, so
+   * the way into the box stays open — the first one over the furthest on, so the later ones stop short of it.
+   */
+  rollOn(r) {
+    const B = this.box, p = this.local(r.pos.x, r.pos.z);
+    const ha = r.pos.dx * B.uz - r.pos.dz * B.ux, hl = r.pos.dx * B.ux + r.pos.dz * B.uz; // heading, box frame
+    const exit = (q, h, H) => (h > 1e-3 ? (H - q) / h : h < -1e-3 ? (-H - q) / h : Infinity);
+    const through = Math.max(0, Math.min(exit(p.a, ha, B.hx), exit(p.l, hl, B.hz), 60));
+    const ahead = this.finishers.filter((f) => f !== 'player').length; // rivals already over
+    return through + (r.half ?? 2.2) + 2 + 8 * Math.max(0, 2 - ahead);
   }
 
   // --- per frame ------------------------------------------------------------------------------------------
@@ -343,24 +380,26 @@ export class StreetRace {
       if (this.timer <= 0) {
         this.state = 'race';
         this.input.throttleLock = false;
-        for (const r of this.rivals) { r.hold = false; r.speed = 2; }
+        for (const r of this.rivals) { r.hold = false; r.speed = this.launching ? 0 : 2; }
+        this.launch();
       }
-      this.hud.setMission({ timer: fmt(0), tank: 'GRID' });
+      this.showPlace();
       return;
     }
     if (this.state === 'race' || this.state === 'done') {
-      if (this.state === 'race') this.elapsed += dt;
-      const g = this.goal.at;
+      if (this.state === 'race') { this.elapsed += dt; this.launch(); }
       // finishers
       for (const r of this.rivals) {
-        if (r.finished || !r.path) continue;
-        if (Math.hypot(r.pos.x - g.x, r.pos.z - g.z) < (this.finishR ?? FINISH_R)) { r.finished = true; this.finishers.push(r); }
+        if (r.finished || !r.path || !this.inBox(r.pos.x, r.pos.z)) continue;
+        if (!this.goal.finale) r.rollOn = this.rollOn(r); // (up the walk to Buckingham, the finale path parks them)
+        r.finished = true;
+        this.finishers.push(r);
       }
       if (this.state === 'race') this.raceExtras(dt);
-      if (this.state === 'race' && Math.hypot(P.pos.x - g.x, P.pos.z - g.z) < (this.finishR ?? FINISH_R)) {
+      if (this.state === 'race' && this.inBox(P.pos.x, P.pos.z)) {
         this.finishers.push('player');
         this.playerPlace = this.finishers.length;
-        this.hud.toast(`${ORD(this.playerPlace)} PLACE! · ${fmt(this.elapsed)}`, 4500, 'caught');
+        this.hud.cue('chime'); // (the result is on the card, no banner)
         this.state = 'done';
         this.next = 7;
         this.endRace(this.playerPlace);
@@ -368,7 +407,7 @@ export class StreetRace {
       // the rivals have all crossed and the player's nowhere near: call it
       if (this.state === 'race' && this.finishers.length >= 3) {
         this.lateFor = (this.lateFor ?? 0) + dt;
-        if (this.lateFor > 40) { this.hud.toast('RACE OVER · 4th PLACE', 3500, 'lost'); this.state = 'done'; this.next = 5; this.playerPlace = 4; this.endRace(4); }
+        if (this.lateFor > 40) { this.hud.cue('fail'); this.state = 'done'; this.next = 5; this.playerPlace = 4; this.endRace(4); }
       } else this.lateFor = 0;
       // positions and a little rubber-banding
       if ((this.rankClock -= dt) <= 0) {
@@ -398,11 +437,32 @@ export class StreetRace {
         });
         this.position = field.findIndex((f) => f.who === 'player') + 1;
       }
-      const pos = this.playerPlace || this.position || 1;
-      const nos = this.state === 'race' && this.extras && !this.extras.nosUsed ? ' · NOS' : '';
-      this.hud.setMission({ timer: fmt(this.elapsed), tank: `${ORD(pos).toUpperCase()} / 4 · STREAK ${this.streak ?? 0} (BEST ${this.best()})${nos}`, urgent: false });
+      this.showPlace();
       if (this.state === 'done' && (this.next -= dt) <= 0) this.setupRace();
     }
+  }
+
+  /** The top pill: just where you're running (or where you finished) — 1ST, 2ND, 3RD or 4TH. */
+  showPlace() {
+    this.hud.setMission({ tank: ORD(this.playerPlace || this.position || 1).toUpperCase(), place: true });
+  }
+
+  /**
+   * Race 1's launch: for the first few seconds after GO each rival accelerates at a share of what the
+   * player's own car manages at the rival's speed (its power curve, rolling resistance and drag), then
+   * eases up to its full pace — so they can't out-drag you off the line.
+   */
+  launch() {
+    if (!this.launching) return;
+    const k = this.lv.launch, P = this.player.phys ?? PHYS;
+    const f = smoothstep(LAUNCH_T, LAUNCH_T + LAUNCH_FADE, this.elapsed);
+    for (const r of this.rivals) {
+      const v = Math.max(0, r.speed);
+      const you = P.accel * Math.max(0, 1 - (v / P.maxSpeed) ** 2) - P.rolling - P.drag * v * v;
+      const soft = Math.max(1.5, k * you); // (never quite nothing: a rival still creeps on at your top speed)
+      r.accel = soft + (r.fullAccel - soft) * f;
+    }
+    if (f >= 1) this.launching = false;
   }
 
   /** Drift exits, the slipstream and the NOS shot, fed into the car's physics. */
@@ -431,7 +491,7 @@ export class StreetRace {
     if (((press && !X.nosHeld) || tap) && !X.nosUsed) {
       X.nosUsed = true;
       X.nos = NOS_T;
-      this.hud.cue('nos');
+      this.hud.cue('nos', NOS_T);
       this.hud.showNos(false);
       this.rig?.addShake?.(0.5);
     }
@@ -459,24 +519,28 @@ export class StreetRace {
     for (const pipe of f.children) pipe.scale.set(0.8 + fade * 0.2, 0.8 + fade * 0.2, (0.75 + Math.random() * 0.5) * (0.35 + fade * 0.65));
   }
 
-  /** The streak: a win extends it (and the next race is harder), anything else ends it; the best is kept. */
+  /**
+   * The streak: a win extends it (and the next race is harder), anything else ends it; the best is kept.
+   * One card says how it went (no banner as well):
+   *   a win — WIN · STREAK n / Record: best
+   *   a loss — 2ND PLACE / Streak lost at n / New record! (or Record: best) / Win a race to start a new streak
+   */
   endRace(place) {
     this.calm();
     this.hud.showNos(false);
     const was = this.streak ?? 0, best0 = this.best();
     if (place === 1) {
       this.streak = was + 1;
-      const record = this.streak > best0;
-      if (record) try { localStorage.setItem(STREAK_KEY, String(this.streak)); } catch { /* private mode */ }
-      this.hud.card(`WIN · STREAK ${this.streak}${record ? ' · NEW BEST' : ''}`, [
-        `${fmt(this.elapsed)} · ${this.label}`,
-        `Best streak ${Math.max(best0, this.streak)}`,
-        'Next race: the rivals are quicker',
-      ], 6000);
+      if (this.streak > best0) try { localStorage.setItem(STREAK_KEY, String(this.streak)); } catch { /* private mode */ }
+      this.hud.card(`WIN · STREAK ${this.streak}`, [`Record: ${Math.max(best0, this.streak)}`], 6000);
     } else {
       this.streak = 0;
-      this.hud.card(was ? `${ORD(place).toUpperCase()} · STREAK ENDED AT ${was}` : `${ORD(place).toUpperCase()} PLACE`, [
-        `Best streak ${best0}`,
+      // the streak just lost was itself the record if it beat the best there was when it began (it's already
+      // saved: the record is kept win by win)
+      const record = was > (this.recordBefore ?? best0);
+      this.hud.card(`${ORD(place).toUpperCase()} PLACE`, [
+        ...(was ? [`Streak lost at ${was}`] : []), // (no streak to lose on Race 1)
+        record ? 'New record!' : `Record: ${best0}`,
         'Win a race to start a new streak',
       ], 6000);
     }

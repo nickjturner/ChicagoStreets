@@ -140,7 +140,8 @@ export class HUD {
 
   /**
    * Mission panel under the top edge: a countdown and a tank gauge (either may be null). null hides it.
-   * @param {{ timer?: string|null, urgent?: boolean, tank?: string|null } | null} m
+   * `place`: the tank line is the street race's position on its own, shown big.
+   * @param {{ timer?: string|null, urgent?: boolean, tank?: string|null, place?: boolean } | null} m
    */
   setMission(m) {
     const el = this.el.mission;
@@ -154,6 +155,7 @@ export class HUD {
     this.el.missionHeart.style.display = m.heart ? '' : 'none';
     if (m.heart) this.el.missionHeart.style.setProperty('--beat', `${(m.beat ?? 0.9).toFixed(2)}s`);
     el.classList.toggle('minimal', !!m.heart);
+    el.classList.toggle('place', !!m.place); // the race: the position alone, big
     // an optional meter (0…1): the EMT's patient stability
     const hasMeter = m.meter != null;
     this.el.missionMeter.style.display = hasMeter ? '' : 'none';
@@ -210,8 +212,8 @@ export class HUD {
   }
 
   /** A one-off sound a mission asks for by name (wired to the audio by audio/index.js). */
-  cue(name) {
-    this.onCue?.(name);
+  cue(name, ...args) {
+    this.onCue?.(name, ...args);
   }
 
   /** A small, brief line under the radio button: the station name, "RADIO OFF", siren muted… */
@@ -420,6 +422,17 @@ export class HUD {
         g.stroke();
       }
     }
+    // the street race's rivals, in their own car colours
+    for (const c of s.traffic ?? []) {
+      if (!c.racer || !c.path) continue;
+      g.beginPath();
+      g.arc(X(c.pos.x), Z(c.pos.z), 5.5 * d, 0, Math.PI * 2);
+      g.fillStyle = c.color ?? '#ffffff';
+      g.strokeStyle = '#1d1d24';
+      g.lineWidth = 2 * d;
+      g.fill();
+      g.stroke();
+    }
     const px = X(s.x), pz = Z(s.z);
     // the objective, and a dashed line from you to it
     if (s.target) {
@@ -498,7 +511,7 @@ export class HUD {
     g.drawImage(this.worldImage, -(s.x - minX), -(s.z - minZ), this.worldImage.width / RADAR_RES, this.worldImage.height / RADAR_RES);
     // traffic dots
     for (const c of s.traffic) {
-      if (!c.path) continue;
+      if (!c.path || c.racer) continue;
       g.fillStyle = c.kind === 'taxi' ? '#ffd23f' : '#ffffff';
       g.fillRect(c.pos.x - s.x - 2.5, c.pos.z - s.z - 2.5, 5, 5);
     }
@@ -509,6 +522,17 @@ export class HUD {
       g.beginPath();
       g.arc(p.x - s.x, p.z - s.z, 5, 0, Math.PI * 2);
       g.fill();
+    }
+    // the street race's rivals: bigger dots in their own car colours, on top of the traffic
+    for (const c of s.traffic) {
+      if (!c.racer || !c.path) continue;
+      g.beginPath();
+      g.arc(c.pos.x - s.x, c.pos.z - s.z, 7, 0, Math.PI * 2);
+      g.fillStyle = c.color ?? '#ffffff';
+      g.strokeStyle = '#1d1d24';
+      g.lineWidth = 3;
+      g.fill();
+      g.stroke();
     }
     // mission extras: the taxi's waiting fares (small yellow diamonds with a dark rim), the tour bus's
     // unvisited sights (flashing magenta / white circles)
@@ -536,22 +560,25 @@ export class HUD {
     }
     g.restore();
 
-    // mission extras out of range (the tour's sights still to see, waiting fares): small dots on the rim, in
-    // their direction, so every one of them is always on the radar
+    // mission extras out of range (the tour's sights still to see, waiting fares, race rivals): small dots on
+    // the rim, in their direction, so every one of them is always on the radar
     {
       const ca = Math.cos(alpha), sa = Math.sin(alpha), rim = half - 4 * this.dpr;
-      for (const p of s.blips ?? []) {
-        if (p.kind === 'sightDone') continue;
-        const dx = p.x - s.x, dz = p.z - s.z, px = (dx * ca - dz * sa) * scale, py = (dx * sa + dz * ca) * scale, d = Math.hypot(px, py);
-        if (d <= half - 9 * this.dpr) continue; // on the map itself
+      const edge = (x, z, fill) => {
+        const dx = x - s.x, dz = z - s.z, px = (dx * ca - dz * sa) * scale, py = (dx * sa + dz * ca) * scale, d = Math.hypot(px, py);
+        if (d <= half - 9 * this.dpr) return; // on the map itself
         g.beginPath();
         g.arc(half + (px / d) * rim, half + (py / d) * rim, 4.5 * this.dpr, 0, Math.PI * 2);
-        g.fillStyle = p.kind === 'sight' ? (flash ? '#ff4fd8' : '#ffffff') : '#ffd23f';
+        g.fillStyle = fill;
         g.strokeStyle = '#2a1f4a';
         g.lineWidth = 2 * this.dpr;
         g.fill();
         g.stroke();
+      };
+      for (const p of s.blips ?? []) {
+        if (p.kind !== 'sightDone') edge(p.x, p.z, p.kind === 'sight' ? (flash ? '#ff4fd8' : '#ffffff') : '#ffd23f');
       }
+      for (const c of s.traffic) if (c.racer && c.path) edge(c.pos.x, c.pos.z, c.color ?? '#ffffff');
     }
 
     // mission target (suspect / fire / firehouse): a pulsing blip on the map while it's in range; out of

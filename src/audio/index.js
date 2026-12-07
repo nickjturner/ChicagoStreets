@@ -25,7 +25,7 @@ export class GameAudio {
       } else if (kind === 'lost') this.sfx.fail();
       else if (kind === 'dispatch') this.sfx.dispatch();
     };
-    hud.onCue = (name) => this.sfx[name]?.(); // one-off cues a mission asks for by name (the taxi hailer's whistle)
+    hud.onCue = (name, ...args) => this.sfx[name]?.(...args); // one-off cues a mission asks for by name (the taxi hailer's whistle)
   }
 
   /** R tap / the HUD radio button. The gesture that unlocks audio just shows the current station. */
