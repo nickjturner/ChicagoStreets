@@ -14,6 +14,7 @@ import { Decks } from './roads.js';
 import { buildRiverwalk, RW_Y } from './riverwalk.js';
 import { buildProps } from './props.js';
 import { PALETTE, signalMaterials, beaconMaterials, lightPool, vehicleMaterial } from './materials.js';
+import { Poles } from './poles.js';
 import { PartBuilder, LAMP } from './car.js';
 import { CollisionWorld, SurfaceMap } from './collision.js';
 import { SLAB_H, WATER_Y, HEIGHT_SCALE, CTA, mulberry32, inRing, inPoly, distToL } from './mapData.js';
@@ -119,6 +120,7 @@ export function buildCity(map) {
     signPosts: [],
   };
   ctx.decks = new Decks(map); // raised streets (grade separations) — geometry built after the colliders
+  ctx.poles = new Poles(ctx.world); // lamp posts and signal poles the fire engine can mow down (poles.js)
   const cleared = (x, z) =>
     ctx.keepClear.some((c) => (c.poly ? inRing(x, z, c.poly) : c.r ? Math.hypot(x - c.x, z - c.z) < c.r : x > c.x0 && x < c.x1 && z > c.z0 && z < c.z1));
   ctx.onSidewalk = (x, z, r = 0.45) => ctx.surface.heightAt(x, z) >= SLAB_H - 0.01 && !cleared(x, z) && !ctx.world.hits(x, z, r);
@@ -180,6 +182,8 @@ export function buildCity(map) {
   ctx.overheads.forEach(liftBox);
   group.add(signalGroup, beacons);
   for (const g of ctx.dynamic ?? []) group.add(g); // moving landmark parts (the Centennial Wheel)
+  ctx.poles.index(group); // where each pole's vertices ended up in the merged meshes
+  group.add(ctx.poles.group);
   const glints = new WaterGlints(map);
   group.add(glints.mesh);
   return {
@@ -194,6 +198,7 @@ export function buildCity(map) {
     terrain,
     busStops: ctx.busStops,
     decks: ctx.decks,
+    poles: ctx.poles,
     taxiDocks: ctx.taxiDocks ?? [],
     animated: ctx.animated ?? [],
     freightTrain: ctx.freightTrain ?? null,
@@ -836,7 +841,11 @@ function buildBarricades({ map, B, world }) {
 function buildSignals(ctx) {
   const { map, B, world } = ctx;
   const lamps = { NS: [], EW: [] };
-  const lampBox = (list, x, y, z) => list.push(new THREE.BoxGeometry(0.5, 0.36, 0.5).translate(x, y, z));
+  const lampBox = (list, x, y, z, id) => {
+    const g = new THREE.BoxGeometry(0.5, 0.36, 0.5).translate(x, y, z);
+    g.setAttribute('pid', new THREE.Float32BufferAttribute(new Float32Array(g.getAttribute('position').count).fill(id), 1)); // (its pole: poles.js)
+    list.push(g);
+  };
   for (const n of map.nodes) {
     if (!n.signal || n.major < 3) continue;
     let hwNS = 0, hwEW = 0;
@@ -851,8 +860,10 @@ function buildSignals(ctx) {
     for (const [sx, sz] of [[1, -1], [-1, 1]]) {
       const px = n.x + sx * (hwNS + 1.4), pz = n.z + sz * (hwEW + 1.4);
       if (!ctx.onSidewalk(px, pz, 0.6)) continue;
+      const id = ctx.poles.add(px, pz, 'signal', 6.5);
+      B.pid = id; // everything up to the lenses is this pole's (smashable: poles.js)
       B.box(px - 0.16, 0, pz - 0.16, px + 0.16, 6.1, pz + 0.16, PALETTE.signalPole);
-      world.addCircle(px, pz, 0.35);
+      ctx.poles.collider(id, 0.35);
       const ax = px - sx * Math.min(6.5, hwNS + 1);
       B.box(Math.min(px, ax), 5.85, pz - 0.1, Math.max(px, ax), 6.1, pz + 0.1, PALETTE.signalPole);
       // Chicago's green street-name blade riding on the mast arm
@@ -863,10 +874,11 @@ function buildSignals(ctx) {
         B.box(lx - 0.15, 6.27, pz + s * 0.035 - 0.01, lx + 0.15, 6.4, pz + s * 0.035 + 0.01, PALETTE.signText, { cast: false });
       }
       B.box(ax - 0.32, 4.6, pz - 0.32, ax + 0.32, 5.45, pz + 0.32, '#3d385e');
-      lampBox(lamps.NS, ax, 5.63, pz);
+      lampBox(lamps.NS, ax, 5.63, pz, id);
       const hx = px + sx * 0.5;
       B.box(hx - 0.32, 3.6, pz - 0.32, hx + 0.32, 4.45, pz + 0.32, '#3d385e');
-      lampBox(lamps.EW, hx, 4.63, pz);
+      lampBox(lamps.EW, hx, 4.63, pz, id);
+      B.pid = -1;
     }
   }
   const group = new THREE.Group();
@@ -939,6 +951,7 @@ function buildTwinLamps(ctx, twins) {
       const y = groundAt(l.x, l.z) + SLAB_H;
       lampM.setMatrixAt(i, M.compose(P.set(l.x, y, l.z), Q.setFromAxisAngle(UPV, l.rot), S.set(1, 1, 1)));
       poolM.setMatrixAt(i, M.compose(P.set(l.x, y, l.z), Q.identity(), S));
+      ctx.poles.list[l.id].inst.push({ mesh: lampM, i }, { mesh: poolM, i, pool: true }); // (smashable: poles.js)
     });
     lampM.castShadow = true;
     lampM.receiveShadow = true;
@@ -970,8 +983,9 @@ function buildFurniture(ctx) {
           if (nearL(x, z) || placed.some(([px, pz]) => Math.abs(px - x) < 9 && Math.abs(pz - z) < 9)) continue;
           if (!ctx.onSidewalk(x, z, 0.5) || ctx.decks?.query(x, z).length) continue;
           placed.push([x, z]);
-          twins.push({ x, z, rot: Math.atan2(t.dz, -t.dx) });
-          world.addCircle(x, z, 0.3);
+          const id = ctx.poles.add(x, z, 'twin', 4.4);
+          twins.push({ x, z, rot: Math.atan2(t.dz, -t.dx), id });
+          ctx.poles.collider(id, 0.3);
         }
       }
       continue;
@@ -984,6 +998,8 @@ function buildFurniture(ctx) {
         if (nearL(x, z) || placed.some(([px, pz]) => Math.abs(px - x) < 7 && Math.abs(pz - z) < 7)) continue;
         if (!ctx.onSidewalk(x, z, 0.5)) continue;
         placed.push([x, z]);
+        const id = ctx.poles.add(x, z, 'lamp', 7.8);
+        B.pid = id; // (smashable: poles.js)
         const dx = t.dz * side, dz = -t.dx * side; // arm points back toward the road centre
         const top = 7.2, armY = 7.75;
         B.box(x - 0.14, 0, z - 0.14, x + 0.14, top, z + 0.14, PALETTE.lampPost);
@@ -994,7 +1010,8 @@ function buildFurniture(ctx) {
         // kerb height so it spills over the curb onto the sidewalk
         B.geometry(POOL_DISC, place(x + dx * 3.1, SLAB_H + 0.03, z + dz * 3.1, 4.4, 1, 4.4), '#251c0e', { pool: true });
         B.geometry(POOL_DISC, place(x + dx * 3.1, SLAB_H + 0.04, z + dz * 3.1, 2.5, 1, 2.5), '#1d160b', { pool: true });
-        world.addCircle(x, z, 0.3);
+        B.pid = -1;
+        ctx.poles.collider(id, 0.3);
       }
     }
   }

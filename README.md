@@ -170,10 +170,23 @@ with a stretcher, take the patient from the back doors and wheel them inside. Th
 you kept, a smooth-ride bonus and beating par for the distance. Saved / lost counts and your best are kept.
 
 **Fire Dispatch:** the fire engine handles like the heavy rig it is (slow to pull away, wide in the corners, and other
-cars bounce off it). You start parked outside the nearest firehouse. Calls come in for building fires and burning cars at
-Loop intersections (the firehouses' dispatch lights flash), with a countdown set by the distance. Pull up close and
-slow down and the roof deck gun swings round and puts the fire out. The tank holds enough for two fires; then the
-minimap points you back to the nearest firehouse, where driving into the bay refills it and the next calls begin.
+cars bounce off it). You start parked outside the nearest firehouse, on a **5-alarm shift**: five escalating calls, each
+announced ("DISPATCH: 3 alarm fire at Wacker and Lake") with its own out-of-control clock — time to work a fire that
+size plus the drive there, by how far off it is (a typical call: about 45 / 60 / 75 / 90 s). Alarms 1 and 2 are a
+dumpster or car fire (one hotspot, 20–30% of a tank), alarm 3 a building fire (two hotspots, half a tank), alarm 4 a
+bigger building fire (three hotspots, three quarters of a tank) and alarm 5 a landmark fire ("DISPATCH: 5 alarm fire at
+Art Institute" — Willis Tower, the Board of Trade, the Chicago Theatre, Macy's, the Harold Washington Library, the Civic
+Opera House, the Art Institute, the Merchandise Mart, the Water Tower, the Hancock, Dearborn Station or a museum on the
+campus), hotspots spread round its walls, the whole tank. Pull up close and slow down and the roof deck gun swings round and works the nearest
+hotspot; the water drains with it. Between alarms there's a 30-second gap, the firehouses (always blue dots on the
+maps) flashing: pulling into any firehouse's bay fills the tank instantly. After the fifth alarm, back to a firehouse
+ends the shift with the full score (points per alarm, more for the bigger ones, plus seconds to spare, and a bonus for
+the whole shift); a fire burning out of control first ends it there, scored on what you'd put out, and it's back to the
+nearest firehouse all the same — pulling in starts the next shift. Your best is kept.
+
+At speed (over 60% of its top speed) the fire engine, and only the fire engine, mows down lamp posts and traffic-light
+poles without losing a thing: the pole is knocked off its footing, flies on ahead and is gone a couple of seconds later.
+Smashed poles quietly come back once you're well away.
 
 Every mode's calls, starts and finishes stay at least a block (120 m) from the boundary freight line, and fleeing
 suspects steer away from it.

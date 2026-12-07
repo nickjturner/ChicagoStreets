@@ -162,6 +162,14 @@ async function start() {
     } : null;
   };
 
+  // the fire engine at speed mows down lamp posts and traffic-light poles (car.js collide → poles.js)
+  player.onPole = (id) => {
+    if (!city.poles.smash(id, { x: player.vel.x, z: player.vel.y })) return;
+    rig.addShake(0.3);
+    if (audio.sfx.eng?.ready) audio.sfx.thud(0.55);
+    audio.sfx.clatter();
+  };
+
   // Phones don't reliably say when the viewport settles: an iOS home-screen app launched sideways can start
   // with a portrait-shaped (or stale) viewport and report old sizes in its resize events. So the size is
   // re-read a few times a second and just after any rotation, and if the screen is sideways while the page
@@ -275,6 +283,7 @@ async function start() {
     if (player.impact > 6) rig.addShake(Math.min(1.2, player.impact * 0.06));
     const smashed = city.props.update(dt, player);
     if (smashed) { rig.addShake(0.18); audio.sfx.clatter(); player.smashes = (player.smashes ?? 0) + smashed; } // smashed some street furniture (a taxi fare notices)
+    city.poles.update(dt, player); // lamp posts / signal poles the fire engine knocked flying
     for (const a of city.animated) a.update(dt);
     city.eggs.update(dt, player); // pop-up movie nods appear out of sight and leave once you're far away (the singers stay put)
     city.parkEvents.update(dt, { hour: tod.hour, night: tod.night }); // Millennium Park's summer events

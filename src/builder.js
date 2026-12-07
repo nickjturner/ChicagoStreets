@@ -30,6 +30,18 @@ export class StaticBuilder {
     this.buckets = new Map();
     this.corners = new Float32Array(24);
     this.normals = new Float32Array(18);
+    // the smashable pole being emitted (poles.js), or −1: boxes / beams / geometry() emitted while it's set
+    // carry its id in a `pid` vertex attribute (−1 everywhere else in the same buckets), so one pole can be
+    // found in the merged meshes and knocked out later
+    this.pid = -1;
+  }
+
+  /** Tag the vertices just emitted into bucket `b` (from float index n0) with the current pole id. */
+  _tag(b, n0) {
+    if (this.pid < 0) return;
+    b.pid ??= [];
+    while (b.pid.length < n0 / 3) b.pid.push(-1); // whatever else went into the bucket meanwhile
+    for (let i = n0; i < b.pos.length; i += 3) b.pid.push(this.pid);
   }
 
   bucket(color, { cast = true, receive = true, offset = 0, facade = false, glow = false, grate = false, surface = null, sunk = false, lit = null, pool = false } = {}) {
@@ -44,6 +56,7 @@ export class StaticBuilder {
   }
 
   _emitBox(b, bottom) {
+    const n0 = b.pos.length;
     const c = this.corners;
     const N = this.normals;
     for (let f = 0; f < 6; f++) {
@@ -56,6 +69,7 @@ export class StaticBuilder {
         b.nrm.push(nx, ny, nz);
       }
     }
+    this._tag(b, n0);
   }
 
   _axisNormals() {
@@ -282,6 +296,7 @@ export class StaticBuilder {
     for (const name of Object.keys(g.attributes)) if (name !== 'position') g.deleteAttribute(name);
     g.clearGroups();
     g.computeVertexNormals();
+    if (this.pid >= 0) g.setAttribute('pid', new THREE.Float32BufferAttribute(new Float32Array(g.getAttribute('position').count).fill(this.pid), 1));
     this.bucket(color, opts).geos.push(g);
   }
 
@@ -415,6 +430,15 @@ export class StaticBuilder {
         geos.push(g);
       }
       geos.push(...b.geos);
+      // a bucket holding any smashable pole: every vertex in it carries a pole id (−1 = not a pole)
+      if (b.pid || b.geos.some((g) => g.getAttribute('pid'))) {
+        for (const g of geos) {
+          if (g.getAttribute('pid')) continue;
+          const ids = new Float32Array(g.getAttribute('position').count).fill(-1);
+          if (g === geos[0] && b.pos.length && b.pid) ids.set(b.pid.slice(0, ids.length));
+          g.setAttribute('pid', new THREE.BufferAttribute(ids, 1));
+        }
+      }
       if (!geos.length) continue;
       let merged = geos.length === 1 ? geos[0] : mergeGeometries(geos, false);
       for (const g of geos) if (g !== merged) g.dispose();
@@ -428,6 +452,7 @@ export class StaticBuilder {
         mesh.castShadow = b.cast;
         mesh.receiveShadow = b.receive;
         mesh.matrixAutoUpdate = false;
+        if (b.pool) mesh.userData.pool = true; // (a smashed pole's light pool just goes; it doesn't fly)
         group.add(mesh);
       }
     }

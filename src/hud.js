@@ -5,6 +5,7 @@ import { distToL } from './mapData.js';
 const RADAR_PX = 190; // CSS px
 const RADAR_RANGE = 170; // world units from centre to edge
 const RADAR_RES = 0.5; // px per metre in the pre-rendered map
+const STATION_BLUE = '#2f6cf0'; // the fire engine's firehouses on the maps
 /** The mission target's blip colour (pulsing between two): suspect red / blue · fire orange / yellow · station white / red … */
 function targetColor(kind, pulse) {
   const on = pulse > 0.5;
@@ -404,10 +405,10 @@ export class HUD {
     g.globalAlpha = 1;
     // mission extras (waiting fares, unvisited sights)
     for (const p of s.blips ?? []) {
-      const done = p.kind === 'sightDone';
+      const done = p.kind === 'sightDone', station = p.kind === 'station';
       g.beginPath();
-      g.arc(X(p.x), Z(p.z), (p.kind === 'sight' ? 6 + pulse * 2 : done ? 6 : 4.5) * d, 0, Math.PI * 2);
-      g.fillStyle = done ? '#3ddc84' : p.kind === 'sight' ? (pulse > 0.5 ? '#ff4fd8' : '#ffffff') : '#ffd23f';
+      g.arc(X(p.x), Z(p.z), (p.kind === 'sight' ? 6 + pulse * 2 : done || station ? 6 : 4.5) * d, 0, Math.PI * 2);
+      g.fillStyle = station ? (p.flash && pulse > 0.5 ? '#ffffff' : STATION_BLUE) : done ? '#3ddc84' : p.kind === 'sight' ? (pulse > 0.5 ? '#ff4fd8' : '#ffffff') : '#ffd23f';
       g.strokeStyle = '#1d1d24';
       g.lineWidth = 2 * d;
       g.fill();
@@ -535,10 +536,22 @@ export class HUD {
       g.stroke();
     }
     // mission extras: the taxi's waiting fares (small yellow diamonds with a dark rim), the tour bus's
-    // unvisited sights (flashing magenta / white circles)
+    // unvisited sights (flashing magenta / white circles), the fire engine's firehouses (blue dots, flashing
+    // blue / white when it's time to go for water)
     const flash = Math.sin(performance.now() / 140) > 0;
     for (const p of s.blips ?? []) {
       const bx = p.x - s.x, bz = p.z - s.z, r = 9;
+      if (p.kind === 'station') {
+        const lit = p.flash && flash;
+        g.beginPath();
+        g.arc(bx, bz, r * 0.9, 0, Math.PI * 2);
+        g.fillStyle = lit ? '#ffffff' : STATION_BLUE;
+        g.strokeStyle = lit ? STATION_BLUE : '#ffffff';
+        g.lineWidth = 3;
+        g.fill();
+        g.stroke();
+        continue;
+      }
       if (p.kind === 'sight' || p.kind === 'sightDone') {
         g.beginPath();
         g.arc(bx, bz, p.kind === 'sightDone' ? r * 0.75 : r, 0, Math.PI * 2);
@@ -576,7 +589,8 @@ export class HUD {
         g.stroke();
       };
       for (const p of s.blips ?? []) {
-        if (p.kind !== 'sightDone') edge(p.x, p.z, p.kind === 'sight' ? (flash ? '#ff4fd8' : '#ffffff') : '#ffd23f');
+        if (p.kind === 'sightDone' || (p.kind === 'station' && !p.flash)) continue; // (firehouses: only when they're calling you in)
+        edge(p.x, p.z, p.kind === 'station' ? (flash ? '#ffffff' : STATION_BLUE) : p.kind === 'sight' ? (flash ? '#ff4fd8' : '#ffffff') : '#ffd23f');
       }
       for (const c of s.traffic) if (c.racer && c.path) edge(c.pos.x, c.pos.z, c.color ?? '#ffffff');
     }

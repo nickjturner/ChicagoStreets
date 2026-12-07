@@ -65,6 +65,9 @@ function pilasters(B, x0, x1, zf, nz, y0, y1, gap, color) {
 /** Northerly Island's pavilion stage (park-events.js puts the summer band on it): deck front edge faces +x. */
 export const pavilionStage = (lm) => ({ x: 1532, z: lm.z - 70, deck: 1.6 });
 
+/** An axis-aligned rectangle as a ring [[x, z]…]. */
+const rect = (x0, z0, x1, z1) => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
+
 export const CAMPUS_BUILDERS = {
   // The Field Museum (x 656–896, z 1430–1567): north front up the steps toward Balbo.
   field({ B, world, occluders, keepClear }, lm) {
@@ -94,6 +97,8 @@ export const CAMPUS_BUILDERS = {
     world.addBox(cx - 35, z1, cx + 35, z1 + 22);
     occluders.push({ minX: x0 - 2, maxX: x1 + 2, minY: 0, maxY: POD + MID + 6.5, minZ: z0 - 10, maxZ: z1 + 10 });
     keepClear.push({ x0: x0 - 8, x1: x1 + 8, z0: z0 - 28, z1: z1 + 28 });
+    lm.footprint = [rect(x0, z0, x1, z1)]; // (its walls, for a 5-alarm fire: fire.js)
+    lm.footH = POD + H;
   },
 
   // The Shedd Aquarium (x 962–1123, z 1430–1570): Greek cross round the octagon, portico west, Oceanarium east.
@@ -130,6 +135,12 @@ export const CAMPUS_BUILDERS = {
     world.addCircle(1072, oz, 48);
     occluders.push({ minX: 950, maxX: 1121, minY: 0, maxY: POD + H + 21, minZ: 1448, maxZ: 1552 });
     keepClear.push({ x0: 940, x1: 1126, z0: 1440, z1: 1560 });
+    // its walls, for a 5-alarm fire (fire.js): the cross with its filled crooks, the west arm, the north and
+    // south arms, and the Oceanarium's glass half-round on the lake side
+    const ocean = [];
+    for (let k = 0; k <= 14; k++) { const a = Math.PI / 2 - (k / 14) * Math.PI; ocean.push([1062 + Math.cos(a) * 58, oz + Math.sin(a) * 50]); }
+    lm.footprint = [rect(ox - 40, oz - 40, 1062, oz + 40), rect(962, oz - 15, ox - 40, oz + 15), rect(ox - 15, 1450, ox + 15, oz - 40), rect(ox - 15, oz + 40, ox + 15, 1550), ocean];
+    lm.footH = POD + H;
   },
 
   // The Adler Planetarium (x 1591–1666, z 1430–1534): twelve-sided drum, copper dome, glass Sky Pavilion.
@@ -156,6 +167,8 @@ export const CAMPUS_BUILDERS = {
     world.addCircle(cx + 18, cz, 30);
     occluders.push({ minX: cx - R - 4, maxX: cx + 47, minY: 0, maxY: 1.6 + H + 16, minZ: cz - 47, maxZ: cz + 47 });
     keepClear.push({ x: cx + 10, z: cz, r: 58 });
+    lm.footprint = [Array.from({ length: 12 }, (_, k) => [cx + Math.cos((k / 12) * Math.PI * 2) * R, cz + Math.sin((k / 12) * Math.PI * 2) * R])]; // the drum, for a 5-alarm fire (fire.js)
+    lm.footH = 1.6 + H;
   },
 
   // Northerly Island: the lakefront path loop, the beach and the summer amphitheater.

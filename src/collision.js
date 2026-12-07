@@ -94,6 +94,11 @@ export class CollisionWorld {
     return res.hit;
   }
 
+  /** The colliders whose bounds come within a circle (switched-off ones included). Reused array. */
+  near(x, z, r) {
+    return this.hash.query(x - r, z - r, x + r, z + r, this._near ?? (this._near = []));
+  }
+
   /**
    * Push a circle out of every overlapping collider.
    * Writes the corrected centre plus the accumulated contact normal into `out`.

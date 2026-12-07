@@ -849,6 +849,7 @@ export class PlayerCar {
     this.scene.remove(old.root);
     old.built.geometry.dispose();
     this.model = buildCarModel(kind, color, { steerable: true });
+    this.kind = kind;
     this.phys = { ...PHYS, ...(VEHICLE_PHYS[kind] ?? {}) };
     this.xray = makeXray(this.model.built);
     this.model.shell.add(this.xray);
@@ -959,8 +960,15 @@ export class PlayerCar {
     // up on a deck, street-level props (lamps, piers, barricades below) are out of reach; buildings aren't
     // up on a deck only buildings reach us (its parapets are checked below); street clutter is underneath
     const filter = this.deck || this.elev > 2.5 ? TALL_ONLY : this.elev > 0.5 ? NO_CUT : null;
+    // the fire engine at speed (over 60% of its top speed) mows down lamp posts and traffic-light poles: any
+    // it touches is knocked off its footing (poles.js, via onPole) before it can stop the truck — no speed lost
+    const mow = this.kind === 'fire' && this.onPole && !filter && Math.abs(this.speed) > 0.6 * (this.phys ?? PHYS).maxSpeed;
     for (const c of this.circles) {
       const cx = this.pos.x + fx * c.off, cz = this.pos.z + fz * c.off;
+      if (mow) for (const it of world.near(cx, cz, c.r + 0.5)) {
+        if (it.off || it.tag?.pole == null || Math.hypot(it.x - cx, it.z - cz) > c.r + it.r) continue;
+        this.onPole(it.tag.pole);
+      }
       world.resolveCircle(cx, cz, c.r, res, filter);
       if (res.hit) this.contact(res.x - cx, res.z - cz, res.nx, res.nz, c.off, null);
       if (decks && this.elev > 0.5) {
