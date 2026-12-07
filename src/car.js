@@ -91,6 +91,47 @@ export class PartBuilder {
   }
 }
 
+/**
+ * The Star of Life (the EMS emblem): a blue six-armed star with a white border and the white Rod of Asclepius
+ * (a staff with a snake winding up it), on a red disc — optionally inside a white rim. Built as thin plates
+ * stacked out from a plane: `at` = the centre, `u` / `v` = unit vectors across / up the emblem and `n` its
+ * face (u × v); `r` = the red disc's radius. `colors` override the paint (an unlit beacon wants brighter).
+ */
+export function starOfLife(pb, at, u, v, n, r, { rim = false, step = r * 0.018, colors = {} } = {}) {
+  const C = { white: '#f4f4f0', red: '#d42a30', blue: '#1f5bc4', ...colors };
+  // a convex quad in emblem units (CCW in u, v), one layer thick, `layer` layers out from the plane
+  const quad = (q, layer, color) => {
+    const c = new Array(8);
+    for (const [k, [a, b]] of [[0, q[0]], [1, q[1]], [3, q[2]], [2, q[3]]]) {
+      for (const f of [0, 1]) {
+        const o = (layer + f) * step;
+        c[k + 4 * f] = [0, 1, 2].map((i) => at[i] + (u[i] * a + v[i] * b) * r + n[i] * o);
+      }
+    }
+    pb.hexa(c, color);
+  };
+  const disc = (R, layer, color) => { // a 16-gon fanned as 8 quads
+    const p = (i) => [Math.cos((i * Math.PI) / 8) * R, Math.sin((i * Math.PI) / 8) * R];
+    for (let k = 0; k < 16; k += 2) quad([[0, 0], p(k), p(k + 1), p(k + 2)], layer, color);
+  };
+  const bar = (ang, L, W, layer, color) => { // a bar through the centre, square ends
+    const dx = Math.cos(ang), dy = Math.sin(ang), ex = -dy, ey = dx;
+    quad([[-L * dx - W * ex, -L * dy - W * ey], [L * dx - W * ex, L * dy - W * ey], [L * dx + W * ex, L * dy + W * ey], [-L * dx + W * ex, -L * dy + W * ey]], layer, color);
+  };
+  const rect = (x, y, hw, hh, layer, color) => quad([[x - hw, y - hh], [x + hw, y - hh], [x + hw, y + hh], [x - hw, y + hh]], layer, color);
+  let L = 0;
+  if (rim) disc(1.1, L++, C.white);
+  disc(1, L++, C.red);
+  const arms = [Math.PI / 2, Math.PI / 6, (5 * Math.PI) / 6]; // three bars: six arms, one pointing straight up
+  for (const a of arms) bar(a, 0.92, 0.25, L, C.white); // the border
+  L++;
+  for (const a of arms) bar(a, 0.86, 0.19, L, C.blue);
+  L++;
+  rect(0, -0.02, 0.035, 0.56, L, C.white); // the staff
+  [[0.07, -0.38], [-0.07, -0.18], [0.07, 0.02], [-0.07, 0.22]].forEach(([x, y]) => rect(x, y, 0.05, 0.06, L, C.white)); // the snake's coils
+  rect(0.06, 0.4, 0.055, 0.06, L, C.white); // its head
+}
+
 // --- contact shadow: a tight, dark, soft-edged decal hugging the road under every car ---------------
 let shadowTex = null;
 function contactShadowTexture() {
@@ -399,7 +440,7 @@ export function buildCarModel(kind, color, { steerable = false, variant = 0 } = 
     pb.box(0, 2.66, 3.3, 2.0, 0.14, 0.42, dark);
     [-0.75, -0.25, 0.25, 0.75].forEach((x, k) => pb.box(x, 2.8, 3.3, 0.46, 0.16, 0.36, k % 2 ? white : '#ff3a46', k % 2 ? LAMP.fireW : LAMP.policeR));
   } else if (kind === 'ambulance') {
-    // Chicago Fire Department ambulance: white cab and box module, red stripe bands and a red cross on
+    // Chicago Fire Department ambulance: white cab and box module, red stripe bands and a Star of Life on
     // the module, red / white lightbar on the cab plus red module corner lamps; the rear doors are
     // separate hinged panels (added below) so Medevac can swing them open
     length = 6.4;
@@ -416,8 +457,8 @@ export function buildCarModel(kind, color, { steerable = false, variant = 0 } = 
     for (const sx of [-1, 1]) {
       pb.box(sx * (width / 2 + 0.012), 1.45, -0.95, 0.03, 0.34, 4.4, red); // stripe band
       pb.box(sx * (width / 2 + 0.012), 0.82, -0.2, 0.03, 0.16, 5.6, red); // lower stripe
-      pb.box(sx * (width / 2 + 0.02), 2.2, -0.95, 0.03, 0.9, 0.3, red); // red cross
-      pb.box(sx * (width / 2 + 0.02), 2.2, -0.95, 0.03, 0.3, 0.9, red);
+      // the Star of Life: blue star on a red disc, on each side of the module (u × v = n, the face outwards)
+      starOfLife(pb, [sx * (width / 2 + 0.006), 2.25, -0.95], [0, 0, -sx], [0, 1, 0], [sx, 0, 0], 0.46, { step: 0.008 });
       pb.box(sx * (width / 2 + 0.02), 1.95, 2.3, 0.03, 0.42, 0.8, '#2c3442'); // cab side window
       pb.box(sx * (width / 2 + 0.1), 1.8, 2.95, 0.12, 0.36, 0.2, dark); // mirrors
       pb.box(sx * (width / 2 - 0.12), 3.0, -3.0, 0.22, 0.14, 0.22, '#ff3a46', LAMP.policeR); // module corner lamps

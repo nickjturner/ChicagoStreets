@@ -1,6 +1,6 @@
 // medevac.js — Medevac: the player drives the CFD ambulance. A call comes in for a medical emergency at a
 // Loop intersection — someone down on the sidewalk, a patient by a building entrance, or a crash with the
-// driver beside the smoking car — marked by a pulsing red-cross beacon. Pull up and stop: the rear doors
+// driver beside the smoking car — marked by a pulsing Star of Life beacon. Pull up and stop: the rear doors
 // swing open, two EMTs carry the stretcher out, load the patient and walk back in, the doors shut (about
 // 3½ s, driving locked, "Loading Patient…" on the HUD). Then it's a run to the nearest hospital's glowing
 // drop-off bay (Northwestern Memorial or Lurie Children's, Streeterville) with no clock — instead a Patient
@@ -15,7 +15,7 @@ import * as THREE from 'three';
 import { BOUNDARY_CLEAR } from '../traffic.js';
 import { lampLevels, vehicleMaterial, getGradientMap } from '../materials.js';
 import { inRing, SLAB_H } from '../mapData.js';
-import { buildCarModel, PartBuilder, LAMP } from '../car.js';
+import { buildCarModel, PartBuilder, LAMP, starOfLife } from '../car.js';
 import { person, SKIN } from '../easter-eggs.js';
 import { groundAt } from '../terrain.js';
 
@@ -105,15 +105,13 @@ export class Medevac {
     this.crew.name = 'emt-crew';
     this.hcrew = makeCrew('#2a9d8f', '#f4f4f0');
     this.hcrew.name = 'hospital-crew';
-    // the pulsing red-cross beacon over the scene
+    // the pulsing Star of Life beacon over the scene: the blue star on a red disc in a white rim, on both faces
+    // (it turns to the camera), unlit so it reads day and night
     this.beacon = new THREE.Group();
-    const disc = new THREE.Mesh(new THREE.CylinderGeometry(1.25, 1.25, 0.14, 12).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ffffff' }));
-    const bar = new THREE.MeshBasicMaterial({ color: '#e8262f' });
-    const v = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.7, 0.2), bar), h = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.5, 0.2), bar);
-    v.position.z = h.position.z = 0.04;
-    const back = v.clone(), back2 = h.clone();
-    back.position.z = back2.position.z = -0.04;
-    this.beacon.add(disc, v, h, back, back2);
+    const eb = new PartBuilder(), paint = { colors: { white: '#ffffff', red: '#e8262f', blue: '#2a66e0' }, rim: true, step: 0.035 };
+    starOfLife(eb, [0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1], 1.14, paint);
+    starOfLife(eb, [0, 0, 0], [-1, 0, 0], [0, 1, 0], [0, 0, -1], 1.14, paint);
+    this.beacon.add(new THREE.Mesh(eb.build().geometry, new THREE.MeshBasicMaterial({ vertexColors: true })));
     this.beacon.visible = false;
     scene.add(this.beacon);
     // smoke for the crash scene (a tiny instanced pool)
