@@ -15,7 +15,7 @@
 // instanced glint. No lights.
 import * as THREE from 'three';
 import { getGradientMap } from '../materials.js';
-import { SKIN } from '../easter-eggs.js';
+import { OUTFITS, pickSkin } from '../easter-eggs.js';
 import { groundAt } from '../terrain.js';
 import { landmarkStop } from './taxi.js';
 
@@ -29,7 +29,6 @@ const SIGHTS = [ // [label, landmark, the street its curb stop is on (default: t
   ['the Field Museum', 'field', /Solidarity/], ['the Shedd Aquarium', 'shedd', /Solidarity/], ['the Adler Planetarium', 'adler', /Solidarity/],
 ];
 const PHOTO = 100, BUMP = 25, CRASH = 75, ON_TIME = 200, COMBO_MAX = 5;
-const SHIRTS = ['#c8323c', '#2f6fd6', '#2f7a4a', '#e0b33a', '#7b3fa0', '#d86a2c', '#f4f2ec', '#1f4f7a', '#e85a8a', '#3fae6b'];
 const mmss = (t) => `${Math.floor(Math.max(0, t) / 60)}:${String(Math.floor(Math.max(0, t) % 60)).padStart(2, '0')}`;
 const pts = (n) => n.toLocaleString('en-US');
 
@@ -128,8 +127,8 @@ export class OpenTour {
       M.compose(p.set(s.x, s.y, s.z), q, one);
       this.torsos.setMatrixAt(i, M);
       this.heads.setMatrixAt(i, M);
-      this.torsos.setColorAt(i, c.set(SHIRTS[Math.floor(Math.random() * SHIRTS.length)]));
-      this.heads.setColorAt(i, c.set(SKIN[Math.floor(Math.random() * SKIN.length)]));
+      this.torsos.setColorAt(i, c.set(OUTFITS[Math.floor(Math.random() * OUTFITS.length)]));
+      this.heads.setColorAt(i, c.set(pickSkin()));
     });
     for (const m of [this.torsos, this.heads]) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
     this.group = { n, order };

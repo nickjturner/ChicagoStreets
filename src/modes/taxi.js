@@ -16,7 +16,7 @@ import { BOUNDARY_CLEAR } from '../traffic.js';
 import { lampLevels, vehicleMaterial } from '../materials.js';
 import { SLAB_H } from '../mapData.js';
 import { PartBuilder } from '../car.js';
-import { person, SKIN } from '../easter-eggs.js';
+import { person, HAIR, OUTFITS, pickSkin } from '../easter-eggs.js';
 import { groundAt } from '../terrain.js';
 
 const HAILERS = 3; // waiting at once
@@ -37,8 +37,6 @@ const PLACES = [
   ['Marina City', 'marina'], ['Pritzker Pavilion', 'pritzker'],
   ['the Field Museum', 'field', /Solidarity/], ['the Shedd Aquarium', 'shedd', /Solidarity/], ['the Adler Planetarium', 'adler', /Solidarity/],
 ];
-const COATS = ['#c8323c', '#2f6fd6', '#2f7a4a', '#6b4a32', '#7b3fa0', '#e0b33a', '#d86a2c', '#1f4f7a', '#b84c78', '#24242c'];
-const HAIRS = ['#2a1d16', '#4a3426', '#7a5a3a', '#c9a35a', '#1a1a1a', '#8c8c8c'];
 
 /**
  * A curb stop for a landmark: the curb lane of the nearest drivable street (no raised decks; only streets
@@ -169,9 +167,9 @@ export class TaxiDriver {
   // --- the hailing fares ----------------------------------------------------------------------------------
   /** A person on a corner, one arm up and waving, a spinning diamond overhead. */
   makeFigure() {
-    const k = 1.12, skin = SKIN[Math.floor(Math.random() * SKIN.length)], coat = COATS[Math.floor(Math.random() * COATS.length)];
+    const k = 1.12, skin = pickSkin(), coat = OUTFITS[Math.floor(Math.random() * OUTFITS.length)];
     const g = new THREE.Group();
-    const body = new THREE.Mesh(person({ coat, legs: ['#2c2f3c', '#3a3f55', '#5a4632'][Math.floor(Math.random() * 3)], skin, hair: HAIRS[Math.floor(Math.random() * HAIRS.length)], wave: true }).build().geometry, vehicleMaterial());
+    const body = new THREE.Mesh(person({ coat, legs: ['#2c2f3c', '#3a3f55', '#5a4632'][Math.floor(Math.random() * 3)], skin, hair: HAIR[Math.floor(Math.random() * HAIR.length)], wave: true }).build().geometry, vehicleMaterial());
     body.castShadow = true;
     const ap = new PartBuilder(), arm = 0.15 * k;
     ap.box(0, -0.3 * k, 0, arm, 0.6 * k, 0.18 * k, coat);

@@ -16,7 +16,7 @@ import { BOUNDARY_CLEAR } from '../traffic.js';
 import { lampLevels, vehicleMaterial, getGradientMap } from '../materials.js';
 import { inRing, SLAB_H } from '../mapData.js';
 import { buildCarModel, PartBuilder, LAMP, starOfLife } from '../car.js';
-import { person, SKIN } from '../easter-eggs.js';
+import { person, HAIR, OUTFITS, pickSkin } from '../easter-eggs.js';
 import { groundAt } from '../terrain.js';
 
 const PICKUP_R = 13; // m from the patient to stop and load
@@ -84,7 +84,7 @@ export class Medevac {
     const makeCrew = (coat, band) => {
       const g = new THREE.Group();
       const emt = () => {
-        const pb = person({ coat, legs: coat, shirt: '#f2f2ee', cap: coat, skin: SKIN[Math.floor(Math.random() * 4)] });
+        const pb = person({ coat, legs: coat, shirt: '#f2f2ee', cap: coat, skin: pickSkin() });
         pb.box(0, 1.25, 0.18, 0.62, 0.06, 0.02, band); // reflective band
         pb.box(0, 1.25, -0.18, 0.62, 0.06, 0.02, band);
         return mesh(pb);
@@ -254,7 +254,7 @@ export class Medevac {
   }
 
   addPatient(x, z, yaw, y = SLAB_H) {
-    const pb = person({ coat: ['#c8323c', '#2f6fd6', '#6b4a32', '#e0b33a'][Math.floor(Math.random() * 4)], legs: '#2e3a5c', skin: SKIN[Math.floor(Math.random() * 4)] });
+    const pb = person({ coat: OUTFITS[Math.floor(Math.random() * OUTFITS.length)], legs: '#2e3a5c', skin: pickSkin(), hair: HAIR[Math.floor(Math.random() * HAIR.length)] });
     const m = mesh(pb);
     m.rotation.order = 'YXZ';
     m.rotation.set(-Math.PI / 2, yaw, 0); // lying on their back
@@ -265,7 +265,7 @@ export class Medevac {
   }
 
   addBystander(x, z, faceX, faceZ) {
-    const pb = person({ coat: ['#2f7a4a', '#7b3fa0', '#24242c', '#d86a2c'][Math.floor(Math.random() * 4)], skin: SKIN[Math.floor(Math.random() * 4)], hair: '#3b2a1e' });
+    const pb = person({ coat: OUTFITS[Math.floor(Math.random() * OUTFITS.length)], skin: pickSkin(), hair: HAIR[Math.floor(Math.random() * HAIR.length)] });
     pb.box(0.38, 2.0, 0.05, 0.16, 0.62, 0.18, '#7b3fa0'); // an arm up, waving the ambulance over
     const m = mesh(pb);
     m.position.set(x, groundAt(x, z) + SLAB_H, z);
@@ -584,7 +584,7 @@ export class Medevac {
     this.pin = { x: P.pos.x, z: P.pos.z, h: P.heading };
     this.rear = at(-half + 0.8, 0); // the patient rides just inside the back doors
     // the patient, aboard: slides out onto the stretcher
-    const pb = person({ coat: ['#c8323c', '#2f6fd6', '#6b4a32', '#e0b33a'][Math.floor(Math.random() * 4)], legs: '#2e3a5c', skin: SKIN[Math.floor(Math.random() * 4)] });
+    const pb = person({ coat: OUTFITS[Math.floor(Math.random() * OUTFITS.length)], legs: '#2e3a5c', skin: pickSkin(), hair: HAIR[Math.floor(Math.random() * HAIR.length)] });
     this.handPatient = mesh(pb);
     this.handPatient.rotation.order = 'YXZ';
     this.handPatient.visible = false;

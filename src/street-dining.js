@@ -20,10 +20,9 @@ import { SLAB_H, inRing, inPoly, mulberry32 } from './mapData.js';
 import { Polyline } from './path.js';
 import { SUMMER, WINTER } from './calendar.js';
 import { RW_Y } from './riverwalk.js';
+import { OUTFITS, pickSkin } from './easter-eggs.js';
 
 export const UMBRELLAS = ['#e8505b', '#f2c94c', '#3fa7d6', '#f08a4b', '#3fae6b', '#f4f2ec'];
-const SHIRTS = ['#c8323c', '#2f6fd6', '#2f7a4a', '#e0b33a', '#7b3fa0', '#d86a2c', '#f4f2ec', '#1f4f7a', '#e85a8a', '#3fae6b', '#24242c', '#8a8f9c'];
-const SKINS = ['#e7b48f', '#c98d63', '#8a5a3c', '#f0c6a2'];
 
 // --- the kit ------------------------------------------------------------------------------------------
 /** Push a three.js geometry into a PartBuilder (flat facets) at `matrix`, coloured, optionally lamp-tagged. */
@@ -269,8 +268,8 @@ function seatDiners(kit, x, y, z, rot, p = 0.68) {
   for (const s of [-1, 1]) {
     if (rng() > p) continue;
     const lx = s * 0.68, dx = x + lx * cs, dz = z - lx * sn, yaw = rot - s * Math.PI / 2 + (rng() - 0.5) * 0.3;
-    kit.add('diner', dx, y, dz, yaw, { color: SHIRTS[Math.floor(rng() * SHIRTS.length)] });
-    kit.add('dinerHead', dx, y, dz, yaw, { color: SKINS[Math.floor(rng() * SKINS.length)] });
+    kit.add('diner', dx, y, dz, yaw, { color: OUTFITS[Math.floor(rng() * OUTFITS.length)] });
+    kit.add('dinerHead', dx, y, dz, yaw, { color: pickSkin(rng) });
   }
 }
 
@@ -364,8 +363,8 @@ function riverwalkPatios(ctx, kit) {
         for (const sx of [-0.9, 0, 0.9]) { // drinkers on the stools, facing the bar
           if (rng() < 0.4) continue;
           const lx = sx, lz = 0.62, px = x + lx * Math.cos(rot) + lz * Math.sin(rot), pz = z - lx * Math.sin(rot) + lz * Math.cos(rot);
-          kit.add('diner', px, y(px, pz) + 0.3, pz, rot + Math.PI, { color: SHIRTS[Math.floor(rng() * SHIRTS.length)] });
-          kit.add('dinerHead', px, y(px, pz) + 0.3, pz, rot + Math.PI, { color: SKINS[Math.floor(rng() * SKINS.length)] });
+          kit.add('diner', px, y(px, pz) + 0.3, pz, rot + Math.PI, { color: OUTFITS[Math.floor(rng() * OUTFITS.length)] });
+          kit.add('dinerHead', px, y(px, pz) + 0.3, pz, rot + Math.PI, { color: pickSkin(rng) });
         }
       }
       { const [x, z] = at(0, 4.9); kit.chatter.push({ x, z, r0: 12, r1: 50 }); }

@@ -19,14 +19,12 @@ import * as THREE from 'three';
 import { vehicleMaterial, dancerMaterial } from './materials.js';
 import { drapeY, groundAt } from './terrain.js';
 import { inRing, mulberry32 } from './mapData.js';
-import { MONTH, SKIN, person, merge, dance, stall } from './easter-eggs.js';
+import { MONTH, HAIR, OUTFITS, pickSkin, person, merge, dance, stall } from './easter-eggs.js';
 import { PartBuilder, LAMP } from './car.js';
 import { SUMMER } from './calendar.js';
 import { pavilionStage } from './museum-campus.js';
 
 const BLANKETS = ['#e8505b', '#3fa7d6', '#f2c94c', '#3fae6b', '#f08a4b', '#9b6fd6', '#f4f2ec', '#e85a8a'];
-const SHIRTS = ['#c8323c', '#2f6fd6', '#2f7a4a', '#e0b33a', '#7b3fa0', '#d86a2c', '#f4f2ec', '#1f4f7a', '#e85a8a', '#3fae6b', '#24242c'];
-const HAIRS = ['#2a1d16', '#4a3426', '#7a5a3a', '#c9a35a', '#1a1a1a', '#8c8c8c'];
 const MOVIE_HOURS = (h) => h >= 19 || h < 0.5; // the film runs from dusk to after midnight
 const FEST_HOURS = (h) => h >= 11 && h < 22.5; // festival gates open → curfew
 const TASTE_HOURS = (h) => h >= 11 && h < 21;
@@ -119,8 +117,8 @@ export class ParkEvents {
       m4.compose(p3.set(p.x, p.y, p.z), q.setFromAxisAngle(up, p.rot), one);
       bodies.setMatrixAt(i, m4);
       heads.setMatrixAt(i, m4);
-      bodies.setColorAt(i, c.set(SHIRTS[Math.floor(rng() * SHIRTS.length)]));
-      heads.setColorAt(i, c.set(SKIN[Math.floor(rng() * SKIN.length)]));
+      bodies.setColorAt(i, c.set(OUTFITS[Math.floor(rng() * OUTFITS.length)]));
+      heads.setColorAt(i, c.set(pickSkin(rng)));
     });
     const meshes = [blankets, bodies, heads];
     for (const m of meshes) finishInstanced(m, false);
@@ -441,7 +439,7 @@ function standingCrowd(spots, rng, { bounce = 0.14, sway = 0.1, freq = 1, armsUp
       const m = new THREE.InstancedMesh(geo, mat, n);
       list.forEach((s, i) => {
         m.setMatrixAt(i, m4.compose(p3.set(s.x, s.y, s.z), q.setFromAxisAngle(upV, s.rot), one));
-        m.setColorAt(i, c.set(body ? SHIRTS[Math.floor(rng() * SHIRTS.length)] : SKIN[Math.floor(rng() * SKIN.length)]));
+        m.setColorAt(i, c.set(body ? OUTFITS[Math.floor(rng() * OUTFITS.length)] : pickSkin(rng)));
       });
       finishInstanced(m, false);
       meshes.push(m);
@@ -452,8 +450,8 @@ function standingCrowd(spots, rng, { bounce = 0.14, sway = 0.1, freq = 1, armsUp
 
 /** A musician (facing +z) with their instrument, merged into `pb` at (x, z) — dancing in time. */
 function musician(pb, role, x, z, i, rng, jazz, { bounce = 0.12, freq = 0.95 } = {}) {
-  const suit = jazz ? { coat: ['#24242c', '#3a2f55', '#6b2433'][i % 3], legs: '#1c1d25', shirt: '#f4f2ec', tie: '#16161c' } : { coat: SHIRTS[(i * 3) % SHIRTS.length], legs: '#2c2f3c' };
-  const p = person({ ...suit, skin: SKIN[i % 4], hair: HAIRS[i % HAIRS.length] });
+  const suit = jazz ? { coat: ['#24242c', '#3a2f55', '#6b2433'][i % 3], legs: '#1c1d25', shirt: '#f4f2ec', tie: '#16161c' } : { coat: OUTFITS[(i * 3) % OUTFITS.length], legs: '#2c2f3c' };
+  const p = person({ ...suit, skin: pickSkin(rng), hair: HAIR[Math.floor(rng() * HAIR.length)] });
   const step = { phase: i * 0.7, bounce: role === 'drums' ? 0.05 : bounce, sway: 0.12, freq };
   if (role === 'drums') { // sitting behind the kit
     const kit = new PartBuilder();

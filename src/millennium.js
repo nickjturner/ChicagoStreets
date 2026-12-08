@@ -15,7 +15,7 @@ import { PALETTE } from './materials.js';
 import { vehicleMaterial } from './materials.js';
 import { SLAB_H, inRing, mulberry32 } from './mapData.js';
 import { groundAt } from './terrain.js';
-import { person, SKIN } from './easter-eggs.js';
+import { person, SKIN, HAIR, OUTFITS } from './easter-eggs.js';
 import { chicagoDate } from './time-of-day.js';
 import { WINTER } from './calendar.js';
 
@@ -295,8 +295,8 @@ function iceRink(ctx, a, y) {
   const ICE = y + 0.06; // the ice slab's top, above street level
   const rinkTopY = (x, z) => groundAt(x, z) + ICE;
   const kit = [
-    { coat: '#d64545', legs: '#2c2f3c', skin: SKIN[0] }, { coat: '#3f7fd0', legs: '#3a3a4a', skin: SKIN[2] },
-    { coat: '#f0c040', legs: '#2c2f3c', skin: SKIN[1] }, { coat: '#6a4fb0', legs: '#24242e', skin: SKIN[3] },
+    { coat: OUTFITS[0], legs: '#2c2f3c', skin: SKIN[0], hair: HAIR[3] }, { coat: OUTFITS[1], legs: '#3a3a4a', skin: SKIN[4], hair: HAIR[1] },
+    { coat: OUTFITS[3], legs: '#2c2f3c', skin: SKIN[7], hair: HAIR[6] }, { coat: OUTFITS[4], legs: '#24242e', skin: SKIN[11], hair: HAIR[0] },
   ];
   const PER = 3, BLADE = 0.07;
   const rng = mulberry32(1120);

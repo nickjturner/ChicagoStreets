@@ -117,12 +117,46 @@ function mesh(pb, x, z, rot, y = 0, name = 'egg') {
 }
 
 // --- figures (toy proportions, facing +z) ------------------------------------------------------------
-export const SKIN = ['#e7b48f', '#c98d63', '#8a5a3c', '#f0c6a2'];
+// Chicago's street cast, shared by every pedestrian in the game — sidewalk walkers, taxi hailers, café
+// diners, parade spectators, the Christkindlmarket shoppers and every festival crowd (Taste of Chicago,
+// Lollapalooza, the Pritzker lawn, the Northerly Island pavilion). Skin runs from porcelain to deep
+// mahogany with warm, neutral and olive undertones; hair from black through brown, auburn and blonde to
+// salt-and-pepper, grey and white; clothes in the mixed brights and neutrals of a summer city. Picks are
+// per person and weighted towards the deeper tones, so a crowded street reads like Chicago's mix
+// rather than an even spread; the variety costs nothing at draw time, since crowds stay one instanced
+// or merged mesh per kind with the colour in the shared material's per-instance / per-vertex data.
+export const SKIN = [
+  '#f7dcc8', '#f0c6a2', '#e7b48f', '#dda77c', '#d29b72', '#c98d63', '#bd7f57',
+  '#ad7149', '#9c6440', '#8a5a3c', '#7a4c31', '#6a4029', '#573322', '#42251a',
+];
+export const HAIR = [
+  '#141110', '#1f1815', '#2a1d16', '#3b2a1e', '#4a3426', '#5a4030', '#6b4a32', '#7a5a3a',
+  '#8a6a48', '#9c7a52', '#b08a58', '#c9a35a', '#d9b25a', '#a34e2a', '#8a3a1e', '#8f887f',
+  '#b9b4ad', '#e4e1dc',
+];
+export const OUTFITS = [
+  '#c8323c', '#2f6fd6', '#2f7a4a', '#e0b33a', '#7b3fa0', '#d86a2c', '#f4f2ec', '#1f4f7a',
+  '#e85a8a', '#3fae6b', '#24242c', '#8a8f9c', '#6b4a32', '#b84c78', '#4fb3bf', '#c9a35a',
+  '#5c5f9e', '#a8b04a', '#efe3c8', '#3a3b44',
+];
+// Relative weights for the palette (lightest first): a gentle ramp towards the deeper tones. Tune a
+// number here and every pedestrian in the game follows — lightest 15%, light-medium 18%, medium 21%,
+// brown 25%, deepest 20% of heads. (The named figures — the travellers, singers and skaters — keep
+// their hand-picked tones.)
+const SKIN_WEIGHTS = [5, 5, 5, 6, 6, 6, 7, 7, 7, 8, 8, 8, 10, 10];
+const SKIN_CUM = [];
+for (let i = 0, sum = 0; i < SKIN.length; i++) SKIN_CUM.push((sum += SKIN_WEIGHTS[i]));
+/** A skin tone from the shared palette, weighted towards the deeper end. */
+export function pickSkin(rng = Math.random) {
+  const k = rng() * SKIN_CUM[SKIN_CUM.length - 1];
+  for (let i = 0; i < SKIN_CUM.length; i++) if (k < SKIN_CUM[i]) return SKIN[i];
+  return SKIN[SKIN.length - 1];
+}
 /** A low-poly standing figure (feet at y 0, facing +z) as a PartBuilder; also used by medevac.js. */
 export function person(o = {}) {
   const pb = new PartBuilder();
   const k = o.scale ?? 1.12, g = o.girth ?? (o.wide ? 1.48 : 1), df = 1 + (g - 1) * 0.6; // girth: width multiplier
-  const w = 0.5 * k * g, skin = o.skin ?? SKIN[0];
+  const w = 0.5 * k * g, skin = o.skin ?? pickSkin();
   const coat = o.coat ?? '#3a3f55', legs = o.legs ?? '#2c2f3c', y0 = 0.16 * k, hip = 0.98 * k, sh = 1.6 * k;
   for (const s of [-1, 1]) {
     pb.box(s * w * 0.24, y0 / 2, 0.04, 0.2 * k * Math.min(1.4, df), y0, 0.32 * k, o.shoes ?? '#24222c');
@@ -166,9 +200,9 @@ export function person(o = {}) {
  */
 function travellers() {
   const pb = new PartBuilder();
-  merge(pb, person({ coat: '#5f6370', long: true, legs: '#34363f', shirt: '#f2f0ea', tie: '#6b2433', hair: '#cfcfd4', skin: SKIN[3], shoes: '#1c1c22' }), -0.95, 0, 0, 1.05);
+  merge(pb, person({ coat: '#5f6370', long: true, legs: '#34363f', shirt: '#f2f0ea', tie: '#6b2433', hair: HAIR[16], skin: SKIN[1], shoes: '#1c1c22' }), -0.95, 0, 0, 1.05);
   pb.box(-1.25, 0.42, -0.3, 0.12, 0.4, 0.5, '#5a3a26'); // briefcase
-  merge(pb, person({ coat: '#2f62d6', quilt: '#2550b4', hood: true, girth: 2, legs: '#3a3a48', shoes: '#4b3524', trapper: '#3b2a20', fur: '#8a6a48', moustache: '#3b2a1e', skin: SKIN[0] }), 0.85, 0, 0.05, -1.0);
+  merge(pb, person({ coat: '#2f62d6', quilt: '#2550b4', hood: true, girth: 2, legs: '#3a3a48', shoes: '#4b3524', trapper: '#3b2a20', fur: '#8a6a48', moustache: '#3b2a1e', skin: SKIN[2] }), 0.85, 0, 0.05, -1.0);
   pb.box(2.45, 0.45, -0.35, 1.2, 0.9, 0.75, '#7a4a2a'); // steamer trunk
   pb.box(2.45, 0.92, -0.35, 1.24, 0.06, 0.79, '#4a2e1c');
   for (const x of [1.95, 2.95]) pb.box(x, 0.45, -0.35, 0.06, 0.92, 0.8, '#c9a35a'); // brass straps
@@ -207,7 +241,7 @@ function singers() {
   const suit = { coat: '#1c1d25', legs: '#1c1d25', shirt: '#f4f4f0', tie: '#16161c', shoes: '#111' };
   const black = '#121217';
   const step = { bounce: 0.22, sway: 0.15, freq: 104 / 120 }; // a bob on every beat of their 104 BPM cue (music.js)
-  for (const [x, o] of [[-0.75, { scale: 1.2, hair: '#2d2018', skin: SKIN[3] }], [0.85, { wide: true, hair: '#4a3426', skin: SKIN[0] }]]) {
+  for (const [x, o] of [[-0.75, { scale: 1.2, hair: HAIR[2], skin: SKIN[1] }], [0.85, { wide: true, hair: HAIR[4], skin: SKIN[11] }]]) {
     const p = person({ ...suit, ...o });
     const k = o.scale ?? 1.12, sh = 1.6 * k, hw = 0.28 * k * (o.wide ? 1.12 : 1), hd = 0.28 * k; // as person() builds the head
     p.box(0, sh + 0.47 * k, 0, hw + 0.15, 0.035, hd + 0.15, black); // hat brim
@@ -292,12 +326,10 @@ function scaffold(width, height, depth) {
 }
 
 /** A spectator / shopper in winter clothes; some wave, some are kids, a few hold little flags. */
-const COATS = ['#c8323c', '#2f6fd6', '#2f7a4a', '#6b4a32', '#24242c', '#7b3fa0', '#e0b33a', '#d86a2c', '#8a8f9c', '#1f4f7a', '#b84c78', '#f2efe6'];
-const HAIRS = ['#2a1d16', '#4a3426', '#7a5a3a', '#c9a35a', '#1a1a1a', '#8c8c8c'];
 function spectator(rng, { flag = false } = {}) {
   const pb = new PartBuilder();
-  const kid = rng() < 0.16, k = kid ? 0.7 : 1.05 + rng() * 0.12, coat = COATS[Math.floor(rng() * COATS.length)];
-  const skin = SKIN[Math.floor(rng() * SKIN.length)], legs = rng() < 0.6 ? '#2e3a5c' : '#24242c';
+  const kid = rng() < 0.16, k = kid ? 0.7 : 1.05 + rng() * 0.12, coat = OUTFITS[Math.floor(rng() * OUTFITS.length)];
+  const skin = pickSkin(rng), legs = rng() < 0.6 ? '#2e3a5c' : '#24242c';
   const hip = 0.92 * k, sh = 1.5 * k, w = (0.46 + rng() * 0.14) * k;
   pb.box(0, hip / 2, 0, w * 0.82, hip, 0.26 * k, legs);
   pb.box(0, (hip + sh) / 2, 0, w, sh - hip + 0.06, 0.32 * k, coat);
@@ -307,8 +339,8 @@ function spectator(rng, { flag = false } = {}) {
     else pb.box(s * (w / 2 + 0.07 * k), sh - 0.3 * k, 0, 0.14 * k, 0.58 * k, 0.16 * k, coat);
   }
   pb.box(0, sh + 0.2 * k, 0, 0.26 * k, 0.3 * k, 0.26 * k, skin);
-  if (rng() < 0.35) pb.box(0, sh + 0.4 * k, 0, 0.28 * k, 0.14 * k, 0.28 * k, COATS[Math.floor(rng() * COATS.length)]); // beanie
-  else pb.box(0, sh + 0.37 * k, -0.02, 0.28 * k, 0.08 * k, 0.29 * k, HAIRS[Math.floor(rng() * HAIRS.length)]);
+  if (rng() < 0.35) pb.box(0, sh + 0.4 * k, 0, 0.28 * k, 0.14 * k, 0.28 * k, OUTFITS[Math.floor(rng() * OUTFITS.length)]); // beanie
+  else pb.box(0, sh + 0.37 * k, -0.02, 0.28 * k, 0.08 * k, 0.29 * k, HAIR[Math.floor(rng() * HAIR.length)]);
   if (flag && wave) { // a little stars-and-stripes on a stick
     beam(pb, [w / 2 + 0.07 * k, sh + 0.5 * k, 0.04], [w / 2 + 0.07 * k, sh + 1.05 * k, 0.04], 0.03, '#d9d4c8');
     pb.box(w / 2 + 0.07 * k + 0.2, sh + 0.9 * k, 0.04, 0.36, 0.22, 0.02, '#c8323c');
@@ -318,8 +350,8 @@ function spectator(rng, { flag = false } = {}) {
 }
 
 /** A marching-band musician: maroon and white uniform, white shako and plume, with an instrument. */
-function bandMember(kind) {
-  const pb = person({ coat: '#7a1f2b', legs: '#7a1f2b', shoes: '#f4f2ec', skin: SKIN[0], hair: '#3b2a1e' });
+function bandMember(kind, rng) {
+  const pb = person({ coat: '#7a1f2b', legs: '#7a1f2b', shoes: '#f4f2ec', skin: pickSkin(rng), hair: HAIR[Math.floor(rng() * HAIR.length)] });
   const k = 1.12;
   pb.box(0, 1.32 * k, 0.16 * k, 0.26 * k, 0.6 * k, 0.03, '#f4f2ec'); // white front panel
   for (const s of [-1, 1]) pb.box(s * 0.13 * k, 0.56 * k, 0, 0.03, 0.8 * k, 0.25 * k, '#f4f2ec'); // trouser stripes
@@ -386,15 +418,16 @@ function streetFloat(rng) {
   // dancers in dirndls and lederhosen on the lower tier
   const top = H + 0.63;
   [[-0.9, 1.5, 'd'], [0.9, 1.5, 'd'], [-0.9, -0.5, 'l'], [0.9, -0.5, 'd'], [0, 0.6, 'l'], [-0.4, 2.6, 'd']].forEach(([x, z, kind]) => {
+    const skin = pickSkin(rng), hair = HAIR[Math.floor(rng() * HAIR.length)];
     const p = kind === 'd'
-      ? person({ coat: rng() < 0.5 ? '#c8323c' : '#2f7a4a', legs: '#f0c6a2', shirt: '#f8f6f0', hair: rng() < 0.6 ? '#d9b25a' : '#7a5a3a', skin: SKIN[3] })
-      : person({ coat: '#f8f6f0', legs: '#6b4a32', hair: '#4a3426', cap: '#2f5d3a', skin: SKIN[0] });
+      ? person({ coat: rng() < 0.5 ? '#c8323c' : '#2f7a4a', legs: skin, shirt: '#f8f6f0', hair, skin })
+      : person({ coat: '#f8f6f0', legs: '#6b4a32', hair, cap: '#2f5d3a', skin });
     if (kind === 'd') p.box(0, 0.78, 0, 0.66, 0.5, 0.42, rng() < 0.5 ? '#c8323c' : '#2f7a4a'); // full skirt
     else for (const s of [-1, 1]) p.box(s * 0.12, 1.45, 0.17, 0.05, 0.62, 0.02, '#4a3020'); // braces
     dance(pb, p, x, top, z, rng() * 1.2 - 0.6, { phase: rng() * 6.28, bounce: 0.26, sway: 0.17, freq: 1.05 });
   });
   // the performer up top: jeans and a jumper, arms up to the crowd
-  const lead = person({ coat: '#5a5f6e', legs: '#3d5a8c', shirt: '#f4f4f0', hair: '#5a3a24', skin: SKIN[0] });
+  const lead = person({ coat: '#5a5f6e', legs: '#3d5a8c', shirt: '#f4f4f0', hair: HAIR[Math.floor(rng() * HAIR.length)], skin: pickSkin(rng) });
   lead.box(-0.38, 2.15, 0.05, 0.16, 0.62, 0.18, '#5a5f6e'); // left arm raised
   dance(pb, lead, 0, H + 1.2, -3.2, 0, { bounce: 0.22, sway: 0.2, freq: 1.05 });
   for (const [x, z, c] of [[-1.4, 4.4, '#f08ab0'], [1.5, 3.8, '#ffd23f'], [1.3, -5.0, '#f08ab0']]) { // balloons
@@ -428,12 +461,12 @@ function streetParade(L, w, onWalk, rng, floatAt = null) {
   const lead = kinds.length * 1.9 + 8.5; // band front → float centre
   const front = floatAt == null ? L / 2 - 9 : Math.max(-L / 2 + lead + 11, Math.min(L / 2 - 4, floatAt + lead));
   kinds.forEach((kind, r) => {
-    for (let c = 0; c < 5; c++) dance(pb, bandMember(kind), (c - 2) * 1.55 + (rng() - 0.5) * 0.15, 0, front - r * 1.9, (rng() - 0.5) * 0.25, { bounce: 0.2, sway: 0.03, freq: 1 }); // high-stepping in time
+    for (let c = 0; c < 5; c++) dance(pb, bandMember(kind, rng), (c - 2) * 1.55 + (rng() - 0.5) * 0.15, 0, front - r * 1.9, (rng() - 0.5) * 0.25, { bounce: 0.2, sway: 0.03, freq: 1 }); // high-stepping in time
   });
   const fz = front - kinds.length * 1.9 - 8.5;
   merge(pb, streetFloat(rng), 0, 0, fz, 0);
   for (let c = 0; c < 4; c++) {
-    const fb = person({ coat: '#2a3f8f', legs: '#f4f2ec', shirt: '#f4f2ec', skin: SKIN[c % 4], hair: HAIRS[c % HAIRS.length] });
+    const fb = person({ coat: '#2a3f8f', legs: '#f4f2ec', shirt: '#f4f2ec', skin: pickSkin(rng), hair: HAIR[Math.floor(rng() * HAIR.length)] });
     beam(fb, [0.35, 0.9, 0.25], [0.35, 3.6, 0.25], 0.06, '#d9d9df');
     for (let r = 0; r < 5; r++) fb.box(1.05, 3.4 - r * 0.16, 0.25, 1.35, 0.16, 0.03, r % 2 ? '#f4f4f0' : '#c8323c');
     fb.box(0.68, 3.25, 0.26, 0.6, 0.48, 0.04, '#2a3f8f');
