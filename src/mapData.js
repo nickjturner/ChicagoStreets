@@ -127,7 +127,32 @@ function prepareMap(d) {
     return 'THE LOOP';
   };
 
-  return { ...d, nodes, edges, adjacency, elevated, regionAt };
+  // Clark St runs clear from Polk St through to Roosevelt Rd. The bake leaves CPD sawhorses standing in
+  // its roadway just north of Roosevelt (where Clark dips under the Rock Island tracks), closing the
+  // street: drop every barricade on that stretch — no sawhorses, no collision polygon, no minimap dot.
+  const zPolk = d.streets?.Polk?.z, zRoo = d.streets?.Roosevelt?.z;
+  let barricades = d.barricades ?? [], ramps = d.ramps;
+  if (zPolk != null && zRoo != null) {
+    const segs = [];
+    for (const e of edges) if (/\bClark\b/i.test(e.name ?? '')) for (let i = 1; i < e.pts.length; i++) segs.push([...e.pts[i - 1], ...e.pts[i]]);
+    const distTo = ([ax, az, bx, bz], x, z) => {
+      const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+      return Math.hypot(x - ax - dx * t, z - az - dz * t);
+    };
+    const onClark = (b) => b.z > zPolk - 10 && b.z < zRoo + 10 && segs.some((s) => distTo(s, b.x, b.z) < 12);
+    const kept = [], remap = new Map();
+    for (let i = 0; i < barricades.length; i++) {
+      if (onClark(barricades[i])) continue;
+      remap.set(i, kept.length);
+      kept.push(barricades[i]);
+    }
+    if (kept.length !== barricades.length) {
+      barricades = kept;
+      ramps = d.ramps?.map((r) => (r.barricade != null && remap.has(r.barricade) ? { ...r, barricade: remap.get(r.barricade) } : r));
+    }
+  }
+
+  return { ...d, nodes, edges, adjacency, elevated, regionAt, barricades, ...(ramps ? { ramps } : {}) };
 }
 
 // --- the 'L' ------------------------------------------------------------------------------------
