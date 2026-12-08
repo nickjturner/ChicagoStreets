@@ -292,6 +292,7 @@ function iceRink(ctx, a, y) {
   // skaters: instanced figures (one draw call per outfit), each with their own speed, orbit, wander and phase,
   // skates on the ice wherever they are (the ice is draped on the ground relief, so each samples its own spot)
   const cx = (a.x0 + a.x1) / 2, cz = (a.z0 + a.z1) / 2, ra = (a.x1 - a.x0) / 2 - 2.6, rb = (a.z1 - a.z0) / 2 - 3.2;
+  if (ctx.map.millennium) ctx.map.millennium.rink = { x: cx, z: cz, x0: a.x0, x1: a.x1, z0: a.z0, z1: a.z1 }; // (the tree and the crowd zone go by it)
   const ICE = y + 0.06; // the ice slab's top, above street level
   const rinkTopY = (x, z) => groundAt(x, z) + ICE;
   const kit = [

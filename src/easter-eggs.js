@@ -524,20 +524,20 @@ function lightTree(rng) {
   return pb;
 }
 
-/** A modest decorated tree with glowing baubles and a star. */
-function tree() {
+/** A decorated tree with glowing baubles and a star; `s` scales it, `ornaments` counts the lights. */
+function tree(s = 1, ornaments = 34) {
   const pb = new PartBuilder();
-  pb.box(0, 0.4, 0, 1.6, 0.8, 1.6, '#b3312c');
-  beam(pb, [0, 0.8, 0], [0, 1.6, 0], 0.4, '#5b3b28');
+  pb.box(0, 0.4 * s, 0, 1.6 * s, 0.8 * s, 1.6 * s, '#b3312c');
+  beam(pb, [0, 0.8 * s, 0], [0, 1.6 * s, 0], 0.4 * s, '#5b3b28');
   const tiers = [[1.6, 3.6, 2.9], [3.6, 3.2, 2.3], [5.4, 2.9, 1.7], [7.1, 2.4, 1.1]];
-  for (const [y, h, r] of tiers) geo(pb, CONE8, mat(0, y + h / 2, 0, r, h, r), '#2f6b3c');
+  for (const [y, h, r] of tiers) geo(pb, CONE8, mat(0, (y + h / 2) * s, 0, r * s, h * s, r * s), '#2f6b3c');
   const rng = mulberry32(7);
-  for (let k = 0; k < 34; k++) {
-    const y = 1.9 + rng() * 6.2, r = Math.max(0.3, 2.8 * (1 - (y - 1.6) / 8.2)), a = rng() * Math.PI * 2;
+  for (let k = 0; k < ornaments; k++) {
+    const yk = 1.9 + rng() * 6.2, y = yk * s, r = Math.max(0.3, 2.8 * (1 - (yk - 1.6) / 8.2)) * s, a = rng() * Math.PI * 2;
     const kind = k % 3;
-    pb.box(Math.cos(a) * r, y, Math.sin(a) * r, 0.24, 0.24, 0.24, ['#fff1c8', '#ff4a4a', '#ffc24a'][kind], [LAMP.head, LAMP.tail, LAMP.sign][kind]);
+    pb.box(Math.cos(a) * r, y, Math.sin(a) * r, 0.24 * s, 0.24 * s, 0.24 * s, ['#fff1c8', '#ff4a4a', '#ffc24a'][kind], [LAMP.head, LAMP.tail, LAMP.sign][kind]);
   }
-  geo(pb, ICO, mat(0, 9.7, 0, 0.45, 0.45, 0.2), '#ffd24a', LAMP.sign); // star
+  geo(pb, ICO, mat(0, 9.7 * s, 0, 0.45 * s, 0.45 * s, 0.2 * s), '#ffd24a', LAMP.sign); // star
   return pb;
 }
 
@@ -562,6 +562,15 @@ function rectRing(x, z, rot, hx, hz) {
 // --- the system ----------------------------------------------------------------------------------------
 // proximity music (src/audio/music.js): full volume inside the first radius, silent beyond the second
 const SOUND_RANGE = { singers: [18, 110], parade: [40, 170] }; // the singers carry about a block: follow your ears
+/** The loudest of a list of zones at (x, z), squared for a gentle fade (0…1). */
+function zoneLevel(zones, x, z) {
+  let best = 0;
+  for (const s of zones) {
+    const k = Math.max(0, Math.min(1, (s.r1 - Math.hypot(s.x - x, s.z - z)) / (s.r1 - s.r0)));
+    if (k > best) best = k;
+  }
+  return best * best;
+}
 
 export class EasterEggs {
   constructor(ctx) {
@@ -581,8 +590,10 @@ export class EasterEggs {
     if (SEASON.holidays) {
       tryBuild('christkindlmarket', this.placeMarket);
       tryBuild('macys', this.placeMacys);
+      tryBuild('rinkTree', this.placeRinkTree);
     }
     tryBuild('singers', this.placeSingers); // last: clear of everything above
+    this.holidayZones(); // the zones the carols and the crowd murmur carry into (December)
     const force = params.get('eggs');
     for (const p of this.pops) {
       if (p.fixed) continue;
@@ -806,13 +817,17 @@ export class EasterEggs {
 
   /** How loud each pop-up's music is for a listener at (x, z): 0…1, fading in as you approach. */
   soundLevels(x, z) {
-    const out = this._levels ??= { singers: 0, parade: 0 };
-    out.singers = out.parade = 0;
+    const out = this._levels ??= { singers: 0, parade: 0, christmas: 0, crowd: 0 };
+    out.singers = out.parade = out.christmas = out.crowd = 0;
     for (const p of this.pops) {
       const r = SOUND_RANGE[p.id], s = p.active;
       if (!r || !s) continue;
       const k = Math.max(0, Math.min(1, (r[1] - Math.hypot(s.x - x, s.z - z)) / (r[1] - r[0])));
       out[p.id] = k * k;
+    }
+    if (this.zones) {
+      out.christmas = zoneLevel(this.zones.christmas, x, z);
+      out.crowd = zoneLevel(this.zones.crowd, x, z);
     }
     return out;
   }
@@ -930,6 +945,62 @@ export class EasterEggs {
       W.addPolygon([[px - nx, pz - nz], [qx - nx, qz - nz], [qx + nx, qz + nz], [px + nx, pz + nz]]);
     }
     return { stalls: stalls.length, trees: trees.length, people: people.length, fence: fence.length, bigTree: !!big };
+  }
+
+  /**
+   * The zones December's carols and crowd carry into: the Christkindlmarket on Daley Plaza, Macy's on
+   * State, and the McCormick Tribune ice rink (whose crowd murmurs like the market's).
+   */
+  holidayZones() {
+    if (!SEASON.holidays) return;
+    const { map } = this.ctx;
+    const zones = (this.zones = { christmas: [], crowd: [] });
+    const add = (list, x, z, r0, r1) => { if (x != null && z != null) list.push({ x, z, r0, r1 }); };
+    const pic = map.landmarks.find((l) => l.kind === 'picasso');
+    if (pic) {
+      add(zones.christmas, pic.x, pic.z, 55, 195); // the market fills the block
+      add(zones.crowd, pic.x, pic.z, 45, 165);
+    }
+    const mac = map.landmarks.find((l) => l.kind === 'macys');
+    if (mac) {
+      const ob = mac.obb ?? mac.obbs?.reduce((a, b) => (a.hw * a.hd > b.hw * b.hd ? a : b));
+      add(zones.christmas, mac.x ?? ob?.cx, mac.z ?? ob?.cz, 40, 155); // the gold horns over the State St windows
+    }
+    const rink = map.millennium?.rink;
+    if (rink) {
+      add(zones.christmas, rink.x, rink.z, 55, 185);
+      add(zones.crowd, rink.x, rink.z, 45, 160);
+    }
+  }
+
+  /**
+   * A big decorated Christmas tree on the park deck just north of the ice rink, picked off the flat
+   * deck clear of the hedges and monuments, with its own collider and a ring kept clear of props.
+   */
+  placeRinkTree() {
+    const rink = this.ctx.map.millennium?.rink;
+    if (!rink) return false;
+    const { surface } = this.ctx;
+    let spot = null;
+    for (let dz = 7; dz <= 34 && !spot; dz += 2) {
+      for (let dx = -11; dx <= 11; dx += 2) {
+        const x = rink.x + dx, z = rink.z0 - dz, y = surface.heightAt(x, z);
+        if (y < SLAB_H + 0.5) continue; // on the raised deck, not down in the plaza
+        if (!this.free(x, z, 2.7)) continue;
+        let flat = true;
+        for (let a = 0; a < Math.PI * 2 && flat; a += Math.PI / 4) {
+          const px = x + Math.cos(a) * 3.4, pz = z + Math.sin(a) * 3.4;
+          if (Math.abs(surface.heightAt(px, pz) - y) > 0.05 || this.ctx.world.hits(px, pz, 1.4)) flat = false;
+        }
+        if (flat) spot = { x, z, y };
+      }
+    }
+    if (!spot) return false;
+    const s = 1.5;
+    this.group.add(mesh(tree(s, 96), spot.x, spot.z, this.rng() * Math.PI * 2, spot.y - groundAt(spot.x, spot.z), 'egg-rink-tree'));
+    this.ctx.world.addCircle(spot.x, spot.z, 2.3 * s);
+    this.ctx.keepClear.push({ x: spot.x, z: spot.z, r: 5 });
+    return { x: Math.round(spot.x), z: Math.round(spot.z) };
   }
 
   placeMacys() {

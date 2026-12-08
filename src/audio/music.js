@@ -1,4 +1,4 @@
-// music.js — the car radio (three procedural stations + Off) and the two easter-egg music cues, all
+// music.js — the car radio (three procedural stations + Chicago Christmas Radio in December, + Off) and the easter-egg music cues, all
 // generated live with Web Audio — no audio files. A look-ahead step sequencer schedules notes ~0.15 s
 // ahead on the audio clock, so playback is sample-accurate and costs almost nothing on the main thread.
 // The rhythm section is a synthesised drum kit (pitch-dropping kick, thump + noise snare, high-passed
@@ -12,42 +12,26 @@
 //                              resonant acid bassline and filtered minor-7th stabs
 //   WICKER PARK BEATS        — 130 BPM indie rock: palm-muted 8th-note power-chord chugs against open,
 //                              ringing distorted chords, punchy bass, a driving beat
+//   CHICAGO CHRISTMAS RADIO  — December only: public-domain carols, slow and sustained, with no drums at
+//                              all — a warm organ/choir line over a swelling pad, a sine bass and a quiet
+//                              hall echo (christmas.js). It also fades in on its own near the Daley Plaza
+//                              Christkindlmarket, Macy's on State and the McCormick Tribune ice rink,
+//                              where the crowd chatters (christmas.js's crowdBabbleCue).
 //   Egg cues                 — a soul-revue horn + harmonica shuffle (the singers' cruiser) and an upbeat
 //                              128 BPM 1960s rock-and-roll groove (the parade). All melodies are original.
 import { hz } from './engine.js';
+import { Track } from './track.js';
+import { carolStation, crowdBabbleCue } from './christmas.js';
+import { MONTH } from '../calendar.js';
 
-/** A looping pattern: `step(t, i, bar, dur)` is called for every grid step, scheduled ahead of time. */
-class Track {
-  constructor(eng, { bpm, perBeat, beatsPerBar = 4, swing = 0, step, onStart, onStop }) {
-    Object.assign(this, { eng, bpm, perBeat, beatsPerBar, swing, step, onStart, onStop });
-    this.running = false;
-  }
-  get stepDur() { return 60 / this.bpm / this.perBeat; }
-  start() {
-    if (this.running) return;
-    this.running = true;
-    this.i = 0;
-    this.next = this.eng.now + 0.08;
-    this.onStart?.();
-  }
-  stop() {
-    if (!this.running) return;
-    this.running = false;
-    this.onStop?.();
-  }
-  pump(until) {
-    const per = this.perBeat * this.beatsPerBar;
-    if (this.next < this.eng.now - 0.05) this.next = this.eng.now + 0.05; // fell behind (a long frame): skip, don't burst
-    while (this.running && this.next < until) {
-      const inBar = this.i % per, bar = Math.floor(this.i / per);
-      let d = this.stepDur;
-      if (this.swing && this.perBeat === 2) d *= inBar % 2 === 0 ? 1 + this.swing : 1 - this.swing;
-      this.step(this.next, inBar, bar, this.stepDur);
-      this.next += d;
-      this.i++;
-    }
-  }
-}
+const HOLIDAYS = MONTH === 12;
+// The dial: three stations all year, plus the Christmas station in December.
+const STATIONS = [
+  { name: 'MAXWELL STREET BLUES FM', build: bluesStation, level: 0.72 },
+  { name: 'WAREHOUSE JAMS FM', build: houseStation, level: 0.85 },
+  { name: 'WICKER PARK BEATS', build: indieStation, level: 0.55 },
+];
+if (HOLIDAYS) STATIONS.push({ name: 'CHICAGO CHRISTMAS RADIO', build: carolStation, level: 0.65 });
 
 /** One timer for every track (stations + egg cues). */
 class Scheduler {
@@ -489,30 +473,13 @@ function movieCue(eng, out) {
   });
 }
 
-/**
- * Restaurant patios: the murmur of a busy crowd — overlapping soft vowel-ish noise blips at talking pace
- * (band-passed through speech formants), now and then a laugh and the clink of glasses and cutlery.
- */
-function chatterCue(eng, out) {
-  const r = Math.random;
-  return new Track(eng, {
-    bpm: 150, perBeat: 4, beatsPerBar: 4, // ten steps a second
-    step(t) {
-      const n = r() < 0.9 ? 1 + (r() < 0.55 ? 1 : 0) + (r() < 0.2 ? 1 : 0) : 0;
-      for (let k = 0; k < n; k++) eng.hit(out, t + r() * 0.09, { gain: 0.02 + r() * 0.03, attack: 0.025 + r() * 0.03, decay: 0.09 + r() * 0.16, freq: 320 + r() * 1400, q: 3 + r() * 5 });
-      if (r() < 0.018) for (let k = 0; k < 4; k++) eng.hit(out, t + k * 0.13, { gain: 0.045, attack: 0.02, decay: 0.1, freq: 950 - k * 80, q: 7 }); // somebody laughs
-      if (r() < 0.035) eng.hit(out, t + r() * 0.1, { gain: 0.018, decay: 0.06, freq: 4200 + r() * 2200, q: 16 }); // a glass, a fork
-    },
-  });
-}
-
 // --- the radio + cues ---------------------------------------------------------------------------------------
 export class Music {
   constructor(eng, { onLabel } = {}) {
     this.eng = eng;
     this.onLabel = onLabel;
     this.index = Number(localStorage.getItem('cs-radio') ?? 0); // -1 = Off
-    if (!(this.index >= -1 && this.index <= 2)) this.index = 0;
+    if (!(this.index >= -1 && this.index < STATIONS.length)) this.index = 0;
     this.duck = 1;
     eng.onReady(() => this.init());
   }
@@ -520,18 +487,25 @@ export class Music {
   init() {
     const eng = this.eng, sched = (this.sched = new Scheduler(eng));
     const mk = (fn, level = 1) => { const g = eng.ctx.createGain(); g.gain.value = 0; g.connect(eng.music); const s = fn(eng, g); s.gain = g; s.level = level; sched.add(s.track); return s; };
-    this.stations = [mk(bluesStation, 0.72), mk(houseStation, 0.85), mk(indieStation, 0.55)];
-    const cue = (fn, k = 1) => { const g = eng.ctx.createGain(); g.gain.value = 0; g.connect(eng.eggs); const tr = sched.add(fn(eng, g)); return { g, tr, level: 0, k }; };
+    this.stations = STATIONS.map((d) => mk(d.build, d.level));
+    const cue = (fn, k = 1) => { const g = eng.ctx.createGain(); g.gain.value = 0; g.connect(eng.eggs); const made = fn(eng, g); const tr = sched.add(made.track ?? made); return { g, tr, level: 0, k }; };
     // (lolla: the Wicker Park Beats station itself, bleeding out of the festival stage's PA, loud)
-    this.cues = { singers: cue(soulRevueCue), parade: cue(paradeCue, 0.6), movie: cue(movieCue, 0.8), chatter: cue(chatterCue, 1), lolla: cue((e, out) => indieStation(e, out).track, 1.25) };
+    // (chatter: the voiced crowd for the busy outdoor places — the Riverwalk and Clark St patios, the park
+    // by Cloud Gate and Taste of Chicago — all year, from the same crowdBabbleCue as December's market)
+    this.cues = { singers: cue(soulRevueCue), parade: cue(paradeCue, 0.6), movie: cue(movieCue, 0.8), chatter: cue(crowdBabbleCue, 1.2), lolla: cue((e, out) => indieStation(e, out).track, 1.25) };
+    if (HOLIDAYS) { // December: the carols in the street, and the crowd round the market and the rink
+      this.cues.christmas = cue(carolStation, 0.85);
+      this.cues.crowd = cue(crowdBabbleCue, 0.9);
+    }
+    this.cueList = Object.entries(this.cues);
     this.apply(false);
   }
 
-  get name() { return this.index < 0 ? 'OFF' : ['MAXWELL STREET BLUES FM', 'WAREHOUSE JAMS FM', 'WICKER PARK BEATS'][this.index]; }
+  get name() { return this.index < 0 ? 'OFF' : STATIONS[this.index].name; }
 
-  /** Turn the dial: Blues → House → Indie → Off → … */
+  /** Turn the dial: Blues → House → Indie → (Christmas) → Off → … */
   next() {
-    this.index = this.index >= 2 ? -1 : this.index + 1;
+    this.index = this.index >= STATIONS.length - 1 ? -1 : this.index + 1;
     localStorage.setItem('cs-radio', String(this.index));
     this.apply(true);
   }
@@ -547,13 +521,17 @@ export class Music {
     });
   }
 
-  /** Per frame: proximity levels (0…1) for the egg cues; the radio ducks under them. */
-  update(levels) {
+  /**
+   * Per frame: proximity levels (0…1) for the egg cues; the radio ducks under them. `paused` fades the
+   * world cues out (and stops them) while the game is paused. The Christmas zone stays silent while its
+   * own station is on the dial, so the same carol never plays twice out of step.
+   */
+  update(levels, paused = false) {
     if (!this.cues) return;
-    const now = this.eng.now;
+    const now = this.eng.now, carolOnDial = HOLIDAYS && this.index === 3;
     let loud = 0;
-    for (const [id, c] of Object.entries(this.cues)) {
-      const v = levels[id] ?? 0;
+    for (const [id, c] of this.cueList) {
+      const v = paused || (id === 'christmas' && carolOnDial) ? 0 : levels[id] ?? 0;
       loud = Math.max(loud, v);
       if (v > 0.01 && !c.tr.running) c.tr.start();
       if (v <= 0.005 && c.tr.running && c.level <= 0.01) c.tr.stop();

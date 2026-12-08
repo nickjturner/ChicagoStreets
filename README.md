@@ -112,7 +112,8 @@ down to the plaza and ramps down to the deck. You'll find:
   glow after dark)
 - McCormick Tribune Plaza: the cafe's glass front faces tables and umbrellas, or the ice rink from Nov 20 to Jan 31:
   a dozen skaters, each at their own pace and on their own wandering loop (a few go the other way round), blades on
-  the ice, pushing from side to side and leaning into the turns
+  the ice, pushing from side to side and leaning into the turns; in December a big decorated Christmas tree stands on
+  the deck just north of the rink
 - a Cloud Gate-sized polished-silver Chicago hot dog curving up at both ends (where the Bean is)
 - Wrigley Square's peristyle, the Pritzker Pavilion's trellis over an oval Great Lawn, Lurie Garden, and
   just a few trees
@@ -126,7 +127,7 @@ down to the plaza and ramps down to the deck. You'll find:
 | A D / ← → | Steer |
 | Space | Handbrake |
 | Shift / N | NOS (Street Race: once per race) |
-| R | Tap: next radio station (Blues → House → Indie → Off). Hold: reset onto the nearest road |
+| R | Tap: next radio station (Blues → House → Indie → Christmas in December → Off). Hold: reset onto the nearest road |
 | H | Mute / unmute the siren (lights keep flashing) |
 | T | Cycle time of day: Live → Dawn → Noon → Dusk → Night |
 | 1 – 4 / 0 | Jump to Dawn / Noon / Dusk / Night, or back to Live |
@@ -238,6 +239,14 @@ with electric piano and vinyl crackle), **Warehouse Jams FM** (Chicago house wit
 Beats** (indie rock: ringing power chords and palm-muted 8th-note strums). The drums are a synthesised kit. Wicker
 Park's guitars and bass are Karplus–Strong plucked strings: a burst of noise rings a tuned feedback delay through a
 soft-clipping amp and a ~2.2 kHz speaker cabinet. The other guitars run through a simulated overdrive amp and cabinet.
+In December the dial also carries **Chicago Christmas Radio**: eight public-domain carols — Jingle Bells, Deck
+the Halls, Silent Night, We Wish You a Merry Christmas, Joy to the World, O Come, All Ye Faithful, Hark! The
+Herald Angels Sing and The First Noel — four bars each on a loop of about two minutes, slow and sustained, with no drums at all: a warm
+organ/choir line swelling in and fading out, over a soft pad, a sine bass and a quiet hall echo. The same carols
+drift out of the Christkindlmarket on Daley Plaza and from Macy's gold horns on State Street, and round the
+McCormick Tribune ice rink, where the skaters' crowd chatters under them — syllables of moving formants from a
+few gentle voices, not a hiss; the radio ducks as you come near. A big decorated tree stands on the park deck just north of the rink, its lights and star glowing
+after dark.
 You also hear the engine (revving through the gears), the tyres (a resonant squeal that follows how hard the car is
 sliding sideways, so a drift sings the whole way round), crash thuds, sirens on a
 live call (police wail, ambulance yelp, the fire truck's slow growl), the fire hose, and chimes when a mission succeeds

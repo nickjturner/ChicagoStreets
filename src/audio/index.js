@@ -43,6 +43,6 @@ export class GameAudio {
     if (!this.eng.ready) return;
     this.sfx.setVehicle(state.vehicle);
     this.sfx.update(dt, state);
-    this.music.update(eggs);
+    this.music.update(eggs, !!state.paused);
   }
 }
