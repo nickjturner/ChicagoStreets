@@ -288,12 +288,13 @@ export function buildCarModel(kind, color, { steerable = false, variant = 0 } = 
   let seats = null; // open-top tour bus: upper-deck seat tops (model space), for its instanced riders
 
   if (kind === 'tourbus') {
-    // open-top double-decker sightseeing bus: red body, cream band at the deck line, dark lower-deck windows,
-    // an open upper deck — waist-high sides with a rail, rows of blue seats either side of the aisle
+    // open-top double-decker sightseeing bus: maroon body, a cream waist stripe and cream band at the deck
+    // line, dark lower-deck windows, an open upper deck — waist-high sides with a rail, rows of seats
     length = 11.2; width = 2.55; wheelZ = 3.4; wheelX = 1.06; wheelR = 0.55;
     const L = length, W = width, CREAM = '#f3e6c4', DARKGLASS = '#27303f', SEAT = '#2f5fb8', RAIL = '#d6d7de', FLOOR = '#7d8290';
     pb.box(0, 1.6, 0, W, 2.3, L, color); // lower deck y 0.45..2.75
     pb.box(0, 0.62, 0, W + 0.04, 0.36, L - 0.2, darker(color, 0.7)); // skirt
+    for (const sx of [-1, 1]) pb.box(sx * (W / 2 + 0.02), 1.15, 0, 0.035, 0.22, L - 0.5, CREAM); // cream waist stripe
     pb.box(0, 1.9, -0.3, W + 0.04, 0.95, L - 2.4, DARKGLASS); // lower-deck windows
     for (let z = -4.8; z <= 4.1; z += 1.3) pb.box(0, 1.9, z, W + 0.06, 0.95, 0.12, color); // window pillars
     pb.box(0, 2.66, 0, W + 0.05, 0.18, L - 0.08, CREAM); // band at the deck line

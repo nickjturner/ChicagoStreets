@@ -727,6 +727,20 @@ body,
   font-size: 26px;
   letter-spacing: 0.06em;
 }
+/* the tour: the countdown and the tips line in two pills, one above the other */
+.hud-mission.stacked {
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  background: none;
+}
+.hud-mission.stacked .hud-mission-timer,
+.hud-mission.stacked .hud-mission-tank {
+  padding: 3px 16px 5px;
+  border-radius: 999px;
+  background: rgba(74, 45, 125, 0.55);
+}
 .hud-mission-meter {
   position: relative;
   align-self: center;

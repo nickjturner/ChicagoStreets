@@ -16,7 +16,7 @@ export const MODES = {
   medevac: { name: 'Ambulance', mode: 'Medevac', label: 'MEDEVAC', desc: 'Reach the patient, load them up, and race to the hospital.', car: ['ambulance', '#f4f4f0'], mission: 'medevac' },
   race: { name: 'Import Tuner', mode: 'Street Race', label: 'STREET RACE', desc: 'Line up against three tuners and race them across the Loop.', car: ['import', '#ff7a1a'], mission: 'race' },
   taxi: { name: 'Yellow Cab', mode: 'Taxi Driver', label: 'TAXI DRIVER', desc: 'Pick up fares hailing on street corners and drive them across town. Smooth and quick earns five stars.', car: ['taxi', '#ffcc12'], mission: 'taxi' },
-  tour: { name: 'Open Tour Bus', mode: 'Open Tour Bus', label: 'OPEN TOUR BUS', desc: 'Board sightseers at the Wrigley Building and show them the landmarks in five minutes. Stop for photos and drive smooth for a big combo.', car: ['tourbus', '#c8282f'], mission: 'tour' },
+  tour: { name: 'Open Top Bus', mode: 'Hop on, hop off', label: 'HOP ON, HOP OFF', desc: 'Load up passengers for a tour of Chicago, earn tips and gain extra time by visiting landmarks.', car: ['tourbus', '#7a1f2b'], mission: 'tour' },
 };
 
 export class ModeManager {

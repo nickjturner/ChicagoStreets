@@ -18,7 +18,7 @@ function targetColor(kind, pulse) {
     case 'fare': return on ? '#ffd23f' : '#1d1d24';
     case 'dropoff': return on ? '#3ddc84' : '#ffffff';
     case 'sight': return on ? '#ff4fd8' : '#ffffff';
-    case 'depot': return on ? '#ffd84a' : '#c8282f';
+    case 'depot': return on ? '#ffd84a' : '#7a1f2b';
     default: return on ? '#ff3b4a' : '#3a7dff';
   }
 }
@@ -142,7 +142,7 @@ export class HUD {
   /**
    * Mission panel under the top edge: a countdown and a tank gauge (either may be null). null hides it.
    * `place`: the tank line is the street race's position on its own, shown big.
-   * @param {{ timer?: string|null, urgent?: boolean, tank?: string|null, place?: boolean } | null} m
+   * @param {{ timer?: string|null, urgent?: boolean, tank?: string|null, place?: boolean, stack?: boolean } | null} m
    */
   setMission(m) {
     const el = this.el.mission;
@@ -157,6 +157,7 @@ export class HUD {
     if (m.heart) this.el.missionHeart.style.setProperty('--beat', `${(m.beat ?? 0.9).toFixed(2)}s`);
     el.classList.toggle('minimal', !!m.heart);
     el.classList.toggle('place', !!m.place); // the race: the position alone, big
+    el.classList.toggle('stacked', !!m.stack); // the tour: the countdown and the tips line in two pills, one above the other
     // an optional meter (0…1): the EMT's patient stability
     const hasMeter = m.meter != null;
     this.el.missionMeter.style.display = hasMeter ? '' : 'none';

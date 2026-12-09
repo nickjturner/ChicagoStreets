@@ -53,7 +53,7 @@ The **railways** are real OSM tracks, drawn as ballast, ties and rails:
 Every main line climbs to cross Roosevelt on a steel span, then curves onto the freight line's track at the edge, so
 it joins the freight railway round the model. Yard tracks end at buffer stops.
 
-In Taxi Driver and Open Tour Bus all three museums are destinations. The South Side 'L' leaves the Loop at Wabash and
+In Taxi Driver and Open Top Bus — Hop On, Hop Off all three museums are destinations. The South Side 'L' leaves the Loop at Wabash and
 Van Buren and runs down the alley between State and Wabash, with a station at Roosevelt. The Green Line now runs
 through from the South Side to Lake St, one way, then back the other way on its next trip. Hand-made grade
 separations and lots like these live in the `SURFACE` / `DIVES` / `HOLD` / `LIDS` / `DIPS` / `JOINS` / `LOTS` tables in
@@ -136,7 +136,7 @@ down to the plaza and ramps down to the deck. You'll find:
 
 **Cars and modes:** the Red Sports Car plays **Free Drive**; the Police Cruiser plays **Police Pursuit**; the Fire
 Truck plays **Fire Dispatch**; the Ambulance plays **Medevac**; the Import Tuner plays **Street Race**; the Yellow
-Cab plays **Taxi Driver**; the red double-decker plays **Open Tour Bus**.
+Cab plays **Taxi Driver**; the maroon open-top double-decker plays **Open Top Bus — Hop On, Hop Off**.
 
 **Taxi Driver:** two or three people stand hailing on street corners round the Loop, River North and Streeterville:
 one arm up and waving, with a big yellow diamond spinning over their heads and a yellow diamond on the minimap for
@@ -147,18 +147,18 @@ collision on the way (two for a big crash, and smashed street furniture counts) 
 for the distance. The meter (flag fall plus a per-mile rate) and a tip scaled by the stars are shown on a rating card.
 Your Fares count, earnings and overall driver rating are saved between visits.
 
-**Open Tour Bus:** an open-top double-decker that starts at the Wrigley Building's gold curb zone on Michigan Avenue.
-Hold still there for two seconds and a group of sightseers climbs aboard, filling the top-deck seats one by one, and
-a 5:00 clock starts. Eleven landmarks show at once as flashing minimap markers and glowing magenta curb rings:
+**Open Top Bus — Hop On, Hop Off:** a maroon open-top double-decker with a cream stripe that starts at the Wrigley Building's gold curb zone on Michigan Avenue.
+The bus waits there, locked, while a group of sightseers climbs aboard, filling the top-deck seats one by one,
+and then a 2:30 clock starts. Eleven landmarks show at once as flashing minimap markers and glowing magenta curb rings:
 Millennium Park, the Water Tower, the Art Institute, Willis Tower, Daley Plaza, the Merchandise Mart, Navy Pier,
 Buckingham Fountain, the Field Museum, the Shedd Aquarium and the Adler Planetarium. They're on the minimap (on its rim when out of range), the big map (Tab) and the street all the
 time, even before you board: magenta still to see, green once photographed. Pick your own route and order; the arrow
 only points you back to the Wrigley Building when it's time. The double-decker is slow to pull away, heavy in the corners and
-shrugs off bumps with other cars. Stop in a ring for a Photo Op (camera flashes on the top deck) and that sight is ticked off.
-Every photo stop scores 100 × your Sightseeing Combo, which climbs with each landmark you reach cleanly. A collision
-resets the combo and costs points and Smoothness. Get back to the Wrigley zone before 0:00 for the tour summary
-(sights seen, photo points, the smoothness bonus, knocks, the on-time bonus and time left). Everyone gets off and the
-next group boards.
+shrugs off bumps with other cars. Stop in a ring for a Photo Op (camera flashes on the top deck) and that sight is ticked off, and the clock gets a boost.
+The HUD says "Get back to the drop-off before time runs out" at the start and again on the final leg. While you drive, it shows the countdown and a line of the tips earned and the landmarks visited (3/11).
+Each stop pays a tip based on how calm the drive was since the last stop: bumps, crashes and smashed street furniture cut it.
+Get back to the Wrigley zone before 0:00 for the tour summary (sights seen, the tip at each stop, and the return tip for the
+time left). Everyone gets off and the next group boards. A late return loses the return tip.
 
 **Medevac:** calls come in for medical emergencies at Loop intersections: someone down on the sidewalk, a patient by a
 building entrance, or a crash with the driver beside the smoking car, marked by a pulsing red cross. Pull up and stop:

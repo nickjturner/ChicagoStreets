@@ -1,14 +1,15 @@
-// tour.js — Open Tour Bus: the player drives a red open-top double-decker. It starts at the Wrigley Building
-// curb (a glowing gold zone): hold still in it for two seconds and a group of sightseers climbs aboard,
-// filling the top-deck seats one by one, and a 5:00 clock starts. Eight landmarks — Millennium Park, the Water
-// Tower, the Art Institute, Willis Tower, Daley Plaza, the Merchandise Mart, Navy Pier and Buckingham Fountain — all show at
-// once as flashing minimap markers and glowing magenta curb rings, in any order. Stop in an unvisited ring
-// for a Photo Op (about 1.75 s of camera flashes glinting on the top deck) and it's ticked off for this run.
-// Each photo stop scores 100 × the Sightseeing Combo, which climbs with every landmark reached cleanly and
-// resets on a collision; collisions and crashes also cost points and Smoothness. Back in the Wrigley zone
-// before 0:00 the tour ends: everyone gets off, a summary card shows the landmarks seen, the smoothness /
-// crash bonus and the total, and the next group boards as you hold in the zone. Miss the clock and the tour
-// is late (no on-time bonus, no more photo stops) until you bring them back.
+// tour.js — Open Top Bus — Hop on, hop off: the player drives a maroon open-top double-decker. It starts at
+// the Wrigley Building curb (a glowing gold zone): the bus is locked there while a group of sightseers climbs
+// aboard, filling the top-deck seats one by one, then a 2:30 clock starts. Eleven landmarks — Millennium
+// Park, the Water Tower, the Art Institute, Willis Tower, Daley Plaza, the Merchandise Mart, Navy Pier,
+// Buckingham Fountain, the Field Museum, the Shedd Aquarium and the Adler Planetarium — all show at once as
+// flashing minimap markers and glowing magenta curb rings, in any order. Stop in an unvisited ring for a Photo
+// Op (about 1.75 s of camera flashes glinting on the top deck) and it's ticked off for this run, winding the
+// clock on. Each stop pays a tip based on how calm the drive was since the last stop: bumps, crashes and
+// smashed street furniture cut it. Back in the Wrigley zone the tour ends: everyone gets off and a summary
+// card shows the sights seen, each stop's tip and the return tip for the time left. Miss the clock and the
+// tour is late (no return tip, no more photo stops) until you bring them back. The HUD asks you to return to
+// the drop-off at the start and again on the final leg.
 //
 // The riders are two InstancedMeshes (shirts, heads) parented to the bus body, so filling and emptying the
 // seats is only a count change — no extra draw calls. Rings are a few small meshes; flashes are an unlit
@@ -19,7 +20,9 @@ import { OUTFITS, pickSkin } from '../easter-eggs.js';
 import { groundAt } from '../terrain.js';
 import { landmarkStop } from './taxi.js';
 
-const TOUR_T = 300; // s
+const TOUR_T = 150; // s: 2:30 on the clock at the off
+const TIME_BOOST = 8; // s: every landmark seen winds the clock on
+const FINAL_T = 45; // s left when the drop-off becomes the final leg
 const ZONE_R = 10; // m: the bus's middle inside a curb ring
 const SLOW = 5 / 2.237; // under 5 mph counts as stopped
 const BOARD_T = 2, PHOTO_T = 1.75, OFF_T = 1.4; // s
@@ -28,7 +31,8 @@ const SIGHTS = [ // [label, landmark, the street its curb stop is on (default: t
   ['Daley Plaza', 'picasso'], ['the Merchandise Mart', 'mart'], ['Navy Pier', 'wheel'], ['Buckingham Fountain', 'buckingham', /Columbus/],
   ['the Field Museum', 'field', /Solidarity/], ['the Shedd Aquarium', 'shedd', /Solidarity/], ['the Adler Planetarium', 'adler', /Solidarity/],
 ];
-const PHOTO = 100, BUMP = 25, CRASH = 75, ON_TIME = 200, COMBO_MAX = 5;
+const TIP_MAX = 60, TIP_TIME = 2; // best tip for a perfectly calm stop, and the return tip per second left
+const DROP_OFF = 'GET BACK TO THE DROP-OFF BEFORE TIME RUNS OUT';
 const mmss = (t) => `${Math.floor(Math.max(0, t) / 60)}:${String(Math.floor(Math.max(0, t) % 60)).padStart(2, '0')}`;
 const pts = (n) => n.toLocaleString('en-US');
 
@@ -102,12 +106,14 @@ export class OpenTour {
     this.state = 'boarding';
     this.hold = 0;
     this.run = null;
-    this.hud.toast('OPEN TOUR BUS: hold still to board at the Wrigley Building', 3400, 'fare');
+    this.input.cutscene = true; // the bus is locked until the passengers are aboard
+    this.player.vel.set(0, 0);
   }
 
   stop() {
     this.active = false;
     this.state = 'idle';
+    this.input.cutscene = false;
     for (const m of [this.torsos, this.heads, this.glints]) m.removeFromParent();
     if (this.depot) this.depot.ring.visible = false;
     for (const s of this.sights) s.ring.visible = false;
@@ -147,7 +153,7 @@ export class OpenTour {
     const R = this.run;
     // the depot glows while it's where you need to be; unvisited sights flash
     const pulse = 0.5 + 0.5 * Math.sin(this.clock * 5);
-    this.depot.ring.children[1].material.opacity = (this.state === 'boarding' || (R && (R.late || R.time < 60 || R.seen.size === this.sights.length))) ? 0.18 + 0.2 * pulse : 0.08;
+    this.depot.ring.children[1].material.opacity = (this.state === 'boarding' || (R && (R.late || R.finalLeg))) ? 0.18 + 0.2 * pulse : 0.08;
     for (const s of this.sights) {
       // every sight is always out there — your route, your order: magenta (flashing while a tour is on and it's
       // still to see), green once it's been photographed this run
@@ -161,12 +167,16 @@ export class OpenTour {
     if (R && (this.state === 'touring' || this.state === 'photo')) {
       R.time -= dt;
       if (!inZone(this.depot)) R.left = true;
+      if (!R.finalLeg && (R.seen.size === this.sights.length || R.time <= FINAL_T) && this.clock >= R.promptAt) {
+        R.finalLeg = true;
+        this.hud.toast(`FINAL LEG · ${DROP_OFF}`, 3600, 'fare');
+      }
       if (R.time <= 0 && !R.late) { R.late = true; this.hud.toast("TIME'S UP! Bring them back to the Wrigley Building", 3400, 'lost'); }
     }
 
     if (this.state === 'boarding') {
-      // hold still in the Wrigley zone: they climb aboard one by one
-      if (inZone(this.depot) && speed < SLOW) this.hold += dt; else this.hold = Math.max(0, this.hold - dt * 2);
+      // the bus is locked: they climb aboard one by one
+      this.hold += dt;
       this.setRiders((this.hold / BOARD_T) * this.group.n);
       if (this.hold >= BOARD_T) this.beginTour();
     } else if (this.state === 'touring') {
@@ -186,7 +196,7 @@ export class OpenTour {
     } else if (this.state === 'disembark') {
       this.offT += dt;
       this.setRiders(this.group.n * (1 - this.offT / OFF_T));
-      if (this.offT >= OFF_T) { this.newGroup(); this.setRiders(0); this.state = 'boarding'; this.hold = 0; }
+      if (this.offT >= OFF_T) { this.newGroup(); this.setRiders(0); this.state = 'boarding'; this.hold = 0; this.input.cutscene = true; this.player.vel.set(0, 0); }
     }
     this.updateFlashes(dt);
     this.hudUpdate();
@@ -194,53 +204,59 @@ export class OpenTour {
 
   beginTour() {
     this.setRiders(this.group.n);
+    this.input.cutscene = false;
     this.state = 'touring';
-    this.run = { time: TOUR_T, left: false, seen: new Set(), order: [], photo: 0, combo: 1, best: 1, clean: true, bumps: 0, crashes: 0, smooth: 100, penalty: 0, late: false, lastHit: -9, smashes: this.player.smashes ?? 0 };
-    this.hud.toast(`TOUR STARTED: ${this.group.n} sightseers aboard · 5:00 on the clock`, 3200, 'caught');
+    this.run = { time: TOUR_T, left: false, seen: new Set(), order: [], tips: [], calm: 100, bumps: 0, crashes: 0, late: false, finalLeg: false, promptAt: 0, lastHit: -9, smashes: this.player.smashes ?? 0 };
+    this.hud.toast(DROP_OFF, 3600, 'caught');
   }
 
-  /** Collisions on a run: points off, smoothness down, the combo back to ×1. */
+  /** Knocks since the last stop: each one makes the drive less calm, so the next tip is smaller. */
   trackKnocks(R) {
     const P = this.player;
-    const hit = (big) => {
+    const hit = (loss) => {
       if (this.clock - R.lastHit < 1) return;
       R.lastHit = this.clock;
-      if (big) { R.crashes++; R.penalty += CRASH; R.smooth = Math.max(0, R.smooth - 20); } else { R.bumps++; R.penalty += BUMP; R.smooth = Math.max(0, R.smooth - 8); }
-      R.combo = 1;
-      R.clean = false;
+      R.calm = Math.max(0, R.calm - loss);
     };
-    if (P.impact > 3.5) hit(P.impact > 10);
+    if (P.impact > 3.5) {
+      if (P.impact > 10) { R.crashes++; hit(45); } else { R.bumps++; hit(18); }
+    }
     const sm = P.smashes ?? 0;
-    if (sm > R.smashes) { hit(false); R.smashes = sm; }
+    if (sm > R.smashes) { R.bumps++; hit(12); R.smashes = sm; }
   }
 
   takePhoto(s) {
     const R = this.run;
-    const gain = PHOTO * R.combo;
-    R.best = Math.max(R.best, R.combo);
-    R.photo += gain;
+    const calm = Math.round(R.calm);
+    const tip = Math.round(TIP_MAX * (0.25 + 0.75 * (calm / 100))); // a calm drive since the last stop pays more
+    R.tips.push({ label: s.label, tip, calm });
     R.seen.add(s);
     R.order.push(s.label);
-    this.hud.toast(`PHOTO OP: ${s.label.toUpperCase()} +${gain}${R.combo > 1 ? ` (COMBO ×${R.combo})` : ''}`, 2600, 'caught');
-    R.combo = Math.min(COMBO_MAX, R.combo + 1); // the next clean stop is worth more
+    R.time = Math.min(TOUR_T, R.time + TIME_BOOST); // each landmark winds the clock on
+    this.hud.toast(`TIP $${tip}: ${s.label.toUpperCase()} · CALM ${calm}% · +${TIME_BOOST}s`, 2800, 'caught');
+    R.promptAt = this.clock + 2.9; // let the tip banner finish before the final-leg prompt
+    R.calm = 100; // a fresh stretch of road to the next stop
     this.state = 'touring';
     this.photo = null;
   }
 
   endTour() {
     const R = this.run, n = R.seen.size;
-    const smoothBonus = Math.round((R.smooth / 100) * 50 * n);
-    const onTime = R.late ? 0 : ON_TIME, timeLeft = R.late ? 0 : Math.round(R.time);
-    const total = Math.max(0, R.photo + smoothBonus + onTime + timeLeft - R.penalty);
-    const short = R.order.map((l) => l.replace(/^the /, '')).join(', ');
-    this.hud.card(`${R.late ? 'BACK LATE' : 'TOUR COMPLETE'} · ${pts(total)}`, [
-      `SIGHTS ${n}/${this.sights.length}${n ? `: ${short}` : ''}`,
-      `PHOTO OPS +${pts(R.photo)} · BEST COMBO ×${R.best}`,
-      `SMOOTHNESS ${R.smooth}% +${smoothBonus}${R.penalty ? ` · KNOCKS −${R.penalty}` : ''}`,
-      R.late ? 'LATE: NO ON-TIME BONUS' : `ON TIME +${ON_TIME} · TIME LEFT +${timeLeft}`,
-    ], 6500);
+    const tips = R.tips.reduce((sum, t) => sum + t.tip, 0);
+    const timeLeft = R.late ? 0 : Math.round(R.time);
+    const returnTip = Math.round(timeLeft * TIP_TIME); // the depot tip for what's left on the clock
+    const total = tips + returnTip;
+    const stops = R.tips.map((t) => `${t.label.replace(/^the /, '')} $${t.tip}`);
+    const stopLines = [];
+    for (let i = 0; i < stops.length; i += 3) stopLines.push(`STOP TIPS · ${stops.slice(i, i + 3).join(' · ')}`);
+    this.hud.card(`${R.late ? 'BACK LATE' : 'TOUR COMPLETE'} · $${pts(total)}`, [
+      `SIGHTS ${n}/${this.sights.length} · TIPS $${pts(tips)}`,
+      ...stopLines,
+      `KNOCKS ${R.bumps} BUMPS · ${R.crashes} CRASHES`,
+      R.late ? 'LATE: NO RETURN TIP' : `RETURN TIP $${pts(returnTip)} · ${timeLeft}s LEFT`,
+    ], 7500);
     this.hud.cue(R.late ? 'fail' : 'chime');
-    this.lastTour = { total, sights: n, photo: R.photo, smooth: R.smooth, smoothBonus, penalty: R.penalty, late: R.late };
+    this.lastTour = { total, sights: n, tips, returnTip, timeLeft, late: R.late };
     this.run = null;
     this.state = 'disembark';
     this.offT = 0;
@@ -266,22 +282,23 @@ export class OpenTour {
   // --- HUD / minimap ----------------------------------------------------------------------------------------
   hudUpdate() {
     const R = this.run;
-    if (this.state === 'boarding') this.hud.setMission({ timer: this.hold > 0 ? `BOARDING… ${Math.round((this.hold / BOARD_T) * 100)}%` : 'HOLD STILL TO BOARD', tank: 'WRIGLEY BUILDING' });
-    else if (this.state === 'disembark') this.hud.setMission({ timer: 'EVERYONE OFF…', tank: 'WRIGLEY BUILDING' });
+    if (this.state === 'boarding') this.hud.setMission({ timer: `BOARDING… ${Math.round((this.hold / BOARD_T) * 100)}%`, tank: 'WRIGLEY BUILDING', stack: true });
+    else if (this.state === 'disembark') this.hud.setMission({ timer: 'EVERYONE OFF…', tank: 'WRIGLEY BUILDING', stack: true });
     else if (R) {
-      const tank = this.state === 'photo' ? `PHOTO OP… ${Math.round((this.photo.t / PHOTO_T) * 100)}%` : `SIGHTS ${R.seen.size}/${this.sights.length} · COMBO ×${R.combo} · ${pts(Math.max(0, R.photo - R.penalty))}`;
-      this.hud.setMission({ timer: R.late ? 'LATE!' : mmss(R.time), urgent: R.late || R.time < 30, tank });
+      const tips = R.tips.reduce((sum, t) => sum + t.tip, 0);
+      const tank = `TIPS $${pts(tips)} · ${R.seen.size}/${this.sights.length} LANDMARKS VISITED`;
+      this.hud.setMission({ timer: R.late ? 'LATE!' : mmss(R.time), urgent: R.late || R.time < 30, tank, stack: true });
     }
   }
 
   /**
-   * Minimap objective: only the Wrigley zone, when it matters (boarding, under a minute left, every sight
+   * Minimap objective: only the Wrigley drop-off, when it matters (boarding, the final leg, every sight
    * seen, or late). The sights themselves are all on the maps all the time (blips) — no suggested order.
    */
   target() {
     if (!this.active || !this.depot) return null;
     const R = this.run;
-    if (!R || R.late || R.time < 60 || R.seen.size === this.sights.length) return { x: this.depot.x, z: this.depot.z, kind: 'depot' };
+    if (!R || R.late || R.finalLeg) return { x: this.depot.x, z: this.depot.z, kind: 'depot' };
     return null;
   }
 
