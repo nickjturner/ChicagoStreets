@@ -118,6 +118,25 @@ export class FireDispatch {
         scene.add(lamp);
       }
     }
+    // the refill zone on the ground in front of every bay: one instanced ring, one material (one draw call
+    // for all the firehouses), shown only while the shift is on
+    this.zoneMat = new THREE.MeshBasicMaterial({
+      color: '#4aa8ff', transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false,
+      polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
+    });
+    const zoneGeo = new THREE.RingGeometry(REFILL_R * 0.88, REFILL_R, 48).rotateX(-Math.PI / 2);
+    this.zones = new THREE.InstancedMesh(zoneGeo, this.zoneMat, Math.max(1, this.stations.length));
+    this.zones.name = 'fire-refill-zones';
+    this.zones.frustumCulled = false;
+    this.zones.count = this.stations.length;
+    this.stations.forEach((st, i) => {
+      const [x, z] = st.bay;
+      _m.makeTranslation(x, groundAt(x, z) + 0.06, z);
+      this.zones.setMatrixAt(i, _m);
+    });
+    this.zones.instanceMatrix.needsUpdate = true;
+    this.zones.visible = false;
+    scene.add(this.zones);
     // pooled particles: flames (unlit cones), smoke (toon puffs), water (unlit streaks)
     const inst = (geo, mat, n, name) => {
       const m = new THREE.InstancedMesh(geo, mat, n);
@@ -144,13 +163,18 @@ export class FireDispatch {
     this.active = true;
     this.tank = 1;
     // parked outside the nearest firehouse, on the street
-    const st = this.nearestStation();
-    if (st) {
-      const { f } = st;
-      this.player.placeOnRoad(this.map, f.x + f.nx * 9, f.z + f.nz * 9, Math.atan2(f.tx, f.tz));
-      this.rig?.snap(this.player);
-    }
+    this.teleportToStation();
+    this.zones.visible = true;
     this.newShift();
+  }
+
+  /** Put the engine (and the camera) back outside the nearest firehouse, on the street by its bay. */
+  teleportToStation() {
+    const st = this.nearestStation();
+    if (!st) return;
+    const { f } = st;
+    this.player.placeOnRoad(this.map, f.x + f.nx * 9, f.z + f.nz * 9, Math.atan2(f.tx, f.tz));
+    this.rig?.snap(this.player);
   }
 
   stop() {
@@ -161,6 +185,7 @@ export class FireDispatch {
     lampLevels.polR.value = lampLevels.polW.value = 0;
     this.lightMat.color.set('#4a1414');
     this.alert = 0;
+    this.zones.visible = false;
     for (const m of [this.flames, this.smoke, this.water]) m.count = 0;
     this.hud.toast(null);
     this.hud.card(null);
@@ -344,13 +369,25 @@ export class FireDispatch {
         segs.push([ax, az, bx, bz, e.w / 2]);
       }
     }
-    const roadDist = (x, z) => {
-      let best = Infinity;
+    // the nearest street centreline point (and its distance to the kerb) — so we can tell whether the
+    // street lies out in front of the wall or round the back of the block
+    const roadNear = (x, z) => {
+      let best = Infinity, qx = x, qz = z;
       for (const [ax, az, bx, bz, hw] of segs) {
         const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
-        best = Math.min(best, Math.hypot(x - ax - dx * t, z - az - dz * t) - hw);
+        const px = ax + dx * t, pz = az + dz * t, d = Math.hypot(x - px, z - pz) - hw;
+        if (d < best) { best = d; qx = px; qz = pz; }
       }
-      return best;
+      return { d: best, qx, qz };
+    };
+    // the river / lake out in front of the wall: no fire on a side that faces the water (the Civic Opera
+    // House's river arcade, the museums' lake walls)
+    const wetAhead = (x, z, nx, nz) => {
+      for (const d of [4, 10, 18, 26, 36]) {
+        const px = x + nx * d, pz = z + nz * d;
+        if (this.map.water?.some((p) => inRing(px, pz, p.outer))) return true;
+      }
+      return false;
     };
     const cands = [];
     for (const r of rings) for (let i = 0; i < r.length; i++) {
@@ -362,7 +399,9 @@ export class FireDispatch {
         let nx = tz, nz = -tx;
         if (inside(x + nx * 1.5, z + nz * 1.5)) { nx = -nx; nz = -nz; }
         if (inside(x + nx * 1.5, z + nz * 1.5)) continue; // a wall between two of its own footprints
-        cands.push({ x, z, nx, nz, tx, tz, road: roadDist(x + nx * 2, z + nz * 2) });
+        if (wetAhead(x, z, nx, nz)) continue; // faces the water: no street to work it from
+        const rd = roadNear(x, z);
+        cands.push({ x, z, nx, nz, tx, tz, road: rd.d, front: (rd.qx - x) * nx + (rd.qz - z) * nz > 0 });
       }
     }
     this.spotCache.set(lm, cands);
@@ -373,7 +412,8 @@ export class FireDispatch {
   burnLandmark(A, name, lm) {
     const cands = this.wallSpots(lm);
     if (!cands.length) return null;
-    let usable = cands.filter((c) => c.road < 22);
+    // only walls with a street in front of them and within reach of it
+    let usable = cands.filter((c) => c.road < 22 && c.front);
     if (usable.length < 2) usable = cands.slice().sort((a, b) => a.road - b.road).slice(0, Math.max(2, A.hot * 2));
     // spread them out: each next spot the one furthest from those already burning
     const chosen = [usable[Math.floor(Math.random() * usable.length)]];
@@ -420,7 +460,8 @@ export class FireDispatch {
     // any firehouse bay: an instant full tank — and back at one after a shift, the end of it (all five out)
     // or the start of the next (it ended with a fire out of control)
     const st = this.nearestStation(), atBay = st && Math.hypot(st.bay[0] - P.pos.x, st.bay[1] - P.pos.z) < REFILL_R;
-    if (this.state === 'return' && atBay) { this.tank = 1; if (this.shiftOver) this.newShift(); else this.endShift(true); }
+    // (the shift's card shows first: after a failed shift the engine is already back at the bay)
+    if (this.state === 'return' && atBay && this.clock >= (this.cardUntil ?? 0)) { this.tank = 1; if (this.shiftOver) this.newShift(); else this.endShift(true); }
     else if (atBay && this.tank < 0.995 && this.state !== 'done') {
       this.tank = 1;
       this.emptyWarned = false;
@@ -450,6 +491,7 @@ export class FireDispatch {
       if (f.hot.every((q) => q.intensity <= 0)) this.extinguished(f);
       else if (f.left <= 0) this.endShift(false);
     }
+    this.zoneMat.opacity = this.stationsCalling() ? 0.4 + 0.3 * Math.abs(Math.sin(this.clock * 3)) : 0.5;
     this.spraying = spraying; // (the hose's water sound)
     this.aimTurret(spraying, dt);
     this.updateParticles(dt, spraying);
@@ -489,6 +531,7 @@ export class FireDispatch {
     else this.hud.card(`SHIFT OVER · ${pts(this.score)}`, [`Alarm ${failed} burned out of control`, `${this.alarm}/5 alarms out`, best], END_CARD * 1000 - 500);
     this.hud.cue(complete ? 'chime' : 'fail');
     this.cardUntil = this.clock + END_CARD;
+    this.teleportToStation(); // the end of the shift: back at the nearest firehouse, ready for the next
     if (complete) { this.state = 'done'; this.timer = END_CARD; }
     else { this.state = 'return'; this.shiftOver = true; }
   }

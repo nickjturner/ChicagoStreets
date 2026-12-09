@@ -736,7 +736,10 @@ export const PHYS = {
 // slowly, top out lower, take longer to stop and turn, and are heavy — traffic they hit gets shoved, they
 // barely flinch
 const HEAVY = { accel: 11, maxSpeed: 28, brake: 27, reverseMax: 7, reverseAccel: 6, maxYaw: 1.45, steerRate: 6.5, grip: 11, gripDrift: 4.2, mass: 3.2 };
-const VEHICLE_PHYS = { tourbus: HEAVY, fire: HEAVY };
+// the engine tops out higher than the open-top bus (a quicker run between alarms); every other figure is
+// HEAVY's, so it still pulls away, brakes, steers and takes hits like the heavy rig it is
+const FIRE = { ...HEAVY, maxSpeed: 34 };
+const VEHICLE_PHYS = { tourbus: HEAVY, fire: FIRE };
 
 const TALL_ONLY = (it) => it.tag === 'tall';
 const NO_CUT = (it) => !it.tag?.cut; // trench / ramp-pit walls belong to street level and below
