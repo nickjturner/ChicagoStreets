@@ -17,8 +17,9 @@
 //                              hall echo (christmas.js). It also fades in on its own near the Daley Plaza
 //                              Christkindlmarket, Macy's on State and the McCormick Tribune ice rink,
 //                              where the crowd chatters (christmas.js's crowdBabbleCue).
-//   Egg cues                 — a soul-revue horn + harmonica shuffle (the singers' cruiser) and an upbeat
-//                              128 BPM 1960s rock-and-roll groove (the parade). All melodies are original.
+//   Egg cues                 — a soul-revue horn + harmonica shuffle (the singers' cruiser), an upbeat
+//                              128 BPM 1960s rock-and-roll groove (the parade), and the Bucket Boys' hollow
+//                              bucket-and-rim street beat on Michigan Avenue. All melodies are original.
 import { hz } from './engine.js';
 import { Track } from './track.js';
 import { carolStation, crowdBabbleCue } from './christmas.js';
@@ -453,6 +454,51 @@ function paradeCue(eng, out) {
 }
 
 /**
+ * The Bucket Boys: a syncopated street groove on upside-down plastic buckets, 110 BPM on a 16th grid.
+ * Two voices: a hollow bucket thud (a pitched knock that drops into a soft body, with a stick slap on
+ * the plastic and a short ring inside the pail) and a bright rim click. Two bars, then round again.
+ */
+function bucketCue(eng, out) {
+  const ctx = eng.ctx;
+  const bus = ctx.createGain();
+  const drive = ctx.createWaveShaper(), lp = ctx.createBiquadFilter();
+  drive.curve = eng.curve(1.8); // a little grit, like sticks on plastic
+  lp.type = 'lowpass'; lp.frequency.value = 4200; lp.Q.value = 0.4;
+  bus.connect(drive).connect(lp).connect(out);
+  const thud = (t, gain = 1, f = 98) => {
+    eng.tone(bus, t, f, 0.13, { type: 'sine', gain: gain * 0.5, attack: 0.002, release: 0.09, glideTo: f * 0.6 });
+    eng.tone(bus, t, f * 2.1, 0.05, { type: 'triangle', gain: gain * 0.16, release: 0.04 });
+    eng.hit(bus, t, { gain: gain * 0.2, decay: 0.05, freq: 700, q: 1.4 }); // the stick landing on the lid
+    eng.hit(bus, t, { gain: gain * 0.07, decay: 0.16, type: 'bandpass', freq: 1150, q: 4 }); // the hollow of the pail
+  };
+  const rim = (t, gain = 0.5) => {
+    eng.hit(bus, t, { gain: gain * 0.6, decay: 0.028, type: 'highpass', freq: 2400, q: 0.8 });
+    eng.tone(bus, t, 1240, 0.035, { type: 'triangle', gain: gain * 0.14, release: 0.03 });
+  };
+  const THUDS = [
+    [[0, 1.0], [3, 0.6], [6, 0.75], [10, 0.55], [12, 0.85]],
+    [[0, 0.95], [2, 0.5], [5, 0.7], [8, 0.6], [11, 0.8], [14, 0.5]],
+  ];
+  const RIMS = [
+    [[2, 0.4], [4, 0.3], [7, 0.45], [9, 0.3], [11, 0.5], [14, 0.35], [15, 0.55]],
+    [[1, 0.3], [3, 0.45], [6, 0.3], [9, 0.5], [12, 0.35], [13, 0.4], [15, 0.6]],
+  ];
+  return new Track(eng, {
+    bpm: 110, perBeat: 4, beatsPerBar: 4,
+    step(t, i, bar, dur) {
+      const k = bar % 2;
+      for (const [at, g] of THUDS[k]) if (at === i) {
+        thud(t, g, at === 0 ? 92 : 100 + (at % 3) * 4);
+        if (k === 0 && at === 6) thud(t + dur * 0.5, 0.28, 120); // a quick hand-off tap
+      }
+      for (const [at, g] of RIMS[k]) if (at === i) rim(t, g);
+      if (k === 1 && i === 15) thud(t + dur * 0.5, 0.3, 132); // the turnaround into bar one
+      if (Math.random() < 0.1) rim(t + dur * 0.5, 0.16); // the odd loose stick
+    },
+  });
+}
+
+/**
  * Movies in the Park: a soft, slow soundtrack drifting over the lawn — warm triangle pads through a
  * C maj7 · A m7 · F maj7 · G sus4 cycle, a quiet sine bass and an electric-piano melody (original).
  */
@@ -492,7 +538,7 @@ export class Music {
     // (lolla: the Wicker Park Beats station itself, bleeding out of the festival stage's PA, loud)
     // (chatter: the voiced crowd for the busy outdoor places — the Riverwalk and Clark St patios, the park
     // by Cloud Gate and Taste of Chicago — all year, from the same crowdBabbleCue as December's market)
-    this.cues = { singers: cue(soulRevueCue), parade: cue(paradeCue, 0.6), movie: cue(movieCue, 0.8), chatter: cue(crowdBabbleCue, 1.2), lolla: cue((e, out) => indieStation(e, out).track, 1.25) };
+    this.cues = { singers: cue(soulRevueCue), parade: cue(paradeCue, 0.6), bucketBoys: cue(bucketCue, 0.9), movie: cue(movieCue, 0.8), chatter: cue(crowdBabbleCue, 1.2), lolla: cue((e, out) => indieStation(e, out).track, 1.25) };
     if (HOLIDAYS) { // December: the carols in the street, and the crowd round the market and the rink
       this.cues.christmas = cue(carolStation, 0.85);
       this.cues.crowd = cue(crowdBabbleCue, 0.9);

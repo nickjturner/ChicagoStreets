@@ -251,8 +251,10 @@ You also hear the engine (revving through the gears), the tyres (a resonant sque
 sliding sideways, so a drift sings the whole way round), crash thuds, sirens on a
 live call (police wail, ambulance yelp, the fire truck's slow growl), the fire hose, and chimes when a mission succeeds
 or fails. Two singers in black suits, hats and dark glasses are always out dancing by their old cruiser somewhere inside
-the L's loop (a new spot each visit). Get within a block of them and you hear their harmonica-and-horns shuffle; near
-the parade, an upbeat 1960s rock-and-roll groove. The radio fades down while you're close.
+the L's loop (a new spot each visit). Five bucket drummers sit on their buckets on the east side of Michigan Avenue, a
+block south of Millennium Park and across from the Art Institute, beating upside-down 5-gallon buckets: drive past and
+their hollow bucket-and-rim street beat fades in with distance, and out again as you leave. Get within a block of the singers and you hear their
+harmonica-and-horns shuffle; near the parade, an upbeat 1960s rock-and-roll groove. The radio fades down while you're close.
 
 ## Running locally
 

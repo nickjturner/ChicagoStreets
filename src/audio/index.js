@@ -38,7 +38,7 @@ export class GameAudio {
     this.hud.audioLabel(this.sfx.toggleSiren() ? 'SIREN ON' : 'SIREN MUTED');
   }
 
-  /** Per frame. `eggs` = proximity levels { singers, parade } (0…1). */
+  /** Per frame. `eggs` = proximity levels { singers, parade, bucketBoys, … } (0…1). */
   update(dt, state, eggs) {
     if (!this.eng.ready) return;
     this.sfx.setVehicle(state.vehicle);

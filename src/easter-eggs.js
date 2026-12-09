@@ -9,6 +9,9 @@
 //               • the beef sandwich shop at 666 N Orleans, on the west side (Mr. Beef's low-poly brick
 //                 stand with its white single-storey wing along the south wall, its sign a beef sandwich
 //                 instead of the name), a little car park south of it, and Sydney and Carmy in the lot
+//               • the Bucket Boys: five seated street drummers on the east Michigan Ave sidewalk a block
+//                 south of Millennium Park, across from the Art Institute, beating upside-down 5-gallon
+//                 buckets (a bucket groove fades in with distance — see bucketCue in audio/music.js)
 //   Pop-ups     • a street parade on the Dearborn St block beside Federal Plaza: marching band, a float
 //                 with dancers and a performer up top, crowds behind barriers; the block is closed to traffic.
 //                 It appears out of sight at random intervals and vanishes once you're far away.
@@ -161,10 +164,18 @@ export function person(o = {}) {
   const k = o.scale ?? 1.12, g = o.girth ?? (o.wide ? 1.48 : 1), df = 1 + (g - 1) * 0.6; // girth: width multiplier
   const w = 0.5 * k * g, skin = o.skin ?? pickSkin();
   const coat = o.coat ?? '#3a3f55', legs = o.legs ?? '#2c2f3c', y0 = 0.16 * k, hip = 0.98 * k, sh = 1.6 * k;
+  const sit = o.sit ?? 0; // seat height (m): the hips rest there, the thighs go forward and the feet stay down
   for (const s of [-1, 1]) {
-    pb.box(s * w * 0.24, y0 / 2, 0.04, 0.2 * k * Math.min(1.4, df), y0, 0.32 * k, o.shoes ?? '#24222c');
-    pb.box(s * w * 0.24, (y0 + hip) / 2, 0, 0.2 * k * Math.min(1.5, df), hip - y0, 0.24 * k * df, legs);
+    if (sit) {
+      pb.box(s * w * 0.24, sit - 0.09 * k, 0.2 * k, 0.2 * k * df, 0.18 * k, 0.44 * k, legs); // thigh over the seat edge
+      pb.box(s * w * 0.24, (y0 + sit - 0.17 * k) / 2, 0.4 * k, 0.19 * k * Math.min(1.2, df), sit - y0 - 0.17 * k, 0.2 * k, legs); // shin
+      pb.box(s * w * 0.24, y0 / 2, 0.45 * k, 0.2 * k * Math.min(1.4, df), y0, 0.32 * k, o.shoes ?? '#24222c'); // shoe
+    } else {
+      pb.box(s * w * 0.24, y0 / 2, 0.04, 0.2 * k * Math.min(1.4, df), y0, 0.32 * k, o.shoes ?? '#24222c');
+      pb.box(s * w * 0.24, (y0 + hip) / 2, 0, 0.2 * k * Math.min(1.5, df), hip - y0, 0.24 * k * df, legs);
+    }
   }
+  const upper = pb.pos.length / 3; // when seated, everything above the hips drops onto the seat
   pb.box(0, (hip + sh) / 2, 0, w, sh - hip, 0.3 * k * df, coat); // torso
   if (o.long) pb.box(0, hip - 0.18 * k, 0, w + 0.04, 0.36 * k, 0.31 * k * df, coat); // overcoat skirt
   if (o.quilt) for (const y of [hip + 0.12 * k, hip + 0.32 * k, hip + 0.52 * k]) pb.box(0, y, 0, w + 0.03, 0.04 * k, 0.3 * k * df + 0.03, o.quilt); // puffy parka seams
@@ -192,6 +203,10 @@ export function person(o = {}) {
   }
   if (o.moustache) pb.box(0, sh + 0.2 * k, 0.145 * k, 0.15 * k, 0.035 * k, 0.02, o.moustache);
   if (o.cap) { pb.box(0, sh + 0.5 * k, 0, 0.32 * k, 0.1 * k, 0.33 * k, o.cap); pb.box(0, sh + 0.46 * k, 0.2 * k, 0.3 * k, 0.03, 0.14 * k, o.cap); }
+  if (sit) { // the built upper body keeps its proportions; it just sits down over the seat
+    const drop = hip - sit;
+    for (let i = upper * 3 + 1; i < pb.pos.length; i += 3) pb.pos[i] -= drop;
+  }
   return pb;
 }
 
@@ -256,6 +271,50 @@ function singers() {
     geo(pb, CYL8, mat(x, 0.02, 0.75, 0.22, 0.04, 0.22), '#2b2b30');
     beam(pb, [x, 0, 0.75], [x, mouth - 0.1, 0.66], 0.04, '#8c8f99');
     beam(pb, [x, mouth - 0.1, 0.66], [x, mouth - 0.02, 0.48], 0.07, '#2b2b30'); // the mic
+  }
+  return pb;
+}
+
+/** An upside-down 5-gallon bucket (about 0.55 m across), its taut base up to take the sticks. */
+function bucket(pb, x, z, color) {
+  geo(pb, CYL8, mat(x, 0.19, z, 0.27, 0.38, 0.27), color); // the pail
+  geo(pb, CYL8, mat(x, 0.385, z, 0.255, 0.025, 0.255), '#d8d3c6'); // the base, now the drumhead
+  geo(pb, CYL8, mat(x, 0.03, z, 0.285, 0.05, 0.285), color); // the open rim on the pavement
+  for (const s of [-1, 1]) pb.box(x + s * 0.27, 0.26, z, 0.035, 0.12, 0.14, '#8d929c'); // the wire handle clips
+}
+
+/**
+ * One Bucket Boy, seated on his bucket (facing +z): a person() figure with `sit` set, forearms out
+ * over the drum and a stick in each hand.
+ */
+function bucketBoy(d) {
+  const sit = 0.4, skin = d.skin ?? SKIN[8];
+  const p = person({ sit, scale: 1.06, coat: d.shirt, legs: d.legs, shoes: '#f2f0e8', skin, hair: d.hair ?? HAIR[3], cap: d.cap, hood: d.hood });
+  for (const s of [-1, 1]) {
+    const hand = s * 0.23;
+    beam(p, [s * 0.3, sit + 0.35, 0.04], [hand, sit + 0.22, 0.32], 0.14, d.shirt); // forearm out to the drum
+    p.box(hand, sit + 0.2, 0.34, 0.12, 0.11, 0.12, skin); // hand
+    beam(p, [hand, sit + 0.22, 0.36], [s * 0.1, 0.45, 0.66], 0.032, '#d9b25a'); // drumstick
+  }
+  return p;
+}
+
+/** The five drummers in their row along local x (the street lies beyond local +z). */
+const BUCKET_CREW = [
+  { x: -2.24, z: 0.18, face: 0.2, drum: '#e9e5d8', shirt: '#c8323c', legs: '#2e3a5c', cap: '#24242c', skin: SKIN[9], hair: HAIR[1], phase: 0 },
+  { x: -1.12, z: -0.1, face: -0.08, drum: '#c96a3a', shirt: '#f4f2ec', legs: '#2b2c33', hood: true, skin: SKIN[3], hair: HAIR[3], phase: 1.3 },
+  { x: 0, z: 0.14, face: 0.04, drum: '#3f6fae', shirt: '#e0b33a', legs: '#3a3b44', cap: '#3a3b44', skin: SKIN[12], hair: HAIR[1], phase: 2.5 },
+  { x: 1.12, z: -0.06, face: -0.18, drum: '#dccdb2', shirt: '#2f7a4a', legs: '#2b2c33', skin: SKIN[6], hair: HAIR[2], phase: 3.7 },
+  { x: 2.24, z: 0.2, face: 0.26, drum: '#e6e2d4', shirt: '#3f6fae', legs: '#3a3b44', cap: '#c8323c', skin: SKIN[11], hair: HAIR[0], phase: 4.9 },
+];
+/** The Bucket Boys: five seated drummers bobbing against still buckets, on the street's 110 BPM beat. */
+function bucketBoys() {
+  const pb = new PartBuilder();
+  for (const d of BUCKET_CREW) {
+    const dx = Math.sin(d.face) * 0.72, dz = Math.cos(d.face) * 0.72;
+    bucket(pb, d.x, d.z - 0.06, d.seat ?? '#dfd9c8'); // the seat
+    bucket(pb, d.x + dx, d.z + dz, d.drum); // the drum ahead of it
+    dance(pb, bucketBoy(d), d.x, 0, d.z, d.face, { phase: d.phase, bounce: 0.07, sway: 0.035, freq: 110 / 60 });
   }
   return pb;
 }
@@ -781,7 +840,7 @@ function rectRing(x, z, rot, hx, hz) {
 
 // --- the system ----------------------------------------------------------------------------------------
 // proximity music (src/audio/music.js): full volume inside the first radius, silent beyond the second
-const SOUND_RANGE = { singers: [18, 110], parade: [40, 170] }; // the singers carry about a block: follow your ears
+const SOUND_RANGE = { singers: [18, 110], parade: [40, 170], bucketBoys: [16, 120] }; // each carries about a block: follow your ears
 /** The loudest of a list of zones at (x, z), squared for a gentle fade (0…1). */
 function zoneLevel(zones, x, z) {
   let best = 0;
@@ -808,6 +867,7 @@ export class EasterEggs {
     tryBuild('scaffold', this.placeScaffold);
     tryBuild('beefShop', this.placeBeefShop);
     tryBuild('parade', this.placeParade);
+    tryBuild('bucketBoys', this.placeBucketBoys);
     if (SEASON.holidays) {
       tryBuild('christkindlmarket', this.placeMarket);
       tryBuild('macys', this.placeMacys);
@@ -1059,6 +1119,73 @@ export class EasterEggs {
     return { x: Math.round(x), z: Math.round(z), street: spot.street, of: cands.length };
   }
 
+  /**
+   * The Bucket Boys: five street drummers seated on their upside-down buckets, busking on the east
+   * Michigan Avenue sidewalk a block south of Millennium Park's corner, across from the Art Institute.
+   * They sit on the walk, clear of the roadway, facing the traffic, and their beat carries about a
+   * block and a half.
+   */
+  placeBucketBoys() {
+    const { map, surface } = this.ctx;
+    const bean = map.landmarks.find((l) => l.kind === 'bean');
+    const art = map.landmarks.find((l) => l.kind === 'artinst');
+    const anchor = bean ?? art;
+    if (!anchor) return false;
+    const cands = []; // every free stretch of Michigan Ave sidewalk, either side
+    for (const e of map.edges) {
+      if (e.minor || !/michigan/i.test(e.name ?? '') || e.br || this.ctx.decks?.byEdge?.get(e)) continue;
+      for (let i = 1; i < e.pts.length; i++) {
+        const [ax, az] = e.pts[i - 1], [bx, bz] = e.pts[i], L = Math.hypot(bx - ax, bz - az);
+        if (L < 24) continue;
+        const ux = (bx - ax) / L, uz = (bz - az) / L;
+        for (let s = 4; s <= L - 4; s += 3) for (const side of [-1, 1]) {
+          const db = Math.hypot(ax + ux * s - anchor.x, az + uz * s - anchor.z);
+          if (Math.min(db, art ? Math.hypot(ax + ux * s - art.x, az + uz * s - art.z) : db) > 240) continue;
+          for (const out of [1.7, 2.1, 2.5, 2.9]) { // from just off the curb to the back of the walk
+            const off = side * (e.w / 2 + out), cx = ax + ux * s - uz * off, cz = az + uz * s + ux * off;
+            if (Math.abs(surface.heightAt(cx, cz) - SLAB_H) > 0.12) continue; // the street-level walk, not the park deck
+            if ((map.subway ?? []).some((q) => Math.hypot(q.x - cx, q.z - cz) < 8)) continue; // not on the subway stairs
+            const rot = Math.atan2(uz * side, -ux * side); // face the street across the curb
+            if (!rectFree(this.free, cx, cz, rot, 2.6, 1.2, 0.85)) continue;
+            cands.push({ x: cx, z: cz, rot, east: -uz * side > 0.4, street: e.name });
+            break; // one row per spot along the street
+          }
+        }
+      }
+    }
+    if (!cands.length) return false;
+    // the stretch they busk on today: between the park and the museum, on the walk both face
+    let home = null;
+    for (const c of cands) {
+      const score = Math.max(Math.hypot(c.x - bean.x, c.z - bean.z), art ? Math.hypot(c.x - art.x, c.z - art.z) : 0);
+      if (!home || score < home.score) home = { ...c, score };
+    }
+    // one block south: the next junction on Michigan, then the middle of the block beyond it
+    const zs = [];
+    for (const e of map.edges) {
+      if (e.minor || !/michigan/i.test(e.name ?? '')) continue;
+      for (const n of [e.a, e.b]) { const p = map.nodes[n]; if (p && Math.abs(p.x - home.x) < 26) zs.push(p.z); }
+    }
+    zs.sort((a, b) => a - b);
+    const zA = zs.find((z) => z > home.z + 30), zB = zs.find((z) => z > (zA ?? home.z) + 45);
+    const targetZ = zA != null && zB != null ? (zA + zB) / 2 : home.z + 140;
+    let spot = null;
+    for (const c of cands) {
+      if (!c.east || Math.abs(c.z - targetZ) > 60) continue;
+      const score = Math.abs(c.z - targetZ) + Math.abs(c.x - home.x) * 0.25;
+      if (!spot || score < spot.score) spot = { ...c, score };
+    }
+    if (!spot) return false;
+    const { x, z, rot } = spot;
+    this.addPop('bucketBoys', () => bucketBoys(), [{ x, z, rot, colliders: [{ ring: rectRing(x, z, rot, 2.6, 1.3) }] }]);
+    const pop = this.pops[this.pops.length - 1];
+    pop.fixed = true; // always out, like the singers
+    this.spawn(pop, pop.spots[0]);
+    this.claims.push({ x, z, r: 10 });
+    this.ctx.keepClear.push({ x, z, r: 7 }); // no lamp posts or hydrants in the act
+    return { x: Math.round(x), z: Math.round(z), street: spot.street, east: spot.east, art: Math.round(Math.hypot(x - art.x, z - art.z)) };
+  }
+
   spawn(pop, spot) {
     pop.active = spot;
     pop.alive = 0;
@@ -1082,8 +1209,8 @@ export class EasterEggs {
 
   /** How loud each pop-up's music is for a listener at (x, z): 0…1, fading in as you approach. */
   soundLevels(x, z) {
-    const out = this._levels ??= { singers: 0, parade: 0, christmas: 0, crowd: 0 };
-    out.singers = out.parade = out.christmas = out.crowd = 0;
+    const out = this._levels ??= { singers: 0, parade: 0, bucketBoys: 0, christmas: 0, crowd: 0 };
+    out.singers = out.parade = out.bucketBoys = out.christmas = out.crowd = 0;
     for (const p of this.pops) {
       const r = SOUND_RANGE[p.id], s = p.active;
       if (!r || !s) continue;
