@@ -214,17 +214,20 @@ visits. The next race lines up a few seconds after you cross the line.
 In the emergency missions (police, fire, ambulance) the lightbar only runs on a live call, and traffic ahead of you pulls over to the curb to let you
 through. An objective out of the minimap's range sits on its outline ring, in its direction.
 
-**Police Pursuit:** dispatch calls in a stolen car somewhere in the Loop. It drives like normal traffic until it's on
-screen with you, then floors it, weaving through traffic and crashing into what it can't dodge. Follow the minimap blip
-(it sits on the rim when the suspect is out of range), catch it, and ram it at 15 mph or more to pull it over. The next
-call comes in 5–15 seconds later. Once it has seen you, it gets away if it pulls far enough ahead while out of sight,
-or if you lose sight of it after a minute's chase. The HUD warns you when it's pulling away.
+**Police Pursuit:** a shift lasts **5 minutes**. Dispatch calls in a stolen car somewhere in the Loop. It drives like
+normal traffic until it's on screen with you, then floors it, weaving through traffic and crashing into what it can't
+dodge. Follow the minimap blip (it sits on the rim when the suspect is out of range), catch it, and ram it at 15 mph or
+more to pull it over. The next call comes in 5–15 seconds later. Once it has seen you, it gets away if it pulls far
+enough ahead while out of sight, if you lose sight of it, or if the call's window runs out. The HUD warns you when it's
+pulling away.
 
-Each bust is scored: a quicker intercept pays more, multiplied by your arrest streak (×1, ×1.5, ×2 … up to ×4), less 150
-for every collateral crash into traffic on the way. The streak raises the stakes: each suspect after a bust is a little
-faster and slips away sooner (a shorter escape distance, an earlier time limit, less grace round corners). Your current
-streak and record streak are always on the HUD. Getting away ends the streak; the record (and your best bust) are kept
-between visits.
+The shift gets harder as it runs: the suspect is quicker, its escape distance and its call window are shorter, and it
+gets less grace round corners. Each bust is scored: a quicker intercept pays more, multiplied
+by your arrest streak (×1, ×1.5, ×2 … up to ×4), less 150 for every collateral crash into traffic on the way. A suspect
+that gets away costs 300 points and ends the streak. The HUD shows the shift clock and the shift score (and, on a live
+call, the time left in its window). At 0:00 no new call goes out, but a call already open can be finished in overtime;
+then the shift summary card shows your score, how many you arrested, how many got away and the collateral, and the next
+shift starts. The record streak, your best bust and your best shift are kept between visits.
 
 On phones and tablets (landscape): drag up / down with your **left thumb** to accelerate / brake, and
 drag sideways with your **right thumb** to steer. For the handbrake (drifts), pull the left thumb hard down while steering
