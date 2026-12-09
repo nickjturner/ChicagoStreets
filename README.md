@@ -160,15 +160,19 @@ Each stop pays a tip based on how calm the drive was since the last stop: bumps,
 Get back to the Wrigley zone before 0:00 for the tour summary (sights seen, the tip at each stop, and the return tip for the
 time left). Everyone gets off and the next group boards. A late return loses the return tip.
 
-**Medevac:** calls come in for medical emergencies at Loop intersections: someone down on the sidewalk, a patient by a
-building entrance, or a crash with the driver beside the smoking car, marked by a pulsing red cross. Pull up and stop:
-the rear doors open, two EMTs carry the stretcher out, load the patient and climb back in. Then get them to the nearest
-drop-off bay: Northwestern Memorial, Lurie Children's, or Urgent Care at UChicago Medicine Dearborn Station (Polk &
-Dearborn, under the clock tower). There's no clock. The HUD is just a beating heart and the **Patient Stability**
-bar, which ebbs slowly on its own and drops for rough driving: sliding the back out, slamming the pedals, the
-handbrake. Each crash shakes the bar and costs at most 10%. If it hits 0% the patient is lost. Stop in the bay and two of the hospital's EMTs come out
-with a stretcher, take the patient from the back doors and wheel them inside. The delivery is scored on the stability
-you kept, a smooth-ride bonus and beating par for the distance. Saved / lost counts and your best are kept.
+**Medevac:** a shift is a fixed **five call-outs**, and the calls come in for medical emergencies all over the city:
+someone down on the sidewalk, a patient by a building entrance, or a crash with the driver beside the smoking car,
+marked by a pulsing red cross. Pull up and stop: the rear doors open, two EMTs carry the stretcher out, load the
+patient and climb back in. Then get them to the nearest drop-off bay: Northwestern Memorial, Lurie Children's, or
+Urgent Care at UChicago Medicine Dearborn Station (Polk & Dearborn, under the clock tower). Calls are spread across
+town, so a shift uses more than one hospital. There's no clock. The HUD shows **CALL n/5** and the shift's score,
+with a beating heart and the **Patient Stability** bar while the patient is aboard. The bar ebbs slowly on its own and
+drops for rough driving: sliding the back out, slamming the pedals, the handbrake. Each crash shakes the bar and costs
+at most 10%. If it hits 0% the patient is lost and the shift score takes a heavy penalty. Stop in the bay and two of
+the hospital's EMTs come out with a stretcher, take the patient from the back doors and wheel them inside. Each
+delivery scores the health you kept, a smooth-ride bonus and how quickly you beat par for the distance; the score
+belongs to the shift and resets with each new one. After the fifth call-out the shift summary shows the score,
+saved and lost. Saved / lost totals and your best shift are kept.
 
 **Fire Dispatch:** the fire engine handles like the heavy rig it is (slow to pull away, wide in the corners, and other
 cars bounce off it). You start parked outside the nearest firehouse, on a **5-alarm shift**: five escalating calls, each

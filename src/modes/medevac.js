@@ -1,20 +1,22 @@
-// medevac.js — Medevac: the player drives the CFD ambulance. A call comes in for a medical emergency at a
-// Loop intersection — someone down on the sidewalk, a patient by a building entrance, or a crash with the
-// driver beside the smoking car — marked by a pulsing Star of Life beacon. Pull up and stop: the rear doors
-// swing open, two EMTs carry the stretcher out, load the patient and walk back in, the doors shut (about
-// 3½ s, driving locked, "Loading Patient…" on the HUD). Then it's a run to the nearest hospital's glowing
-// drop-off bay (Northwestern Memorial or Lurie Children's, Streeterville) with no clock — instead a Patient
-// Stability meter: it ebbs slowly on its own and drops for sliding, slamming the pedals, the handbrake and
-// (sharply) every crash. Hit 0% and the patient is lost. Stop in the bay and two of the hospital's EMTs come
-// out with a stretcher, take the patient off and wheel them inside; the delivery scores the stability you
-// kept, a smooth-ride bonus and beating par (saved / lost / best kept between visits).
+// medevac.js — Medevac: the player drives the CFD ambulance through a fixed 5-call-out shift. Calls come in
+// for medical emergencies anywhere in the city — someone down on the sidewalk, a patient by a building
+// entrance, or a crash with the driver beside the smoking car — marked by a pulsing Star of Life beacon.
+// Pull up and stop: the rear doors swing open, two EMTs carry the stretcher out, load the patient and walk
+// back in, the doors shut (about 3½ s, driving locked, "Loading Patient…" on the HUD). Then it's a run to
+// the nearest hospital's glowing drop-off bay (Northwestern Memorial or Lurie Children's in Streeterville,
+// or UChicago Medicine in the South Loop) with no clock — instead a Patient Stability meter: it ebbs slowly
+// on its own and drops for sliding, slamming the pedals, the handbrake and (sharply) every crash. Hit 0% and
+// the patient is lost (a heavy score penalty). Stop in the bay and two of the hospital's EMTs come out with
+// a stretcher, take the patient off and wheel them inside; the delivery scores the health you kept and how
+// quickly you beat par. The score belongs to the shift (it resets each shift); after the fifth call-out the
+// shift summary shows it. Saved / lost totals and the best shift are kept between visits.
 //
 // Figures, stretcher, beacon and bay are a handful of small meshes on the shared vehicle toon material;
 // glows are emissive lamp tags / unlit materials. Smoke is a tiny instanced pool. No lights.
 import * as THREE from 'three';
 import { BOUNDARY_CLEAR } from '../traffic.js';
 import { lampLevels, vehicleMaterial, getGradientMap } from '../materials.js';
-import { inRing, SLAB_H } from '../mapData.js';
+import { SLAB_H } from '../mapData.js';
 import { buildCarModel, PartBuilder, LAMP, starOfLife } from '../car.js';
 import { person, HAIR, OUTFITS, pickSkin } from '../easter-eggs.js';
 import { groundAt } from '../terrain.js';
@@ -23,6 +25,9 @@ const PICKUP_R = 13; // m from the patient to stop and load
 const STOP_SPEED = 1.3; // m/s
 const DROP_R = 8; // m into the hospital bay
 const LOAD_T = 3.5; // s
+const SHIFT_CALLS = 5; // a shift: five call-outs, then the summary and a fresh shift
+const END_CARD = 8; // s the end-of-shift summary card shows
+const LOST_PENALTY = 600; // points off the shift score for a patient lost
 // patient stability (from aboard to the hospital doors): it ebbs on its own, and rough driving costs more
 const STAB = {
   drain: 0.3, // % / s just lying there (a long run across the Loop costs ~30%)
@@ -57,13 +62,20 @@ export class Medevac {
     Object.assign(this, { traffic, hud, map, scene, player, camera, city, input });
     this.active = false;
     this.siren = false;
-    this.state = 'idle'; // idle · enroute (to the patient) · loading · transport (to hospital) · unloading
+    this.state = 'idle'; // idle · enroute (to the patient) · loading · transport (to hospital) · unloading · done
     this.timer = 0;
     this.clock = 0;
-    const loop = map.elevated.corners;
+    // the shift: per-session score and the call-outs resolved so far (both reset on a new shift)
+    this.score = 0;
+    this.done = 0;
+    this.saved = 0;
+    this.lost = 0;
+    this.usedHosp = new Set();
+    this.lastHosp = -1;
+    // call-outs anywhere in the city (a block clear of the boundary track), so a shift runs all over town
     this.calls = [];
     for (const n of map.nodes) {
-      if (!loop || !inRing(n.x, n.z, loop) || map.freight?.wallDist?.(n.x, n.z) < BOUNDARY_CLEAR) continue; // (a block clear of the boundary track)
+      if (map.freight?.wallDist?.(n.x, n.z) < BOUNDARY_CLEAR) continue;
       const adj = (map.adjacency[n.id] ?? []).filter((a) => !a.edge.minor);
       const names = [...new Set(adj.map((a) => baseName(a.edge.name)).filter(Boolean))];
       if (names.length >= 2) this.calls.push({ node: n, label: `${names[0]} & ${names[1]}`, adj });
@@ -193,9 +205,24 @@ export class Medevac {
   // --- lifecycle ------------------------------------------------------------------------------------------
   start() {
     this.active = true;
+    this.newShift();
+    this.hudUpdate();
+  }
+
+  /** A fresh shift: the score and the call-out count reset; the first call comes in a moment. */
+  newShift() {
     this.state = 'idle';
     this.timer = 2;
-    this.hudUpdate();
+    this.score = 0;
+    this.done = 0;
+    this.saved = 0;
+    this.lost = 0;
+    this.usedHosp.clear();
+    this.lastHosp = -1;
+    this.lastCall = null;
+    this.inc = null;
+    this.dest = null;
+    this.run = null;
   }
 
   stop() {
@@ -209,6 +236,10 @@ export class Medevac {
     lampLevels.polR.value = lampLevels.polW.value = 0;
     for (const h of this.hospitals) h.glow.material.opacity = 0;
     this.setDoors(0);
+    this.score = 0;
+    this.done = 0;
+    this.run = null;
+    this.dest = null;
     this.hud.toast(null);
     this.hud.card(null);
     this.hud.setMission(null);
@@ -226,17 +257,32 @@ export class Medevac {
   // --- calls ----------------------------------------------------------------------------------------------
   dispatch() {
     const p = this.player.pos;
-    const pool = this.calls.filter((c) => { const d = Math.hypot(c.node.x - p.x, c.node.z - p.z); return d > 160 && d < 750; });
-    const list = pool.length ? pool : this.calls;
+    // anywhere in the city: a few blocks off, never the last call again
+    let list = this.calls
+      .filter((c) => c !== this.lastCall)
+      .map((c) => ({ c, d: Math.hypot(c.node.x - p.x, c.node.z - p.z), h: this.nearestHospitalAt(c.node.x, c.node.z).i }))
+      .filter((q) => q.d > 160);
+    const near = list.filter((q) => q.d < 2600);
+    if (near.length >= 8) list = near;
+    if (!list.length) { this.timer = 2; return; }
+    // spread a shift over the whole city: prefer a call nearest a hospital not used yet, and not the last one
+    const fresh = list.filter((q) => !this.usedHosp.has(q.h));
+    if (fresh.length) list = fresh;
+    if (this.lastHosp >= 0) {
+      const other = list.filter((q) => q.h !== this.lastHosp);
+      if (other.length) list = other;
+    }
     for (let k = 0; k < 12 && list.length; k++) {
-      const call = list[Math.floor(Math.random() * list.length)];
+      const { c: call, h } = list[Math.floor(Math.random() * list.length)];
       const kinds = ['sidewalk', 'building', 'crash'], kind = kinds[Math.floor(Math.random() * 3)];
       const inc = kind === 'crash' ? this.crashScene(call) : kind === 'building' ? this.buildingScene(call) : this.sidewalkScene(call);
       if (!inc) continue;
       this.inc = { ...inc, kind, label: call.label };
+      this.lastCall = call;
+      this.usedHosp.add(h);
       this.beacon.visible = true;
       this.state = 'enroute';
-      this.hud.toast(`DISPATCH: Medical emergency at ${call.label}`, 4500, 'dispatch');
+      this.hud.toast(`DISPATCH ${this.done + 1}/${SHIFT_CALLS}: Medical emergency at ${call.label}`, 4500, 'dispatch');
       return;
     }
     this.timer = 2;
@@ -355,6 +401,7 @@ export class Medevac {
     lampLevels.polW.value = on && t >= 0.5 ? (t % 0.25 < 0.15 ? 1 : 0.1) : 0.06;
 
     if (this.state === 'idle' && (this.timer -= dt) <= 0) this.dispatch();
+    else if (this.state === 'done' && (this.timer -= dt) <= 0) this.newShift();
     if (this.inc) this.animateScene(dt);
     if (this.state === 'enroute' && this.inc) {
       const d = Math.hypot(P.pos.x - this.inc.x, P.pos.z - this.inc.z);
@@ -394,47 +441,78 @@ export class Medevac {
   }
 
   loadStats() {
-    try { const s = JSON.parse(localStorage.getItem(STORE)); if (s && s.saved >= 0) return { saved: s.saved, lost: s.lost ?? 0, best: s.best ?? 0 }; } catch { /* first shift */ }
-    return { saved: 0, lost: 0, best: 0 };
+    try { const s = JSON.parse(localStorage.getItem(STORE)); if (s && s.saved >= 0) return { saved: s.saved, lost: s.lost ?? 0, bestShift: s.bestShift ?? 0 }; } catch { /* first shift */ }
+    return { saved: 0, lost: 0, bestShift: 0 };
   }
 
   saveStats(st) {
     try { localStorage.setItem(STORE, JSON.stringify(st)); } catch { /* private mode */ }
   }
 
+  /** A lost patient: heavy points off the shift score, and the call-out is over. */
   patientLost() {
-    const st = this.loadStats();
+    const st = this.loadStats(), R = this.run;
     st.lost++;
     this.saveStats(st);
+    this.lost++;
+    this.done++;
+    this.score = Math.max(0, this.score - LOST_PENALTY);
+    this.lastHosp = Math.max(0, this.hospitals.indexOf(this.dest));
     this.hud.toast('PATIENT LOST', 3200, 'lost');
-    this.hud.card('PATIENT LOST', [`Stability gave out after ${Math.floor(this.run.time / 60)}:${String(Math.floor(this.run.time % 60)).padStart(2, '0')}`, `Saved ${st.saved} · Lost ${st.lost} · Best ${st.best.toLocaleString('en-US')}`], 5000);
+    const mmss = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+    this.hud.card(`PATIENT LOST · −${LOST_PENALTY} PTS`, [
+      `Stability gave out after ${mmss(R.time)}`,
+      `Call-out ${this.done}/${SHIFT_CALLS} · Shift score ${this.score.toLocaleString('en-US')} PTS`,
+    ], 4200);
     this.finishRun();
   }
 
-  /** A delivery: points for the stability you kept and for beating par; saved / lost / best kept between visits. */
+  /** A delivery: points for the health you kept and how quickly you beat par, added to the shift's score. */
   scoreDelivery() {
     const R = this.run, stab = Math.round(R.stab);
+    const health = stab * 5;
     const speed = Math.max(0, Math.round((R.par - R.time) * 12));
     const smooth = R.hits === 0 ? 150 : 0;
-    const total = 100 + stab * 5 + speed + smooth;
+    const total = 100 + health + speed + smooth;
+    this.score += total;
+    this.done++;
+    this.saved++;
+    this.lastHosp = Math.max(0, this.hospitals.indexOf(this.dest));
     const st = this.loadStats();
     st.saved++;
-    const record = total > st.best;
-    st.best = Math.max(st.best, total);
     this.saveStats(st);
     const mmss = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
-    this.hud.card(`PATIENT SAVED · ${total.toLocaleString('en-US')} PTS${record ? ' · NEW BEST' : ''}`, [
-      `Stability ${stab}% · ${R.hits ? `${R.hits} ${R.hits === 1 ? 'bump' : 'bumps'}` : 'smooth ride +150'}`,
-      `${mmss(R.time)} (par ${mmss(R.par)})${speed ? ` · fast +${speed}` : ''}`,
-      `Saved ${st.saved} · Lost ${st.lost} · Best ${st.best.toLocaleString('en-US')}`,
-    ], 5500);
+    if (this.done < SHIFT_CALLS) {
+      this.hud.card(`CALL ${this.done}/${SHIFT_CALLS} SAVED · +${total.toLocaleString('en-US')} PTS`, [
+        `Stability ${stab}% · ${R.hits ? `${R.hits} ${R.hits === 1 ? 'bump' : 'bumps'}` : 'smooth ride +150'}`,
+        `${mmss(R.time)} (par ${mmss(R.par)})${speed ? ` · fast +${speed}` : ''}`,
+        `Shift score ${this.score.toLocaleString('en-US')} PTS`,
+      ], 4200);
+    }
   }
 
   finishRun() {
     for (const b of this.hospitals) b.glow.material.opacity = 0;
-    this.state = 'idle';
-    this.timer = 4 + Math.random() * 2;
     this.dest = null;
+    if (this.done >= SHIFT_CALLS) { this.endShift(); return; }
+    this.state = 'idle';
+    this.timer = 3 + Math.random() * 2;
+  }
+
+  /** The fifth call-out is resolved: the shift's per-session score, then a fresh shift. */
+  endShift() {
+    const st = this.loadStats(), score = this.score;
+    const record = score > st.bestShift;
+    if (record) st.bestShift = score;
+    this.saveStats(st);
+    const best = record ? 'New best shift!' : `Best shift: ${st.bestShift.toLocaleString('en-US')} PTS`;
+    this.hud.card(`SHIFT COMPLETE · ${score.toLocaleString('en-US')} PTS`, [
+      `${SHIFT_CALLS}/${SHIFT_CALLS} call-outs · ${this.saved} saved · ${this.lost} lost`,
+      best,
+    ], END_CARD * 1000 - 500);
+    this.hud.cue(this.saved > this.lost ? 'chime' : 'fail');
+    this.state = 'done';
+    this.timer = END_CARD;
   }
 
   animateScene(dt) {
@@ -633,19 +711,27 @@ export class Medevac {
     if (this.handPatient) { this.scene.remove(this.handPatient); this.handPatient.geometry.dispose(); this.handPatient = null; }
   }
 
-  nearestHospital() {
-    const p = this.player.pos;
-    let best = null, bd = Infinity;
-    for (const h of this.hospitals) { const d = Math.hypot(h.x - p.x, h.z - p.z); if (d < bd) { bd = d; best = h; } }
-    return best;
+  /** The nearest hospital bay to a point: its index, distance and bay (for call spreading). */
+  nearestHospitalAt(x, z) {
+    let i = -1, d = Infinity;
+    this.hospitals.forEach((h, k) => { const dk = Math.hypot(h.x - x, h.z - z); if (dk < d) { d = dk; i = k; } });
+    return { i, d, h: this.hospitals[i] };
   }
 
-  /** Just a heart and the Patient Stability bar while the patient's aboard (and during the handover). */
+  nearestHospital() {
+    return this.nearestHospitalAt(this.player.pos.x, this.player.pos.z).h;
+  }
+
+  /** The call-out counter and the shift's score (plus the heart and stability bar while the patient's aboard). */
   hudUpdate() {
     if (!this.active) return;
+    const n = Math.min(SHIFT_CALLS, this.done + 1);
+    const counter = `CALL ${n}/${SHIFT_CALLS}`, tally = `${this.score.toLocaleString('en-US')} PTS`;
     if ((this.state === 'transport' || this.state === 'unloading') && this.run) {
       const k = this.run.stab / 100;
-      this.hud.setMission({ heart: true, beat: 0.45 + k * 0.55, meter: k, urgent: k <= 0.25 && this.state === 'transport', meterHit: this.run.flash > 0 });
+      this.hud.setMission({ heart: true, beat: 0.45 + k * 0.55, meter: k, urgent: k <= 0.25 && this.state === 'transport', meterHit: this.run.flash > 0, timer: counter, tank: tally });
+    } else if (this.state === 'idle' || this.state === 'enroute' || this.state === 'loading') {
+      this.hud.setMission({ timer: counter, tank: tally });
     } else this.hud.setMission(null);
   }
 
