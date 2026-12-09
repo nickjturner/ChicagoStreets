@@ -4,6 +4,7 @@ import './style.css';
 import * as THREE from 'three';
 import { loadChicagoMap } from './mapData.js';
 import { buildCity } from './city.js';
+import { clearBeefSite } from './easter-eggs.js';
 import { updateBeacons, SKY, skyDome, surfaceTime } from './materials.js';
 import { TimeOfDay } from './time-of-day.js';
 import { PlayerCar } from './car.js';
@@ -49,6 +50,7 @@ start()
 
 async function start() {
   const map = await loadChicagoMap('./chicago-loop.json');
+  clearBeefSite(map); // 666 N Orleans: the bake's low box gives way to the modelled beef stand and its lot
 
   // --- renderer / scene --------------------------------------------------------------------
   const mobile = isTouchDevice();

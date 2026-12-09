@@ -6,6 +6,9 @@
 //                 inflatable union rat and picket signs on the sidewalk beside it — see SCAFFOLD below
 //               • an old black-and-white cruiser with two singers in black suits, hats and dark glasses
 //                 dancing at their mic stands: always out, somewhere inside the L's loop (a new spot each visit)
+//               • the beef sandwich shop at 666 N Orleans, on the west side (Mr. Beef's low-poly brick
+//                 stand with its white single-storey wing along the south wall, its sign a beef sandwich
+//                 instead of the name), a little car park south of it, and Sydney and Carmy in the lot
 //   Pop-ups     • a street parade on the Dearborn St block beside Federal Plaza: marching band, a float
 //                 with dancers and a performer up top, crowds behind barriers; the block is closed to traffic.
 //                 It appears out of sight at random intervals and vanishes once you're far away.
@@ -19,7 +22,7 @@
 // Preview: ?month=3 or ?month=12 forces a season; ?eggs=all spawns every pop-up straight away.
 import * as THREE from 'three';
 import { PartBuilder, LAMP } from './car.js';
-import { vehicleMaterial, dancerMaterial, crowdTime } from './materials.js';
+import { vehicleMaterial, dancerMaterial, crowdTime, PALETTE } from './materials.js';
 import { groundAt } from './terrain.js';
 import { SLAB_H, inRing, mulberry32 } from './mapData.js';
 import { MONTH } from './calendar.js';
@@ -255,6 +258,223 @@ function singers() {
     beam(pb, [x, mouth - 0.1, 0.66], [x, mouth - 0.02, 0.48], 0.07, '#2b2b30'); // the mic
   }
   return pb;
+}
+
+/**
+ * A cook in a white tee and a blue apron, standing at their feet facing +z (Sydney's hair in braids,
+ * Carmy's stubbled). Built on the shared person() figure, so the proportions match every pedestrian.
+ */
+function apronCook(o = {}) {
+  const pb = person({ ...o, coat: '#f4f2ec' });
+  const k = o.scale ?? 1.12, g = o.girth ?? 1, df = 1 + (g - 1) * 0.6;
+  const w = 0.5 * k * g, hip = 0.98 * k, sh = 1.6 * k, front = 0.15 * k * df;
+  const apron = o.apron ?? '#2f5f9e', tie = '#24487a';
+  pb.box(0, hip + 0.3 * k, front + 0.02, w * 0.6, 0.56 * k, 0.03, apron); // bib
+  pb.box(0, hip - 0.2 * k, front + 0.02, w * 0.86, 0.56 * k, 0.03, apron); // skirt
+  pb.box(0, hip - 0.02 * k, front + 0.04, w * 0.9, 0.08 * k, 0.03, tie); // waistband
+  pb.box(0, hip - 0.18 * k, front + 0.05, 0.26 * k, 0.2 * k, 0.02, tie); // pocket
+  pb.box(0, hip - 0.04 * k, -front - 0.02, 0.2 * k, 0.08 * k, 0.03, tie); // tie at the back
+  pb.box(0, hip - 0.2 * k, -front - 0.03, 0.1 * k, 0.28 * k, 0.02, tie);
+  for (const s of [-1, 1]) {
+    pb.box(s * 0.11 * k, hip + 0.52 * k, front + 0.02, 0.05 * k, 0.24 * k, 0.02, apron); // neck strap
+    pb.box(s * (w / 2 + 0.075 * k), sh - 0.52 * k, 0.02, 0.16 * k, 0.22 * k, 0.2 * k, o.skin ?? '#e7b48f'); // bare forearm below the sleeve
+  }
+  if (o.braids) for (const s of [-1, 1]) pb.box(s * 0.11 * k, 1.28 * k, -0.19 * k, 0.09 * k, 0.6 * k, 0.09 * k, o.hair ?? '#1f1815');
+  if (o.stubble) pb.box(0, sh + 0.17 * k, 0.145 * k, 0.2 * k, 0.06 * k, 0.02, o.hair ?? '#3b2a1e');
+  return pb;
+}
+
+/**
+ * A framed picture of an Italian beef sandwich (local: centred on 0, facing +z, w × h metres): a long
+ * sesame roll, wet beef and giardiniera. The shop's sign, in place of the real-world lettering.
+ */
+function beefSandwichSign(w = 4.6, h = 2.4, frame = '#b5342f') {
+  const pb = new PartBuilder();
+  const bun = '#d9a45f', crust = '#b1743a', crumb = '#f0d8a8';
+  const beef = ['#6f3a22', '#83492b', '#5c2e1b'], peppers = ['#3f7a3a', '#c8323c', '#e0a12c'];
+  pb.box(0, 0, 0, w + 0.26, h + 0.26, 0.16, frame); // frame
+  pb.box(0, 0, 0.09, w, h, 0.06, '#f3ecda'); // cream board
+  pb.box(0, 0, 0.13, w - 0.34, h - 0.34, 0.03, '#f8f1dd'); // picture field
+  const hw = w * 0.35, cy = -0.04 * h;
+  pb.box(0, cy - 0.3, 0.16, 2 * hw, 0.3, 0.09, crust); // bottom bun
+  pb.box(0, cy - 0.44, 0.16, 2 * hw - 0.24, 0.1, 0.08, bun);
+  for (let i = 0; i < 5; i++) { // ragged slabs of wet beef
+    const t = i / 4;
+    pb.box(-hw + 0.24 + t * (2 * hw - 0.48), cy + 0.04 + (i % 2) * 0.06, 0.16, 0.5 + (i % 3) * 0.16, 0.2, 0.1, beef[i % 3]);
+  }
+  for (let i = 0; i < 9; i++) { // celery, carrot and pepper from the giardiniera
+    const t = i / 8;
+    pb.box(-hw + 0.2 + t * (2 * hw - 0.4), cy + 0.2 + (i % 3) * 0.05, 0.17, 0.15, 0.14, 0.11, peppers[i % 3]);
+  }
+  pb.box(0, cy + 0.44, 0.16, 2 * hw, 0.3, 0.1, bun); // top bun
+  pb.box(0, cy + 0.62, 0.16, 2 * hw - 0.5, 0.16, 0.09, bun);
+  for (let i = 0; i < 6; i++) pb.box(-hw + 0.34 + (i / 5) * (2 * hw - 0.68), cy + 0.7 - (i % 2) * 0.02, 0.23, 0.09, 0.05, 0.03, crumb); // sesame seeds
+  return pb;
+}
+
+// The cooks in the car park (final frame: +z faces Orleans, +x runs north): just south of the white
+// wing's wall, both turned south with their backs to it.
+const BEEF_CREW = [{ x: -4.2, z: -4.6, face: -Math.PI / 2 }, { x: -4.2, z: -5.9, face: -Math.PI / 2 }];
+/**
+ * The bake's low box on the west side of Orleans, one lot north of Erie, is the footprint the beef stand
+ * takes: drop that one building (and its collider ring) before the city is built, so the modelled shop
+ * and its car park can stand on the site.
+ */
+export function clearBeefSite(map) {
+  const ox = map.streets?.Orleans?.x;
+  if (ox == null) return false;
+  let ez = null, ed = 45;
+  for (const e of map.edges) {
+    if (e.minor || !/erie/i.test(e.name ?? '')) continue;
+    for (const [x, z] of e.pts) { const d = Math.abs(x - ox); if (d < ed) { ed = d; ez = z; } }
+  }
+  if (ez == null) return false;
+  const at = map.buildings.findIndex((b) => (b.H ?? 0) < 12 && inRing(ox - 16, ez - 51, b.o));
+  if (at < 0) return false;
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (const [x, z] of map.buildings[at].o) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+  map.buildings.splice(at, 1);
+  if (map.colliders?.buildings) {
+    map.colliders.buildings = map.colliders.buildings.filter((r) => {
+      let a = Infinity, b = -Infinity, c = Infinity, d = -Infinity;
+      for (const [x, z] of r) { a = Math.min(a, x); b = Math.max(b, x); c = Math.min(c, z); d = Math.max(d, z); }
+      return !(b > x0 - 1 && a < x1 + 1 && d > z0 - 1 && c < z1 + 1);
+    });
+  }
+  return true;
+}
+/**
+ * Mr. Beef's: a two-storey brick sandwich stand (local +z out to the street, local +x south), with a
+ * white-painted single-storey wing along its whole south wall, out in the car park, and a little
+ * parking lot south of that: painted stalls, wheel stops, a blue P on a mast and a fence at the back.
+ */
+function beefShop() {
+  const pb = new PartBuilder();
+  const brick = '#8f4a37', brickDark = '#763b2c', cream = '#efe6cf', stone = '#c8bda4';
+  const glass = '#2c3f52', dark = '#2b2c33', red = '#b5342f', roof = '#4a4b52', steel = '#8d929c';
+
+  // --- the brick box ----------------------------------------------------------------------------
+  pb.box(-7, 0.22, -6, 14.1, 0.44, 12.1, stone); // plinth
+  pb.box(-7, 3.8, -6, 14, 7.2, 12, brick); // walls
+  pb.box(-7, 7.35, -6, 14.4, 0.3, 12.4, cream); // cornice
+  for (let x = -13.6; x <= -0.4; x += 0.6) pb.box(x, 7.12, 0.02, 0.24, 0.16, 0.16, cream); // dentils
+  pb.box(-7, 7.42, -6, 13.6, 0.08, 11.6, roof); // deck
+  for (const [x, z, w, dd] of [[-7, -0.05, 14.2, 0.3], [-7, -11.95, 14.2, 0.3], [-13.95, -6, 0.3, 12], [-0.05, -6, 0.3, 12]]) pb.box(x, 7.8, z, w, 0.6, dd, brickDark); // parapet
+  for (const [x, z, w, dd] of [[-7, -0.05, 14.4, 0.42], [-7, -11.95, 14.4, 0.42], [-13.95, -6, 0.42, 12.1], [-0.05, -6, 0.42, 12.1]]) pb.box(x, 8.12, z, w, 0.1, dd, stone); // coping
+  pb.box(-2.6, 8.3, -10.4, 1.0, 1.4, 1.0, brickDark); // chimney
+  pb.box(-2.6, 9.02, -10.4, 1.14, 0.14, 1.14, stone);
+  pb.box(-10.2, 7.8, -8.6, 1.5, 0.7, 1.1, steel); // roof units
+  pb.box(-10.2, 7.6, -8.6, 1.1, 0.3, 0.8, dark);
+  geo(pb, CYL8, mat(-5.0, 7.85, -9.2, 0.45, 0.7, 0.45), steel);
+  geo(pb, CYL8, mat(-5.0, 8.2, -9.2, 0.55, 0.08, 0.55), dark);
+  for (const x of [-13.7, -0.3]) pb.box(x, 3.6, 0.15, 0.12, 7.2, 0.12, '#5a5b61'); // downspouts
+
+  // --- the storefront --------------------------------------------------------------------------
+  pb.box(-7, 1.95, 0.04, 12.4, 3.1, 0.08, dark); // frame
+  pb.box(-10.6, 1.95, 0.1, 3.2, 2.5, 0.05, glass); // left window
+  pb.box(-3.9, 1.95, 0.1, 3.8, 2.5, 0.05, glass); // right window
+  pb.box(-7.3, 1.9, 0.1, 2.0, 2.7, 0.05, glass); // door
+  for (const x of [-8.6, -6.1, -5.9]) pb.box(x, 1.95, 0.12, 0.18, 3.1, 0.06, dark); // mullions and the door jamb
+  pb.box(-7, 3.02, 0.12, 12.4, 0.12, 0.06, dark); // transom
+  pb.box(-7.3, 0.48, 0.12, 2.0, 0.26, 0.06, '#5a5b61'); // kick plate
+  pb.box(-6.55, 1.5, 0.15, 0.06, 0.5, 0.05, '#c9a35a'); // handle
+  pb.box(-7, 0.4, 0.03, 12.2, 0.36, 0.06, brickDark); // bulkhead
+  geo(pb, new THREE.BoxGeometry(1, 1, 1), mat(-7, 3.42, 0.78, 10.9, 0.12, 1.6, 0, 0.22), red); // awning
+  pb.box(-7, 3.2, 1.57, 10.9, 0.3, 0.06, red); // valance
+  pb.box(-7, 3.05, 1.58, 10.9, 0.06, 0.08, '#f3ecda');
+  for (const x of [-11.4, -7, -2.6]) {
+    beam(pb, [x, 3.5, 1.05], [x, 3.2, 1.05], 0.025, dark); // pendant cords
+    pb.box(x, 3.12, 1.05, 0.14, 0.15, 0.14, '#fff1c8', LAMP.head);
+  }
+
+  // --- the windows over it, and the sandwich for a sign -----------------------------------------
+  for (const x of [-11.1, -2.9]) {
+    pb.box(x, 5.0, 0.05, 2.5, 1.6, 0.08, cream); // stone surround
+    pb.box(x, 5.0, 0.11, 2.2, 1.32, 0.05, glass);
+    pb.box(x, 5.0, 0.14, 0.07, 1.32, 0.03, cream);
+    pb.box(x, 4.2, 0.14, 2.6, 0.12, 0.24, stone); // sill
+  }
+  merge(pb, beefSandwichSign(4.6, 2.4), -7, 5.2, 0.02); // the shop's sign: a beef sandwich
+
+  // a projecting blade sign at the south corner, a little sandwich on both faces
+  const bx = -1.1, bz = 1.35, by = 5.9;
+  beam(pb, [bx, by + 0.55, 0.04], [bx, by + 0.55, bz], 0.1, steel);
+  beam(pb, [bx, by - 0.6, 0.04], [bx, by + 0.3, bz], 0.08, steel);
+  pb.box(bx, by, bz, 0.14, 1.9, 1.4, red);
+  pb.box(bx, by, bz, 0.18, 1.64, 1.14, '#f3ecda', LAMP.sign);
+  for (const s of [-1, 1]) {
+    pb.box(bx + s * 0.11, by - 0.24, bz, 0.04, 0.24, 0.9, '#d9a45f');
+    pb.box(bx + s * 0.11, by, bz, 0.04, 0.16, 0.96, '#6f3a22');
+    pb.box(bx + s * 0.11, by + 0.24, bz, 0.04, 0.26, 0.86, '#d9a45f');
+    pb.box(bx + s * 0.11, by - 0.02, bz + 0.34, 0.04, 0.1, 0.1, '#3f7a3a');
+  }
+  pb.box(bx, by - 1.0, bz, 0.12, 0.12, 0.12, '#fff1c8', LAMP.head);
+
+  // --- the south wall, facing the car park ------------------------------------------------------
+  merge(pb, beefSandwichSign(4.2, 2.1, '#9c6a3c'), 0.06, 4.6, -6, Math.PI / 2); // a painted sandwich
+  pb.box(0.05, 5.05, -10.6, 0.06, 1.3, 1.7, glass);
+  pb.box(0.04, 5.05, -10.6, 0.1, 1.5, 2.0, cream);
+
+  // --- the white-painted single-storey wing along the south wall, out in the car park -----------
+  pb.box(1.5, -0.005, -6, 3.0, 0.49, 12.0, stone); // plinth, down to the lot's paving
+  pb.box(1.5, 1.7, -6, 2.9, 3.4, 11.9, '#f8f5ec'); // white-painted boards, the full depth of the shop
+  for (let y = 0.55; y < 3.3; y += 0.36) { // clapboard lines on the lot side and both ends
+    pb.box(2.96, y, -6, 0.04, 0.04, 11.9, '#e3ded0');
+    pb.box(1.5, y, 0.02, 2.9, 0.04, 0.04, '#e3ded0');
+    pb.box(1.5, y, -11.98, 2.9, 0.04, 0.04, '#e3ded0');
+  }
+  pb.box(1.5, 3.5, -6, 3.7, 0.2, 12.7, '#fdfbf4'); // white fascia
+  pb.box(1.5, 3.62, -6, 3.9, 0.16, 12.9, roof); // the little grey roof, overhanging all round
+  for (const z of [-3, -6, -9]) { // the row of windows along the lot
+    pb.box(2.98, 1.95, z, 0.06, 1.3, 1.7, '#d9d5c7');
+    pb.box(3.0, 1.95, z, 0.04, 1.1, 1.5, glass);
+    pb.box(3.02, 1.95, z, 0.03, 1.1, 0.06, '#f8f5ec');
+  }
+  pb.box(1.5, 1.2, 0.03, 1.0, 2.2, 0.06, '#d9d5c7'); // door out to the street
+  pb.box(1.5, 2.4, 0.05, 1.1, 0.12, 0.06, '#f8f5ec');
+
+  // --- the little car park, immediately south of the wing --------------------------------------
+  const asphalt = PALETTE.asphalt, paint = PALETTE.laneWhite;
+  pb.box(9, -0.11, -9.5, 12, 0.28, 19, asphalt); // the lot, down to the ground at the old kerb cut
+  pb.box(5.4, -0.11, 2.0, 4.4, 0.28, 3.2, asphalt); // the kerb cut across the sidewalk
+  for (let i = 0; i <= 6; i++) pb.box(11.1, 0.045, -2.8 - i * 2.7, 5.2, 0.02, 0.1, paint); // stall lines
+  for (let i = 0; i < 6; i++) pb.box(12.8, 0.12, -4.15 - i * 2.7, 0.22, 0.2, 1.6, '#b9b4a8'); // wheel stops
+  for (let x = 0.6; x <= 14.4; x += 2.2) pb.box(x, 0.6, -18.9, 0.08, 1.2, 0.08, dark); // back fence
+  for (const y of [0.55, 1.1]) pb.box(7.5, y, -18.9, 14.0, 0.06, 0.06, dark);
+  for (let z = -2.2; z >= -18.0; z -= 2.2) pb.box(14.4, 0.6, z, 0.08, 1.2, 0.08, dark); // side fence
+  for (const y of [0.55, 1.1]) pb.box(14.4, y, -9.5, 0.06, 0.06, 19.0, dark);
+  pb.box(4.6, 1.8, -1.2, 0.1, 3.6, 0.1, '#9aa1ad'); // the P sign on its mast
+  pb.box(4.6, 3.75, -1.2, 1.3, 1.3, 0.1, '#2459c9');
+  for (const [px, py, pw, ph] of [[-0.28, 0, 0.16, 0.9], [-0.02, 0.3, 0.36, 0.2], [-0.02, 0, 0.36, 0.2], [-0.24, 0.15, 0.2, 0.56]]) pb.box(4.6 + px, 3.75 + py, -1.14, pw, ph, 0.04, '#ffffff');
+
+  // --- Sydney and Carmy, out front in their whites and blues ------------------------------------
+  const cooks = [
+    { skin: SKIN[8], hair: HAIR[1], braids: true, apron: '#2f5f9e', legs: '#33415c', shoes: '#f2f0e8' },
+    { skin: SKIN[2], hair: HAIR[3], stubble: true, apron: '#24548c', legs: '#2b2f3a', shoes: '#1f2128' },
+  ];
+  return { pb, cooks };
+}
+
+/**
+ * Mirror a finished cluster across its local x = 0 (faces stay outward): the west-side frame. `k`
+ * shortens the parts on the local −x side (the shop building) along the street, so the stand fits the
+ * bake's lot; the car park and the wing on the +x side keep their size.
+ */
+function mirrorX(pb, k = 1) {
+  const out = new PartBuilder();
+  for (let i = 0; i < pb.pos.length; i += 9) { // one triangle: three vertices, three floats each
+    for (const v of [0, 2, 1]) { // reversed order keeps the winding outward
+      const j = i + v * 3;
+      const x = pb.pos[j] < 0 ? pb.pos[j] * k : pb.pos[j];
+      const nx = pb.nrm[j] < 0 ? pb.nrm[j] * k : pb.nrm[j];
+      const ny = pb.nrm[j + 1], nz = pb.nrm[j + 2], L = Math.hypot(nx, ny, nz) || 1;
+      out.pos.push(-x, pb.pos[j + 1], pb.pos[j + 2]);
+      out.nrm.push(-nx / L, ny / L, nz / L);
+      out.col.push(pb.col[j], pb.col[j + 1], pb.col[j + 2]);
+      out.lamp.push(pb.lamp[j / 3]);
+    }
+  }
+  return out;
 }
 
 /** A giant inflatable union rat (about 6.5 m): grey, pink snout and belly, red eyes, buck teeth. */
@@ -586,6 +806,7 @@ export class EasterEggs {
     const tryBuild = (name, fn) => { try { this.stats[name] = fn.call(this) ?? true; } catch (err) { console.warn(`easter egg "${name}" skipped:`, err); this.stats[name] = false; } };
     tryBuild('travellers', this.placeTravellers);
     tryBuild('scaffold', this.placeScaffold);
+    tryBuild('beefShop', this.placeBeefShop);
     tryBuild('parade', this.placeParade);
     if (SEASON.holidays) {
       tryBuild('christkindlmarket', this.placeMarket);
@@ -690,6 +911,50 @@ export class EasterEggs {
       return { wall: [Math.round(best.mx), Math.round(best.mz)], rat: [Math.round(x), Math.round(z)] };
     }
     return { wall: [Math.round(best.mx), Math.round(best.mz)], rat: false };
+  }
+
+  /**
+   * Mr. Beef's at 666 N Orleans: the brick stand on the west side of the street, one lot north of the
+   * block's Erie corner, with its white wing along the south wall, its little car park laid out south
+   * of that and the cooks in the lot. The cluster is mirrored so that local +z faces Orleans (east),
+   * local +x runs north, and the lot (local −x) falls south of the shop.
+   */
+  placeBeefShop() {
+    const { map } = this.ctx;
+    const ox = map.streets?.Orleans?.x;
+    if (ox == null) return false;
+    // Erie's z beside Orleans (the baked grid tilts a little from the nominal street values)
+    let ez = null, ed = 45;
+    for (const e of map.edges) {
+      if (e.minor || !/erie/i.test(e.name ?? '')) continue;
+      for (const [x, z] of e.pts) { const d = Math.abs(x - ox); if (d < ed) { ed = d; ez = z; } }
+    }
+    if (ez == null) return false;
+    // Mr. Beef's site: the west side of Orleans, one lot north of the Erie corner, so the stand takes
+    // the next building's place on the block and the car park sits in the lot south of it.
+    // clearBeefSite() has already taken the bake's low box off the plot.
+    const front = ox - 15; // the shop's face, a sidewalk back from the west curb
+    const anchorZ = ez - 47.5; // its south wall, and the car park's north edge
+    const rot = Math.PI / 2; // local +z faces east, across Orleans; +x runs north
+    const cx = front - 6, cz = anchorZ - 4.4; // the shop's middle
+    if (this.ctx.insideBuilding(cx, cz, 1) || !rectFree(this.free, cx, cz, rot, 4.4, 6)) return false;
+    // the lot is our own paving, so it only has to stay clear of colliders and buildings
+    const lotFree = (x, z) => !this.ctx.world.hits(x, z, 0.35) && !this.ctx.insideBuilding(x, z, 0.2);
+    if (!rectFree(lotFree, front - 9.5, anchorZ + 9, rot, 6, 9.5, 1.5)) return false; // the lot, south of the wing
+    const shop = beefShop();
+    const pb = mirrorX(shop.pb, 8.8 / 14); // the stand is 8.8 m along the street, the lot keeps its size
+    BEEF_CREW.forEach((c, i) => merge(pb, apronCook(shop.cooks[i]), c.x, 0, c.z, c.face));
+    this.group.add(mesh(pb, front, anchorZ, rot, SLAB_H, 'egg-beef-shop'));
+    const W = this.ctx.world;
+    W.addPolygon(rectRing(front - 6, anchorZ - 4.4, rot, 4.4, 6)); // the shop
+    W.addPolygon(rectRing(front - 6, anchorZ - 1.5, rot, 1.5, 6)); // the white wing
+    W.addBox(front - 19.3, anchorZ, front - 18.7, anchorZ + 15); // the lot's back fence
+    W.addBox(front - 19, anchorZ + 14.1, front, anchorZ + 14.7); // and its side fence
+    W.addCircle(front - 1.2, anchorZ + 4.6, 0.25); // the P sign
+    for (const c of BEEF_CREW) W.addCircle(front + c.z, anchorZ - c.x, 0.4); // nobody gets run over
+    this.ctx.keepClear.push({ x0: front - 20, x1: front + 0.5, z0: anchorZ - 19, z1: anchorZ + 16 });
+    this.claims.push({ x: front - 6, z: anchorZ + 7, r: 26 });
+    return { front: Math.round(front), south: Math.round(anchorZ) };
   }
 
   // pop-ups -----------------------------------------------------------------------------------------
