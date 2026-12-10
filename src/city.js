@@ -29,6 +29,7 @@ import { prepFreight, buildFreight, FRINGE } from './freight.js';
 import { buildParking } from './parking.js';
 import { prepBuckingham, buildBuckingham } from './buckingham.js';
 import { buildStreetDining } from './street-dining.js';
+import { buildPopcornStands } from './popcorn.js';
 import { applyWinterLook, buildDibs } from './winter.js';
 import { WINTER } from './calendar.js';
 import { ParkEvents } from './park-events.js';
@@ -168,13 +169,14 @@ export function buildCity(map) {
   buildStreetDetails(ctx);
   const eggs = new EasterEggs(ctx); // before the props, so street furniture keeps clear of them
   const dining = buildStreetDining(ctx); // sidewalk cafés (all year), Riverwalk patios + the Clark St dining block (summer)
+  const popcorn = buildPopcornStands(ctx); // two popcorn shops: striped awnings, signs and sidewalk queues (business hours)
   const parkEvents = new ParkEvents(ctx); // Millennium Park's summer (Movies in the Park in August …)
   const dibs = buildDibs(ctx); // January–February: chairs holding shovelled-out parking spots
   buildBounds(ctx);
   const props = buildProps(ctx); // subway entrances, shelters, manholes (static) + smashables (instanced)
 
   const group = B.build();
-  group.add(props.group, eggs.group);
+  group.add(props.group, eggs.group, popcorn.group);
   const mural = buildMuddyWatersMural(map); // Kobra's Muddy Waters, 17 N State St
   if (mural) group.add(mural);
   // camera occluders / overhead boxes were authored flat: lift them onto the ground relief
@@ -206,6 +208,7 @@ export function buildCity(map) {
     props,
     eggs,
     dining,
+    popcorn,
     parkEvents,
     dibs,
     railStats: ctx.railStats,

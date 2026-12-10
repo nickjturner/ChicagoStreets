@@ -290,6 +290,7 @@ async function start() {
     for (const a of city.animated) a.update(dt);
     city.eggs.update(dt, player); // pop-up movie nods appear out of sight and leave once you're far away (the singers stay put)
     city.parkEvents.update(dt, { hour: tod.hour, night: tod.night }); // Millennium Park's summer events
+    city.popcorn.update(tod.hour); // the popcorn shops' queues come out for business hours only
     winter.update(dt, player, traffic); // January–February: tire tracks in the slush, the plows' beacons
     train.update(dt);
     boats.update(dt, { hour: tod.hour, player: player.pos }); // water taxis keep Chicago hours
