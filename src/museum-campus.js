@@ -274,11 +274,13 @@ function court(B, world, keepClear, x, z, rot, kind, y0) {
 }
 
 // (home plate / court centre, heading of the outfield / long axis)
+// The diamonds face south-east: their foul lines run off away from Balbo Dr, which is only 45 m north of the
+// top two home plates, so facing north-east threw a foul line straight across the road.
 export const GRANT_PARK_SOUTH = [
-  { kind: 'diamond', x: 365, z: 1440, rot: Math.PI * 0.75 },
-  { kind: 'diamond', x: 365, z: 1600, rot: Math.PI * 0.75 },
-  { kind: 'diamond', x: 505, z: 1460, rot: Math.PI * 0.75 },
-  { kind: 'diamond', x: 505, z: 1640, rot: Math.PI * 0.75 },
+  { kind: 'diamond', x: 365, z: 1440, rot: Math.PI * 0.25 },
+  { kind: 'diamond', x: 365, z: 1600, rot: Math.PI * 0.25 },
+  { kind: 'diamond', x: 505, z: 1460, rot: Math.PI * 0.25 },
+  { kind: 'diamond', x: 505, z: 1640, rot: Math.PI * 0.25 },
   { kind: 'tennis', x: 512, z: 1815, rot: 0 },
   { kind: 'tennis', x: 532, z: 1815, rot: 0 },
   { kind: 'basket', x: 560, z: 1818, rot: 0 },
