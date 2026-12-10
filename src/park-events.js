@@ -2,7 +2,7 @@
 // ?month=6 … 9; each event keeps its hours on the clock shown in the sky):
 //   • June & September — the Blues Festival / Jazz Festival: a band playing on the Jay Pritzker Pavilion stage
 //     (bobbing in time), the Great Lawn full of blankets with dancers down at the front, and a small pop-up
-//     stage by Cloud Gate with its own band and crowd. Near the park you hear the singers' soul-revue shuffle.
+//     stage by Cloud Gate with its own band and crowd. Near the park you hear the singers' jump-blues band.
 //   • July — Taste of Chicago: food tents (the Christkindlmarket huts and tents, minus the wreaths) in rings
 //     round Cloud Gate and along the walks, people queueing at the hatches, and the chatter of the crowd.
 //   • July — Lollapalooza: a big festival stage in the park block east of Millennium Park (Maggie Daley Park,
@@ -213,7 +213,7 @@ export class ParkEvents {
       hours: FEST_HOURS,
       stats: { lawn: lawn.n[1], dancers: front.length, popUp: pop ? pop.n : 0 },
       show(on) { lawn.show(on); bandMesh.visible = on; dancers.show(on); pop?.show(on); },
-      sound(x, z, out, on) { // the soul-revue shuffle drifting over the park
+      sound(x, z, out, on) { // the singers' jump-blues shuffle drifting over the park
         if (!on) return;
         out.singers = Math.max(out.singers, near(x, z, P.cx, P.ZC, 70, 260), bean ? near(x, z, bean.x, bean.z, 40, 180) : 0);
       },

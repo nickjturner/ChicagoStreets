@@ -5,9 +5,10 @@
 // hats, all from one pre-generated noise buffer) and guitars run through an amp: warm soft-clipping
 // overdrive into a 3.2 kHz "cabinet" low-pass, which takes the digital fizz off.
 //
-//   MAXWELL STREET BLUES FM  — 80 BPM shuffle 12-bar blues in E: strummed boogie rhythm guitar and 9th-chord
-//                              stabs, walking bass, a soft electric piano, sparse bent and vibrato'd licks,
-//                              vinyl crackle, ~5 kHz low-pass
+//   MAXWELL STREET BLUES FM  — 90 BPM heavy shuffle Chicago blues: five public-domain tunes in a medley
+//                              (blues-tunes.js), a walking bass, snare hard on 2 and 4, boogie rhythm
+//                              guitar, an overdriven electric lead slid into the blue notes (call-and-response,
+//                              with space between licks), vinyl crackle, ~5 kHz low-pass
 //   WAREHOUSE JAMS FM        — 122 BPM Chicago house: four-on-the-floor, off-beat hats, claps, a squelchy
 //                              resonant acid bassline and filtered minor-7th stabs
 //   WICKER PARK BEATS        — 130 BPM indie rock: palm-muted 8th-note power-chord chugs against open,
@@ -17,12 +18,14 @@
 //                              hall echo (christmas.js). It also fades in on its own near the Daley Plaza
 //                              Christkindlmarket, Macy's on State and the McCormick Tribune ice rink,
 //                              where the crowd chatters (christmas.js's crowdBabbleCue).
-//   Egg cues                 — a soul-revue horn + harmonica shuffle (the singers' cruiser), an upbeat
-//                              128 BPM 1960s rock-and-roll groove (the parade), and the Bucket Boys' hollow
-//                              bucket-and-rim street beat on Michigan Avenue. All melodies are original.
+//   Egg cues                 — the singers' jump-blues band (same five tunes, 144 BPM, brass stabs and harp
+//                              fills, muffled by a distance low-pass until you get close), an upbeat 128 BPM
+//                              1960s rock-and-roll groove (the parade), and the Bucket Boys' hollow
+//                              bucket-and-rim street beat on Michigan Avenue.
 import { hz } from './engine.js';
 import { Track } from './track.js';
 import { carolStation, crowdBabbleCue } from './christmas.js';
+import { TUNES, makeMedley, chordRoot, chordVoicing, bluesScale, isBlueNote } from './blues-tunes.js';
 import { MONTH } from '../calendar.js';
 
 const HOLIDAYS = MONTH === 12;
@@ -113,7 +116,7 @@ class Kit {
 
 /** Guitar amp: tight low cut → warm soft-clipping overdrive → 3.2 kHz cabinet low-pass (24 dB/oct). */
 class Amp {
-  constructor(eng, out, { drive = 3, level = 1 } = {}) {
+  constructor(eng, out, { drive = 3, level = 1, cab = 3200, honk = 900, honkGain = 3, honkQ = 0.8 } = {}) {
     const ctx = eng.ctx;
     this.eng = eng;
     this.input = ctx.createGain();
@@ -125,14 +128,18 @@ class Amp {
     ws.oversample = '4x';
     const cab1 = ctx.createBiquadFilter(), cab2 = ctx.createBiquadFilter(), mid = ctx.createBiquadFilter(), post = ctx.createGain();
     cab1.type = cab2.type = 'lowpass';
-    cab1.frequency.value = cab2.frequency.value = 3200;
+    cab1.frequency.value = cab2.frequency.value = cab;
     cab1.Q.value = 0.7; cab2.Q.value = 0.5;
-    mid.type = 'peaking'; mid.frequency.value = 900; mid.Q.value = 0.8; mid.gain.value = 3; // a bit of speaker honk
+    mid.type = 'peaking'; mid.frequency.value = honk; mid.Q.value = honkQ; mid.gain.value = honkGain; // a bit of speaker honk (the Chicago midrange)
     post.gain.value = level / Math.max(1, Math.sqrt(drive));
     this.input.connect(hp).connect(ws).connect(cab1).connect(cab2).connect(mid).connect(post).connect(out);
   }
-  /** One plucked string: two detuned saws with a pick-bright filter that settles; muted = palm-muted thud. */
-  note(t, f, dur, { gain = 0.1, bright = 3600, muted = false, vibrato = 0, bendFrom = 0 } = {}) {
+  /**
+   * One plucked string: two detuned saws with a pick-bright filter that settles; muted = palm-muted thud.
+   * `slide` bends up into the note from that many semitones below over `glide` seconds (a blue note);
+   * `type` picks the waveform (square for a cupped harmonica).
+   */
+  note(t, f, dur, { gain = 0.1, bright = 3600, muted = false, vibrato = 0, bendFrom = 0, slide = 0, glide = 0.1, type = 'sawtooth' } = {}) {
     const ctx = this.eng.ctx, flt = ctx.createBiquadFilter(), g = ctx.createGain();
     flt.type = 'lowpass';
     flt.Q.value = muted ? 1.2 : 0.8;
@@ -157,8 +164,10 @@ class Amp {
     }
     for (const det of [-6, 6]) {
       const o = ctx.createOscillator();
-      o.type = 'sawtooth';
-      if (bendFrom) { o.frequency.setValueAtTime(f * 2 ** (-bendFrom / 12), t); o.frequency.exponentialRampToValueAtTime(f, t + 0.09); } else o.frequency.setValueAtTime(f, t);
+      o.type = type;
+      if (bendFrom) { o.frequency.setValueAtTime(f * 2 ** (-bendFrom / 12), t); o.frequency.exponentialRampToValueAtTime(f, t + 0.09); }
+      else if (slide) { o.frequency.setValueAtTime(f * 2 ** (-slide / 12), t); o.frequency.exponentialRampToValueAtTime(f, t + glide); }
+      else o.frequency.setValueAtTime(f, t);
       o.detune.value = det;
       if (lg) lg.connect(o.detune);
       o.connect(flt);
@@ -236,28 +245,32 @@ class PluckGuitar {
   }
 }
 
-const rnd = (a) => a[Math.floor(Math.random() * a.length)];
-
 // --- stations --------------------------------------------------------------------------------------------
 function bluesStation(eng, out) {
-  const chain = eng.ctx.createBiquadFilter();
+  const ctx = eng.ctx;
+  const chain = ctx.createBiquadFilter();
   chain.type = 'lowpass';
-  chain.frequency.value = 5000;
-  chain.Q.value = 0.5;
+  chain.frequency.value = 5200;
+  chain.Q.value = 0.6;
   chain.connect(out);
-  const kit = new Kit(eng, chain, 1.15);
-  const rhythm = new Amp(eng, chain, { drive: 2.2, level: 1.0 }); // warm, just breaking up
-  const comp = new Amp(eng, chain, { drive: 1.6, level: 0.8 });
-  const lead = new Amp(eng, chain, { drive: 4.5, level: 0.85 });
-  const prog = ['E', 'E', 'E', 'E', 'A', 'A', 'E', 'E', 'B', 'A', 'E', 'B'];
-  const ROOT = { E: 40, A: 45, B: 47 }; // E2 / A2 / B2 — the low strings
-  const NINTH = { E: [56, 62, 66, 71], A: [55, 61, 64, 71], B: [57, 63, 66, 73] }; // 3-7-9-5 voicings
-  const PENTA = [64, 67, 69, 70, 71, 74, 76]; // E minor pentatonic + the blue note
+  const kit = new Kit(eng, chain, 0.78); // the kit sits back: the tune is the point
+  // Chicago amps: the overdrive (WaveShaper) runs into a midrange band of 1.2–2.2 kHz before the speaker
+  // takes the top off — a pushed tube amp, with the same chain standing in for a cupped harmonica
+  const rhythm = new Amp(eng, chain, { drive: 3.4, level: 0.9, cab: 3400, honk: 1300, honkGain: 4.5, honkQ: 0.9 });
+  const lead = new Amp(eng, chain, { drive: 4.5, level: 1.15, cab: 4600, honk: 1800, honkGain: 7, honkQ: 1.15 });
+  const medley = makeMedley(TUNES, 2); // two choruses of each tune, then round again
+  const room = (s, n) => { for (let k = 0; k < n; k++) if (medley.notes.has(s + k)) return false; return true; };
+  // one electric lead note: the blue notes are slid up into, long notes get the finger vibrato
+  const lick = (t, n, len, dur, gain = 0.17) => lead.note(t, hz(n), dur * Math.max(0.5, len) * 0.98, {
+    gain, bright: 3600,
+    slide: isBlueNote(n) ? (n % 3 === 0 ? 2 : 1) : 0, glide: 0.12,
+    vibrato: len >= 3 ? 18 : 0,
+  });
   let hiss = null;
   return {
     name: 'MAXWELL STREET BLUES FM', out: chain,
     track: new Track(eng, {
-      bpm: 80, perBeat: 3, // a triplet grid = the shuffle
+      bpm: 90, perBeat: 2, swing: 0.33, randomStart: 120, // a heavy shuffle: long-short 8ths
       onStart() { // the record's surface noise
         hiss = eng.noise(true);
         const f = eng.ctx.createBiquadFilter(), g = eng.ctx.createGain();
@@ -268,34 +281,37 @@ function bluesStation(eng, out) {
       },
       onStop() { hiss?.stop(eng.now + 0.2); hiss = null; },
       step(t, i, bar, dur) {
-        const ch = prog[bar % 12], r = ROOT[ch], beat = Math.floor(i / 3), trip = i % 3;
-        // drums: kick on 1 & 3, snare on 2 & 4, a shuffling ride, the odd ghost note
-        if (trip === 0) {
-          if (beat === 0 || beat === 2) kit.kick(t, 0.95);
-          if (beat === 1 || beat === 3) kit.snare(t, 0.62);
-          kit.ride(t, 0.16);
-        } else if (trip === 2) {
-          kit.hat(t, 0.11);
-          if (beat === 3 && Math.random() < 0.25) kit.snare(t, 0.16);
+        const { tune, deg } = medley.bars[bar % medley.len];
+        const root = chordRoot(tune, deg), beat = i >> 1, off = i & 1;
+        const abs = (bar % medley.len) * 8 + i;
+        // drums: kick on 1 & 3, snare hard on 2 & 4, ride on the beat, hat on the swung off-beat
+        if (beat === 1 || beat === 3) kit.snare(t, 0.6);
+        if (!off) {
+          if (beat === 0 || beat === 2) kit.kick(t, 0.9);
+          kit.ride(t, 0.1);
+        } else {
+          kit.hat(t, 0.07);
+          if (beat === 3 && Math.random() < 0.12) kit.snare(t, 0.1); // a ghost note into the turnaround
         }
-        // walking shuffle bass: root · 3rd · 5th · 6th
-        if (trip === 0) eng.tone(chain, t, hz(r + [0, 4, 7, 9][beat]), dur * 2.2, { type: 'triangle', gain: 0.22, release: 0.05 });
-        if (trip === 2 && beat === 3) eng.tone(chain, t, hz(r + 10), dur, { type: 'triangle', gain: 0.15 });
-        // rhythm guitar: the Chicago boogie — root+5th / root+6th dyads, long on the beat, short on the swung upbeat
-        const iv = [7, 9, 7, bar % 2 ? 10 : 9][beat];
-        if (trip === 0) rhythm.strum(t, [r, r + iv], dur * 1.85, { gain: 0.06, bright: 2300 }, { stagger: 0.011 });
-        if (trip === 2) rhythm.strum(t, [r, r + iv], dur * 0.85, { gain: 0.045, bright: 2000 }, { stagger: 0.011, up: true });
-        // a strummed 9th-chord stab pushing into the next bar, and a soft electric piano for warmth
-        if (beat === 3 && trip === 2 && Math.random() < 0.4) comp.strum(t, NINTH[ch], dur * 1.7, { gain: 0.034, bright: 3000 }, { stagger: 0.013, up: Math.random() < 0.4 });
-        if ((beat === 1 || beat === 3) && trip === 0) for (const n of NINTH[ch]) eng.ep(chain, t, hz(n), 0.3, 0.012);
-        // sparse lead: a short lick at the top of some odd bars, with bends and finger vibrato
-        if (i === 0 && bar % 2 === 1 && Math.random() < 0.55) {
-          let n = rnd(PENTA), at = t;
-          for (let k = 0, len = 3 + Math.floor(Math.random() * 4); k < len; k++) {
-            const d = dur * rnd([1, 2, 2, 3]), b = Math.random();
-            lead.note(at, hz(n), d * 0.95, { gain: 0.075, bright: 3000, vibrato: d > dur * 1.5 ? 16 : 8, bendFrom: b < 0.22 ? 1 : b < 0.32 ? 2 : 0 });
-            at += d;
-            n = PENTA[Math.max(0, Math.min(PENTA.length - 1, PENTA.indexOf(n) + rnd([-2, -1, -1, 1, 1])))];
+        // walking bass: root, 3rd, 5th, then a half-step into the next bar's root
+        if (!off) {
+          const next = medley.bars[(bar + 1) % medley.len];
+          const f = beat === 3 ? chordRoot(next.tune, next.deg) - 1 : root + [0, 4, 7][beat];
+          eng.tone(chain, t, hz(f), dur * 1.7, { type: 'triangle', gain: 0.19, release: 0.06 });
+        } else if (beat === 1) eng.tone(chain, t, hz(root + 12), dur, { type: 'triangle', gain: 0.05 });
+        // the rhythm guitar's boogie: root + 5th on the beat, root + 6th on the swung off-beat (under the lead)
+        rhythm.strum(t, [root + 12, root + (off ? 21 : 19)], dur * (off ? 0.85 : 1.75), { gain: off ? 0.018 : 0.026, bright: off ? 2100 : 2500 }, { stagger: 0.011, up: !!off });
+        // electric piano in the gaps, pushing the changes with a 9th chord
+        if ((beat === 1 || beat === 3) && !off && Math.random() < 0.2) for (const n of chordVoicing(tune, deg)) eng.ep(chain, t, hz(n), 0.28, 0.008);
+        // the tune — the call…
+        for (const ev of medley.notes.get(abs) ?? []) lick(t, ev.n, ev.len, dur);
+        // …and a short answering lick wherever the call leaves room, at the end of every fourth bar
+        if (bar % 4 === 3 && i === 4 && room(abs, 4)) {
+          const sc = bluesScale(tune);
+          let at = t, idx = sc.length - 2;
+          for (let k = 0, n = 2 + Math.floor(Math.random() * 2); k < n; k++, idx--) {
+            lick(at, sc[Math.max(0, Math.min(sc.length - 1, idx))], 2, dur, 0.12);
+            at += dur * 2 * (0.9 + Math.random() * 0.2);
           }
         }
         if (Math.random() < 0.3) eng.hit(chain, t + Math.random() * dur, { gain: 0.03 + Math.random() * 0.04, decay: 0.006, freq: 3500, q: 0.4 }); // crackle
@@ -314,7 +330,7 @@ function houseStation(eng, out) {
   return {
     name: 'WAREHOUSE JAMS FM', out,
     track: new Track(eng, {
-      bpm: 122, perBeat: 4,
+      bpm: 122, perBeat: 4, randomStart: 64,
       step(t, i, bar, dur) {
         if (i % 4 === 0) kit.kick(t, 1);
         if (i % 4 === 2) kit.hat(t, 0.26, true);
@@ -347,7 +363,7 @@ function indieStation(eng, out) {
   return {
     name: 'WICKER PARK BEATS', out: chain, parts: { gtr, bass }, // (parts: for level checks)
     track: new Track(eng, {
-      bpm: 130, perBeat: 4,
+      bpm: 130, perBeat: 4, randomStart: 64,
       step(t, i, bar, dur) {
         // a driving beat
         if (i === 0 || i === 6 || i === 8 || i === 10) kit.kick(t, i === 6 ? 0.75 : 1);
@@ -368,23 +384,60 @@ function indieStation(eng, out) {
 }
 
 // --- easter-egg cues --------------------------------------------------------------------------------------
-function soulRevueCue(eng, out) { // horns + harmonica over a shuffle in A (original riff)
-  const kit = new Kit(eng, out, 1.1);
-  const HARP = [[0, 69, 2], [3, 72, 1], [4, 74, 1], [6, 76, 3, 75], [12, 67, 1], [14, 69, 1], [15, 72, 2], [18, 69, 5]];
-  return new Track(eng, {
-    bpm: 104, perBeat: 3, beatsPerBar: 8, // 2 bars of 4/4 as one 24-step loop
-    step(t, i, bar, dur) {
-      const beat = Math.floor(i / 3), trip = i % 3;
-      if (trip === 0) {
-        eng.tone(out, t, hz(45 + [0, 4, 7, 9][beat % 4]), dur * 2.2, { type: 'triangle', gain: 0.22, release: 0.05 });
-        if (beat % 2 === 1) kit.snare(t, 0.6);
-        if (beat % 2 === 0) kit.kick(t, 0.9);
-        kit.ride(t, 0.15);
-      } else if (trip === 2) kit.hat(t, 0.1);
-      if ((beat % 4 === 1 && trip === 2) || (beat % 4 === 3 && trip === 0)) for (const n of [57, 61, 64, 67]) eng.saw(out, t, hz(n), 0.22, { gain: 0.04, cutoff: 700, peak: 2400, decay: 0.2, voices: 2, detune: 10 }); // horn stabs
-      for (const [at, n, len, from] of HARP) if (at === i) eng.saw(out, t, hz(n), dur * len, { gain: 0.07, type: 'square', cutoff: 1400, peak: 2600, decay: 0.3, vibrato: 18, glideFrom: from ? hz(from) : null });
-    },
-  });
+/**
+ * The singers: a jump-blues band on the same five public-domain tunes — a brisk 144 BPM shuffle with
+ * a walking bass and the snare hard on 2 and 4, brass stabs on the off-beats (filtered saws with a
+ * brass envelope), an overdriven electric lead sliding into the blue notes and harmonica fills in the
+ * gaps. The whole band runs through a low-pass curtain that Music.update opens as the player comes
+ * closer, so it is a dull thump from down the street and bright at the kerb.
+ */
+function jumpBluesCue(eng, out) {
+  const ctx = eng.ctx;
+  const curtain = ctx.createBiquadFilter(); // the venue's distance curtain
+  curtain.type = 'lowpass';
+  curtain.frequency.value = 14000;
+  curtain.Q.value = 0.6;
+  curtain.connect(out);
+  const kit = new Kit(eng, curtain, 0.75);
+  const lead = new Amp(eng, curtain, { drive: 4, level: 1, cab: 3400, honk: 1200, honkGain: 4 }); // electric lead
+  const harp = new Amp(eng, curtain, { drive: 7, level: 0.85, cab: 4000, honk: 1900, honkGain: 6, honkQ: 1.2 }); // cupped harp
+  const medley = makeMedley(TUNES, 1); // one brisk chorus of each
+  const stub = (t, deg, tune, dur) => {
+    for (const n of chordVoicing(tune, deg)) eng.saw(curtain, t, hz(n), dur * 0.9, { gain: 0.026, cutoff: 480, peak: 3400, decay: 0.16, voices: 2, detune: 11 });
+  };
+  return {
+    track: new Track(eng, {
+      bpm: 144, perBeat: 2, swing: 0.28,
+      step(t, i, bar, dur) {
+        const { tune, deg } = medley.bars[bar % medley.len];
+        const root = chordRoot(tune, deg), beat = i >> 1, off = i & 1;
+        const abs = (bar % medley.len) * 8 + i;
+        // a brisk shuffle: kick on 1 & 3, the snare backbeat hard on 2 & 4, hats right through
+        if (!off && (beat === 0 || beat === 2)) kit.kick(t, 0.95);
+        if (beat === 1 || beat === 3) kit.snare(t, 0.7);
+        kit.hat(t, off ? 0.06 : 0.1);
+        if (i === 0 && bar % medley.len === 0) kit.crash(t, 0.24);
+        // walking bass under every beat, a half-step in on the fourth
+        if (!off) {
+          const next = medley.bars[(bar + 1) % medley.len];
+          const f = beat === 3 ? chordRoot(next.tune, next.deg) - 1 : root + [0, 4, 7][beat];
+          eng.tone(curtain, t, hz(f), dur * 1.5, { type: 'triangle', gain: 0.19, release: 0.05 });
+        }
+        // brass stabs on the off-beats of 2 and 4
+        if (off && (beat === 1 || beat === 3)) stub(t, deg, tune, dur);
+        // the tune, the blue notes slid into
+        for (const ev of medley.notes.get(abs) ?? []) lead.note(t, hz(ev.n), dur * Math.max(0.5, ev.len) * 0.96, {
+          gain: 0.15, bright: 3400, slide: isBlueNote(ev.n) ? 1 : 0, glide: 0.09, vibrato: ev.len >= 3 ? 14 : 0,
+        });
+        // a harmonica fill in the gap between the phrases
+        if (i === 4 && !medley.notes.has(abs) && !medley.notes.has(abs + 1)) {
+          const sc = bluesScale(tune);
+          harp.note(t, hz(sc[Math.floor(Math.random() * sc.length)]), dur * 2.4, { gain: 0.09, type: 'square', bright: 3000, slide: 2, glide: 0.1, vibrato: 16 });
+        }
+      },
+    }),
+    filter: curtain,
+  };
 }
 
 /**
@@ -534,11 +587,11 @@ export class Music {
     const eng = this.eng, sched = (this.sched = new Scheduler(eng));
     const mk = (fn, level = 1) => { const g = eng.ctx.createGain(); g.gain.value = 0; g.connect(eng.music); const s = fn(eng, g); s.gain = g; s.level = level; sched.add(s.track); return s; };
     this.stations = STATIONS.map((d) => mk(d.build, d.level));
-    const cue = (fn, k = 1) => { const g = eng.ctx.createGain(); g.gain.value = 0; g.connect(eng.eggs); const made = fn(eng, g); const tr = sched.add(made.track ?? made); return { g, tr, level: 0, k }; };
+    const cue = (fn, k = 1) => { const g = eng.ctx.createGain(); g.gain.value = 0; g.connect(eng.eggs); const made = fn(eng, g); const tr = sched.add(made.track ?? made); return { g, tr, level: 0, k, filter: made.filter, hz: 0 }; };
     // (lolla: the Wicker Park Beats station itself, bleeding out of the festival stage's PA, loud)
     // (chatter: the voiced crowd for the busy outdoor places — the Riverwalk and Clark St patios, the park
     // by Cloud Gate and Taste of Chicago — all year, from the same crowdBabbleCue as December's market)
-    this.cues = { singers: cue(soulRevueCue), parade: cue(paradeCue, 0.6), bucketBoys: cue(bucketCue, 0.9), movie: cue(movieCue, 0.8), chatter: cue(crowdBabbleCue, 1.2), lolla: cue((e, out) => indieStation(e, out).track, 1.25) };
+    this.cues = { singers: cue(jumpBluesCue), parade: cue(paradeCue, 0.6), bucketBoys: cue(bucketCue, 0.9), movie: cue(movieCue, 0.8), chatter: cue(crowdBabbleCue, 1.2), lolla: cue((e, out) => indieStation(e, out).track, 1.25) };
     if (HOLIDAYS) { // December: the carols in the street, and the crowd round the market and the rink
       this.cues.christmas = cue(carolStation, 0.85);
       this.cues.crowd = cue(crowdBabbleCue, 0.9);
@@ -582,6 +635,11 @@ export class Music {
       if (v > 0.01 && !c.tr.running) c.tr.start();
       if (v <= 0.005 && c.tr.running && c.level <= 0.01) c.tr.stop();
       if (Math.abs(v - c.level) > 0.01) { c.g.gain.setTargetAtTime(v * c.k, now, 0.4); c.level = v; }
+      // a cue with a distance curtain (the singers' band): its top end opens up as you get closer
+      if (c.filter) {
+        const open = 620 + 13800 * v * v;
+        if (Math.abs(open - c.hz) > 80) { c.filter.frequency.setTargetAtTime(open, now, 0.5); c.hz = open; }
+      }
     }
     const duck = 1 - 0.75 * loud;
     if (Math.abs(duck - this.duck) > 0.02) {

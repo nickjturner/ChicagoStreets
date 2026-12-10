@@ -76,7 +76,7 @@ Diners fill the tables, and you hear the chatter as you pass.
 **Summer in the park** (by the Chicago calendar; preview with `?month=6` … `?month=9`):
 - **June and September:** the Blues Festival and the Jazz Festival. A band plays on the Pritzker Pavilion stage, the
   Great Lawn is full of blankets with dancers down at the front, and a pop-up stage by Cloud Gate has its own crowd.
-  The singers' soul-revue shuffle drifts over the park.
+  The singers' jump-blues band drifts over the park.
 - **July:** Taste of Chicago's food tents ring Cloud Gate, with people queueing at the hatches. Lollapalooza takes
   over the park east of Millennium Park: a big stage with LED screens and a packed, bouncing crowd, with Wicker Park
   Beats blasting out of the PA as you drive by.
@@ -257,9 +257,12 @@ to browse, tap a car to drive it). Tap the minimap for the big map of the whole 
 app.
 
 **Sound:** everything is synthesised live with the Web Audio API (no audio files; `src/audio/`), starting on your first
-key press, click or tap. The car radio has three stations: **Maxwell Street Blues FM** (a slow shuffle 12-bar blues
-with electric piano and vinyl crackle), **Warehouse Jams FM** (Chicago house with an acid bassline) and **Wicker Park
-Beats** (indie rock: ringing power chords and palm-muted 8th-note strums). The drums are a synthesised kit. Wicker
+key press, click or tap. The car radio has three stations: **Maxwell Street Blues FM** (Chicago blues: a
+heavy shuffle through five public-domain tunes — Pinetop's Boogie Woogie, Royal Garden Blues, St. Louis Blues, Beale
+Street Blues and The Memphis Blues — with a walking bass, the snare hard on 2 and 4, an overdriven electric lead slid
+into the blue notes and 9th-chord piano, plus vinyl crackle), **Warehouse Jams FM** (Chicago house with an acid
+bassline) and **Wicker Park
+Beats** (indie rock: ringing power chords and palm-muted 8th-note strums). Every station drops in at a random bar when you turn to it, so it sounds like finding a song part way through. The drums are a synthesised kit. Wicker
 Park's guitars and bass are Karplus–Strong plucked strings: a burst of noise rings a tuned feedback delay through a
 soft-clipping amp and a ~2.2 kHz speaker cabinet. The other guitars run through a simulated overdrive amp and cabinet.
 In December the dial also carries **Chicago Christmas Radio**: eight public-domain carols — Jingle Bells, Deck
@@ -277,7 +280,8 @@ or fails. Two singers in black suits, hats and dark glasses are always out danci
 the L's loop (a new spot each visit). Five bucket drummers sit on their buckets on the east side of Michigan Avenue, a
 block south of Millennium Park and across from the Art Institute, beating upside-down 5-gallon buckets: drive past and
 their hollow bucket-and-rim street beat fades in with distance, and out again as you leave. Get within a block of the singers and you hear their
-harmonica-and-horns shuffle; near the parade, an upbeat 1960s rock-and-roll groove. The radio fades down while you're close.
+jump-blues band: the same five tunes at a brisk 144 BPM, with brass stabs and harmonica fills over a walking bass,
+muffled until you get close and opening up as you near the kerb; near the parade, an upbeat 1960s rock-and-roll groove. The radio fades down while you're close.
 
 ## Running locally
 

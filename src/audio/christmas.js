@@ -154,7 +154,7 @@ export function carolStation(eng, out) {
   return {
     name: 'CHICAGO CHRISTMAS RADIO', out: air,
     track: new Track(eng, {
-      bpm: 66, perBeat: 2, beatsPerBar: 4, // one step = one eighth note, at a slow carol pace
+      bpm: 66, perBeat: 2, beatsPerBar: 4, randomStart: 32, // one step = one eighth note, at a slow carol pace
       step(t, i, bar, dur) {
         const song = CAROLS[Math.floor(bar / SONG_BARS) % CAROLS.length];
         const st = (bar % SONG_BARS) * BAR + i;
