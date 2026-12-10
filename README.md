@@ -168,8 +168,8 @@ time left). Everyone gets off and the next group boards. A late return loses the
 **Medevac:** a shift is a fixed **five call-outs**, and the calls come in for medical emergencies all over the city:
 someone down on the sidewalk, a patient by a building entrance, or a crash with the driver beside the smoking car,
 marked by a pulsing red cross. Pull up and stop: the rear doors open, two EMTs carry the stretcher out, load the
-patient and climb back in. Then get them to the nearest drop-off bay: Northwestern Memorial, Lurie Children's, or
-Urgent Care at UChicago Medicine Dearborn Station (Polk & Dearborn, under the clock tower). Calls are spread across
+patient and climb back in. Then get them to the nearest drop-off bay: Northwestern Memorial, County General, or
+South Loop Medical at Dearborn Station (Polk & Dearborn, under the clock tower). Calls are spread across
 town, so a shift uses more than one hospital. There's no clock. The HUD shows **CALL n/5** and the shift's score,
 with a beating heart and the **Patient Stability** bar while the patient is aboard. The bar ebbs slowly on its own and
 drops for rough driving: sliding the back out, slamming the pedals, the handbrake. Each crash shakes the bar and costs

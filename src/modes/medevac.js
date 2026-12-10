@@ -3,8 +3,8 @@
 // entrance, or a crash with the driver beside the smoking car — marked by a pulsing Star of Life beacon.
 // Pull up and stop: the rear doors swing open, two EMTs carry the stretcher out, load the patient and walk
 // back in, the doors shut (about 3½ s, driving locked, "Loading Patient…" on the HUD). Then it's a run to
-// the nearest hospital's glowing drop-off bay (Northwestern Memorial or Lurie Children's in Streeterville,
-// or UChicago Medicine in the South Loop) with no clock — instead a Patient Stability meter: it ebbs slowly
+// the nearest hospital's glowing drop-off bay (Northwestern Memorial or County General in Streeterville,
+// or South Loop Medical in the South Loop) with no clock — instead a Patient Stability meter: it ebbs slowly
 // on its own and drops for sliding, slamming the pedals, the handbrake and (sharply) every crash. Hit 0% and
 // the patient is lost (a heavy score penalty). Stop in the bay and two of the hospital's EMTs come out with
 // a stretcher, take the patient off and wheel them inside; the delivery scores the health you kept and how
@@ -41,7 +41,7 @@ const STORE = 'cs-medevac';
 // hospital emergency entrances (lat, lon), projected like the bake (fixed origin)
 const HOSPITALS = [
   ['Northwestern Memorial', 41.89406, -87.62124],
-  ["Lurie Children's", 41.89648, -87.62141],
+  ['County General', 41.89648, -87.62141],
 ];
 const LAT0 = 41.88575, LON0 = -87.62625, RAD = Math.PI / 180;
 const M_LAT = 111132.92 - 559.82 * Math.cos(2 * LAT0 * RAD) + 1.175 * Math.cos(4 * LAT0 * RAD);
@@ -81,14 +81,14 @@ export class Medevac {
       if (names.length >= 2) this.calls.push({ node: n, label: `${names[0]} & ${names[1]}`, adj });
     }
     this.hospitals = HOSPITALS.map(([name, lat, lon]) => this.makeBay(name, ...proj(lat, lon))).filter(Boolean);
-    // Urgent Care at UChicago Medicine Dearborn Station (Polk & Dearborn): the bay on Polk St in front of the
+    // South Loop Medical at Dearborn Station (Polk & Dearborn): the bay on Polk St in front of the
     // station, the entrance under its clock tower (the station is a landmark, so its own outline gets the door)
     const ds = map.landmarks?.find((l) => l.kind === 'dearborn');
     const ring = ds?.outlines?.[0];
     if (ring) {
       let x0 = Infinity, x1 = -Infinity, z0 = Infinity;
       for (const [x, z] of ring) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); }
-      const bay = this.makeBay('UChicago Medicine Urgent Care', (x0 + x1) / 2 + 24, z0 - 4, [ring]); // (on Polk's station-side curb, east of the Dearborn T)
+      const bay = this.makeBay('South Loop Medical', (x0 + x1) / 2 + 24, z0 - 4, [ring]); // (on Polk's station-side curb, east of the Dearborn T)
       if (bay) this.hospitals.push(bay);
     }
     // the crew: two EMTs carrying a stretcher (one group, walked about as a unit); the hospital's own pair
