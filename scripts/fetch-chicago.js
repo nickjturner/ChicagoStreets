@@ -504,6 +504,11 @@ const DIPS = [{ name: 'E Grand Ave', box: [100, 192, -675, -655], depth: 4.92, g
 // end stays open (no barricade, no ramp pit).
 const JOINS = [{ name: 'E Illinois St', end: [465, -584], to: [454, -583] }]; // Illinois from Columbus → the Cityfront turnaround
 const surfaced = (t, pts) => SURFACE.some((c) => shortName(t.name) === c.name && pts.every(([x, z]) => x >= c.box[0] && x <= c.box[1] && z >= c.box[2] && z <= c.box[3]));
+// OPEN BLOCKS: a block that a hand-placed parking lot (LOTS, below) fills whole. The service alleys and
+// driveways OSM draws across it are dropped, so the lot reads as one open field instead of roads through it.
+const OPEN_BLOCKS = [
+  { box: [-118, -45, 1258, 1410] }, // W Harrison St → W Balbo Dr, beside S State St
+];
 
 // --- roads ---------------------------------------------------------------------------------
 const roads = [];
@@ -537,6 +542,8 @@ for (const w of ways.values()) {
   const width = roadWidth(t, one !== 0);
   const ptsAll = w.nodes.map((id) => [id, P(id)]).filter(([, p]) => p);
   if (ptsAll.length < 2) continue;
+  // an open parking-lot block is one field: no alley or driveway runs across it
+  if (t.highway === 'service' && OPEN_BLOCKS.some((b) => ptsAll.every(([, [x, z]]) => x >= b.box[0] && x <= b.box[1] && z >= b.box[2] && z <= b.box[3]))) continue;
   // a street running along (or just outside) the map edge would only show as a sliver hugging the wall
   const edgeHugger = ptsAll.every(([, [x, z]]) => x - minX < 10 || maxX - x < 10 || z - minZ < 10 || maxZ - z < 10);
   if (edgeHugger) continue;
@@ -1871,11 +1878,17 @@ console.log(`• buildings: ${buildings.length} (${withParts} with real building
 // --- surface parking lots (hand-placed): the open part of a block, inside a sidewalk ring and clear of its
 // buildings, lawns and plazas, becomes a street-level asphalt lot (the land shows through), joined to the
 // service driveways that already run into it — or given a driveway off the nearest street at `entry`. The
-// app paints the stalls and parks the cars.
+// app paints the stalls and parks the cars. (The Loop lots at Franklin/Randolph, State, and either side of
+// Wabash at Harrison reuse the same build: stalls, wheel stops, lot lights, the booth and the parked cars.)
 const LOTS = [
   { at: [20, -527], ring: 2.8 }, // Wabash / Hubbard / Rush / Illinois
   { at: [440, -555], ring: 2.8, entry: [445, -578] }, // the gap SW of Illinois & Columbus (way in off Illinois)
   { at: [466, -715], ring: 2.8, entry: [489, -718] }, // the gap SW of Fairbanks & Ohio (way in off Fairbanks)
+  // the Loop's vacant parcels
+  { at: [-790, 175], ring: 2.8, entry: [-795, 160] }, // the empty lot off N Franklin & W Randolph (way in off Randolph)
+  { at: [-75, 1330], ring: 2.8, entry: [-92, 1330] }, // beside State St, Harrison to Balbo (way in off State)
+  { at: [-15, 1225], ring: 2.8, entry: [-15, 1200] }, // Wabash & Harrison, west side (way in off Wabash)
+  { at: [45, 1230], ring: 2.8, entry: [45, 1245] }, // Wabash & Harrison, east side (way in off Harrison)
 ];
 const lots = [];
 for (const L of LOTS) {
@@ -1889,6 +1902,8 @@ for (const L of LOTS) {
   let inner = offsetPolys([blk], -L.ring);
   if (taken.length) inner = boolOp(ClipType.ctDifference, normPaths(inner), normPaths(taken));
   inner = offsetPolys(offsetPolys(inner.filter(bigEnough(150)), -1), 1).filter(bigEnough(150)); // no slivers
+  // no stalls or parked cars under the 'L' (the same corridor the buildings are kept out of)
+  inner = inner.flatMap((p) => clearOfL(p) ?? [p]);
   // the open piece holding the lot's anchor point (or the biggest)
   inner.sort((p, q) => (inPoly(L.at[0], L.at[1], q) - inPoly(L.at[0], L.at[1], p)) || Math.abs(area(q.outer)) - Math.abs(area(p.outer)));
   inner = inner.slice(0, 1);
