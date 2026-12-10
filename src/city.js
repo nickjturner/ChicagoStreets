@@ -29,6 +29,7 @@ import { prepFreight, buildFreight, FRINGE } from './freight.js';
 import { buildParking } from './parking.js';
 import { prepBuckingham, buildBuckingham } from './buckingham.js';
 import { buildStreetDining } from './street-dining.js';
+import { planRoadWorks, buildRoadWorks } from './road-works.js';
 import { buildPopcornStands } from './popcorn.js';
 import { applyWinterLook, buildDibs } from './winter.js';
 import { WINTER } from './calendar.js';
@@ -169,11 +170,14 @@ export function buildCity(map) {
   buildStreetDetails(ctx);
   const eggs = new EasterEggs(ctx); // before the props, so street furniture keeps clear of them
   const dining = buildStreetDining(ctx); // sidewalk cafés (all year), Riverwalk patios + the Clark St dining block (summer)
+  // this session's road works: 2–3 blocks shut for the visit (set before any mission picks a start or a stop)
+  ctx.roadWorks = planRoadWorks(map, ctx);
   const popcorn = buildPopcornStands(ctx); // two popcorn shops: striped awnings, signs and sidewalk queues (business hours)
   const parkEvents = new ParkEvents(ctx); // Millennium Park's summer (Movies in the Park in August …)
   const dibs = buildDibs(ctx); // January–February: chairs holding shovelled-out parking spots
   buildBounds(ctx);
   const props = buildProps(ctx); // subway entrances, shelters, manholes (static) + smashables (instanced)
+  const roadWorks = Object.assign(ctx.roadWorks, { stats: buildRoadWorks(ctx) }); // barriers, cones, signage, the crew and the dug-up road on each closed block
 
   const group = B.build();
   group.add(props.group, eggs.group, popcorn.group);
@@ -206,6 +210,7 @@ export function buildCity(map) {
     freightTrain: ctx.freightTrain ?? null,
     wallDist: map.freight?.wallDist ?? null, // distance to the boundary wall (the camera looks down beside it)
     props,
+    roadWorks,
     eggs,
     dining,
     popcorn,

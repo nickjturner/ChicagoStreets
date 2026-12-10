@@ -129,6 +129,7 @@ async function start() {
   traffic.setBusStops(city.busStops);
   traffic.init(player);
   traffic.player = player;
+  traffic.clearEdges(city.roadWorks.edges); // this session's road works: no car left sitting on a closed block
   city.eggs.traffic = traffic; // pop-ups that close a street (the parade) recycle traffic off it
   const train = new LTrains(scene, map);
   const boats = new Boats(scene, map, 77, city.taxiDocks);
@@ -394,5 +395,5 @@ async function start() {
   window.addEventListener('orientationchange', syncPause);
 
   // Dev handle for debugging / automated checks.
-  if (import.meta.env.DEV) window.__chicago = { THREE, map, city, player, traffic, train, boats, rig, renderer, input, scene, groundAt, tod, modes, carSelect, freeStats, audio, touch, syncPause, craneDrop };
+  if (import.meta.env.DEV) window.__chicago = { THREE, map, city, player, traffic, train, boats, rig, renderer, input, scene, groundAt, tod, modes, carSelect, freeStats, audio, touch, syncPause, craneDrop, roadWorks: city.roadWorks };
 }

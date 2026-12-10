@@ -843,7 +843,7 @@ export class PlayerCar {
   placeOnRoad(map, x, z, heading) {
     let best = null, bestD = Infinity;
     for (const e of map.edges) {
-      if (e.minor) continue;
+      if (e.minor || e.closed) continue; // never snap into a road works block (or the dining street)
       for (let i = 1; i < e.pts.length; i++) {
         const [ax, az] = e.pts[i - 1], [bx, bz] = e.pts[i];
         const dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz;
