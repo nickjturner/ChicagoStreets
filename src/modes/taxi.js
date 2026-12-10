@@ -3,11 +3,16 @@
 // diamond bobbing overhead, yellow diamonds on the minimap); drive near one and you hear their whistle.
 // Pull up beside them under 5 mph and they climb in: the TAXI topper goes dark, the HUD shows where they're
 // going (a landmark or a street corner) and a glowing green drop-off ring + minimap marker waits there.
-// Stop inside the ring under 5 mph to finish the trip. The fare is rated like a ride-share: five stars,
-// minus a star for every collision on the way (two for a big crash; smashed street furniture counts) and
-// one for running over the par time (from the road distance). The meter (flag fall + per mile) plus a tip
-// scaled by the stars is paid out on a rating card; the Fares count, earnings and the overall driver rating
-// are kept between visits (localStorage). Then the topper lights up again for the next fare.
+// Stop inside the ring under 5 mph to finish the trip. A waiting fare always hails two or three blocks off,
+// so there is no dead time between fares.
+//
+// A shift runs on: every completed fare shortens the next deadline a little (par from the road distance), and
+// running past a deadline ends the shift. The fare is rated like a ride-share: five stars, minus one for every
+// collision on the way (two for a big crash; smashed street furniture counts) and one for erratic driving
+// (sliding, the handbrake at speed, slamming the pedals), plus one for an early arrival. The meter (flag fall +
+// per mile) is cut by the bumps and the rough driving and topped up with an early-arrival bonus, then the tip
+// (scaled by the stars) is added. The permanent driver rating (a rolling average of the last 20 rides) and the
+// best shift earnings are kept between visits (localStorage). After the summary card a new shift starts itself.
 //
 // Figures, diamonds and the ring are a handful of small meshes (vehicle toon / unlit materials); the
 // topper glows through its own lamp channel. No lights.
@@ -24,7 +29,14 @@ const PICKUP_R = 9, DROP_R = 6.5; // m
 const SLOW = 5 / 2.237; // 5 mph in m/s: pick-ups and drop-offs happen under it
 const WHISTLE_R = 45; // m: a waiting fare whistles as you come near
 const BOARD_T = 1.1; // s: climbing in / out
+const NEAR_MIN = 150, NEAR_MAX = 340; // m: a waiting fare always hails two or three blocks off (no dead time)
 const PAR_SPEED = 11, PAR_SLACK = 25; // par time = road distance / 11 m/s + 25 s
+const TIGHTEN = 0.045, TIGHTEN_MIN = 0.55; // every completed fare shortens the next deadline a little
+const EARLY = 0.8, EARLY_BONUS = 0.25; // beating 80% of the deadline pays up to 25% of the meter on top
+const HIT_CUT = 0.08, ROUGH_CUT = 0.018, ROUGH_MAX = 0.25; // fare off for each bump, and for rough driving
+const ROUGH_STAR = 1.5; // s of rough driving that costs a ride star
+const HISTORY = 20; // the permanent rating: the rolling average of the last 20 rides
+const END_CARD = 7; // s the end-of-shift summary shows before the next shift starts
 const FLAG = 3.25, PER_MILE = 2.25; // the Chicago meter
 const TIP = [0, 0, 0.05, 0.1, 0.18, 0.25]; // tip by star rating
 const STORE = 'chicago-streets-taxi';
@@ -80,6 +92,9 @@ export class TaxiDriver {
     this.clock = 0;
     this.hailers = [];
     this.leavers = []; // dropped-off passengers walking away: { h, t }
+    this.shift = { fares: 0, earned: 0 }; // this shift's trade (reset with every new shift)
+    this.missed = false; // the last fare ran out of time: the shift ends with them
+    this.endTimer = 0;
     this.stats = this.load();
     const wall = map.freight?.wallDist;
     const inPlay = (x, z) => !wall || wall(x, z) >= BOUNDARY_CLEAR; // a block clear of the boundary track
@@ -125,26 +140,57 @@ export class TaxiDriver {
 
   // --- persistent driver stats ------------------------------------------------------------------------------
   load() {
-    try { const s = JSON.parse(localStorage.getItem(STORE)); if (s && s.fares >= 0) return { fares: s.fares, stars: s.stars ?? 0, earned: s.earned ?? 0 }; } catch { /* first shift */ }
-    return { fares: 0, stars: 0, earned: 0 };
+    try {
+      const s = JSON.parse(localStorage.getItem(STORE));
+      if (s && s.fares >= 0) {
+        const history = Array.isArray(s.history) ? s.history.filter((v) => v >= 1 && v <= 5).slice(-HISTORY) : [];
+        return { fares: s.fares, earned: s.earned ?? 0, history, bestShift: s.bestShift ?? 0 };
+      }
+    } catch { /* first shift */ }
+    return { fares: 0, earned: 0, history: [], bestShift: 0 };
   }
   save() {
     try { localStorage.setItem(STORE, JSON.stringify(this.stats)); } catch { /* private mode: this session only */ }
   }
-  get rating() { return this.stats.fares ? this.stats.stars / this.stats.fares : 5; }
+  /** The permanent driver rating: the rolling average of the last 20 completed rides (5 until there is one). */
+  get rating() {
+    const h = this.stats.history;
+    return h.length ? h.reduce((a, b) => a + b, 0) / h.length : 5;
+  }
+
+  /** The Mode Select card's line: the permanent driver rating and the best shift. */
+  statsLine() {
+    return `DRIVER ★${this.rating.toFixed(2)} · BEST SHIFT ${money(this.stats.bestShift)}`;
+  }
 
   // --- lifecycle ------------------------------------------------------------------------------------------
   start() {
     this.active = true;
+    this.newShift();
+    this.hud.toast('SHIFT START: pick up a fare', 3000, 'fare');
+  }
+
+  /** A fresh shift: the trade resets and the fares hail again, the nearest two or three blocks away. */
+  newShift() {
+    for (const h of this.hailers) this.dispose(h);
+    this.hailers = [];
+    this.shift = { fares: 0, earned: 0 };
     this.state = 'free';
-    this.clock = 0;
-    for (let i = 0; i < HAILERS; i++) this.spawnHailer(i === 0 ? [50, 220] : [120, 520]);
-    this.hud.toast('FOR HIRE: pick up a fare', 3000, 'fare');
+    this.trip = null;
+    this.missed = false;
+    this.endTimer = 0;
+    this.input.cutscene = false;
+    this.ring.visible = false;
+    for (let i = 0; i < HAILERS; i++) this.spawnHailer(i === 0 ? [NEAR_MIN, NEAR_MAX] : [180, 750]);
+    this.hudUpdate();
   }
 
   stop() {
     this.active = false;
     this.state = 'idle';
+    this.shift = { fares: 0, earned: 0 };
+    this.missed = false;
+    this.endTimer = 0;
     for (const h of this.hailers) this.dispose(h);
     this.hailers = [];
     if (this.rider) { this.dispose(this.rider); this.rider = null; }
@@ -185,12 +231,12 @@ export class TaxiDriver {
     return { group: g, arm: pivot, diamond };
   }
 
-  spawnHailer([dMin, dMax] = [120, 600]) {
+  spawnHailer([dMin, dMax] = [NEAR_MIN, 700]) {
     const p = this.player.pos, taken = [...this.hailers.map((h) => h.spot), ...(this.trip ? [this.trip.dest] : [])];
     const ok = (s) => { const d = Math.hypot(s.x - p.x, s.z - p.z); return d > dMin && d < dMax && !taken.some((t) => Math.hypot(t.x - s.x, t.z - s.z) < 70); };
     let pool = this.spots.filter(ok);
     if (!pool.length) pool = this.spots.filter((s) => !taken.some((t) => Math.hypot(t.x - s.x, t.z - s.z) < 70));
-    if (!pool.length) return;
+    if (!pool.length) return false;
     const spot = pool[Math.floor(Math.random() * pool.length)];
     const fig = this.makeFigure();
     fig.group.position.set(spot.x, groundAt(spot.x, spot.z) + SLAB_H, spot.z);
@@ -198,6 +244,22 @@ export class TaxiDriver {
     fig.group.name = 'taxi-hailer';
     this.scene.add(fig.group);
     this.hailers.push({ ...fig, spot, phase: Math.random() * 6.28, whistled: false, far: 0 });
+    return true;
+  }
+
+  /** No fare hailing within three blocks? The furthest gives up and someone starts hailing close by. */
+  ensureNearby(dt) {
+    const p = this.player.pos;
+    let far = null;
+    for (const h of this.hailers) {
+      const d = Math.hypot(h.spot.x - p.x, h.spot.z - p.z);
+      if (d <= NEAR_MAX) return; // one is waiting close enough
+      if (!far || d > far.d) far = { h, d };
+    }
+    if ((this.nearTimer = (this.nearTimer ?? 0) - dt) > 0) return; // (one move at a time)
+    this.nearTimer = 1.5;
+    if (far && this.hailers.length >= HAILERS) { this.hailers.splice(this.hailers.indexOf(far.h), 1); this.dispose(far.h); }
+    this.spawnHailer([NEAR_MIN, NEAR_MAX]);
   }
 
   // --- per frame ------------------------------------------------------------------------------------------
@@ -221,21 +283,32 @@ export class TaxiDriver {
     for (const l of this.leavers) if ((l.t -= dt) <= 0) this.dispose(l.h);
     this.leavers = this.leavers.filter((l) => l.t > 0);
     const gone = this.hailers.find((h) => h.far > 20);
-    if (gone) { this.hailers.splice(this.hailers.indexOf(gone), 1); this.dispose(gone); this.spawnHailer(); }
+    if (gone) { this.hailers.splice(this.hailers.indexOf(gone), 1); this.dispose(gone); this.spawnHailer([NEAR_MIN, NEAR_MAX]); }
 
     if (this.state === 'free') {
+      this.ensureNearby(dt);
       const h = this.hailers.find((q) => Math.hypot(q.spot.x - P.pos.x, q.spot.z - P.pos.z) < PICKUP_R);
       if (h && speed < SLOW) this.beginBoarding(h);
     } else if (this.state === 'boarding' || this.state === 'alighting') this.updateWalk(dt);
+    else if (this.state === 'done') { if ((this.endTimer -= dt) <= 0) { this.newShift(); this.hud.toast('NEW SHIFT: a fare is hailing nearby', 2800, 'fare'); } }
     else if (this.state === 'riding') {
       const T = this.trip;
       T.time += dt;
+      // erratic driving: sliding sideways, the handbrake at speed, slamming the pedals
+      const sp = Math.abs(P.speed), acc = dt > 0 ? (P.speed - T.lastSpeed) / dt : 0;
+      T.lastSpeed = P.speed;
+      let rough = 0;
+      if (Math.abs(P.slip) > 3) rough += Math.min(1, sp / 6);
+      if (this.input.handbrake && sp > 5) rough += 1;
+      rough += Math.max(0, -acc - 18) / 12 + Math.max(0, acc - 23) / 12;
+      T.rough += rough * dt;
       // the passenger notices every knock: a collision (a big crash counts double) or smashed street furniture
       if (P.impact > 3.5 && this.clock - T.lastHit > 1) { T.hits += P.impact > 10 ? 2 : 1; T.lastHit = this.clock; }
       const sm = P.smashes ?? 0;
       if (sm > T.smashes) { if (this.clock - T.lastHit > 1) { T.hits++; T.lastHit = this.clock; } T.smashes = sm; }
       this.ring.children[1].material.opacity = 0.2 + 0.1 * Math.sin(this.clock * 5);
       if (Math.hypot(P.pos.x - T.dest.x, P.pos.z - T.dest.z) < DROP_R && speed < SLOW) this.beginAlighting();
+      else if (T.time > T.par) this.beginAlighting(true); // the deadline went by: the fare is missed, the shift over
     }
     this.hudUpdate();
   }
@@ -257,20 +330,25 @@ export class TaxiDriver {
     const from = [h.group.position.x, h.group.position.z], to = this.doorAt(side);
     this.walk = { from, to, t: 0, hide: true };
     this.state = 'boarding';
+    this.missed = false;
     this.input.cutscene = true;
     P.vel.set(0, 0);
-    this.spawnHailer(); // someone else starts hailing elsewhere
+    this.spawnHailer([NEAR_MIN, NEAR_MAX]); // the next fare is already hailing a couple of blocks away
     // the destination: a landmark or a street corner, a fair drive away
     const ok = (d) => { const r = Math.hypot(d.x - h.spot.x, d.z - h.spot.z); return r > 350 && r < 1500; };
     const places = this.places.filter(ok), corners = this.corners.filter(ok);
     const pick = (list) => list[Math.floor(Math.random() * list.length)];
     const dest = (places.length && (Math.random() < 0.6 || !corners.length)) ? pick(places) : corners.length ? pick(corners) : pick(this.places);
     const road = this.roadDistance(h.spot.node, dest);
-    this.trip = { dest, road, par: road / PAR_SPEED + PAR_SLACK, time: 0, hits: 0, lastHit: -9, smashes: P.smashes ?? 0 };
+    // the deadline: scaled by the road distance, and a little tighter with every fare already worked this shift
+    const tighten = Math.max(TIGHTEN_MIN, 1 - this.shift.fares * TIGHTEN);
+    this.trip = { dest, road, par: (road / PAR_SPEED + PAR_SLACK) * tighten, time: 0, hits: 0, rough: 0, lastSpeed: P.speed, lastHit: -9, smashes: P.smashes ?? 0 };
   }
 
-  beginAlighting() {
+  /** Out onto the kerb; `missed` = the deadline went by, so no fare is paid and the shift ends. */
+  beginAlighting(missed = false) {
     const T = this.trip, P = this.player, h = this.rider;
+    this.missed = missed;
     this.state = 'alighting';
     this.input.cutscene = true;
     P.vel.set(0, 0);
@@ -293,7 +371,7 @@ export class TaxiDriver {
     h.group.visible = true;
     h.group.position.set(from[0], groundAt(from[0], from[1]), from[1]);
     this.walk = { from, to, t: 0, hide: false };
-    this.rate();
+    if (!missed) this.rate();
   }
 
   updateWalk(dt) {
@@ -315,25 +393,69 @@ export class TaxiDriver {
     } else {
       this.leavers.push({ h, t: 2.5 }); // they stand on the kerb a moment, then they're gone
       this.rider = null;
-      this.state = 'free';
+      const T = this.trip, missed = this.missed;
       this.trip = null;
+      this.missed = false;
+      if (missed) this.endShift(`MISSED THE DEADLINE FOR ${T ? T.dest.label.toUpperCase() : 'THE FARE'}`);
+      else this.state = 'free';
     }
   }
 
-  /** Ride-share rating: 5 stars, minus collisions, minus one for running over par; fare + tip, card, stats. */
+  /**
+   * The trip's rating and pay. Five stars: minus one for each collision, minus one for erratic driving, plus one
+   * for an early arrival (1–5). The meter is cut by the bumps and the rough driving and topped up with the
+   * early-arrival bonus, then the tip (by stars) is added and the ride goes into the permanent stats.
+   */
   rate() {
-    const T = this.trip, late = T.time > T.par;
-    const stars = Math.max(1, 5 - T.hits - (late ? 1 : 0));
-    const fare = FLAG + (T.road / 1609.34) * PER_MILE, tip = fare * TIP[stars], pay = fare + tip;
+    const T = this.trip;
+    const early = T.time < T.par * EARLY;
+    const rough = T.rough > ROUGH_STAR;
+    const stars = Math.max(1, Math.min(5, 5 - T.hits - (rough ? 1 : 0) + (early ? 1 : 0)));
+    const meter = FLAG + (T.road / 1609.34) * PER_MILE;
+    const cut = Math.min(ROUGH_MAX + 0.4, T.hits * HIT_CUT + Math.min(ROUGH_MAX, T.rough * ROUGH_CUT));
+    const fare = Math.max(meter * 0.4, meter * (1 - cut));
+    const slack = T.par * EARLY;
+    const bonus = early ? meter * EARLY_BONUS * Math.max(0, Math.min(1, 1 - T.time / (slack || 1))) : 0;
+    const tip = fare * TIP[stars], pay = fare + bonus + tip;
     const s = this.stats;
     s.fares++;
-    s.stars += stars;
     s.earned += pay;
+    s.history.push(stars);
+    if (s.history.length > HISTORY) s.history.splice(0, s.history.length - HISTORY);
+    this.shift.fares++;
+    this.shift.earned += pay;
+    const record = this.shift.earned > s.bestShift;
+    s.bestShift = Math.max(s.bestShift, this.shift.earned);
     this.save();
-    const why = [T.hits ? `${T.hits} ${T.hits === 1 ? 'bump' : 'bumps'}` : 'smooth ride', late ? `late (${clock(T.time)} / par ${clock(T.par)})` : `on time (${clock(T.time)})`].join(' · ');
-    this.hud.card(`${starLine(stars)} ${stars.toFixed(1)}`, [`FARE ${money(fare)} + TIP ${money(tip)} = ${money(pay)}`, why, `DRIVER RATING ★${this.rating.toFixed(2)} · ${s.fares} ${s.fares === 1 ? 'FARE' : 'FARES'}`], 5200);
+    const why = [
+      T.hits ? `${T.hits} ${T.hits === 1 ? 'bump' : 'bumps'} −${money(meter - fare)}` : 'smooth ride',
+      rough ? 'erratic driving' : '',
+      early ? `early +${money(bonus)}` : `on time (${clock(T.time)} / ${clock(T.par)})`,
+    ].filter(Boolean).join(' · ');
+    this.hud.card(`${starLine(stars)} ${stars.toFixed(1)}`, [
+      `FARE ${money(fare)}${bonus ? ` + EARLY ${money(bonus)}` : ''} + TIP ${money(tip)} = ${money(pay)}`,
+      why,
+      `RATING ★${this.rating.toFixed(2)} (last ${s.history.length}) · SHIFT ${money(this.shift.earned)}${record ? ' · BEST' : ''}`,
+    ], 5200);
     this.hud.cue(stars >= 3 ? 'chime' : 'fail');
-    this.lastRating = { stars, fare, tip, pay, hits: T.hits, late };
+    this.lastRating = { stars, fare, bonus, tip, pay, hits: T.hits, rough, early };
+  }
+
+  /** The shift's end: its earnings go against the best shift, then a summary card and a fresh shift. */
+  endShift(reason) {
+    const st = this.stats, earned = this.shift.earned, fares = this.shift.fares;
+    const record = earned > 0 && earned >= st.bestShift;
+    if (earned > st.bestShift) st.bestShift = earned;
+    this.save();
+    this.hud.card(`SHIFT OVER · ${money(earned)}`, [
+      `${fares} ${fares === 1 ? 'fare' : 'fares'} worked · ${reason}`,
+      record ? 'NEW BEST SHIFT!' : `Best shift ${money(st.bestShift)}`,
+      `Driver rating ★${this.rating.toFixed(2)} (last ${st.history.length})`,
+    ], END_CARD * 1000 - 700);
+    this.hud.cue(fares > 0 ? 'chime' : 'fail');
+    this.state = 'done';
+    this.endTimer = END_CARD;
+    this.input.cutscene = false;
   }
 
   /** Road distance from a street corner to a drop-off (shortest path on the street graph, either way). */
@@ -376,11 +498,13 @@ export class TaxiDriver {
 
   // --- HUD / minimap ----------------------------------------------------------------------------------------
   hudUpdate() {
-    const s = this.stats, tally = `FARES ${s.fares} · ★${this.rating.toFixed(1)} · ${money(s.earned)}`;
+    const tally = `FARE ${this.shift.fares} · ${money(this.shift.earned)} · ★${this.rating.toFixed(1)}`;
     if (this.state === 'riding') {
-      const T = this.trip;
-      this.hud.setMission({ timer: `${clock(T.time)} / ${clock(T.par)}`, urgent: T.time > T.par, tank: `TO ${T.dest.label.toUpperCase()}` });
+      const T = this.trip, left = Math.max(0, T.par - T.time);
+      this.hud.setMission({ timer: `${clock(left)} LEFT`, urgent: left < 20, tank: `TO ${T.dest.label.toUpperCase()}` });
     } else if (this.state === 'boarding') this.hud.setMission({ timer: 'PASSENGER BOARDING…', tank: tally });
+    else if (this.state === 'alighting') this.hud.setMission({ timer: 'DROPPING OFF…', tank: tally });
+    else if (this.state === 'done') this.hud.setMission({ timer: 'SHIFT OVER', tank: tally });
     else this.hud.setMission({ timer: 'FOR HIRE', tank: tally });
   }
 

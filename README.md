@@ -138,14 +138,19 @@ down to the plaza and ramps down to the deck. You'll find:
 Truck plays **Fire Dispatch**; the Ambulance plays **Medevac**; the Import Tuner plays **Street Race**; the Yellow
 Cab plays **Taxi Driver**; the maroon open-top double-decker plays **Open Top Bus — Hop On, Hop Off**.
 
-**Taxi Driver:** two or three people stand hailing on street corners round the Loop, River North and Streeterville:
-one arm up and waving, with a big yellow diamond spinning over their heads and a yellow diamond on the minimap for
-each. Drive near one and you hear their whistle. Pull up beside them under 5 mph and they climb in. The cab's TAXI
-topper goes dark, the HUD names where they're going (a landmark or a street corner), and a glowing green ring waits
-there. Stop inside it under 5 mph to finish the trip. Every ride is rated out of five stars: you lose one for each
-collision on the way (two for a big crash, and smashed street furniture counts) and one for going over the par time
-for the distance. The meter (flag fall plus a per-mile rate) and a tip scaled by the stars are shown on a rating card.
-Your Fares count, earnings and overall driver rating are saved between visits.
+**Taxi Driver:** people stand hailing on street corners round the Loop, River North and Streeterville: one arm up
+and waving, with a big yellow diamond spinning over their heads and a yellow diamond on the minimap for each. One of
+them is always two or three blocks from you, so there's no dead time between fares. Drive near one and you hear their
+whistle. Pull up beside them under 5 mph and they climb in. The cab's TAXI topper goes dark, the HUD names where
+they're going (a landmark or a street corner), a glowing green ring waits there and a countdown shows the time left.
+Stop inside the ring under 5 mph to finish the trip. The shift runs on: every completed fare shortens the next
+deadline a little, and running past a deadline ends the shift with a summary card (a fresh shift starts by itself).
+Every ride is rated out of five stars: you lose one for each collision on the way (two for a big crash, and smashed
+street furniture counts) and one for erratic driving (sliding, the handbrake at speed, slamming the pedals), and you
+gain one for arriving early. The meter (flag fall plus a per-mile rate) is cut by the bumps and the rough driving and
+topped up with an early-arrival bonus, then the tip (scaled by the stars) is added, all shown on a rating card. Your
+**driver rating** (the rolling average of your last 20 rides) and your **best shift** earnings are saved between
+visits and shown on the Car Selection Screen and on the end-of-shift card.
 
 **Open Top Bus — Hop On, Hop Off:** a maroon open-top double-decker with a cream stripe that starts at the Wrigley Building's gold curb zone on Michigan Avenue.
 The bus waits there, locked, while a group of sightseers climbs aboard, filling the top-deck seats one by one,

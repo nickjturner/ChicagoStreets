@@ -15,7 +15,7 @@ export const MODES = {
   fire: { name: 'Fire Truck', mode: 'Fire Dispatch', label: 'FIRE DISPATCH', desc: 'Race to building and car fires and put them out before they spread.', car: ['fire', '#c8202a'], mission: 'fire' },
   medevac: { name: 'Ambulance', mode: 'Medevac', label: 'MEDEVAC', desc: 'Work a 5-call shift: reach the patient, load them up, and race to the nearest hospital.', car: ['ambulance', '#f4f4f0'], mission: 'medevac' },
   race: { name: 'Import Tuner', mode: 'Street Race', label: 'STREET RACE', desc: 'Line up against three tuners and race them across the Loop.', car: ['import', '#ff7a1a'], mission: 'race' },
-  taxi: { name: 'Yellow Cab', mode: 'Taxi Driver', label: 'TAXI DRIVER', desc: 'Pick up fares hailing on street corners and drive them across town. Smooth and quick earns five stars.', car: ['taxi', '#ffcc12'], mission: 'taxi' },
+  taxi: { name: 'Yellow Cab', mode: 'Taxi Driver', label: 'TAXI DRIVER', desc: 'Work a shift of back-to-back fares across town. Beat each deadline for bonus pay and stars; bumps and rough driving cost you.', car: ['taxi', '#ffcc12'], mission: 'taxi' },
   tour: { name: 'Open Top Bus', mode: 'Hop on, hop off', label: 'HOP ON, HOP OFF', desc: 'Load up passengers for a tour of Chicago, earn tips and gain extra time by visiting landmarks.', car: ['tourbus', '#7a1f2b'], mission: 'tour' },
 };
 
@@ -38,9 +38,12 @@ export class ModeManager {
     return Object.entries(MODES).map(([id, m]) => ({ id, ...m }));
   }
 
-  /** An extra line for a vehicle's card (the tuner's win streak), or '' when the mode has none. */
+  /** An extra line for a vehicle's card (the tuner's win streak, the cab's driver rating and best shift), or ''. */
   stats(id) {
-    return MODES[id]?.mission === 'race' ? this.race.streakLine() : '';
+    const m = MODES[id]?.mission;
+    if (m === 'race') return this.race.streakLine();
+    if (m === 'taxi') return this.taxi.statsLine();
+    return '';
   }
 
   /** The running mission (police / fire), or null in Free Drive. */
