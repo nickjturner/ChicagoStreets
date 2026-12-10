@@ -44,7 +44,7 @@ const SCAFFOLD = { street: /dearborn/i, near: 'theatre' };
 // --- low-poly kit ----------------------------------------------------------------------------------
 const _v = new THREE.Vector3(), _u = new THREE.Vector3(), _w = new THREE.Vector3(), _d = new THREE.Vector3();
 /** Oriented square beam from a to b (cluster-local [x, y, z]). */
-function beam(pb, a, b, w, color, lamp = 0) {
+export function beam(pb, a, b, w, color, lamp = 0) {
   _d.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
   const L = _d.length();
   if (L < 1e-4) return;
@@ -60,7 +60,7 @@ function beam(pb, a, b, w, color, lamp = 0) {
   pb.hexa(c, color, lamp);
 }
 /** Any THREE geometry, placed by a matrix, merged into the builder (cylinders, cones, rings …). */
-function geo(pb, g, m, color, lamp = 0) {
+export function geo(pb, g, m, color, lamp = 0) {
   const t = (g.index ? g.toNonIndexed() : g.clone()).applyMatrix4(m);
   t.deleteAttribute('normal');
   t.computeVertexNormals();

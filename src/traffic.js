@@ -112,6 +112,7 @@ export class TrafficSystem {
     }
     this.markTraps();
     this.laneCache = new Map();
+    this.obstacles = []; // { x, z, ux, uz, hw, hd }: roadblocks (the crane's pipe drop) that ordinary cars stop at
     this.cars = FLEET.map((spec, i) => {
       const model = buildCarModel(spec.kind, spec.color);
       model.root.visible = false;
@@ -781,6 +782,7 @@ export class TrafficSystem {
       if (car.wedged > 3) { car.phase = 1.2; car.wedged = 0; }
       if (car.phase > 0) car.phase -= dt;
     }
+    car.blocked = false;
     if (car.agile && !(car.phase > 0)) target = this.steerSuspect(car, target, dt, player);
     else if (car.ghost <= 0) {
       const fx = car.pos.dx, fz = car.pos.dz;
@@ -796,6 +798,18 @@ export class TrafficSystem {
       };
       for (const o of this.cars) if (o !== car && o.path) consider(o.pos.x, o.pos.z, o.half, o.elev ?? 0);
       consider(player.pos.x, player.pos.z, player.half, player.elev ?? 0);
+      // a blocked road (the crane's pipe drop) is a solid band across the carriageway: brake for it, then
+      // stop dead at the pipes. `blocked` also keeps the "wedged" fallback from ghosting a car through.
+      for (const o of this.obstacles) {
+        const rx = o.x - car.pos.x, rz = o.z - car.pos.z;
+        const ahead = rx * fx + rz * fz; // is it in front of us at all
+        if (ahead <= 0 || ahead > 30) continue;
+        if (Math.abs(rx * -o.uz + rz * o.ux) > o.hw + 1.2) continue; // not in our part of the road
+        car.blocked = true; // queued at a blocked road: never ghost through it
+        const gap = ahead - car.half - o.hd - 0.8; // our nose to the near face of the pipes
+        target = Math.min(target, Math.sqrt(2 * 8 * Math.max(0, gap)));
+        if (gap < 0.4) { target = 0; car.speed = 0; }
+      }
     } else car.ghost -= dt;
 
     const was = car.speed;
@@ -804,7 +818,7 @@ export class TrafficSystem {
     // brake lights while slowing or held at a stop (queues at red lights glow red after dark)
     car.model.brake.visible = car.speed < was - 1e-3 || car.speed < 0.3;
 
-    if (car.speed < 0.2 && !car.waiting && car.turnKind !== 'end' && !car.agile) {
+    if (car.speed < 0.2 && !car.waiting && car.turnKind !== 'end' && !car.agile && !car.blocked) {
       car.stuck += dt;
       if (car.stuck > 6) {
         car.ghost = 2;

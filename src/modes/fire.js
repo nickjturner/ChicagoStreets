@@ -586,6 +586,11 @@ export class FireDispatch {
     return { x: this.fire.x, z: this.fire.z };
   }
 
+  /** On a call, or back to a firehouse for water: a drop may fire. Waiting for the next alarm: it may not. */
+  onTask() {
+    return this.active && (this.state === 'fire' || this.state === 'return');
+  }
+
   /** Minimap objective: the hotspot to work (the nearest still burning), or a firehouse when it's time for water. */
   target() {
     if (!this.active) return null;

@@ -310,6 +310,11 @@ export class OpenTour {
     return null;
   }
 
+  /** On a run, heading for a stop: a drop may fire. Waiting at the depot: it may not. */
+  onTask() {
+    return this.active && this.state !== 'idle';
+  }
+
   /**
    * Minimap objective: only the Wrigley drop-off, when it matters (boarding, the final leg, every sight
    * seen, or late). The sights themselves are all on the maps all the time (blips) — no suggested order.

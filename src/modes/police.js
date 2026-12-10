@@ -363,6 +363,11 @@ export class PolicePursuit {
     return null;
   }
 
+  /** A live suspect to chase: a drop may fire. Waiting on the radio for a call: it may not. */
+  onTask() {
+    return this.active && !!(this.suspect && this.suspect.path && !this.suspect.caught);
+  }
+
   /** Suspect position for the minimap (null when there is none to chase). */
   target() {
     const s = this.suspect;

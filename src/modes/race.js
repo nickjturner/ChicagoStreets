@@ -70,6 +70,7 @@ const level = (n) => ({
   wander: Math.max(0.35, 1 - n * 0.12), // rivals take the best line more often
   launch: n ? 0 : 0.85, // Race 1: off the grid the rivals accelerate at this share of what your car can (0 = their own full pace)
 });
+const KEEP_CLEAR = 180; // m kept clear around a gate: about two Loop blocks, so no drop on the run in
 const LAUNCH_T = 5, LAUNCH_FADE = 2; // s after GO the softer launch holds, then s it takes to come up to full pace
 const NOS_T = 3.9; // s of NOS
 const POST_OUT = 1.6; // m the corner posts (and the checks) reach past the junction, out on the sidewalk corners
@@ -765,6 +766,23 @@ export class StreetRace {
     if (!this.active || this.state === 'done') return null;
     const c = this.previewCheck();
     return c ? { x: c.node.x, z: c.node.z, label: c.mark } : null;
+  }
+
+  /** Racing: a drop may fire, as long as it is not in the run into a gate (see keepClear). */
+  onTask() {
+    return this.active && this.state === 'race';
+  }
+
+  /**
+   * Two blocks either side of every gate still to pass (and the finish) stay clear of city events, so the
+   * run into a checkpoint is never blocked.
+   */
+  keepClear() {
+    if (!this.active) return null;
+    const out = [];
+    for (const c of this.checks ?? []) if (!c.passed && c.node) out.push({ x: c.node.x, z: c.node.z, r: KEEP_CLEAR });
+    if (this.goal?.at) out.push({ x: this.goal.at.x, z: this.goal.at.z, r: KEEP_CLEAR });
+    return out.length ? out : null;
   }
 
   /** No GPS route line in a race: the course is the player's to find. */

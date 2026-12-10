@@ -214,6 +214,11 @@ export class Medevac {
     return null;
   }
 
+  /** Driving to a patient or to a hospital: a drop may fire. Between calls: it may not. */
+  onTask() {
+    return this.active && (this.state === 'enroute' || this.state === 'transport');
+  }
+
   // --- lifecycle ------------------------------------------------------------------------------------------
   start() {
     this.active = true;

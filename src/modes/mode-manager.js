@@ -73,6 +73,20 @@ export class ModeManager {
     return this.gps.points.length > 1 ? this.gps.points : null;
   }
 
+  /**
+   * True when the player is free driving or on a live leg of a mission: a fare to drop, a fire or patient
+   * to reach, a tour stop to head for. False while waiting for work (no dispatch, no fare in the cab).
+   */
+  get onTask() {
+    if (this.id === 'free') return true;
+    return this.mission?.onTask?.() === true;
+  }
+
+  /** Zones a city event must keep out of ([{ x, z, r }]): a race keeps its gates clear, the rest do not. */
+  get keepClear() {
+    return this.mission?.keepClear?.() ?? null;
+  }
+
   /** The line's width in metres: the narrowest street the route runs along. */
   get routeWidth() {
     return this.gps.width;

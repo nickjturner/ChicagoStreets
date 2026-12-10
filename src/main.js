@@ -18,6 +18,7 @@ import { HUD } from './hud.js';
 import { Input } from './input.js';
 import { TouchControls, isTouchDevice } from './touch-controls.js';
 import { Winter } from './winter.js';
+import { CraneDrop } from './crane-drop.js';
 import { ModeManager } from './modes/mode-manager.js';
 import { CarSelect } from './car-select.js';
 import { FreeDriveStats } from './modes/free-stats.js';
@@ -133,6 +134,10 @@ async function start() {
   const boats = new Boats(scene, map, 77, city.taxiDocks);
   city.eggs.orleans.boats = boats; // the Orleans St coach times its run to the tour boat below
 
+  // a rare dynamic city event: a crane drops a bundle of pipes across a narrow street as it comes into view
+  const craneDrop = new CraneDrop({ map, city, traffic });
+  scene.add(craneDrop.group);
+
   if (city.freightTrain) city.freightTrain.focus = player.pos; // the freight train comes by where you are
   const rig = new CameraRig(camera, city.occluders, { mobile }); // phones: closer, slightly lower framing
   rig.ceilings = city.overheads; // rises over the Old Post Office while you're in its tunnel
@@ -146,6 +151,7 @@ async function start() {
   const touch = new TouchControls(input); // invisible two-thumb driving on phones / tablets
   // procedural sound (no audio files): starts on the first key / click / tap
   const audio = new GameAudio({ hud });
+  craneDrop.audio = audio; // the pipe drop's clang as the load lands
   // R: a tap turns the radio dial, holding it resets the car onto the road
   let rDown = null, rDone = false, bikeHits = 0;
   input.on('KeyR', () => { rDown = performance.now(); rDone = false; }, () => { if (rDown != null && !rDone) audio.nextStation(); rDown = null; });
@@ -158,6 +164,10 @@ async function start() {
   ['live', 'dawn', 'noon', 'dusk', 'night'].forEach((m, i) => input.on(`Digit${i}`, () => tod.set(m)));
   // game modes: Free Drive ↔ Police Pursuit (M, or the corner button)
   const modes = new ModeManager({ player, traffic, hud, map, scene, camera, city, rig, input });
+  // the crane drop fires in Free Drive or on a live mission leg, and follows the GPS line when a mode guides
+  craneDrop.canFire = () => modes.onTask;
+  craneDrop.routeOf = () => modes.route;
+  craneDrop.avoidOf = () => modes.keepClear; // a race keeps two blocks either side of its gates clear
   const freeStats = new FreeDriveStats({ map }); // Free Drive's lifetime stats (the garage's trophy panel)
   const carSelect = new CarSelect({ modes, input, renderer, freeStats }); // the garage: pick a car, play its mode
   input.on('KeyM', () => { hud.toggleBigMap(false); carSelect.show(); });
@@ -313,6 +323,7 @@ async function start() {
     });
     for (const a of city.animated) a.update(dt);
     city.eggs.update(dt, player); // pop-up movie nods appear out of sight and leave once you're far away (the singers stay put)
+    craneDrop.update(dt, player); // the rare crane pipe drop: watches for a narrow street entering view
     city.parkEvents.update(dt, { hour: tod.hour, night: tod.night }); // Millennium Park's summer events
     city.popcorn.update(tod.hour); // the popcorn shops' queues come out for business hours only
     winter.update(dt, player, traffic); // January–February: tire tracks in the slush, the plows' beacons
@@ -383,5 +394,5 @@ async function start() {
   window.addEventListener('orientationchange', syncPause);
 
   // Dev handle for debugging / automated checks.
-  if (import.meta.env.DEV) window.__chicago = { THREE, map, city, player, traffic, train, boats, rig, renderer, input, scene, groundAt, tod, modes, carSelect, freeStats, audio, touch, syncPause };
+  if (import.meta.env.DEV) window.__chicago = { THREE, map, city, player, traffic, train, boats, rig, renderer, input, scene, groundAt, tod, modes, carSelect, freeStats, audio, touch, syncPause, craneDrop };
 }

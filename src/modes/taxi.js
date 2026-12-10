@@ -527,6 +527,11 @@ export class TaxiDriver {
     return { x: d.x, z: d.z };
   }
 
+  /** A fare in the cab, or one getting in: a drop may fire. Looking for a fare: it may not. */
+  onTask() {
+    return this.active && (this.state === 'riding' || this.state === 'boarding');
+  }
+
   /** Minimap objective: the nearest waiting fare, or the drop-off. */
   target() {
     if (!this.active) return null;

@@ -178,6 +178,42 @@ export class Sfx {
     if (w > 0.35) eng.hit(out, t + 0.01, { gain: 0.08 * w, decay: 0.25, freq: 2600, q: 1.5 }); // metal + glass
   }
 
+  /**
+   * Steel pipes hitting the road: a heavy thud under a bright metallic clang, the pipes' own inharmonic
+   * ring, then a scatter of smaller knocks as the rest of the load settles. `distance` is metres from the
+   * player, so it is quieter the further away the rig is.
+   */
+  pipeClang(distance = 0) {
+    const eng = this.eng;
+    if (!eng.ready) return;
+    const v = Math.max(0, Math.min(1, 1 - distance / 400));
+    if (v <= 0.02) return;
+    const out = eng.sfx, t = eng.now + 0.01;
+    eng.kick(out, t, { gain: 0.45 * v, from: 150, to: 44, decay: 0.45 }); // the weight of the load
+    eng.hit(out, t, { gain: 0.2 * v, decay: 0.4, type: 'lowpass', freq: 900, q: 0.6 });
+    for (const [f, d, g] of [[523, 1.1, 0.14], [1187, 0.8, 0.1], [1975, 0.55, 0.07], [3070, 0.35, 0.045]]) {
+      eng.tone(out, t, f * (0.98 + Math.random() * 0.04), d, { type: 'sine', gain: g * v, attack: 0.002, release: d * 0.8 });
+    }
+    eng.hit(out, t, { gain: 0.26 * v, decay: 0.09, freq: 3400, q: 1.3 }); // the bright strike
+    for (let i = 0; i < 5; i++) { // the rest of the load ringing down
+      const k = 0.14 + i * 0.1 + Math.random() * 0.06;
+      eng.hit(out, t + k, { gain: 0.09 * v * (1 - i * 0.13), decay: 0.1 + Math.random() * 0.1, freq: 2100 + Math.random() * 2400, q: 1.8 });
+      eng.tone(out, t + k, 880 + Math.random() * 1500, 0.14, { type: 'sine', gain: 0.028 * v, release: 0.12 });
+    }
+  }
+
+  /** One more pipe settling on the road: a short bright ring. */
+  pipeKnock(distance = 0) {
+    const eng = this.eng;
+    if (!eng.ready) return;
+    const v = Math.max(0, Math.min(1, 1 - distance / 400));
+    if (v <= 0.05) return;
+    const out = eng.sfx, t = eng.now + 0.005 + Math.random() * 0.02;
+    eng.hit(out, t, { gain: 0.11 * v, decay: 0.07, freq: 2400 + Math.random() * 1800, q: 1.6 });
+    eng.tone(out, t, 700 + Math.random() * 1200, 0.22, { type: 'sine', gain: 0.05 * v, attack: 0.002, release: 0.18 });
+    eng.kick(out, t, { gain: 0.12 * v, from: 130, to: 60, decay: 0.14 });
+  }
+
   /** Something small knocked over (cones, bins, hydrants). */
   clatter() {
     const eng = this.eng;
