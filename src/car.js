@@ -730,6 +730,7 @@ export const PHYS = {
   slipToForward: 0.3,
   steerRate: 11,
   maxYaw: 2.6,
+  lean: 1, // body roll / pitch in the corners: the softer the suspension, the more it leans
   mass: 0.4, // against traffic in car-to-car hits (sedans 1, vans 1.6, buses 5)
 };
 // per-vehicle handling on top of PHYS: the big ones (the open-top double-decker, the fire engine) pull away
@@ -739,7 +740,36 @@ const HEAVY = { accel: 11, maxSpeed: 28, brake: 27, reverseMax: 7, reverseAccel:
 // the engine tops out higher than the open-top bus (a quicker run between alarms); every other figure is
 // HEAVY's, so it still pulls away, brakes, steers and takes hits like the heavy rig it is
 const FIRE = { ...HEAVY, maxSpeed: 34 };
-const VEHICLE_PHYS = { tourbus: HEAVY, fire: FIRE };
+
+// The four cars get a handling profile of their own, on top of PHYS:
+// • the sports car is the balanced one: grip everywhere, crisp steering, and a rear that steps out predictably
+//   at the limit (a firm but forgiving drift grip).
+const SPORT = {
+  maxSpeed: 46, accel: 26.5, brake: 46, grip: 14.5, gripDrift: 3.1, gripHandbrake: 1.25,
+  slipToForward: 0.34, steerRate: 12.5, maxYaw: 2.85, mass: 0.44, lean: 1,
+};
+// • the cruiser is heavy and planted: a big mass (traffic barely moves it), the highest top speed and a strong
+//   pull, wide-set grip and a slow, low-rate steering lock so it leans toward understeer through fast corners.
+const POLICE = {
+  maxSpeed: 48, accel: 27.5, brake: 46, reverseMax: 12, reverseAccel: 14, hbDecel: 7,
+  grip: 15.5, gripDrift: 4.6, gripHandbrake: 2.3, slipToForward: 0.22,
+  steerRate: 8, maxYaw: 2.3, mass: 1, lean: 0.8,
+};
+// • the tuner is the light, twitchy one: quick steering lock, more yaw, a loose rear under drift and a tight
+//   handbrake grip, so it turns in hard and holds a powerslide, with a punchy mid-range pull.
+const TUNER = {
+  maxSpeed: 44, accel: 28, brake: 47, rolling: 1, hbDecel: 5,
+  grip: 11, gripDrift: 1.9, gripHandbrake: 0.85, slipToForward: 0.45,
+  steerRate: 17, maxYaw: 3.15, mass: 0.32, lean: 1.1,
+};
+// • the cab is soft and steady: a lower top speed and a gentle pull, a wide turning circle, a heavier body that
+//   rolls in the corners, and enough grip to keep the fare's ride calm.
+const TAXI = {
+  maxSpeed: 38, accel: 19, brake: 36, reverseMax: 11, reverseAccel: 12, rolling: 1.5, hbDecel: 6.5,
+  grip: 13.5, gripDrift: 4, gripHandbrake: 1.7, slipToForward: 0.24,
+  steerRate: 7.5, maxYaw: 2.05, mass: 0.7, lean: 1.35,
+};
+const VEHICLE_PHYS = { tourbus: HEAVY, fire: FIRE, sport: SPORT, police: POLICE, import: TUNER, taxi: TAXI };
 
 const TALL_ONLY = (it) => it.tag === 'tall';
 const NO_CUT = (it) => !it.tag?.cut; // trench / ramp-pit walls belong to street level and below
@@ -758,6 +788,8 @@ export class PlayerCar {
     scene.add(this.model.root);
     this.city = city;
     this.effects = effects;
+    this.kind = 'sport';
+    this.phys = { ...PHYS, ...VEHICLE_PHYS.sport }; // Free Drive's own handling from the first frame
     this.pos = new THREE.Vector3();
     this.vel = new THREE.Vector2();
     this.heading = 0;
@@ -1134,8 +1166,9 @@ export class PlayerCar {
     this.syncModel();
     const accel = (this.speed - this._prevSpeed) / Math.max(dt, 1e-4);
     this._prevSpeed = this.speed;
-    const rollT = Math.max(-0.07, Math.min(0.07, -this.angVel * this.speed * 0.0042));
-    const pitchT = Math.max(-0.035, Math.min(0.035, -accel * 0.0018));
+    const lean = (this.phys ?? PHYS).lean ?? 1; // softer suspension leans more (the cab), a firm one less (the cruiser)
+    const rollT = Math.max(-0.07, Math.min(0.07, -this.angVel * this.speed * 0.0042 * lean));
+    const pitchT = Math.max(-0.035, Math.min(0.035, -accel * 0.0018 * lean));
     this.roll += (rollT - this.roll) * Math.min(1, dt * 16);
     this.pitch += (pitchT - this.pitch) * Math.min(1, dt * 16);
     this.model.body.rotation.z = this.roll;
