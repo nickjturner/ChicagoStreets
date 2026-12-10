@@ -55,12 +55,11 @@ async function start() {
   // --- renderer / scene --------------------------------------------------------------------
   const mobile = isTouchDevice();
   document.documentElement.classList.toggle('touch-device', mobile); // HUD swaps in the thumb hint
-  // Battery: cap the pixel ratio, and drop MSAA on high-DPR phones where the 3D buffer is the big cost.
-  // A low-DPR desktop keeps its antialiasing (the edges are soft there without it).
+  // Battery: cap the pixel ratio. Antialiasing stays on everywhere: the capped ratio leaves hard
+  // stair-steps on the skyline and the kerbs, and that costs more than the extra samples.
   const rawDPR = window.devicePixelRatio || 1;
   const DPR = Math.min(rawDPR, mobile ? 1.25 : 1.5); // phones: fewer pixels, steady 30 FPS
-  const antialias = !(mobile && rawDPR >= 2);
-  const renderer = new THREE.WebGLRenderer({ antialias, stencil: true, powerPreference: 'default' });
+  const renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true, powerPreference: 'default' });
   renderer.setPixelRatio(DPR);
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.shadowMap.enabled = true;
