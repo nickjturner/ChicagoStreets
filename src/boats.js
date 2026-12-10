@@ -126,6 +126,9 @@ const RUNS = [7, 21]; // water-taxi service hours (Chicago time)
 // the lake run: from the pontoon on Navy Pier's south face, east between the pier and the harbour breakwaters,
 // round their end, down the open lake and in to the pontoon on the causeway by the Adler (checked clear of land)
 const LAKE_RUN = [[1560, -568], [1700, -528], [1900, -515], [2030, -470], [2075, -330], [2070, 0], [1980, 420], [1720, 850], [1520, 1150], [1440, 1340], [1420, 1432]];
+// the North Branch basin west of Wolf Point: a short architecture-tour loop that runs under the Orleans
+// St bridge (the only crossing no main-river loop reaches). Points checked against the water polygons.
+const NORTH_BRANCH_RUN = [[-640, -208], [-720, -204], [-800, -198], [-856, -192], [-872, -180], [-856, -168], [-800, -172], [-720, -178], [-640, -184]];
 const LAKE_DOCKS = [{ x: 1561, z: -586, along: 'x', land: -1 }, { x: 1420, z: 1450, along: 'x', land: 1 }]; // pontoon centres; land = the shore side (±z)
 
 /** The two lake-run stops: a pontoon with fenders, piles and a stair up the wall, a yellow ticket booth and sign. */
@@ -237,6 +240,9 @@ export class Boats {
       add(main, 40 + (2 * L) / 3, 4.2, make(buildCruiser(rng, CRUISE[1]), 'architecture-tour-2'));
     }
     if (branch) add(branch, 30, 3.8, make(buildCruiser(rng, CRUISE[2]), 'architecture-tour-3'));
+    // the North Branch run: keeps a tour boat crossing under Orleans St for the bridge egg to meet
+    const north = new Polyline(loopAround(NORTH_BRANCH_RUN, 6), true);
+    add(north, 70, 4.2, make(buildCruiser(rng, CRUISE[1]), 'architecture-tour-4'));
     const taxiMain = taxiLoops[0], taxiBranch = taxiLoops[1];
     if (taxiMain) {
       const L = taxiMain.length;

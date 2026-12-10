@@ -24,10 +24,10 @@
 // lamp tags, so they glow with the shared night level like car lights. No real lights anywhere.
 // Preview: ?month=3 or ?month=12 forces a season; ?eggs=all spawns every pop-up straight away.
 import * as THREE from 'three';
-import { PartBuilder, LAMP } from './car.js';
-import { vehicleMaterial, dancerMaterial, crowdTime, PALETTE } from './materials.js';
+import { PartBuilder, LAMP, assembleVehicle } from './car.js';
+import { vehicleMaterial, dancerMaterial, crowdTime, PALETTE, getGradientMap } from './materials.js';
 import { groundAt } from './terrain.js';
-import { SLAB_H, inRing, mulberry32 } from './mapData.js';
+import { SLAB_H, WATER_Y, inRing, mulberry32 } from './mapData.js';
 import { MONTH } from './calendar.js';
 import { Polyline } from './path.js';
 
@@ -838,6 +838,214 @@ function rectRing(x, z, rot, hx, hz) {
   return [[-hx, -hz], [hx, -hz], [hx, hz], [-hx, hz]].map(([a, b]) => [x + a * c + b * s, z - a * s + b * c]);
 }
 
+// --- the Orleans St bridge: a rare coach over a tour boat -----------------------------------------------
+// Once every few minutes, and only when an architecture tour boat is about to slide under the Orleans
+// Street bridge, a plain enclosed tour coach runs the span. As the coach crosses the middle, a comically
+// large brown splash lets go of the underside and lands on the boat below. The coach and the splash are
+// one merged mesh each (two draw calls), with no colliders, no traffic entry and no player physics: the
+// egg only moves its own two meshes.
+const ORLEANS = /orleans/i;
+const COACH_SPEED = 8.4; // m/s across the span
+const COACH_GAP = [210, 540]; // s between crossings (3.5–9 minutes): rare
+
+/**
+ * A plain enclosed tour coach (local +z forward): deep green body, cream roof, gold coach stripe and a
+ * dark window band. No lettering and no white/blue CTA livery, so it never reads as a city bus.
+ */
+function tourCoach() {
+  const pb = new PartBuilder();
+  const W = 2.55, L = 12;
+  const body = '#2f5a4c', skirt = '#1f3d34', glass = '#1b262d', dark = '#22262a', trim = '#b9bcc2';
+  const cream = '#f0ebdb', gold = '#c9a35a';
+  pb.box(0, 0.5, 0, W - 0.16, 0.5, L - 0.5, dark); // chassis
+  pb.box(0, 1.0, 0, W, 0.7, L, skirt); // the deep green skirt
+  pb.box(0, 2.2, 0, W, 1.7, L, body); // the body sides
+  pb.taper(3.03, 3.5, { x: W / 2, z0: -L / 2, z1: L / 2 }, { x: W / 2 - 0.36, z0: -L / 2 + 0.45, z1: L / 2 - 0.45 }, cream); // cream roof, rounded
+  pb.box(0, 3.5, 0, W - 0.7, 0.16, 5.0, cream); // roof cap
+  pb.box(0, 3.6, -2.1, 1.3, 0.2, 2.4, trim); // roof air unit
+  pb.box(0, 2.5, -0.35, W + 0.05, 1.0, L - 2.4, glass); // the tall window band, both sides
+  pb.box(0, 2.54, L / 2 + 0.02, W - 0.42, 1.08, 0.06, glass); // windscreen
+  pb.box(0, 2.5, -L / 2 - 0.02, W - 0.55, 0.84, 0.06, glass); // rear window
+  pb.box(0, 1.63, 0, W + 0.04, 0.08, L - 0.16, cream); // cream beltline
+  pb.box(0, 1.55, 0, W + 0.05, 0.05, L - 0.16, gold); // gold coach stripe
+  pb.box(W / 2 + 0.03, 1.6, L / 2 - 2.4, 0.04, 1.9, 1.0, glass); // entry door
+  pb.box(W / 2 + 0.03, 1.95, L / 2 - 2.4, 0.05, 0.1, 1.02, trim);
+  for (const s of [-1, 1]) {
+    pb.box(s * (W / 2 + 0.02), 1.02, 1.4, 0.04, 0.48, 3.4, '#5d7f74'); // luggage bay on the green skirt
+    pb.box(s * 0.92, 0.92, L / 2 + 0.03, 0.44, 0.22, 0.05, '#fffbe6', LAMP.head); // headlights
+    pb.box(s * 0.86, 0.9, -L / 2 - 0.03, 0.4, 0.22, 0.05, '#ff3046', LAMP.tail);
+    pb.box(s * (W / 2 + 0.14), 2.9, L / 2 - 0.5, 0.06, 0.18, 0.5, dark); // mirror arms
+  }
+  for (const sz of [3.7, -3.3]) for (const sx of [-1, 1]) pb.wheel(sx * (W / 2 - 0.06), 0.55, sz, 0.55, 0.3, '#1f2026');
+  return pb;
+}
+
+/** The comically large brown splash: a heavy cowpat of icosahedra, flung droplets and hanging drips. */
+function brownSplash() {
+  const pb = new PartBuilder();
+  const brown = ['#6b4423', '#7d5230', '#56351c', '#432a16'];
+  const lump = (x, y, z, sx, sy, sz, c) => geo(pb, ICO, mat(x, y, z, sx, sy, sz), c);
+  geo(pb, CYL8, mat(0, 0.02, 0, 2.7, 0.08, 2.4), brown[3]); // the splat ring it lands on
+  lump(0, 0.72, 0, 2.1, 1.15, 1.85, brown[0]); // the main cowpat
+  lump(-0.5, 1.5, 0.2, 1.1, 0.95, 1.0, brown[1]); // its crown
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2, r = 1.8 + (i % 2) * 0.5;
+    lump(Math.cos(a) * r, 0.5, Math.sin(a) * r, 0.95, 1.0, 0.9, brown[1 + (i % 3)]); // the spreading fringe
+  }
+  for (let i = 0; i < 10; i++) { // droplets flung out of the mess
+    const a = (i / 10) * Math.PI * 2 + 0.25, r = 3.4 + (i % 3) * 0.6;
+    lump(Math.cos(a) * r, 0.9 + (i % 4) * 0.4, Math.sin(a) * r, 0.34, 0.42, 0.34, brown[i % 4]);
+  }
+  for (let i = 0; i < 7; i++) { // long drips over the boat's edge
+    const a = (i / 7) * Math.PI * 2 + 0.4;
+    geo(pb, CYL8, mat(Math.cos(a) * 2.5, -0.8, Math.sin(a) * 2.4, 0.2, 1.8, 0.2), brown[2]);
+    lump(Math.cos(a) * 2.5, -1.75, Math.sin(a) * 2.4, 0.3, 0.34, 0.3, brown[0]);
+  }
+  return pb;
+}
+
+class OrleansBusEgg {
+  constructor(ctx, rng = Math.random) {
+    this.ctx = ctx;
+    this.rng = rng;
+    this.group = new THREE.Group();
+    this.group.name = 'egg-orleans-bus';
+    this.bus = assembleVehicle(tourCoach().build());
+    this.bus.name = 'egg-tour-coach';
+    this.bus.visible = false;
+    this.group.add(this.bus);
+    this.splashMat = new THREE.MeshToonMaterial({
+      color: '#ffffff', gradientMap: getGradientMap(), vertexColors: true, transparent: true, depthWrite: false,
+    });
+    this.splash = new THREE.Mesh(brownSplash().build().geometry, this.splashMat);
+    this.splash.name = 'egg-bridge-splash';
+    this.splash.visible = false;
+    this.splash.frustumCulled = false;
+    this.group.add(this.splash);
+    this.boats = null; // main.js hands over the Boats fleet
+    this.bridge = null;
+    this.state = 'idle';
+    this.cool = 0;
+    this.splashAge = -1;
+  }
+
+  /** Find the Orleans Street crossing; with none on the map the event stays off. */
+  place() {
+    const br = this.ctx.map.bridges?.find((b) => ORLEANS.test(b.name ?? ''));
+    if (!br || br.pts.length < 2) return false;
+    const [x0, z0] = br.pts[0], [x1, z1] = br.pts[br.pts.length - 1];
+    const L = Math.hypot(x1 - x0, z1 - z0) || 1;
+    this.x = (x0 + x1) / 2;
+    this.z = (z0 + z1) / 2;
+    this.dx = (x1 - x0) / L;
+    this.dz = (z1 - z0) / L;
+    this.rot = Math.atan2(this.dx, this.dz);
+    this.from = -(L / 2 + 10); // start back on the approach street
+    this.to = L / 2 + 10;
+    this.midTime = -this.from / COACH_SPEED; // seconds from the start to mid-span
+    const force = params.get('eggs');
+    this.cool = force === 'all' || force?.split(',').includes('orleans') ? 4 : 25 + this.rng() * 80;
+    this.bridge = br;
+    this.bus.rotation.y = this.rot;
+    this.bus.position.set(this.x + this.dx * this.from, 0.02, this.z + this.dz * this.from);
+    return { x: Math.round(this.x), z: Math.round(this.z), span: Math.round(L) };
+  }
+
+  /** Every frame: wait for a rare slot, then time the run so the coach crosses over the boat. */
+  update(dt, player) {
+    if (!this.bridge) return;
+    this.splashStep(dt);
+    if (this.state === 'run') this.run(dt);
+    else if ((this.cool -= dt) <= 0) this.start(player);
+  }
+
+  /** A slot opens only while a tour boat is about to pass below and the player can watch. */
+  start(player) {
+    const boats = this.boats?.boats;
+    if (!boats) return;
+    const px = player?.pos?.x, pz = player?.pos?.z;
+    if (px != null) {
+      const d = Math.hypot(px - this.x, pz - this.z);
+      if (d < 16 || d > 340) return; // never through the player, and only where it can be seen
+    }
+    let pick = null, best = Infinity;
+    for (const b of boats) {
+      if (b.taxi || b.hidden || b.speed < 2.5) continue;
+      const g = b.group.position;
+      const d = Math.hypot(g.x - this.x, g.z - this.z);
+      if (d > 90 || d >= best) continue;
+      // the boat's heading: `along` > 0 means it has already passed the middle of the span
+      const fx = Math.sin(b.group.rotation.y), fz = Math.cos(b.group.rotation.y);
+      const along = (g.x - this.x) * fx + (g.z - this.z) * fz;
+      if (along > -10) continue;
+      const eta = -along / b.speed;
+      if (Math.abs(eta - this.midTime) > 0.8) continue; // meet it under the span, not before or after
+      best = d;
+      pick = b;
+    }
+    if (!pick) return;
+    this.boat = pick;
+    this.state = 'run';
+    this.t = 0;
+    this.dropped = false;
+    this.bus.visible = true;
+    this.bus.position.set(this.x + this.dx * this.from, 0.02, this.z + this.dz * this.from);
+  }
+
+  run(dt) {
+    this.t += dt;
+    const s = Math.min(this.to, this.from + COACH_SPEED * this.t);
+    this.bus.position.set(this.x + this.dx * s, 0.02, this.z + this.dz * s);
+    if (!this.dropped && s >= 0) {
+      this.dropped = true; // over the middle of the span: let it go
+      const b = this.boat?.group.position;
+      this.drop(b ? b.x : this.bus.position.x, b ? b.z : this.bus.position.z);
+    }
+    if (s >= this.to) {
+      this.bus.visible = false;
+      this.state = 'idle';
+      this.boat = null;
+      this.cool = COACH_GAP[0] + this.rng() * (COACH_GAP[1] - COACH_GAP[0]);
+    }
+  }
+
+  /** Let the splash go: it falls from the coach's underside onto the boat's canopy below. */
+  drop(x, z) {
+    this.splash.position.set(x, 0.32, z);
+    this.splash.rotation.y = this.rot;
+    this.splash.scale.set(0.8, 1, 0.8);
+    this.splashFrom = 0.32;
+    this.splashFloor = WATER_Y + 4.72; // just above the boat's canopy roof
+    this.splashMat.opacity = 1;
+    this.splash.visible = true;
+    this.splashAge = 0;
+  }
+
+  /** Fall, splat, spread and fade; the whole thing lives under a second and a half. */
+  splashStep(dt) {
+    if (this.splashAge < 0) return;
+    this.splashAge += dt;
+    const FALL = 0.32;
+    if (this.splashAge < FALL) {
+      const k = this.splashAge / FALL;
+      this.splash.position.y = this.splashFrom + (this.splashFloor - this.splashFrom) * k * k;
+      const stretch = 0.8 + k * 0.3;
+      this.splash.scale.set(stretch, 1 + k * 0.6, stretch);
+      return;
+    }
+    const k = Math.min(1, (this.splashAge - FALL) / 1.7);
+    this.splash.position.y = this.splashFloor;
+    const spread = 1.1 + k * 0.85;
+    this.splash.scale.set(spread, Math.max(0.2, 0.66 * (1 - k)), spread);
+    this.splashMat.opacity = 1 - k * k * k;
+    if (k >= 1) {
+      this.splash.visible = false;
+      this.splashAge = -1;
+      this.splashMat.opacity = 1;
+    }
+  }
+}
+
 // --- the system ----------------------------------------------------------------------------------------
 // proximity music (src/audio/music.js): full volume inside the first radius, silent beyond the second
 const SOUND_RANGE = { singers: [18, 110], parade: [40, 170], bucketBoys: [16, 120] }; // each carries about a block: follow your ears
@@ -874,6 +1082,9 @@ export class EasterEggs {
       tryBuild('rinkTree', this.placeRinkTree);
     }
     tryBuild('singers', this.placeSingers); // last: clear of everything above
+    this.orleans = new OrleansBusEgg(ctx, this.rng); // the rare Orleans St coach, timed to a tour boat below
+    this.group.add(this.orleans.group);
+    tryBuild('orleansBus', () => this.orleans.place());
     this.holidayZones(); // the zones the carols and the crowd murmur carry into (December)
     const force = params.get('eggs');
     for (const p of this.pops) {
@@ -1227,6 +1438,7 @@ export class EasterEggs {
   /** Every couple of seconds: spawn pop-ups out of sight, retire them once the player is far away (the singers stay put). */
   update(dt, player) {
     crowdTime.value = (crowdTime.value + dt) % 3600; // the parade crowd's dance (vertex shader)
+    this.orleans?.update(dt, player); // the bridge egg keeps its own frame clock
     if ((this.clock -= dt) > 0) return;
     const step = 2.5;
     this.clock = step;

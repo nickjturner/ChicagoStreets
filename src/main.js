@@ -125,6 +125,7 @@ async function start() {
   city.eggs.traffic = traffic; // pop-ups that close a street (the parade) recycle traffic off it
   const train = new LTrains(scene, map);
   const boats = new Boats(scene, map, 77, city.taxiDocks);
+  city.eggs.orleans.boats = boats; // the Orleans St coach times its run to the tour boat below
 
   if (city.freightTrain) city.freightTrain.focus = player.pos; // the freight train comes by where you are
   const rig = new CameraRig(camera, city.occluders, { mobile }); // phones: closer, slightly lower framing
