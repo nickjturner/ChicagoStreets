@@ -77,9 +77,11 @@ Diners fill the tables, and you hear the chatter as you pass.
 - **June and September:** the Blues Festival and the Jazz Festival. A band plays on the Pritzker Pavilion stage, the
   Great Lawn is full of blankets with dancers down at the front, and a pop-up stage by Cloud Gate has its own crowd.
   The singers' jump-blues band drifts over the park.
-- **July:** Taste of Chicago's food tents ring Cloud Gate, with people queueing at the hatches. Lollapalooza takes
-  over the park east of Millennium Park: a big stage with LED screens and a packed, bouncing crowd, with Wicker Park
-  Beats blasting out of the PA as you drive by.
+- **July:** Taste of Chicago's food stalls stand in two long rows on the deck by Cloud Gate, all on the one level,
+  facing each other across a walkway with two rows of picnic tables down the middle and people sitting at them.
+  Lollapalooza takes over
+  Butler Field, the park block south of Monroe Drive: a big stage with LED screens and a packed, bouncing crowd
+  behind barriers, with Wicker Park Beats blasting out of the PA as you drive by.
 - **May to September:** concerts at the Northerly Island pavilion. A band plays under the white tent peaks and a crowd
   bounces across the seating fan; drive out along the causeway and you hear the PA carrying over the water.
 - **August:** Movies in the Park. A big screen on the Pritzker stage plays in the evening, and the lawn is covered in

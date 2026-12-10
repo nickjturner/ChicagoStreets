@@ -3,10 +3,11 @@
 //   • June & September — the Blues Festival / Jazz Festival: a band playing on the Jay Pritzker Pavilion stage
 //     (bobbing in time), the Great Lawn full of blankets with dancers down at the front, and a small pop-up
 //     stage by Cloud Gate with its own band and crowd. Near the park you hear the singers' jump-blues band.
-//   • July — Taste of Chicago: food tents (the Christkindlmarket huts and tents, minus the wreaths) in rings
-//     round Cloud Gate and along the walks, people queueing at the hatches, and the chatter of the crowd.
-//   • July — Lollapalooza: a big festival stage in the park block east of Millennium Park (Maggie Daley Park,
-//     between Columbus and Lake Shore Drive) with LED screens, a band and a packed, bouncing crowd; Wicker
+//   • July — Taste of Chicago: food tents (the Christkindlmarket huts and tents, minus the wreaths) in two long
+//     rows on the deck by Cloud Gate, facing each other across a walkway, with two rows of picnic tables down
+//     the walkway between them, people queueing at the hatches, people sitting at the tables, and the chatter.
+//   • July — Lollapalooza: a big festival stage in Butler Field, the park block south of Monroe Drive (Columbus
+//     to Lake Shore Drive) with LED screens, a band and a packed, bouncing crowd inside steel barriers; Wicker
 //     Park Beats pours out of the PA as you drive near.
 //   • May – September — summer concerts at the Northerly Island pavilion: a band on the stage under the white
 //     tent peaks and a crowd bouncing across the seating fan; drive out along the causeway and you hear them.
@@ -15,6 +16,7 @@
 //     and a crowd on picnic blankets across the Great Lawn. Near the park, a soft soundtrack.
 // Crowds are instanced (blankets, bodies, heads; standing crowds bounce in the vertex shader with their
 // own timing per person); stages are merged vertex-coloured toon; screens are unlit vertex colour. No lights.
+// Crowded events are fenced with steel barriers (crowdBarrier) so a car cannot drive through the people.
 import * as THREE from 'three';
 import { vehicleMaterial, dancerMaterial } from './materials.js';
 import { drapeY, groundAt } from './terrain.js';
@@ -38,7 +40,16 @@ export class ParkEvents {
     this.stats = {};
     this.events = []; // { hours, show(on), update?(dt, night, on), sound?(x, z, out, on), on }
     const P = ctx.map.pritzker;
-    const tryBuild = (name, fn) => { try { const e = fn(); if (e) { this.events.push(e); this.stats[name] = e.stats ?? true; } } catch (err) { console.warn(`park event "${name}" skipped:`, err); } };
+    const tryBuild = (name, fn) => {
+      try {
+        const e = fn();
+        if (e) {
+          e.show(false); // nothing on show until the clock says the event is on (no crowd or fence on a paused load)
+          this.events.push(e);
+          this.stats[name] = e.stats ?? true;
+        }
+      } catch (err) { console.warn(`park event "${name}" skipped:`, err); }
+    };
     if (MONTH === 8 && P) tryBuild('movies', () => this.buildMovieNight(ctx));
     if ((MONTH === 6 || MONTH === 9) && P) tryBuild(MONTH === 6 ? 'bluesFest' : 'jazzFest', () => this.buildMusicFest(ctx, MONTH === 6 ? 'blues' : 'jazz'));
     if (MONTH === 7) {
@@ -160,13 +171,14 @@ export class ParkEvents {
     beam.visible = false;
     group.add(beam);
     const crowd = this.blanketCrowd(P, rng);
-    group.add(...crowd.meshes);
+    const fence = crowdBarrier(ctx, P.lawn, (x, z) => drapeY(x, P.y0 + 0.06, z)); // barriers round the Great Lawn
+    group.add(...crowd.meshes, fence.mesh);
     (ctx.dynamic ??= []).push(group);
     let scene = 0, swap = 0;
     return {
       hours: MOVIE_HOURS,
-      stats: { blankets: crowd.n[0], people: crowd.n[1] },
-      show(on) { crowd.show(on); scenes.forEach((s, i) => { s.visible = on && i === scene; }); },
+      stats: { blankets: crowd.n[0], people: crowd.n[1], barriers: fence.panels },
+      show(on) { crowd.show(on); fence.show(on); scenes.forEach((s, i) => { s.visible = on && i === scene; }); },
       update(dt, night, on) {
         if (on) {
           picMat.color.setScalar(0.8 + 0.35 * night); // the picture glows brighter as it gets dark
@@ -203,7 +215,8 @@ export class ParkEvents {
       front.push({ x: px, y: drapeY(px, P.y0 + 0.06, pz), z: pz, rot: Math.PI + (rng() - 0.5) * 0.5 });
     }
     const dancers = standingCrowd(front, rng, { bounce: jazz ? 0.09 : 0.13, sway: 0.1, freq: jazz ? 0.85 : 0.95 });
-    group.add(...lawn.meshes, ...dancers.meshes);
+    const fence = crowdBarrier(ctx, P.lawn, (x, z) => drapeY(x, P.y0 + 0.06, z)); // the Great Lawn fenced off
+    group.add(...lawn.meshes, ...dancers.meshes, fence.mesh);
     // the pop-up stage by Cloud Gate, its band and crowd
     const pop = popUpStage(ctx, rng, jazz);
     if (pop) group.add(...pop.meshes);
@@ -211,8 +224,8 @@ export class ParkEvents {
     const bean = map.landmarks.find((l) => l.kind === 'bean');
     return {
       hours: FEST_HOURS,
-      stats: { lawn: lawn.n[1], dancers: front.length, popUp: pop ? pop.n : 0 },
-      show(on) { lawn.show(on); bandMesh.visible = on; dancers.show(on); pop?.show(on); },
+      stats: { lawn: lawn.n[1], dancers: front.length, popUp: pop ? pop.n : 0, barriers: fence.panels },
+      show(on) { lawn.show(on); bandMesh.visible = on; dancers.show(on); fence.show(on); pop?.show(on); },
       sound(x, z, out, on) { // the singers' jump-blues shuffle drifting over the park
         if (!on) return;
         out.singers = Math.max(out.singers, near(x, z, P.cx, P.ZC, 70, 260), bean ? near(x, z, bean.x, bean.z, 40, 180) : 0);
@@ -223,38 +236,45 @@ export class ParkEvents {
   // --- July: Taste of Chicago --------------------------------------------------------------------------------
   buildTaste(ctx) {
     const { map, surface, world } = ctx;
-    const bean = map.landmarks.find((l) => l.kind === 'bean');
-    if (!bean) return null;
-    const rng = mulberry32(707), h0 = surface.heightAt(bean.x, bean.z), y0 = groundAt(bean.x, bean.z) + h0;
-    const flat = (x, z, h) => Math.abs(surface.heightAt(x, z) - h) < 0.05 && !world.hits(x, z, 0.4);
+    if (!map.landmarks.some((l) => l.kind === 'bean')) return null;
+    const rng = mulberry32(707);
+    // all on the deck by Cloud Gate (the chrome Chicago dog at 247, 340), on one level: two long rows of food
+    // stalls facing each other, and two rows of picnic tables down the walkway between them. Nothing on the
+    // lower levels.
+    const CX = 282.5, CZ = 348; // the layout's centre, on the middle of the lawn (268–298 × 306–388)
+    const X0 = 265, X1 = 300.5, Z0 = 310, Z1 = 384.5; // the barrier rectangle
+    const ROW_W = 271.5, ROW_E = 293.5, RZ0 = 314, RZ1 = 380; // the two rows, facing each other
+    const h0 = surface.heightAt(CX, CZ), y0 = groundAt(CX, CZ) + h0;
+    const flat = (x, z) => Math.abs(surface.heightAt(x, z) - h0) < 0.05 && !world.hits(x, z, 0.5);
+    const fits = (x, z) => [[0, 0], [-2.2, -1.7], [2.2, -1.7], [-2.2, 1.9], [2.2, 1.9]].every(([a, b]) => flat(x + a, z + b));
     const tents = [], pb = new PartBuilder();
-    for (const r of [24, 33, 43, 54, 66]) {
-      const n = Math.floor((2 * Math.PI * r) / 7.5), a0 = rng() * 6.28;
-      for (let k = 0; k < n && tents.length < 46; k++) {
-        const a = a0 + (k / n) * Math.PI * 2, x = bean.x + Math.cos(a) * r, z = bean.z + Math.sin(a) * r;
-        const rot = Math.atan2(bean.x - x, bean.z - z); // the hatch faces in towards the Bean
-        const h = surface.heightAt(x, z);
-        if (h < 0.1) continue; // keep to the park, off the streets
-        const c = Math.cos(rot), s = Math.sin(rot), pts = [];
-        for (const a2 of [-2.6, 0, 2.6]) for (const b2 of [-2.0, 0, 2.3]) pts.push([x + a2 * c + b2 * s, z - a2 * s + b2 * c]);
-        if (!pts.every(([px, pz]) => flat(px, pz, h)) || tents.some((t) => Math.hypot(t.x - x, t.z - z) < 6.2)) continue;
-        tents.push({ x, z, rot, h });
-      }
-    }
+    const add = (x, z, rot) => { if (fits(x, z)) tents.push({ x, z, rot }); };
+    for (let z = RZ0; z <= RZ1; z += 6.4) { add(ROW_W, z, Math.PI / 2); add(ROW_E, z, -Math.PI / 2); } // the two rows face into the walkway
     if (!tents.length) return null;
     const SIGNS = ['#e8505b', '#f2c94c', '#3fa7d6', '#3fae6b', '#f08a4b', '#9b6fd6'];
     for (const t of tents) {
       const st = stall(rng() < 0.55 ? 'tent' : 'hut', rng, { wreath: false });
       st.box(0, 3.05, 1.62, 2.6, 0.5, 0.08, SIGNS[Math.floor(rng() * SIGNS.length)]); // the food stand's sign
-      merge(pb, st, t.x - bean.x, groundAt(t.x, t.z) + t.h - y0, t.z - bean.z, t.rot);
+      merge(pb, st, t.x - CX, groundAt(t.x, t.z) + h0 - y0, t.z - CZ, t.rot);
       const c = Math.cos(t.rot), s = Math.sin(t.rot);
       world.addPolygon([[-2.3, -1.6], [2.3, -1.6], [2.3, 2.0], [-2.3, 2.0]].map(([a, b]) => [t.x + a * c + b * s, t.z - a * s + b * c]));
     }
+    // the seating: two rows of picnic tables down the walkway between the stalls (long side along z, a bench
+    // either side), clear of the queues at the hatches
+    const tables = [];
+    for (const x of [279.5, 285.7]) for (let z = 317; z <= 375; z += 3.2) {
+      if (!flat(x, z)) continue;
+      tables.push({ x, z, rot: Math.PI / 2 });
+    }
+    for (const t of tables) {
+      picnicTable(pb, t.x - CX, groundAt(t.x, t.z) + h0 - y0, t.z - CZ, t.rot);
+      world.addCircle(t.x, t.z, 1.1);
+    }
     const m = new THREE.Mesh(pb.build().geometry, vehicleMaterial());
-    m.position.set(bean.x, y0, bean.z);
+    m.position.set(CX, y0, CZ);
     m.castShadow = m.receiveShadow = true;
     m.name = 'taste-of-chicago';
-    // people at the hatches, queueing out in front
+    // people at the hatches, queueing in the court in front of each stall
     const spots = [];
     for (const t of tents) {
       const c = Math.cos(t.rot), s = Math.sin(t.rot), n = 1 + Math.floor(rng() * 4);
@@ -264,16 +284,39 @@ export class ParkEvents {
         spots.push({ x: px, y: groundAt(px, pz) + surface.heightAt(px, pz), z: pz, rot: t.rot + Math.PI + (rng() - 0.5) * 0.6 });
       }
     }
-    const people = standingCrowd(spots, rng, { bounce: 0.02, sway: 0.03, freq: 0.5, armsUp: 0 });
+    const people = standingCrowd(spots, rng, { bounce: 0.035, sway: 0.05, freq: 0.75, armsUp: 0 });
+    // people sitting at the tables, two to a bench
+    const laps = [];
+    for (const t of tables) {
+      const c = Math.cos(t.rot), s = Math.sin(t.rot);
+      for (const b of [-1, 1]) for (const k of [-1, 1]) {
+        if (rng() < 0.15) continue; // an empty seat here and there
+        const x = t.x + k * 0.55 * c + b * 0.68 * s, z = t.z - k * 0.55 * s + b * 0.68 * c;
+        laps.push({ x, y: groundAt(x, z) + surface.heightAt(x, z), z, rot: t.rot + (b > 0 ? Math.PI : 0) });
+      }
+    }
+    const seated = seatedCrowd(laps, rng);
+    // the barrier rectangle round the stalls and their queues. It is all on one level, so there is no ramp
+    // or step for a car to drive in over.
+    const fx0 = X0, fx1 = X1, fz0 = Z0, fz1 = Z1, ring = [];
+    const side = (ax, az, bx, bz) => {
+      const n = Math.max(1, Math.round(Math.hypot(bx - ax, bz - az) / 4.5));
+      for (let i = 0; i < n; i++) ring.push([ax + ((bx - ax) * i) / n, az + ((bz - az) * i) / n]);
+    };
+    side(fx0, fz0, fx1, fz0);
+    side(fx1, fz0, fx1, fz1);
+    side(fx1, fz1, fx0, fz1);
+    side(fx0, fz1, fx0, fz0);
+    const fence = crowdBarrier(ctx, ring, (x, z) => groundAt(x, z) + surface.heightAt(x, z));
     const group = new THREE.Group();
     group.name = 'taste-of-chicago-event';
-    group.add(m, ...people.meshes);
+    group.add(m, ...people.meshes, ...seated.meshes, fence.mesh);
     (ctx.dynamic ??= []).push(group);
     return {
       hours: TASTE_HOURS,
-      stats: { tents: tents.length, visitors: spots.length },
-      show(on) { people.show(on); },
-      sound(x, z, out, on) { if (on) out.chatter = Math.max(out.chatter, 0.6 * near(x, z, bean.x, bean.z, 30, 120)); },
+      stats: { tents: tents.length, visitors: spots.length, tables: tables.length, seated: laps.length, barriers: fence.panels },
+      show(on) { people.show(on); seated.show(on); fence.show(on); },
+      sound(x, z, out, on) { if (on) out.chatter = Math.max(out.chatter, 0.6 * near(x, z, CX, CZ, 30, 120)); },
     };
   }
 
@@ -281,9 +324,10 @@ export class ParkEvents {
   buildLolla(ctx) {
     const { world, surface } = ctx;
     const rng = mulberry32(1991);
-    // the park block east of Millennium Park (Columbus Dr → Lake Shore Dr, Randolph → Monroe): the stage
-    // at its south end facing north up the lawns, as far south as it fits clear of the buildings
-    const X0 = 480, X1 = 730, Z0 = 175, Z1 = 520;
+    // Butler Field, the park block a block south of Maggie Daley Park (Columbus Dr → Lake Shore Dr, Monroe →
+    // Jackson): the stage stands at the field's south end facing north up the lawns, as far south as it fits
+    // clear of the buildings
+    const X0 = 470, X1 = 716, Z0 = 556, Z1 = 808;
     const open = (x, z) => !world.hits(x, z, 1.2) && surface.heightAt(x, z) > -0.5;
     let stage = null;
     for (let z = Z1 - 12; z > Z0 + 120 && !stage; z -= 4) {
@@ -348,16 +392,25 @@ export class ParkEvents {
       }
     }
     const crowd = standingCrowd(spots, rng, { bounce: 0.2, sway: 0.07, freq: 1.05, armsUp: 0.5 });
+    // a barrier round the whole festival — the stage and the packed crowd — so no car can drive in among them
+    const xs = spots.map((p) => p.x), zs = spots.map((p) => p.z);
+    const ring = [
+      [Math.min(SX - W / 2, ...xs) - 3, Math.min(SZ - D / 2, ...zs) - 9],
+      [Math.max(SX + W / 2, ...xs) + 3, Math.min(SZ - D / 2, ...zs) - 9],
+      [Math.max(SX + W / 2, ...xs) + 3, Math.max(SZ + D / 2, ...zs) + 3],
+      [Math.min(SX - W / 2, ...xs) - 3, Math.max(SZ + D / 2, ...zs) + 3],
+    ];
+    const fence = crowdBarrier(ctx, ring, (x, z) => groundAt(x, z) + Math.max(0, surface.heightAt(x, z)));
     const group = new THREE.Group();
     group.name = 'lollapalooza';
-    group.add(stageMesh, ...crowd.meshes);
+    group.add(stageMesh, ...crowd.meshes, fence.mesh);
     (ctx.dynamic ??= []).push(group);
     const colors = LIGHTS.map((c) => new THREE.Color(c)), col = ledGeo.getAttribute('color'), tmp = new THREE.Color();
     let t = 0, lastBeat = -1;
     return {
       hours: FEST_HOURS,
-      stats: { crowd: spots.length, stage: [Math.round(SX), Math.round(SZ)] },
-      show(on) { crowd.show(on); bandMesh.visible = on; led.visible = on; },
+      stats: { crowd: spots.length, stage: [Math.round(SX), Math.round(SZ)], barriers: fence.panels },
+      show(on) { crowd.show(on); bandMesh.visible = on; led.visible = on; fence.show(on); },
       update(dt, night, on) {
         if (!on) return;
         t += dt;
@@ -380,7 +433,8 @@ export class ParkEvents {
     this.clock += dt;
     for (const e of this.events) {
       const on = e.hours(hour);
-      if (on !== e.on) { e.on = on; e.show(on); }
+      e.on = on;
+      e.show(on); // every frame: the crowd and its fences follow the clock, even after a pause or a hidden tab
       e.update?.(dt, night, on);
     }
   }
@@ -401,6 +455,61 @@ function boxGeo(list) {
   const pb = new PartBuilder();
   for (const [x, y, z, sx, sy, sz] of list) pb.box(x, y, z, sx, sy, sz, '#ffffff');
   return pb.build().geometry;
+}
+
+/** A box turned about Y: centre (x, y, z), size (sx across local x, sy, sz along local z), `rot` as in a car. */
+function rotBox(pb, x, y, z, sx, sy, sz, rot, color) {
+  const c = Math.cos(rot), s = Math.sin(rot), pts = [];
+  for (let i = 0; i < 8; i++) {
+    const lx = (i & 1 ? 0.5 : -0.5) * sx, ly = (i & 2 ? 0.5 : -0.5) * sy, lz = (i & 4 ? 0.5 : -0.5) * sz;
+    pts.push([x + lx * c + lz * s, y + ly, z - lx * s + lz * c]);
+  }
+  pb.hexa(pts, color);
+}
+
+/** A picnic table: a wood top on two leg frames, a bench down each side (its length runs along local x). */
+function picnicTable(pb, x, y, z, rot) {
+  const top = '#c08a52', bench = '#b07a48', leg = '#7a5535';
+  rotBox(pb, x, y + 0.74, z, 1.9, 0.1, 0.85, rot, top); // top
+  for (const s of [-1, 1]) {
+    rotBox(pb, x + s * 0.68 * Math.sin(rot), y + 0.45, z + s * 0.68 * Math.cos(rot), 1.9, 0.08, 0.3, rot, bench); // bench
+    rotBox(pb, x + s * 0.8 * Math.cos(rot), y + 0.37, z - s * 0.8 * Math.sin(rot), 0.1, 0.74, 1.55, rot, leg); // leg frame
+  }
+}
+
+/**
+ * A closed line of steel crowd-control barriers on park ground: a bright top rail, a lower rail, uprights
+ * and a post with a foot at every joint, all merged into one mesh, plus a thin collider on each panel so a
+ * car cannot push through the crowd. `yAt(x, z)` is the ground height; `ok(x, z)` leaves out a panel the
+ * ground cannot hold (a pool, a kerb, a building). show(on) brings the fences out with the crowd and
+ * switches their colliders with them, so the park stays open whenever the event is not on.
+ */
+function crowdBarrier(ctx, ring, yAt, { ok = null } = {}) {
+  const pb = new PartBuilder(), colliders = [];
+  const STEEL = '#c3c9d4', POST = '#6f7586', TOP = '#eef1f6';
+  let panels = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length];
+    const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz);
+    if (L < 0.6) continue;
+    const mx = (ax + bx) / 2, mz = (az + bz) / 2;
+    if (ok && !ok(mx, mz)) continue;
+    const rot = Math.atan2(dx, dz), y = yAt(mx, mz), sn = Math.sin(rot), cs = Math.cos(rot);
+    rotBox(pb, mx, y + 1.06, mz, 0.07, 0.08, L, rot, TOP); // top rail
+    rotBox(pb, mx, y + 0.2, mz, 0.05, 0.05, L, rot, STEEL); // lower rail
+    for (let s = -L / 2 + 0.55; s < L / 2 - 0.25; s += 1.05) rotBox(pb, mx + sn * s, y + 0.6, mz + cs * s, 0.04, 0.92, 0.04, rot, STEEL); // uprights
+    rotBox(pb, ax, y + 0.64, az, 0.1, 1.3, 0.1, rot, POST); // post and foot at each joint
+    rotBox(pb, ax, y + 0.04, az, 0.72, 0.08, 0.18, rot, POST);
+    const hx = (-dz / L) * 0.32, hz = (dx / L) * 0.32;
+    colliders.push(ctx.world.addPolygon([[ax + hx, az + hz], [bx + hx, bz + hz], [bx - hx, bz - hz], [ax - hx, az - hz]]));
+    panels++;
+  }
+  const mesh = new THREE.Mesh(pb.build().geometry, vehicleMaterial());
+  mesh.name = 'crowd-barriers';
+  mesh.receiveShadow = true;
+  mesh.visible = false; // up only while the event is on
+  for (const c of colliders) if (c) c.off = true;
+  return { mesh, panels, show(on) { mesh.visible = on; for (const c of colliders) if (c) c.off = !on; } };
 }
 
 function finishInstanced(m, shadow) {
@@ -445,6 +554,42 @@ function standingCrowd(spots, rng, { bounce = 0.14, sway = 0.1, freq = 1, armsUp
       meshes.push(m);
     }
   });
+  return { meshes, show(on) { for (const m of meshes) m.visible = on; } };
+}
+
+/**
+ * People sitting on picnic-table benches (`spots` = { x, y, z, rot }, rot facing the table): instanced bodies
+ * (thighs under the table, arms out) and heads, each rocking on the seat and shifting about a little.
+ */
+function seatedCrowd(spots, rng) {
+  const body = boxGeo([
+    [0, 0.57, 0.2, 0.36, 0.16, 0.46], // thighs, forward under the table
+    [-0.1, 0.3, 0.42, 0.14, 0.55, 0.14], [0.1, 0.3, 0.42, 0.14, 0.55, 0.14], // shins
+    [0, 0.85, 0, 0.44, 0.54, 0.26], // torso
+    [-0.29, 0.88, 0.08, 0.12, 0.46, 0.15], [0.29, 0.88, 0.08, 0.12, 0.46, 0.15], // arms
+  ]);
+  const head = boxGeo([[0, 1.26, 0, 0.28, 0.3, 0.27], [0, 1.44, -0.02, 0.3, 0.08, 0.29]]);
+  const n = spots.length, meshes = [];
+  if (!n) return { meshes, show() {} };
+  const A = new Float32Array(n * 4), X = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    A[i * 4] = rng() * 6.28; A[i * 4 + 1] = 0.012 * (0.5 + rng()); A[i * 4 + 2] = 0.05 * (0.6 + rng());
+    A[i * 4 + 3] = 0.45; // the lean pivots at the seat
+    X[i * 3] = 1; X[i * 3 + 1] = 0; X[i * 3 + 2] = 0.35 * (0.9 + rng() * 0.2);
+  }
+  const mat = dancerMaterial(), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), upV = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1), p3 = new THREE.Vector3(), c = new THREE.Color();
+  for (const [g, isBody] of [[body, true], [head, false]]) {
+    const geo = g.clone();
+    geo.setAttribute('anim', new THREE.InstancedBufferAttribute(A, 4));
+    geo.setAttribute('animAxis', new THREE.InstancedBufferAttribute(X, 3));
+    const m = new THREE.InstancedMesh(geo, mat, n);
+    spots.forEach((s, i) => {
+      m.setMatrixAt(i, m4.compose(p3.set(s.x, s.y, s.z), q.setFromAxisAngle(upV, s.rot), one));
+      m.setColorAt(i, c.set(isBody ? OUTFITS[Math.floor(rng() * OUTFITS.length)] : pickSkin(rng)));
+    });
+    finishInstanced(m, false);
+    meshes.push(m);
+  }
   return { meshes, show(on) { for (const m of meshes) m.visible = on; } };
 }
 
@@ -542,7 +687,10 @@ function popUpStage(ctx, rng, jazz) {
     spots.push({ x: spot.x + uu * c + vv * s, y, z: spot.z - uu * s + vv * c, rot: spot.rot + Math.PI + (rng() - 0.5) * 0.5 });
   }
   const crowd = standingCrowd(spots, rng, { bounce: 0.1, sway: 0.1, freq: 0.9 });
-  return { meshes: [stageMesh, ...crowd.meshes], n: spots.length, show(on) { bandMesh.visible = on; crowd.show(on); } };
+  // barriers round the stage and its crowd, so a car cannot drive through the audience
+  const ring = [[-5.8, -3.8], [5.8, -3.8], [5.8, 14.2], [-5.8, 14.2]].map(([a, b]) => [spot.x + a * c + b * s, spot.z - a * s + b * c]);
+  const fence = crowdBarrier(ctx, ring, () => y);
+  return { meshes: [stageMesh, fence.mesh, ...crowd.meshes], n: spots.length, show(on) { bandMesh.visible = on; crowd.show(on); fence.show(on); } };
 }
 
 // --- the film -------------------------------------------------------------------------------------------

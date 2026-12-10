@@ -162,7 +162,9 @@ export function dancerMaterial() {
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         float dPh = uTime * animAxis.z * 6.2832 + anim.x;
         float dS = sin( dPh );
+        float dStep = sin( dPh * 0.5 ); // a slower shuffle under the beat
         transformed.y += anim.y * abs( dS );
+        transformed.xz += animAxis.xy * ( dStep * 0.07 ); // feet shifting from side to side
         transformed.xz += animAxis.xy * ( dS * anim.z * max( 0.0, transformed.y - anim.w ) );`);
   }));
 }
