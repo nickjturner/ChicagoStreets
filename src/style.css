@@ -113,6 +113,13 @@ body,
   align-items: flex-end;
   gap: 8px;
 }
+/* the mode + radio pills and the station name line, stacked under the clock */
+.hud-pills {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
 .hud-fps {
   font-size: 14px;
 }
@@ -153,20 +160,21 @@ body,
 .touch-device .hud-mode-label {
   display: none;
 }
+/* icon only: no CARS / RADIO words on a phone */
 .touch-device .hud-mode-short {
-  display: inline;
-  font-size: 15px;
-  letter-spacing: 0.1em;
+  display: none;
 }
 .touch-device .hud-mode {
-  min-height: 56px; /* ~45 px after the compact HUD's 0.8 scale */
-  padding: 6px 16px 6px 12px;
-  gap: 9px;
+  min-width: 46px;
+  min-height: 44px;
+  padding: 0 10px;
+  gap: 0;
+  justify-content: center;
   border-width: 3px;
 }
 .touch-device .hud-mode-icon {
-  width: 38px;
-  height: 25px;
+  width: 28px;
+  height: 19px;
 }
 
 /* the radio: a round button under the mode button, and a brief station-name line */
@@ -201,17 +209,18 @@ body,
   display: none;
 }
 .touch-device .hud-radio {
-  min-height: 48px;
-  padding: 5px 14px 5px 11px;
-  gap: 8px;
+  min-width: 46px;
+  min-height: 44px;
+  padding: 0 10px;
+  gap: 0;
+  justify-content: center;
 }
 .touch-device .hud-radio svg {
-  width: 30px;
-  height: 23px;
+  width: 24px;
+  height: 19px;
 }
 .touch-device .hud-radio-short {
-  display: inline;
-  font-size: 14px;
+  display: none;
 }
 .hud-audio {
   font-size: 15px;
@@ -752,6 +761,52 @@ body,
     padding: 6px 12px;
     border-radius: 14px;
   }
+}
+
+/* touch devices: the bottom left belongs to the throttle / brake thumb alone. The minimap takes the top
+   right under the clock, the CARS / RADIO pills sit at the top left under the road name, and the FPS and
+   keyboard hints go. (The clock and pills are placed on their own, so the column box is dropped.) */
+.touch-device .hud-tr {
+  display: contents;
+}
+.touch-device .hud-fps {
+  display: none;
+}
+.touch-device .hud-clock {
+  position: absolute;
+  top: 10px;
+  right: calc(12px + env(safe-area-inset-right));
+}
+.touch-device .hud-pills {
+  position: absolute;
+  top: 78px; /* just under the road name on a tablet */
+  left: calc(12px + env(safe-area-inset-left));
+  flex-direction: column; /* the two icon buttons, one above the other */
+  align-items: stretch; /* both icons get the same width */
+  gap: 8px;
+}
+/* the station name, under the buttons */
+.touch-device .hud-audio {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  margin-top: 4px;
+  white-space: nowrap;
+}
+@media (max-height: 520px) {
+  .touch-device .hud-pills {
+    top: 56px; /* the compact road name is shorter */
+  }
+}
+.touch-device .hud-radar {
+  top: 40px;
+  right: calc(12px + env(safe-area-inset-right));
+  bottom: auto;
+  left: auto;
+  transform-origin: top right;
+}
+.touch-device .hud-help {
+  display: none; /* no keyboard hints on a phone */
 }
 
 /* #loading (the splash page) is styled inline in index.html so it shows before this sheet loads */

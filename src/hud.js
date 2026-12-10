@@ -64,9 +64,11 @@ export class HUD {
       <div class="hud-tr">
         <div class="hud-fps outline-w">-- FPS</div>
         <div class="hud-clock outline-w"></div>
+        <div class="hud-pills">
         <button class="hud-mode" type="button" title="Choose a car (M)" aria-label="Choose a car"><svg class="hud-mode-icon" viewBox="0 0 34 22" aria-hidden="true"><path fill="#ffd84a" d="M2.5 14.6v-3.4c0-1 .7-1.8 1.6-2l3.7-.9 3.3-4c.5-.6 1.2-.9 1.9-.9h8.2c.8 0 1.5.4 2 1l2.9 3.8 3.4.7c1.1.2 1.9 1.1 1.9 2.2v3.5c0 .7-.5 1.2-1.2 1.2H3.7c-.7 0-1.2-.5-1.2-1.2Z"/><path fill="#4a2d7d" d="M13.6 5.6 11.4 8.4h5.6V5.6Zm5.1 0v2.8h6.1l-2.1-2.8Z"/><circle cx="9.2" cy="15.6" r="3.4" fill="#2a1f4a"/><circle cx="25.2" cy="15.6" r="3.4" fill="#2a1f4a"/><circle cx="9.2" cy="15.6" r="1.3" fill="#ffd84a"/><circle cx="25.2" cy="15.6" r="1.3" fill="#ffd84a"/></svg><span class="hud-mode-label"></span><span class="hud-mode-short">CARS</span></button>
         <button class="hud-radio" type="button" title="Radio: next station (R)" aria-label="Next radio station"><svg viewBox="0 0 28 22" aria-hidden="true"><path fill="#ffd84a" d="M4 7.5h20c1.4 0 2.5 1.1 2.5 2.5v8c0 1.4-1.1 2.5-2.5 2.5H4c-1.4 0-2.5-1.1-2.5-2.5v-8C1.5 8.6 2.6 7.5 4 7.5Z"/><path fill="none" stroke="#ffd84a" stroke-width="1.8" stroke-linecap="round" d="M6 7 20 1.8"/><circle cx="19.5" cy="14" r="3.6" fill="#2a1f4a"/><circle cx="19.5" cy="14" r="1.3" fill="#ffd84a"/><path fill="#2a1f4a" d="M5 11h8v1.6H5zm0 3.2h8v1.6H5z"/></svg><span class="hud-radio-label">RADIO · R</span><span class="hud-radio-short">RADIO</span></button>
         <div class="hud-audio outline-w"></div>
+        </div>
       </div>
       <div class="hud-radar" title="Big map (Tab)"><canvas></canvas><div class="hud-radar-pin"></div></div>
       <div class="hud-bigmap"><div class="hud-bigmap-frame"><canvas></canvas><div class="hud-bigmap-where outline-w"></div><div class="hud-bigmap-hint outline-w"></div></div></div>
@@ -136,8 +138,7 @@ export class HUD {
     this.el.radar.addEventListener('click', () => this.toggleBigMap(true));
     this.el.bigmap.addEventListener('click', () => this.toggleBigMap(false));
     window.addEventListener('resize', () => { if (this.bigOpen) this.sizeBigMap(); if (this.routeOpen) this.drawRouteMap(); });
-    if (document.documentElement.classList.contains('touch-device'))
-      this.el.help.innerHTML = '<span>LEFT THUMB: drag up to go, down to brake</span> · <span>hard down + hard steer = handbrake</span> · <span>RIGHT THUMB: drag to steer</span> · <span>TAP THE MAP TO OPEN IT</span>';
+    this.touch = document.documentElement.classList.contains('touch-device'); // (the key hints are hidden by the CSS)
     setTimeout(() => this.el.help.classList.add('fade'), 9000);
   }
 
@@ -346,7 +347,8 @@ export class HUD {
       this.fpsAcc = 0;
       this.fpsFrames = 0;
     }
-    if (s.clock) this.text('clock', this.el.clock, s.clock);
+    // on touch devices the clock drops its LIVE / DUSK … tag and keeps just the time
+    if (s.clock) this.text('clock', this.el.clock, this.touch ? s.clock.replace(/^[^·]*·\s*/, '') : s.clock);
     const mph = Math.round(Math.abs(s.speed) * 2.237);
     this.text('speed', this.el.speed, String(mph));
     this.el.bar.style.width = `${Math.min(100, (Math.abs(s.speed) / 44) * 100)}%`;
