@@ -19,6 +19,7 @@ import { Input } from './input.js';
 import { TouchControls, isTouchDevice } from './touch-controls.js';
 import { Winter } from './winter.js';
 import { CraneDrop } from './crane-drop.js';
+import { BridgeLift } from './bridge-lift.js';
 import { AmbientEvents } from './ambient.js';
 import { ModeManager } from './modes/mode-manager.js';
 import { CarSelect } from './car-select.js';
@@ -139,6 +140,9 @@ async function start() {
   // a rare dynamic city event: a crane drops a bundle of pipes across a narrow street as it comes into view
   const craneDrop = new CraneDrop({ map, city, traffic });
   scene.add(craneDrop.group);
+  // a rare dynamic city event: a river bascule lifts (bell, traffic stopped, the Blues Brothers jump)
+  const bridgeLift = new BridgeLift({ map, city, traffic, effects, player });
+  scene.add(bridgeLift.group);
 
   if (city.freightTrain) city.freightTrain.focus = player.pos; // the freight train comes by where you are
   const rig = new CameraRig(camera, city.occluders, { mobile }); // phones: closer, slightly lower framing
@@ -154,6 +158,7 @@ async function start() {
   // procedural sound (no audio files): starts on the first key / click / tap
   const audio = new GameAudio({ hud });
   craneDrop.audio = audio; // the pipe drop's clang as the load lands
+  bridgeLift.audio = audio; // the warning bell, and the splash when a jump falls short
   // R: a tap turns the radio dial, holding it resets the car onto the road
   let rDown = null, rDone = false, bikeHits = 0;
   input.on('KeyR', () => { rDown = performance.now(); rDone = false; }, () => { if (rDown != null && !rDone) audio.nextStation(); rDown = null; });
@@ -170,10 +175,14 @@ async function start() {
   craneDrop.canFire = () => modes.onTask;
   craneDrop.routeOf = () => modes.route;
   craneDrop.avoidOf = () => modes.keepClear; // a race keeps two blocks either side of its gates clear
+  // a bridge lift fires on a live leg of a mission and in Free Drive, but never while a race is running
+  bridgeLift.canFire = () => modes.onTask && modes.id !== 'race';
+  bridgeLift.avoidOf = () => modes.keepClear;
   // ambient emergency and traffic events: crashes, police chases, a building fire, an ambulance — all
   // atmospheric, none of them scored or tied to a mission
   const ambient = new AmbientEvents({ scene, map, city, traffic, player, effects, modes });
   const freeStats = new FreeDriveStats({ map }); // Free Drive's lifetime stats (the garage's trophy panel)
+  bridgeLift.stats = freeStats; // a jump off the leaves counts as a bridge jump there
   const carSelect = new CarSelect({ modes, input, renderer, freeStats }); // the garage: pick a car, play its mode
   input.on('KeyM', () => { hud.toggleBigMap(false); carSelect.show(); });
   hud.onModeClick = () => { hud.toggleBigMap(false); carSelect.toggle(); };
@@ -310,6 +319,7 @@ async function start() {
     ambient.update(dt);
     if (rDown != null && !rDone && input.has('KeyR') && performance.now() - rDown > 420) { rDone = true; player.resetToRoad(map); }
     player.update(dt, input, traffic);
+    bridgeLift.update(dt, player); // a lifting bridge: its leaves, the jump and the splash
     if (player.impact > 6) rig.addShake(Math.min(1.2, player.impact * 0.06));
     const smashed = city.props.update(dt, player);
     // smashed some street furniture: a minor collision (a taxi fare notices, but a quarter of a real crash)
@@ -400,5 +410,5 @@ async function start() {
   window.addEventListener('orientationchange', syncPause);
 
   // Dev handle for debugging / automated checks.
-  if (import.meta.env.DEV) window.__chicago = { THREE, map, city, player, traffic, train, boats, rig, renderer, input, scene, groundAt, tod, modes, carSelect, freeStats, audio, touch, syncPause, craneDrop, ambient, roadWorks: city.roadWorks };
+  if (import.meta.env.DEV) window.__chicago = { THREE, map, city, player, traffic, train, boats, rig, renderer, input, scene, groundAt, tod, modes, carSelect, freeStats, audio, touch, syncPause, craneDrop, bridgeLift, ambient, roadWorks: city.roadWorks };
 }

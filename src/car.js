@@ -5,7 +5,7 @@ import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { xrayMaterials, vehicleMaterial, brakeMaterial, headlightBeamMaterial } from './materials.js';
 import { angleDiff } from './path.js';
 import { groundAt, groundSlope } from './terrain.js';
-import { SLAB_H } from './mapData.js';
+import { SLAB_H, WATER_Y } from './mapData.js';
 
 // --- Vertex-coloured part builder (one draw call per vehicle body) -----------------------
 const HEX_FACES = [
@@ -815,6 +815,13 @@ export class PlayerCar {
     this.wallNx = 0;
     this.wallNz = 0;
     this.ride = 0; // curb / lawn height above the street grade (smoothed)
+    this.rampAt = null; // a lifting bridge's leaf under (x, z) (bridge-lift.js), or null
+    this.onWater = null; // is (x, z) over the river? (bridge-lift.js)
+    this.splash = null; // the river took the car (bridge-lift.js splashes and respawns it)
+    this.flying = false; // off a bridge ramp: ballistic until a deck is under us or the river takes us
+    this.vy = 0;
+    this._climb = 0;
+    this.flightPitch = 0;
     this.elev = 0; // height of the raised deck we're driving on (0 = street level)
     this.deck = null;
     this._deckQ = [];
@@ -824,6 +831,8 @@ export class PlayerCar {
   reset(x, z, heading) {
     this.elev = 0;
     this.deck = null;
+    this.flying = false;
+    this.vy = 0;
     this.ride = this.city.surface.heightAt(x, z);
     this.pos.set(x, groundAt(x, z) + this.ride, z);
     this._snapContact = true;
@@ -914,7 +923,28 @@ export class PlayerCar {
     if (!Number.isFinite(this.pos.x) || this.pos.x < b.minX || this.pos.x > b.maxX || this.pos.z < b.minZ || this.pos.z > b.maxZ)
       this.resetToRoad(this.city.map);
     this.updateLevel(dt);
-    this.updateContact(dt);
+    if (this.flying) this.fly(dt); // off a bridge ramp: in the air until a deck or the river takes us
+    else {
+      const yBefore = this.pos.y;
+      this.updateContact(dt);
+      // the road fell away under us (the tip of a lifting bridge leaf): take the ramp's climb into the air
+      const climb = Math.max(-25, Math.min(25, (this.pos.y - yBefore) / Math.max(dt, 1e-4)));
+      if (yBefore - this.pos.y > 0.65 && Math.abs(this.speed) > 2) {
+        this.flying = true;
+        this.vy = Math.max(0, this._climb); // the climb we had while the wheels were still on the leaf
+        this.flightPitch = this.groundPitch ?? 0;
+        this.pos.y = yBefore;
+      }
+      this._climb = climb;
+      // no floor at all under us (the open gap of a lifted bridge): fall for it
+      const floor = this.rampAt?.(this.pos.x, this.pos.z);
+      if (!this.flying && floor != null && floor <= WATER_Y) {
+        this.flying = true;
+        this.vy = 0;
+        this.flightPitch = this.groundPitch ?? 0;
+        this.pos.y = yBefore; // fall for it from where we were, rather than snapping down
+      }
+    }
     this.updateVisual(dt);
     this.emitEffects(dt, input);
     // brake lights while slowing on the brake or the handbrake (not while reversing on S)
@@ -1134,8 +1164,23 @@ export class PlayerCar {
    * (no float, no bounce); the terrain part is exact.
    */
   updateContact(dt) {
+    if (this.flying) return; // in the air: fly() owns the height
     const m = this.model, surf = this.city.surface;
     const fx = Math.sin(this.heading), fz = Math.cos(this.heading), rx = fz, rz = -fx; // rx/rz = car's local +x
+    // a live bascule leaf under the car (bridge-lift.js): the deck climbs with the leaf, and the open gap
+    // between the two leaves has no floor at all
+    const ramp = this.rampAt?.(this.pos.x, this.pos.z);
+    if (ramp != null) {
+      const same = (v) => (v == null || v < ramp - 0.6 ? ramp : v); // never nose-dive at the gap
+      const ahead = same(this.rampAt(this.pos.x + fx * 1.6, this.pos.z + fz * 1.6));
+      const behind = same(this.rampAt(this.pos.x - fx * 1.6, this.pos.z - fz * 1.6));
+      this.pos.y = ramp;
+      this.ride = ramp - groundAt(this.pos.x, this.pos.z);
+      this.groundPitch = -Math.atan2(ahead - behind, 3.2);
+      this.groundRoll = 0;
+      this._snapContact = false;
+      return;
+    }
     const k = Math.min(1, dt * 24);
     const h = this._wheelH ?? (this._wheelH = [0, 0, 0, 0]);
     const g = this._wheelG ?? (this._wheelG = [0, 0, 0, 0]);
@@ -1154,6 +1199,35 @@ export class PlayerCar {
     this.groundPitch = -Math.atan2(front - rear, 2 * m.wheelZ);
     this.groundRoll = Math.atan2(left - right, 2 * m.wheelX);
     this.ride = this.pos.y - groundAt(this.pos.x, this.pos.z);
+  }
+
+  /** The height of whatever would hold the car up at (x, z): the ground, a deck, or a lifting bridge's leaf. */
+  supportAt(x, z) {
+    const r = this.rampAt?.(x, z);
+    if (r != null) return r;
+    const h = this.elev > 0.02 ? this.deckHeight(x, z) : this.city.surface.heightAt(x, z);
+    return groundAt(x, z) + h;
+  }
+
+  /** In the air off a bridge ramp: fall until a deck is under us, or the river takes the car. */
+  fly(dt) {
+    this.vy -= 9.81 * dt;
+    this.pos.y += this.vy * dt;
+    this.groundPitch = this.flightPitch ?? 0;
+    this.groundRoll = 0;
+    if (this.pos.y <= WATER_Y + 0.45 && this.onWater?.(this.pos.x, this.pos.z)) {
+      this.flying = false; // in the river: bridge-lift.js splashes and puts us back on the road
+      this.vy = 0;
+      this.splash?.();
+      return;
+    }
+    const sup = this.supportAt(this.pos.x, this.pos.z);
+    if (this.pos.y <= sup) { // a deck under us again (the far leaf, or the far bank)
+      this.pos.y = sup;
+      this.flying = false;
+      this.vy = 0;
+      this._snapContact = true;
+    }
   }
 
   syncModel() {

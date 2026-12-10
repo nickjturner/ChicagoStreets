@@ -214,6 +214,43 @@ export class Sfx {
     eng.kick(out, t, { gain: 0.12 * v, from: 130, to: 60, decay: 0.14 });
   }
 
+  /**
+   * A bascule bridge's warning bell: two rings, a cast-iron root with inharmonic partials over the clapper's
+   * click. `distance` is metres from the bridge, so it fades with the way the traffic does.
+   */
+  bridgeBell(distance = 0) {
+    const eng = this.eng;
+    if (!eng.ready) return;
+    const v = Math.max(0, Math.min(1, 1 - distance / 280));
+    if (v <= 0.03) return;
+    const out = eng.sfx, t = eng.now + 0.01;
+    for (const k of [0, 0.26]) {
+      const tt = t + k;
+      eng.tone(out, tt, 660, 0.5, { type: 'sine', gain: 0.1 * v, attack: 0.004, release: 0.45 });
+      eng.tone(out, tt, 1320, 0.32, { type: 'sine', gain: 0.05 * v, attack: 0.003, release: 0.28 });
+      eng.tone(out, tt, 1830, 0.22, { type: 'sine', gain: 0.035 * v, attack: 0.003, release: 0.2 });
+      eng.hit(out, tt, { gain: 0.05 * v, decay: 0.03, freq: 4200, q: 1.4 }); // the clapper
+    }
+  }
+
+  /** A car going into the river: a heavy slap of water, a hiss of spray and a few sinking bubbles. */
+  splash() {
+    const eng = this.eng;
+    if (!eng.ready) return;
+    const ctx = eng.ctx, t = eng.now + 0.005, out = eng.sfx;
+    const n = eng.noise(false), lp = ctx.createBiquadFilter(), g = ctx.createGain();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(2600, t);
+    lp.frequency.exponentialRampToValueAtTime(380, t + 0.55);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.34, t + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.85);
+    n.connect(lp).connect(g).connect(out);
+    n.start(t); n.stop(t + 0.95);
+    eng.kick(out, t, { gain: 0.4, from: 150, to: 34, decay: 0.5 });
+    for (let i = 0; i < 4; i++) eng.tone(out, t + 0.3 + i * 0.12, 210 - i * 30, 0.16, { type: 'sine', gain: 0.03, release: 0.14 });
+  }
+
   /** Something small knocked over (cones, bins, hydrants). */
   clatter() {
     const eng = this.eng;

@@ -8,7 +8,7 @@ import { buildLandmarks } from './landmarks.js';
 import { buildGrantParkSouth, GRANT_PARK_SOUTH } from './museum-campus.js';
 import { buildRails } from './rails.js';
 import { buildPrintersRow } from './south-loop.js';
-import { buildBridges, markOpenBridges, L_DECK } from './bridges.js';
+import { buildBridges, markOpenBridges, liftableBridges, L_DECK } from './bridges.js';
 import { initTerrain, drapeGeometry, liftBox, groundAt } from './terrain.js';
 import { Decks } from './roads.js';
 import { buildRiverwalk, RW_Y } from './riverwalk.js';
@@ -264,6 +264,8 @@ function buildBlocks({ map, B, surface }) {
 // --- road paint ----------------------------------------------------------------------------------
 function buildMarkings({ map, B, decks }) {
   const Y = 0.02;
+  // a liftable bridge's lane paint would hang in the air once its leaves swing up: leave its deck bare
+  const noPaint = new Set(liftableBridges(map).map((b) => map.edges[b.edge]).filter(Boolean));
   const a = {}, b = {};
   let lift = () => 0; // paint rides up onto raised decks
   const strip = (pl, s0, s1, l0, l1, color) => {
@@ -286,7 +288,7 @@ function buildMarkings({ map, B, decks }) {
   // stops: no zebras, no stop bars (their arms meet at shallow angles, so the stripes would pile up)
   const rampJoin = (n) => map.adjacency[n.id].every(({ edge }) => /_link$/.test(edge.cls ?? ''));
   for (const e of map.edges) {
-    if (e.minor || e.len < 6 || e.openBridge) continue;
+    if (e.minor || e.len < 6 || e.openBridge || noPaint.has(e)) continue;
     lift = (s) => decks.edgeY(e, s);
     const pl = new Polyline(flat(e.pts));
     const A = map.nodes[e.a], N = map.nodes[e.b];
@@ -309,7 +311,7 @@ function buildMarkings({ map, B, decks }) {
   for (const n of map.nodes) {
     if (!n.clear || rampJoin(n)) continue;
     for (const { edge: e, atStart } of map.adjacency[n.id]) {
-      if (e.minor || e.len < n.clear + 7) continue;
+      if (e.minor || e.len < n.clear + 7 || noPaint.has(e)) continue;
       lift = (s) => decks.edgeY(e, s);
       const pl = new Polyline(flat(e.pts));
       const s = atStart ? n.clear + 0.3 : e.len - n.clear - 3.1;

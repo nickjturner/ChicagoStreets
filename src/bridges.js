@@ -42,6 +42,27 @@ function segmentRect(ax, az, bx, bz, half) {
   return [[ax + rx, az + rz], [bx + rx, bz + rz], [bx - rx, bz - rz], [ax - rx, az - rz]];
 }
 
+/**
+ * The crossings that can lift (bridge-lift.js swings their leaves): the standard single-deck bascules over
+ * the river. Never the Kinzie St bridge (it stands open for good), the 'L'-carrying spans, the open Ida B.
+ * Wells / Eisenhower crossing, a high bridge over a slip, or half of a twin carriageway.
+ */
+export function liftableBridges(map) {
+  const { wells, lake } = lBridges(map);
+  const skip = new Set([...wells, ...lake]);
+  return (map.bridges ?? []).filter((b) => {
+    if (!b.name || skip.has(b) || /kinzie/i.test(b.name)) return false;
+    if (b.h != null || !(b.w >= 6.5)) return false;
+    if (!b.sides?.[0] || !b.sides?.[1]) return false;
+    const e = map.edges[b.edge];
+    if (!e || e.closed || e.openBridge || e.minor) return false;
+    const [x0, z0] = b.pts[0], [x1, z1] = b.pts[b.pts.length - 1];
+    const L = Math.hypot(x1 - x0, z1 - z0);
+    if (L < 40 || L > 110) return false;
+    return (map.water ?? []).some((w) => inPoly((x0 + x1) / 2, (z0 + z1) / 2, w));
+  });
+}
+
 /** Which crossings carry the 'L' (the Wells St and Lake St legs leave the Loop over the river). */
 export function lBridges(map) {
   const legs = map.elevated.legs ?? {};
@@ -130,7 +151,7 @@ function bridgehouse(B, world, x, z, rot, { grand = false, roof = SLATE, overRiv
 }
 
 // --- one crossing ------------------------------------------------------------------------------
-function buildBridge(ctx, br, kind, { high = false } = {}) {
+function buildBridge(ctx, br, kind, { high = false, lift = false } = {}) {
   const { B, world, surface, map } = ctx;
   if (br.pts.length < 2) return;
   const pts = br.pts;
@@ -162,28 +183,35 @@ function buildBridge(ctx, br, kind, { high = false } = {}) {
   }
   const g0 = sides[0] ? -hw : -hw - fill[0], g1 = sides[1] ? hw : hw + fill[1];
 
-  // open steel grating over the river (it laps ~1–2 m onto the banks, over the street asphalt)
+  // open steel grating over the river (it laps ~1–2 m onto the banks, over the street asphalt). A liftable
+  // bridge's leaves come from bridge-lift.js, which swings them: only its fixed approaches are built here.
   const Lp = plLength(pts);
-  B.grateRibbon(pts, 1, Lp - 1, g0, g1, 0.04, '#9aa3b2');
+  const band = [L * 0.12, L * 0.88];
+  if (lift) {
+    B.grateRibbon(pts, 1, band[0], g0, g1, 0.04, '#9aa3b2');
+    B.grateRibbon(pts, band[1], Lp - 1, g0, g1, 0.04, '#9aa3b2');
+  } else B.grateRibbon(pts, 1, Lp - 1, g0, g1, 0.04, '#9aa3b2');
   surface.addPolygon(ribbonPoly(pts, g0, g1), 0.04); // tyres sit exactly on the grate
-  // what shows through the grid: longitudinal girders + floor beams (no solid slab)
-  for (let l = g0 + 0.35; l <= g1 - 0.3; l += 2.4) B.sweep(flat(pts), false, l - 0.18, l + 0.18, -1.5, -0.02, DECK_STEEL);
-  B.sweep(flat(pts), false, g0 - 0.25, g0 + 0.05, -1.6, 0.02, DECK_STEEL); // edge stringers
-  B.sweep(flat(pts), false, g1 - 0.05, g1 + 0.25, -1.6, 0.02, DECK_STEEL);
-  for (let d = 2; d < L - 1; d += 4) {
-    const cx = x0 + ux * d, cz = z0 + uz * d, lc = (g0 + g1) / 2;
-    B.obox(cx + rx * lc, -0.75, cz + rz * lc, g1 - g0, 0.6, 0.35, rot, DECK_STEEL, { cast: false });
+  if (!lift) {
+    // what shows through the grid: longitudinal girders + floor beams (no solid slab)
+    for (let l = g0 + 0.35; l <= g1 - 0.3; l += 2.4) B.sweep(flat(pts), false, l - 0.18, l + 0.18, -1.5, -0.02, DECK_STEEL);
+    B.sweep(flat(pts), false, g0 - 0.25, g0 + 0.05, -1.6, 0.02, DECK_STEEL); // edge stringers
+    B.sweep(flat(pts), false, g1 - 0.05, g1 + 0.25, -1.6, 0.02, DECK_STEEL);
+    for (let d = 2; d < L - 1; d += 4) {
+      const cx = x0 + ux * d, cz = z0 + uz * d, lc = (g0 + g1) / 2;
+      B.obox(cx + rx * lc, -0.75, cz + rz * lc, g1 - g0, 0.6, 0.35, rot, DECK_STEEL, { cast: false });
+    }
   }
-  // solid walkways on the outer edges (steel pan under concrete)
+  // solid walkways on the outer edges (steel pan under concrete); the leaves carry their own
   [[-outer, -hw], [hw, outer]].forEach(([l0, l1], i) => {
-    if (!sides[i]) return;
+    if (!sides[i] || lift) return;
     B.sweep(flat(pts), false, l0 - (i ? 0 : 0.5), l1 + (i ? 0.5 : 0), -1.6, -0.3, DECK_STEEL);
     B.sweep(flat(pts), false, l0, l1, -0.3, SLAB_H, kind === 'dusable' ? STONE_DARK : PALETTE.sidewalk);
     surface.addPolygon(ribbonPoly(pts, l0, l1), SLAB_H);
   });
 
   // bascule leaf joint at mid-span (a heavy steel seam across the grid) + stone trunnion piers
-  B.obox(mx + rx * (g0 + g1) / 2, 0.06, mz + rz * (g0 + g1) / 2, g1 - g0, 0.08, 0.35, rot, '#59606c', { cast: false });
+  if (!lift) B.obox(mx + rx * (g0 + g1) / 2, 0.06, mz + rz * (g0 + g1) / 2, g1 - g0, 0.08, 0.35, rot, '#59606c', { cast: false });
   const onRw = (x, z) => (map.riverwalk?.polys ?? []).some((p) => inPoly(x, z, p));
   for (const t0 of [0.12, 0.88]) {
     // trunnion piers step out past the Riverwalk so the promenade runs on underneath
@@ -201,7 +229,7 @@ function buildBridge(ctx, br, kind, { high = false } = {}) {
     const ax = x0 + rx * o, az = z0 + rz * o, bx = x1 + rx * o, bz = z1 + rz * o;
     if (kind === 'dusable') balustrade(B, ax, az, bx, bz);
     else if (kind === 'l') truss(B, ax, az, bx, bz, steel, () => L_DECK.beamBottom);
-    else truss(B, ax, az, bx, bz, steel, (t) => 2.6 + 3.4 * Math.abs(2 * t - 1) ** 1.25);
+    else if (!lift) truss(B, ax, az, bx, bz, steel, (t) => 2.6 + 3.4 * Math.abs(2 * t - 1) ** 1.25);
     const line = offsetPolyline(pts, o);
     for (let i = 1; i < line.length; i++) world.addPolygon(segmentRect(line[i - 1][0], line[i - 1][1], line[i][0], line[i][1], 0.5));
   }
@@ -327,10 +355,11 @@ function openBridge(ctx, br) {
 export function buildBridges(ctx) {
   const { wells, lake } = lBridges(ctx.map);
   const lSet = new Set([...wells, ...lake]);
+  const liftSet = new Set(liftableBridges(ctx.map)); // bridge-lift.js swings these leaves
   for (const br of ctx.map.bridges) {
     if (OPEN_BRIDGE.test(br.name ?? '')) { openBridge(ctx, br); continue; }
     const kind = /michigan/i.test(br.name) ? 'dusable' : lSet.has(br) ? 'l' : 'bascule';
-    if (!br.h) { buildBridge(ctx, br, kind); continue; }
+    if (!br.h) { buildBridge(ctx, br, kind, { lift: liftSet.has(br) }); continue; }
     // a high bridge carrying a raised street (e.g. Lake Shore Drive over the Ogden Slip): the whole
     // structure rides at the viaduct height, standing on tall piers down to the water
     const mark = ctx.B.mark();

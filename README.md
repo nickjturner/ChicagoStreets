@@ -68,6 +68,14 @@ Campus stop on the Adler causeway (round the end of the harbour breakwaters). Th
 shown in the sky: they run from 7 am to 9 pm, then tie up at their stops for the night (any without a free berth
 slip away out of sight), so the water is quiet in the small hours.
 
+**Bridge lifts:** now and then a river bascule lifts for a boat, chosen from the bridges nearest you (never the
+Kinzie St bridge, which stands open for good, and never the 'L'-carrying Wells and Lake spans). Its bell dings,
+the traffic brakes and queues at the bridge entrance with no gates or barriers, the two leaves swing up and stand
+for 20–30 seconds, then come back down and the traffic runs on. While the leaves are still shallow they make a
+ramp: hit one fast and you fly the gap, Blues Brothers style, and it counts as a bridge jump in Free Drive. Fall
+short, or drive into the open gap, and the car goes into the river with a splash and turns up again on the road on
+the bank it jumped from. Preview with `?bridge=1`; `?lift=10` sets the gap between lifts in seconds.
+
 **Ambient emergencies:** now and then the city has trouble of its own, always out of sight, so you come across
 it: two cars crashed across a street, now and then a T-bone with one driven into the side of the other, their
 hazards blinking and the one that hit smoking; a stolen car

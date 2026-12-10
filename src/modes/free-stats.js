@@ -4,7 +4,8 @@
 //   • Miles driven, and the longest crash-free drive (a Major collision starts it again; a minor one —
 //     a bike rack, a bus stop — does not).
 //   • The share of the city's road segments and of its landmarks the car has reached.
-//   • Bridge jumps, bike racks scattered and bus stops smashed.
+//   • Bridge jumps (only a real jump off a lifting bridge counts, not a plain crossing), bike racks
+//     scattered and bus stops smashed.
 //   • The radio station played the longest.
 //
 // Only Free Drive feeds these (main.js passes `active: modes.id === 'free'`). The road and landmark
@@ -15,8 +16,6 @@ const STORE = 'cs-free-drive-stats';
 const ROAD_TICK = 0.35; // s between road-segment checks
 const LANDMARK_TICK = 0.9; // s between landmark checks
 const LANDMARK_R = 70; // m: close enough to a landmark to have seen it
-const BRIDGE_TICK = 0.15; // s between bridge checks
-const BRIDGE_SPEED = 9; // m/s (~20 mph): a crossing slower than this is not a jump
 const GRID = 60; // m: the road grid's cell size
 const M_PER_MILE = 1609.34;
 
@@ -45,14 +44,11 @@ export class FreeDriveStats {
 
     this.buildRoads();
     this.buildLandmarks();
-    this.buildBridges();
 
     this.bikeMark = 0; // the props' running counts, as last seen
     this.busMark = 0;
-    this.bridgeState = null;
     this.roadIn = 0;
     this.landIn = 0;
-    this.bridgeIn = 0;
     this.saveIn = 5;
   }
 
@@ -129,21 +125,6 @@ export class FreeDriveStats {
     }));
   }
 
-  buildBridges() {
-    this.bridgeList = (this.map.bridges ?? []).map((b, i) => {
-      const [ax, az] = b.pts[0], [ex, ez] = b.pts[b.pts.length - 1];
-      const len = Math.hypot(ex - ax, ez - az) || 1;
-      return {
-        i, ax, az,
-        ux: (ex - ax) / len, uz: (ez - az) / len,
-        len,
-        half: b.w / 2 + 5,
-        minX: Math.min(ax, ex), maxX: Math.max(ax, ex),
-        minZ: Math.min(az, ez), maxZ: Math.max(az, ez),
-      };
-    });
-  }
-
   /** The road segment under the car (the nearest within its own width), marked as driven. */
   checkRoad(x, z) {
     const ix = Math.floor(x / GRID), iz = Math.floor(z / GRID);
@@ -168,34 +149,13 @@ export class FreeDriveStats {
     }
   }
 
-  /** The bridge the car stands on, as { i, t } with t along its span (0…1), or null. */
-  bridgeAt(x, z) {
-    for (const b of this.bridgeList) {
-      const pad = b.half;
-      if (x < b.minX - pad || x > b.maxX + pad || z < b.minZ - pad || z > b.maxZ + pad) continue;
-      const dx = x - b.ax, dz = z - b.az;
-      const t = (dx * b.ux + dz * b.uz) / b.len;
-      if (t < -0.05 || t > 1.05) continue;
-      if (Math.abs(dx * -b.uz + dz * b.ux) > b.half) continue;
-      return { i: b.i, t: Math.max(0, Math.min(1, t)) };
-    }
-    return null;
-  }
-
-  /** A bridge crossing counts once the car has gone most of the way across it at speed. */
-  checkBridge(x, z, speed) {
-    const cur = this.bridgeAt(x, z);
-    const st = this.bridgeState;
-    if (!cur) { this.bridgeState = null; return; }
-    if (!st || st.i !== cur.i) {
-      this.bridgeState = { i: cur.i, t0: cur.t, fast: speed > BRIDGE_SPEED, counted: false };
-      return;
-    }
-    if (!st.counted && st.fast && Math.abs(cur.t - st.t0) > 0.45) {
-      st.counted = true;
-      this.jumps++;
-      this.save();
-    }
+  /**
+   * A made jump off a lifting bridge (bridge-lift.js) counts once. A plain crossing does not count: the
+   * Bridge jumps stat is for real jumps only.
+   */
+  markBridgeJump() {
+    this.jumps++;
+    this.save();
   }
 
   // --- per frame --------------------------------------------------------------------------------
@@ -232,7 +192,6 @@ export class FreeDriveStats {
 
     if ((this.roadIn -= dt) <= 0) { this.roadIn = ROAD_TICK; this.checkRoad(P.pos.x, P.pos.z); }
     if ((this.landIn -= dt) <= 0) { this.landIn = LANDMARK_TICK; this.checkLandmarks(P.pos.x, P.pos.z); }
-    if ((this.bridgeIn -= dt) <= 0) { this.bridgeIn = BRIDGE_TICK; this.checkBridge(P.pos.x, P.pos.z, speed); }
   }
 
   /** The radio station played the longest, or null. */
