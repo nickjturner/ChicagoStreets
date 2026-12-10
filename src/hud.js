@@ -450,6 +450,26 @@ export class HUD {
         g.stroke();
       }
     }
+    // the GPS route line: the street route to the mission's objective (taxi after pick-up, fire, EMT)
+    if (s.route?.length > 1) {
+      g.beginPath();
+      s.route.forEach(([x, z], i) => (i ? g.lineTo(X(x), Z(z)) : g.moveTo(X(x), Z(z))));
+      g.lineJoin = 'round';
+      g.lineCap = 'round';
+      g.lineWidth = (s.routeWidth ?? 9) * k;
+      g.strokeStyle = 'rgba(75,225,255,0.8)';
+      g.stroke();
+    }
+    // the street race's ghosted next checkpoint, a dim dashed ring
+    if (s.preview) {
+      g.setLineDash([4 * d, 5 * d]);
+      g.beginPath();
+      g.arc(X(s.preview.x), Z(s.preview.z), 8 * d, 0, Math.PI * 2);
+      g.lineWidth = 2.5 * d;
+      g.strokeStyle = 'rgba(170,200,215,0.8)';
+      g.stroke();
+      g.setLineDash([]);
+    }
     // the street race's rivals, in their own car colours
     for (const c of s.traffic ?? []) {
       if (!c.racer || !c.path) continue;
@@ -633,6 +653,16 @@ export class HUD {
     g.scale(scale, scale);
     g.imageSmoothingEnabled = false;
     g.drawImage(this.worldImage, -(s.x - minX), -(s.z - minZ), this.worldImage.width / RADAR_RES, this.worldImage.height / RADAR_RES);
+    // the GPS route line, under the markers — as wide as the narrowest street it runs along
+    if (s.route?.length > 1) {
+      g.beginPath();
+      s.route.forEach(([x, z], i) => (i ? g.lineTo(x - s.x, z - s.z) : g.moveTo(x - s.x, z - s.z)));
+      g.lineJoin = 'round';
+      g.lineCap = 'round';
+      g.lineWidth = s.routeWidth ?? 9;
+      g.strokeStyle = 'rgba(75,225,255,0.85)';
+      g.stroke();
+    }
     // traffic dots
     for (const c of s.traffic) {
       if (!c.path || c.racer) continue;
@@ -694,6 +724,16 @@ export class HUD {
       g.fill();
       g.stroke();
     }
+    // the street race's ghosted next checkpoint: a dim dashed ring in the world, under the markers
+    if (s.preview) {
+      g.setLineDash([4, 4]);
+      g.beginPath();
+      g.arc(s.preview.x - s.x, s.preview.z - s.z, 10, 0, Math.PI * 2);
+      g.lineWidth = 2.5;
+      g.strokeStyle = 'rgba(170,200,215,0.75)';
+      g.stroke();
+      g.setLineDash([]);
+    }
     g.restore();
 
     // mission extras out of range (the tour's sights still to see, waiting fares, race rivals): small dots on
@@ -716,6 +756,7 @@ export class HUD {
         edge(p.x, p.z, p.kind === 'station' ? (flash ? '#ffffff' : STATION_BLUE) : p.kind === 'sight' ? (flash ? '#ff4fd8' : '#ffffff') : '#ffd23f');
       }
       for (const c of s.traffic) if (c.racer && c.path) edge(c.pos.x, c.pos.z, c.color ?? '#ffffff');
+      if (s.preview) edge(s.preview.x, s.preview.z, 'rgba(170,200,215,0.85)'); // the race's next-next checkpoint
     }
 
     // mission target (suspect / fire / firehouse): a pulsing blip on the map while it's in range; out of

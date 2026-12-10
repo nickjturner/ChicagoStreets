@@ -8,6 +8,7 @@ import { StreetRace } from './race.js';
 import { Medevac } from './medevac.js';
 import { TaxiDriver } from './taxi.js';
 import { OpenTour } from './tour.js';
+import { GpsRoute } from '../gps.js';
 
 export const MODES = {
   free: { name: 'Red Sports Car', mode: 'Free Drive', label: 'FREE DRIVE', desc: 'Cruise the Loop at your own pace — no rules, no rush.', car: ['sport', '#dd2b2b'] },
@@ -29,6 +30,7 @@ export class ModeManager {
     this.taxi = new TaxiDriver({ traffic, hud, map, scene, player, camera, city, input });
     this.tour = new OpenTour({ traffic, hud, map, scene, player, camera, city, input });
     this.missions = { police: this.police, fire: this.fire, race: this.race, medevac: this.medevac, taxi: this.taxi, tour: this.tour };
+    this.gps = new GpsRoute({ map, traffic }); // the route line on the maps (each mode says whether, and where)
     this.id = 'free';
     hud.setMode(MODES.free.label);
   }
@@ -52,6 +54,7 @@ export class ModeManager {
   set(id) {
     if (!MODES[id] || id === this.id) return;
     this.mission?.stop(); // despawn whatever the previous mode had out
+    this.gps.clear();
     this.id = id;
     this.player.setModel(...MODES[id].car);
     this.mission?.start();
@@ -62,6 +65,17 @@ export class ModeManager {
   update(dt) {
     this.mission?.update(dt);
     this.traffic.emergency = !!this.mission?.siren; // lights on: cars ahead pull over to let us through
+    this.gps.update(dt, this.player, this.mission?.gps?.() ?? null); // the mode decides whether guidance is on
+  }
+
+  /** The GPS route line for the minimap and the big map, or null when the mode keeps guidance off. */
+  get route() {
+    return this.gps.points.length > 1 ? this.gps.points : null;
+  }
+
+  /** The line's width in metres: the narrowest street the route runs along. */
+  get routeWidth() {
+    return this.gps.width;
   }
 
   /** Something the minimap should point at (suspect, fire, firehouse), or null. */

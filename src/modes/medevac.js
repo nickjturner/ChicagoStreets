@@ -203,6 +203,17 @@ export class Medevac {
     return { name, x, z, mesh: m, glow, door: [door.x + door.nx * 0.4, door.z + door.nz * 0.4] };
   }
 
+  /**
+   * GPS guidance: the patient's scene on the way there, then the chosen hospital (County General, South
+   * Loop Medical or Northwestern) once the patient is aboard. Nothing between call-outs.
+   */
+  gps() {
+    if (!this.active) return null;
+    if (this.state === 'enroute' && this.inc) return { x: this.inc.x, z: this.inc.z };
+    if (this.state === 'transport' && this.dest) return { x: this.dest.x, z: this.dest.z };
+    return null;
+  }
+
   // --- lifecycle ------------------------------------------------------------------------------------------
   start() {
     this.active = true;

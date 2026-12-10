@@ -305,6 +305,11 @@ export class OpenTour {
     }
   }
 
+  /** No GPS route line: the tour's route planning stays manual (every sight is already on the map). */
+  gps() {
+    return null;
+  }
+
   /**
    * Minimap objective: only the Wrigley drop-off, when it matters (boarding, the final leg, every sight
    * seen, or late). The sights themselves are all on the maps all the time (blips) — no suggested order.

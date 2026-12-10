@@ -580,6 +580,12 @@ export class FireDispatch {
     else this.hud.setMission({ timer: null, tank: 'SHIFT COMPLETE', ...water });
   }
 
+  /** GPS guidance: on dispatch, straight to the fire that is burning. */
+  gps() {
+    if (!this.active || this.state !== 'fire' || !this.fire) return null;
+    return { x: this.fire.x, z: this.fire.z };
+  }
+
   /** Minimap objective: the hotspot to work (the nearest still burning), or a firehouse when it's time for water. */
   target() {
     if (!this.active) return null;

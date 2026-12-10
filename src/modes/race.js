@@ -588,6 +588,7 @@ export class StreetRace {
         for (const r of this.rivals) { r.hold = false; r.speed = this.launching ? 0 : 2; }
         this.launch();
       }
+      this.pulseChecks();
       this.showPlace();
       return;
     }
@@ -728,11 +729,47 @@ export class StreetRace {
     return this.checks.find((c) => !c.passed) ?? null;
   }
 
-  /** The gate you're heading for breathes. */
+  /** The checkpoint after the one you're heading for: the ghosted preview beacon (or null). */
+  previewCheck() {
+    const i = this.checks.findIndex((c) => !c.passed);
+    return i >= 0 ? this.checks[i + 1] ?? null : null;
+  }
+
+  /**
+   * The checkpoint you're heading for glows bright and breathes; the one after it is ghosted, so the next
+   * turn can be read in advance. (No turn-by-turn route line: the course is the player's to find.)
+   */
   pulseChecks() {
-    const c = this.nextCheck();
-    if (!c) return;
-    c.ring.material.opacity = 0.38 + 0.22 * Math.sin(performance.now() / 220);
+    const next = this.nextCheck(), ghost = this.previewCheck(), pulse = 0.38 + 0.22 * Math.sin(performance.now() / 220);
+    for (const c of this.checks) {
+      if (c.passed) {
+        c.ring.material.color.set('#3ddc84');
+        c.postMat.color.set('#3ddc84');
+        c.ring.material.opacity = 0.16;
+      } else if (c === next) {
+        c.ring.material.color.set('#39d6ff');
+        c.postMat.color.set('#39d6ff');
+        c.ring.material.opacity = pulse;
+      } else if (c === ghost) {
+        c.ring.material.color.set('#9fc4d2');
+        c.postMat.color.set('#6b8b99');
+        c.ring.material.opacity = 0.1;
+      } else {
+        c.ring.material.opacity = 0.12;
+      }
+    }
+  }
+
+  /** The ghosted next checkpoint for the minimap's secondary marker (or null). */
+  preview() {
+    if (!this.active || this.state === 'done') return null;
+    const c = this.previewCheck();
+    return c ? { x: c.node.x, z: c.node.z, label: c.mark } : null;
+  }
+
+  /** No GPS route line in a race: the course is the player's to find. */
+  gps() {
+    return null;
   }
 
   /**

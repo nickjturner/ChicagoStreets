@@ -358,6 +358,11 @@ export class PolicePursuit {
     return _frustum.intersectsSphere(_sphere.set(s.model.root.position, 2.2));
   }
 
+  /** No GPS route line: the suspect moves, so the pulsing minimap blip / rim arrow is the guide. */
+  gps() {
+    return null;
+  }
+
   /** Suspect position for the minimap (null when there is none to chase). */
   target() {
     const s = this.suspect;

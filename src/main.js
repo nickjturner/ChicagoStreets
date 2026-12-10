@@ -327,6 +327,9 @@ async function start() {
       boats: boats.positions(),
       clock: tod.label,
       target: modes.target,
+      route: modes.route, // the GPS route line (off for the police, the tour bus and the race)
+      routeWidth: modes.routeWidth, // m: the narrowest street on the route
+      preview: modes.mission?.preview?.(), // the race's ghosted next checkpoint
       blips: modes.mission?.blips?.(), // extra minimap markers (the taxi's waiting fares)
     });
     audio.update(dt, {

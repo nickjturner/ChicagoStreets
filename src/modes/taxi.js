@@ -517,6 +517,16 @@ export class TaxiDriver {
     else this.hud.setMission({ timer: 'FOR HIRE', tank: tally });
   }
 
+  /**
+   * GPS guidance: off while the cab is for hire (the minimap ping and the hailing fares find the next fare),
+   * and on only after the pick-up, once the passenger's destination is set.
+   */
+  gps() {
+    if (!this.active || this.state !== 'riding' || !this.trip) return null;
+    const d = this.trip.dest;
+    return { x: d.x, z: d.z };
+  }
+
   /** Minimap objective: the nearest waiting fare, or the drop-off. */
   target() {
     if (!this.active) return null;
