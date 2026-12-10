@@ -75,12 +75,16 @@ body,
   color: #fff;
 }
 
-/* CJS2-style outlined type */
+/* CJS2-style outlined type. The outline is a ring of hard shadows, not -webkit-text-stroke: Chromium draws
+   that stroke with mitre joins and ignores stroke-linejoin on HTML text, so a thick stroke shoots spikes
+   out of the sharp corners of A, M, V and W. The shadow ring follows the glyph edge and never spikes. */
 .outline-w,
 .outline-y {
-  paint-order: stroke fill;
-  -webkit-text-stroke: 6px var(--purple);
-  text-shadow: 0 3px 0 var(--purple);
+  text-shadow:
+    0 3px 0 var(--purple), 3px 0 0 var(--purple), 0 -3px 0 var(--purple), -3px 0 0 var(--purple),
+    2px 2px 0 var(--purple), -2px 2px 0 var(--purple), 2px -2px 0 var(--purple), -2px -2px 0 var(--purple),
+    1px 3px 0 var(--purple), -1px 3px 0 var(--purple), 1px -3px 0 var(--purple), -1px -3px 0 var(--purple),
+    3px 1px 0 var(--purple), -3px 1px 0 var(--purple), 3px -1px 0 var(--purple), -3px -1px 0 var(--purple);
 }
 .outline-w {
   color: #fff;

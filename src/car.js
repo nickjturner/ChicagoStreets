@@ -536,10 +536,13 @@ export function buildCarModel(kind, color, { steerable = false, variant = 0 } = 
     // panel with two wide glowing light bars, a chrome bumper and a plate
     length = 5.0;
     width = 2.4;
-    wheelR = 0.56;
+    // a short, well-damped suspension and wheels tucked in under the arches: the top of a tyre (2 × wheelR)
+    // must stay below the hood line (bodyTop) even at full body roll, or the front tyres poke up through
+    // the hood in the corners and over bumps
+    wheelR = 0.5;
     wheelZ = 1.6;
-    wheelX = 1.08;
-    const bodyTop = 1.1, cabTop = 1.68, TINT = '#20242f', CHROME = '#d4d6de';
+    wheelX = 1.04;
+    const bodyTop = 1.16, cabTop = 1.68, TINT = '#20242f', CHROME = '#d4d6de';
     pb.box(0, (0.5 + bodyTop) / 2, 0, width, bodyTop - 0.5, length - 0.1, color);
     pb.box(0, 0.42, 0, width - 0.12, 0.24, length - 0.9, darker(color, 0.62)); // sill / underbody shadow band
     pb.box(0, 0.84, 0, width + 0.02, 0.05, length - 0.6, darker(color, 0.74)); // side crease
@@ -651,7 +654,7 @@ export function buildCarModel(kind, color, { steerable = false, variant = 0 } = 
   const bp = new PartBuilder();
   if (kind === 'bus' || kind === 'tourbus' || kind === 'plow') for (const s of [-1, 1]) bp.box(s * (width / 2 - 0.3), kind === 'bus' ? 0.82 : kind === 'plow' ? 0.95 : 0.85, -length / 2 - 0.06, 0.34, 0.44, 0.04, '#ffffff');
   else if (kind === 'van') for (const s of [-1, 1]) bp.box(s * 0.95, 0.95, -2.86, 0.44, 0.34, 0.04, '#ffffff');
-  else if (kind === 'sport') for (const s of [-1, 1]) bp.box(s * 0.6, 0.86, -length / 2 - 0.085, 0.92, 0.24, 0.03, '#ffffff');
+  else if (kind === 'sport') for (const s of [-1, 1]) bp.box(s * 0.6, 0.92, -length / 2 - 0.085, 0.92, 0.24, 0.03, '#ffffff');
   else if (kind === 'fire') for (const s of [-1, 1]) bp.box(s * (width / 2 - 0.25), 1.05, -length / 2 + 0.13, 0.36, 0.36, 0.03, '#ffffff');
   else if (kind === 'ambulance') for (const s of [-1, 1]) bp.box(s * (width / 2 - 0.18), 1.2, -length / 2 + 0.08, 0.26, 0.46, 0.03, '#ffffff');
   else if (kind === 'import' || kind === 'tuner') { const bt = kind === 'tuner' && variant % 3 === 0 ? 1.12 : 1.02; for (const s of [-1, 1]) bp.box(s * (width / 2 - 0.42), bt - 0.2, -length / 2 + 0.23, 0.62, 0.24, 0.03, '#ffffff'); }
