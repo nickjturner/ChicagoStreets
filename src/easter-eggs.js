@@ -259,7 +259,8 @@ function singers() {
   const suit = { coat: '#1c1d25', legs: '#1c1d25', shirt: '#f4f4f0', tie: '#16161c', shoes: '#111' };
   const black = '#121217';
   const step = { bounce: 0.22, sway: 0.15, freq: 104 / 120 }; // a bob on every beat of their 104 BPM cue (music.js)
-  for (const [x, o] of [[-0.75, { scale: 1.2, hair: HAIR[2], skin: SKIN[1] }], [0.85, { wide: true, hair: HAIR[4], skin: SKIN[11] }]]) {
+  // Elwood is the tall thin one; Jake is the short stocky one — a head and a bit shorter than his brother.
+  for (const [x, o] of [[-0.75, { scale: 1.2, hair: HAIR[2], skin: SKIN[1] }], [0.85, { scale: 1.0, wide: true, hair: HAIR[4], skin: SKIN[11] }]]) {
     const p = person({ ...suit, ...o });
     const k = o.scale ?? 1.12, sh = 1.6 * k, hw = 0.28 * k * (o.wide ? 1.12 : 1), hd = 0.28 * k; // as person() builds the head
     p.box(0, sh + 0.47 * k, 0, hw + 0.15, 0.035, hd + 0.15, black); // hat brim
@@ -1320,9 +1321,16 @@ export class EasterEggs {
     if (!cands.length) return false;
     const spot = cands[Math.floor(this.rng() * cands.length)];
     const { x, z, rot, ux, uz } = spot;
-    spot.colliders = [{ ring: rectRing(x, z, rot, 1.1, 2.9) }, { x: x + ux * 4.7, z: z + uz * 4.7, r: 1.3 }];
-    // the street lies along the cluster's local +x on side +1 (−x on side −1): the singers face it
-    this.addPop('singers', (s) => { const pb = cruiser(); merge(pb, singers(), -0.1, 0, 4.6, (s.side > 0 ? 1 : -1) * Math.PI / 2); return pb; }, [spot]);
+    // the car is parked at an angle, nose turned 30° off the kerb into the road, so its box is wider
+    spot.colliders = [{ ring: rectRing(x, z, rot, 1.9, 2.9) }, { x: x + ux * 4.7, z: z + uz * 4.7, r: 1.3 }];
+    // the street lies along the cluster's local +x on side +1 (−x on side −1): the singers face it,
+    // and the cruiser points its nose part way into it
+    this.addPop('singers', (s) => {
+      const toward = s.side > 0 ? 1 : -1, pb = new PartBuilder();
+      merge(pb, cruiser(), 0, 0, 0, toward * Math.PI / 6); // ~30° from the kerb, into the road
+      merge(pb, singers(), -0.1, 0, 4.6, toward * Math.PI / 2);
+      return pb;
+    }, [spot]);
     const pop = this.pops[this.pops.length - 1];
     pop.fixed = true;
     this.spawn(pop, pop.spots[0]);
