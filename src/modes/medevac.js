@@ -36,6 +36,7 @@ const STAB = {
   jolt: 0.35, // % / s per m/s² of braking past 18 (or acceleration past 23): slamming the pedals
   hit: 3, // % per m/s of impact past 1.5 …
   hitMax: 10, // … but never more than 10% from any one collision
+  minor: 2.5, // % per smashable prop clipped (a minor collision: a quarter of the 10% a hard bump costs)
 };
 const STORE = 'cs-medevac';
 // hospital emergency entrances (lat, lon), projected like the bake (fixed origin)
@@ -431,10 +432,18 @@ export class Medevac {
     loss += (Math.max(0, -acc - 18) + Math.max(0, acc - 23)) * STAB.jolt;
     R.stab -= loss * dt;
     if (P.impact > 2.5 && this.clock - R.lastHit > 0.6) {
-      R.stab -= Math.min(STAB.hitMax, (P.impact - 1.5) * STAB.hit);
+      R.stab -= Math.min(STAB.hitMax, (P.impact - 1.5) * STAB.hit); // a major collision: the full cost
       R.hits++;
       R.lastHit = this.clock;
       R.flash = 0.35; // the bar shakes for a moment (no banner)
+    }
+    // a minor collision (street furniture, a scattered bike rack): a small jolt, and no lost smooth-ride bonus
+    const mn = P.minors ?? 0;
+    if (mn > R.minorMark) {
+      R.minors += mn - R.minorMark;
+      R.stab -= STAB.minor * (mn - R.minorMark);
+      R.minorMark = mn;
+      R.flash = 0.25;
     }
     R.flash = Math.max(0, R.flash - dt);
     R.stab = Math.max(0, R.stab);
@@ -490,7 +499,7 @@ export class Medevac {
     const mmss = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
     if (this.done < SHIFT_CALLS) {
       this.hud.card(`CALL ${this.done}/${SHIFT_CALLS} SAVED · +${total.toLocaleString('en-US')} PTS`, [
-        `Stability ${stab}% · ${R.hits ? `${R.hits} ${R.hits === 1 ? 'bump' : 'bumps'}` : 'smooth ride +150'}`,
+        `Stability ${stab}% · ${R.hits ? `${R.hits} ${R.hits === 1 ? 'bump' : 'bumps'}` : 'smooth ride +150'}${R.minors ? ` · ${R.minors} minor` : ''}`,
         `${mmss(R.time)} (par ${mmss(R.par)})${speed ? ` · fast +${speed}` : ''}`,
         `Shift score ${this.score.toLocaleString('en-US')} PTS`,
       ], 4200);
@@ -632,7 +641,7 @@ export class Medevac {
       this.dest = this.nearestHospital();
       const d = this.dest ? Math.hypot(this.dest.x - P.pos.x, this.dest.z - P.pos.z) : 0;
       // no clock: the patient's stability is the clock (par only sets the speed bonus)
-      this.run = { stab: 100, time: 0, par: Math.round(20 + d / 13), hits: 0, lastHit: -9, lastSpeed: P.speed, flash: 0 };
+      this.run = { stab: 100, time: 0, par: Math.round(20 + d / 13), hits: 0, minors: 0, minorMark: P.minors ?? 0, lastHit: -9, lastSpeed: P.speed, flash: 0 };
       this.state = this.dest ? 'transport' : 'idle';
       this.hud.toast(`PATIENT ON BOARD — TO ${this.dest ? this.dest.name.toUpperCase() : 'HOSPITAL'}`, 3200, 'dispatch');
     }

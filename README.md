@@ -145,8 +145,9 @@ whistle. Pull up beside them under 5 mph and they climb in. The cab's TAXI toppe
 they're going (a landmark or a street corner), a glowing green ring waits there and a countdown shows the time left.
 Stop inside the ring under 5 mph to finish the trip. The shift runs on: every completed fare shortens the next
 deadline a little, and running past a deadline ends the shift with a summary card (a fresh shift starts by itself).
-Every ride is rated out of five stars: you lose one for each collision on the way (two for a big crash, and smashed
-street furniture counts) and one for erratic driving (sliding, the handbrake at speed, slamming the pedals), and you
+Every ride is rated out of five stars: you lose one for each collision on the way (two for a big crash with a car or a
+building; a minor knock against street furniture counts a quarter) and one for erratic driving (sliding, the
+handbrake at speed, slamming the pedals), and you
 gain one for arriving early. The meter (flag fall plus a per-mile rate) is cut by the bumps and the rough driving and
 topped up with an early-arrival bonus, then the tip (scaled by the stars) is added, all shown on a rating card. Your
 **driver rating** (the rolling average of your last 20 rides) and your **best shift** earnings are saved between
@@ -161,7 +162,7 @@ time, even before you board: magenta still to see, green once photographed. Pick
 only points you back to the Wrigley Building when it's time. The double-decker is slow to pull away, heavy in the corners and
 shrugs off bumps with other cars. Stop in a ring for a Photo Op (camera flashes on the top deck) and that sight is ticked off, and the clock gets a boost.
 The HUD says "Get back to the drop-off before time runs out" at the start and again on the final leg. While you drive, it shows the countdown and a line of the tips earned and the landmarks visited (3/11).
-Each stop pays a tip based on how calm the drive was since the last stop: bumps, crashes and smashed street furniture cut it.
+Each stop pays a tip based on how calm the drive was since the last stop: bumps and crashes cut it hard, and a minor knock against street furniture a quarter as much.
 Get back to the Wrigley zone before 0:00 for the tour summary (sights seen, the tip at each stop, and the return tip for the
 time left). Everyone gets off and the next group boards. A late return loses the return tip.
 

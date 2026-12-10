@@ -8,8 +8,9 @@
 //
 // A shift runs on: every completed fare shortens the next deadline a little (par from the road distance), and
 // running past a deadline ends the shift. The fare is rated like a ride-share: five stars, minus one for every
-// collision on the way (two for a big crash; smashed street furniture counts) and one for erratic driving
-// (sliding, the handbrake at speed, slamming the pedals), plus one for an early arrival. The meter (flag fall +
+// collision on the way (two for a big crash, and a minor knock against street furniture counts a quarter) and
+// one for erratic driving (sliding, the handbrake at speed, slamming the pedals), plus one for an early
+// arrival. The meter (flag fall +
 // per mile) is cut by the bumps and the rough driving and topped up with an early-arrival bonus, then the tip
 // (scaled by the stars) is added. The permanent driver rating (a rolling average of the last 20 rides) and the
 // best shift earnings are kept between visits (localStorage). After the summary card a new shift starts itself.
@@ -23,6 +24,7 @@ import { SLAB_H } from '../mapData.js';
 import { PartBuilder } from '../car.js';
 import { person, HAIR, OUTFITS, pickSkin } from '../easter-eggs.js';
 import { groundAt } from '../terrain.js';
+import { IMPACT_MAJOR, IMPACT_BIG, MINOR_SHARE } from './collisions.js';
 
 const HAILERS = 3; // waiting at once
 const PICKUP_R = 9, DROP_R = 6.5; // m
@@ -304,10 +306,11 @@ export class TaxiDriver {
       if (this.input.handbrake && sp > 5) rough += 1;
       rough += Math.max(0, -acc - 18) / 12 + Math.max(0, acc - 23) / 12;
       T.rough += rough * dt;
-      // the passenger notices every knock: a collision (a big crash counts double) or smashed street furniture
-      if (P.impact > 3.5 && this.clock - T.lastHit > 1) { T.hits += P.impact > 10 ? 2 : 1; T.lastHit = this.clock; }
-      const sm = P.smashes ?? 0;
-      if (sm > T.smashes) { if (this.clock - T.lastHit > 1) { T.hits++; T.lastHit = this.clock; } T.smashes = sm; }
+      // the passenger notices every knock: a major collision (a big crash counts double) or a minor one
+      // against street furniture, which costs MINOR_SHARE of a bump
+      if (P.impact > IMPACT_MAJOR && this.clock - T.lastHit > 1) { T.hits += P.impact > IMPACT_BIG ? 2 : 1; T.lastHit = this.clock; }
+      const mn = P.minors ?? 0;
+      if (mn > T.minorMark) { T.minors += mn - T.minorMark; T.minorMark = mn; }
       this.ring.children[1].material.opacity = 0.2 + 0.1 * Math.sin(this.clock * 5);
       if (Math.hypot(P.pos.x - T.dest.x, P.pos.z - T.dest.z) < DROP_R && speed < SLOW) this.beginAlighting();
       else if (T.time > T.par) this.beginAlighting(true); // the deadline went by: the fare is missed, the shift over
@@ -344,7 +347,7 @@ export class TaxiDriver {
     const road = this.roadDistance(h.spot.node, dest);
     // the deadline: scaled by the road distance, and a little tighter with every fare already worked this shift
     const tighten = Math.max(TIGHTEN_MIN, 1 - this.shift.fares * TIGHTEN);
-    this.trip = { dest, road, par: (road / PAR_SPEED + PAR_SLACK) * tighten, time: 0, hits: 0, rough: 0, lastSpeed: P.speed, lastHit: -9, smashes: P.smashes ?? 0 };
+    this.trip = { dest, road, par: (road / PAR_SPEED + PAR_SLACK) * tighten, time: 0, hits: 0, minors: 0, minorMark: P.minors ?? 0, rough: 0, lastSpeed: P.speed, lastHit: -9 };
   }
 
   /** Out onto the kerb; `missed` = the deadline went by, so no fare is paid and the shift ends. */
@@ -407,14 +410,16 @@ export class TaxiDriver {
    * The trip's rating and pay. Five stars: minus one for each collision, minus one for erratic driving, plus one
    * for an early arrival (1–5). The meter is cut by the bumps and the rough driving and topped up with the
    * early-arrival bonus, then the tip (by stars) is added and the ride goes into the permanent stats.
+   * A major collision counts a whole bump; a minor one (street furniture) counts MINOR_SHARE of a bump.
    */
   rate() {
     const T = this.trip;
     const early = T.time < T.par * EARLY;
     const rough = T.rough > ROUGH_STAR;
-    const stars = Math.max(1, Math.min(5, 5 - T.hits - (rough ? 1 : 0) + (early ? 1 : 0)));
+    const knocks = T.hits + T.minors * MINOR_SHARE; // major collisions at full weight, minor ones at a quarter
+    const stars = Math.max(1, Math.min(5, 5 - Math.floor(knocks) - (rough ? 1 : 0) + (early ? 1 : 0)));
     const meter = FLAG + (T.road / 1609.34) * PER_MILE;
-    const cut = Math.min(ROUGH_MAX + 0.4, T.hits * HIT_CUT + Math.min(ROUGH_MAX, T.rough * ROUGH_CUT));
+    const cut = Math.min(ROUGH_MAX + 0.4, knocks * HIT_CUT + Math.min(ROUGH_MAX, T.rough * ROUGH_CUT));
     const fare = Math.max(meter * 0.4, meter * (1 - cut));
     const slack = T.par * EARLY;
     const bonus = early ? meter * EARLY_BONUS * Math.max(0, Math.min(1, 1 - T.time / (slack || 1))) : 0;
@@ -430,7 +435,9 @@ export class TaxiDriver {
     s.bestShift = Math.max(s.bestShift, this.shift.earned);
     this.save();
     const why = [
-      T.hits ? `${T.hits} ${T.hits === 1 ? 'bump' : 'bumps'} −${money(meter - fare)}` : 'smooth ride',
+      T.hits || T.minors
+        ? `${T.hits ? `${T.hits} ${T.hits === 1 ? 'bump' : 'bumps'}` : ''}${T.hits && T.minors ? ' · ' : ''}${T.minors ? `${T.minors} minor` : ''} −${money(meter - fare)}`
+        : 'smooth ride',
       rough ? 'erratic driving' : '',
       early ? `early +${money(bonus)}` : `on time (${clock(T.time)} / ${clock(T.par)})`,
     ].filter(Boolean).join(' · ');
@@ -440,7 +447,7 @@ export class TaxiDriver {
       `RATING ★${this.rating.toFixed(2)} (last ${s.history.length}) · SHIFT ${money(this.shift.earned)}${record ? ' · BEST' : ''}`,
     ], 5200);
     this.hud.cue(stars >= 3 ? 'chime' : 'fail');
-    this.lastRating = { stars, fare, bonus, tip, pay, hits: T.hits, rough, early };
+    this.lastRating = { stars, fare, bonus, tip, pay, hits: T.hits, minors: T.minors, rough, early };
   }
 
   /** The shift's end: its earnings go against the best shift, then a summary card and a fresh shift. */

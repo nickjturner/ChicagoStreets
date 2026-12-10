@@ -285,9 +285,11 @@ async function start() {
     player.update(dt, input, traffic);
     if (player.impact > 6) rig.addShake(Math.min(1.2, player.impact * 0.06));
     const smashed = city.props.update(dt, player);
-    if (smashed) { rig.addShake(0.18); audio.sfx.clatter(); player.smashes = (player.smashes ?? 0) + smashed; } // smashed some street furniture (a taxi fare notices)
+    // smashed some street furniture: a minor collision (a taxi fare notices, but a quarter of a real crash)
+    if (smashed) { rig.addShake(0.18); audio.sfx.clatter(); player.smashes = (player.smashes ?? 0) + smashed; player.minors = (player.minors ?? 0) + smashed; }
     const nb = city.props.bikeHits;
-    if (nb !== bikeHits) { bikeHits = nb; audio.sfx.clatter(); } // a scattered rental bike: a light knock, no penalty
+    // a docked rental bike row scattered: a light knock, no speed lost, and one minor collision
+    if (nb !== bikeHits) { player.minors = (player.minors ?? 0) + (nb - bikeHits); bikeHits = nb; audio.sfx.clatter(); }
     city.poles.update(dt, player); // lamp posts / signal poles the fire engine knocked flying
     for (const a of city.animated) a.update(dt);
     city.eggs.update(dt, player); // pop-up movie nods appear out of sight and leave once you're far away (the singers stay put)

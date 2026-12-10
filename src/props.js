@@ -479,7 +479,7 @@ class PropSystem {
       this.types[kind] = { mesh, pool, h: MODELS[kind].h };
     }
     // Docked rental bikes: one InstancedMesh for the bikes and one for the dock modules.
-    // Hit bikes come loose as pooled tumbling debris (non-lethal: no impact, no penalty).
+    // Hit bikes come loose as pooled tumbling debris (non-lethal: a minor collision, not a major one).
     this.bikes = [];
     this.rows = [];
     this.bikeGrid = new Map();
@@ -605,8 +605,8 @@ class PropSystem {
         }
       }
     }
-    // 1b) the car against the docked rental bikes: they come loose and tumble, nothing else happens
-    // (no "hits" counted, so no collision penalty in Taxi / Tour Bus and no speed lost)
+    // 1b) the car against the docked rental bikes: they come loose and tumble, the car hardly feels it
+    // (the dock row counts as one minor collision via bikeHits, never as a major one, and costs no speed)
     if (this.bikeMesh && player.elev < 1.5) this.updateBikes(dt, player);
     // 2) tumbling debris: gravity, bounces off the ground and walls, settles
     for (const T of this.typeList) {
@@ -759,7 +759,7 @@ class PropSystem {
     for (const bk of r.slots) this.detachBike(bk, player, speed);
     this.updateRow(r);
     player.vel.multiplyScalar(0.99); // a light clip: the car hardly feels it
-    this.bikeHits++;
+    this.bikeHits++; // one minor collision (main.js adds it to player.minors)
   }
 
   detachBike(bk, player, speed) {
