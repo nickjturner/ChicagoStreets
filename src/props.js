@@ -99,6 +99,52 @@ function modelGeometry(kind) {
   return pb.build().geometry;
 }
 
+// --- docked rental bikes (bright cyan, unbranded) ------------------------------------------------
+// One low-poly bike, local +z forward (its front wheel sits in the dock at the kerb) and one dock
+// module. Both are drawn as an InstancedMesh; a hit only detaches the bikes it touches.
+const _tq = new THREE.Quaternion(), _td = new THREE.Vector3(), _tup = new THREE.Vector3(0, 1, 0);
+function tube(pb, a, b, r, color, seg = 5) {
+  _td.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+  const len = _td.length() || 0.001;
+  _tq.setFromUnitVectors(_tup, _td.divideScalar(len));
+  const m = new THREE.Matrix4().makeRotationFromQuaternion(_tq);
+  m.setPosition((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
+  pushGeo(pb, new THREE.CylinderGeometry(r, r, len, seg).applyMatrix4(m), color);
+}
+function bikeModel(pb) {
+  const TIRE = '#232732', RIM = '#b9c0cc', DARK = '#2b2f3a';
+  for (const z of [0.52, -0.52]) { // wheels (axle across local x)
+    pushGeo(pb, new THREE.CylinderGeometry(0.33, 0.33, 0.07, 10).rotateZ(Math.PI / 2).translate(0, 0.33, z), TIRE);
+    pushGeo(pb, new THREE.CylinderGeometry(0.23, 0.23, 0.075, 10).rotateZ(Math.PI / 2).translate(0, 0.33, z), RIM);
+    pushGeo(pb, new THREE.CylinderGeometry(0.055, 0.055, 0.1, 6).rotateZ(Math.PI / 2).translate(0, 0.33, z), DARK);
+  }
+  // frame in white: the instance colour tints it bright cyan / blue
+  tube(pb, [0, 0.35, -0.02], [0, 0.74, 0.44], 0.05, '#ffffff'); // down tube
+  tube(pb, [0, 0.9, 0.42], [0, 0.9, -0.16], 0.045, '#ffffff'); // top tube
+  tube(pb, [0, 0.35, -0.02], [0, 0.94, -0.2], 0.045, '#ffffff'); // seat tube
+  for (const x of [-0.055, 0.055]) {
+    tube(pb, [x, 0.35, -0.02], [x, 0.33, -0.52], 0.03, '#ffffff'); // chain stays
+    tube(pb, [x, 0.92, -0.2], [x, 0.33, -0.52], 0.028, '#ffffff'); // seat stays
+    tube(pb, [x, 0.62, 0.45], [x, 0.33, 0.52], 0.03, '#ffffff'); // fork
+  }
+  tube(pb, [0, 0.62, 0.45], [0, 1.0, 0.4], 0.042, '#ffffff'); // steerer
+  pushGeo(pb, new THREE.CylinderGeometry(0.034, 0.034, 0.52, 6).rotateZ(Math.PI / 2).translate(0, 1.0, 0.4), '#ffffff'); // handlebar
+  for (const x of [-0.23, 0.23]) pb.box(x, 1.0, 0.4, 0.09, 0.08, 0.08, DARK); // grips
+  pb.box(0, 0.98, -0.2, 0.15, 0.06, 0.3, DARK); // saddle
+  pb.box(0, 0.34, -0.02, 0.09, 0.13, 0.26, DARK); // crank case
+  pb.box(0, 0.8, 0.62, 0.4, 0.24, 0.3, '#ffffff'); // front basket
+}
+function rackModel(pb) {
+  const STEEL = '#313846', CYAN = '#16c4e6';
+  pb.box(0, 0.035, 0, 0.86, 0.07, 0.62, STEEL); // base plate on the sidewalk
+  for (const x of [-0.2, 0.2]) {
+    pb.box(x, 0.4, 0.06, 0.07, 0.8, 0.07, CYAN); // dock uprights
+    pb.box(x, 0.82, 0.06, 0.13, 0.09, 0.16, STEEL); // clamps round the front wheel
+  }
+  pb.box(0, 0.52, -0.24, 0.6, 0.46, 0.05, CYAN); // cyan back panel
+  pb.box(0, 0.52, -0.27, 0.4, 0.26, 0.02, '#e8fbff'); // plain light panel (no branding)
+}
+
 // --- static pieces: subway entrances, bus shelters, manholes -----------------------------------------
 function subwayEntrance(ctx, s) {
   const { B, world } = ctx;
@@ -294,6 +340,53 @@ export function buildProps(ctx) {
     });
     return true;
   };
+  // Rental bike docks: occasional rows of bright cyan bikes on the avenues, set at the kerb so they
+  // never reach the traffic lanes. They are non-lethal: a hit only scatters the bikes it touches.
+  const bikeSlots = [];
+  const bikeRows = [];
+  {
+    const BUS = new Set(['primary', 'secondary', 'tertiary', 'trunk']);
+    let tries = 0;
+    for (const e of map.edges) {
+      if (bikeSlots.length >= 132 || tries >= 700) break;
+      if (!e.ai || !BUS.has(e.cls) || e.bridge || e.len < 55) continue;
+      tries++;
+      if (rng() > 0.22) continue;
+      const A = map.nodes[e.a], N = map.nodes[e.b];
+      const s0 = (A.clear || 0) + 12, s1 = e.len - (N.clear || 0) - 12;
+      if (s1 - s0 < 10) continue;
+      const pl = new Polyline(e.pts.flat());
+      const side = rng() < 0.5 ? -1 : 1;
+      const s = s0 + rng() * (s1 - s0);
+      const t = {};
+      pl.sample(s, t);
+      const ux = -t.dz * side, uz = t.dx * side; // inward, away from the street
+      const rx = t.x + ux * (e.w / 2 + 0.55), rz = t.z + uz * (e.w / 2 + 0.55);
+      if (bikeRows.some((r) => Math.hypot(r.x - rx, r.z - rz) < 95)) continue; // occasional rows
+      if ((ctx.busStops ?? []).some((b) => Math.hypot(b.x - rx, b.z - rz) < 9)) continue;
+      if (!ctx.onSidewalk(rx, rz, 0.4) || !ctx.onSidewalk(rx + ux * 2, rz + uz * 2, 0.4)) continue;
+      const n = 4 + Math.floor(rng() * 3); // 4–6 docks
+      const rot = Math.atan2(-ux, -uz); // bikes face the kerb, front wheel in the dock
+      const slots = [];
+      let ok = true;
+      for (let i = 0; i < n && ok; i++) {
+        const a = (i - (n - 1) / 2) * 0.85;
+        const x = rx + t.dx * a + ux * 1.2, z = rz + t.dz * a + uz * 1.2;
+        ok = free(x, z, 0.5) && ctx.onSidewalk(x + ux * 0.5, z + uz * 0.5, 0.4);
+        slots.push({ x, z, rot, row: bikeRows.length });
+      }
+      if (!ok) continue;
+      // the dock row's pivot: the middle of its dock modules (at the front wheels)
+      let px = 0, pz = 0;
+      for (const q of slots) { px += q.x + Math.sin(rot) * 0.52; pz += q.z + Math.cos(rot) * 0.52; }
+      bikeRows.push({ x: px / n, z: pz / n, rot, start: bikeSlots.length, count: n });
+      for (const q of slots) {
+        bikeSlots.push(q);
+        const k = `${Math.floor(q.x / 4)},${Math.floor(q.z / 4)}`;
+        (spots.get(k) ?? spots.set(k, []).get(k)).push([q.x, q.z]);
+      }
+    }
+  }
   const t = {};
   for (const e of map.edges) {
     if (e.minor || e.bridge || e.openBridge || e.len < 30) continue;
@@ -335,11 +428,11 @@ export function buildProps(ctx) {
       newsCluster(x, z, rot, 2, st.dx, st.dz);
     }
   }
-  return new PropSystem(ctx, placed, manholes, { shelters: shelterSpots.length });
+  return new PropSystem(ctx, placed, manholes, { shelters: shelterSpots.length }, bikeSlots, bikeRows);
 }
 
 class PropSystem {
-  constructor(ctx, placed, manholes, stats) {
+  constructor(ctx, placed, manholes, stats, bikeSlots = [], bikeRows = []) {
     this.city = ctx;
     this.group = new THREE.Group();
     this.group.name = 'props';
@@ -385,6 +478,68 @@ class PropSystem {
       });
       this.types[kind] = { mesh, pool, h: MODELS[kind].h };
     }
+    // Docked rental bikes: one InstancedMesh for the bikes and one for the dock modules.
+    // Hit bikes come loose as pooled tumbling debris (non-lethal: no impact, no penalty).
+    this.bikes = [];
+    this.rows = [];
+    this.bikeGrid = new Map();
+    this.bikePool = [];
+    this.bikeMesh = null;
+    this.rackMesh = null;
+    this.bikeHits = 0;
+    if (bikeSlots.length) {
+      const TINTS = ['#12c8e6', '#28b2ea', '#3f8ee8'];
+      const bikePB = new PartBuilder();
+      bikeModel(bikePB);
+      const geo = bikePB.build().geometry;
+      const mesh = new THREE.InstancedMesh(geo, toon('#ffffff', { vertexColors: true }), bikeSlots.length);
+      mesh.castShadow = mesh.receiveShadow = true;
+      mesh.name = 'props-bikes';
+      const rackPB = new PartBuilder();
+      rackModel(rackPB);
+      const rack = new THREE.InstancedMesh(rackPB.build().geometry, toon('#ffffff', { vertexColors: true }), bikeSlots.length);
+      rack.castShadow = rack.receiveShadow = true;
+      rack.name = 'props-bike-racks';
+      this.rackMesh = rack;
+      // one body per dock row: when a row is hit it comes loose as a whole
+      this.rows = bikeRows.map((r) => ({
+        x: r.x, z: r.z, y: groundAt(r.x, r.z) + SLAB_H, rot: r.rot,
+        slots: [], locals: [], detached: false, settled: false, t: 0,
+        pos: new THREE.Vector3(r.x, groundAt(r.x, r.z) + SLAB_H, r.z),
+        quat: new THREE.Quaternion().setFromAxisAngle(up, r.rot),
+        vel: new THREE.Vector3(), w: new THREE.Vector3(),
+      }));
+      bikeSlots.forEach((s, i) => {
+        const y = groundAt(s.x, s.z) + SLAB_H;
+        const tint = TINTS[Math.floor(i / 5) % TINTS.length];
+        const mx = s.x + Math.sin(s.rot) * 0.52, mz = s.z + Math.cos(s.rot) * 0.52; // the dock module (under the front wheel)
+        mesh.setMatrixAt(i, m.compose(p.set(s.x, y, s.z), q.setFromAxisAngle(up, s.rot), one));
+        mesh.setColorAt(i, new THREE.Color(tint));
+        rack.setMatrixAt(i, m.compose(p.set(mx, y, mz), q.setFromAxisAngle(up, s.rot), one));
+        const bk = { i, x: s.x, z: s.z, mx, mz, y, rot: s.rot, r: 0.7, tint, row: s.row, detached: false, t: 0, debris: null };
+        this.bikes.push(bk);
+        this.rows[s.row].slots.push(bk);
+        const key = this.key(s.x, s.z);
+        (this.bikeGrid.get(key) ?? this.bikeGrid.set(key, []).get(key)).push(bk);
+      });
+      for (const r of this.rows) { // each dock module's place in the row's own frame, for tumbling
+        const inv = new THREE.Quaternion().setFromAxisAngle(up, r.rot).invert();
+        for (const bk of r.slots) r.locals.push(new THREE.Vector3(bk.mx - r.x, 0, bk.mz - r.z).applyQuaternion(inv));
+      }
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      rack.instanceMatrix.needsUpdate = true;
+      this.group.add(mesh, rack);
+      this.bikeMesh = mesh;
+      const centred = geo.clone().translate(0, -0.55, 0);
+      this.bikePool = Array.from({ length: 10 }, () => {
+        const b = new THREE.Mesh(centred, toon('#ffffff', { vertexColors: true }));
+        b.castShadow = true;
+        b.visible = false;
+        this.group.add(b);
+        return { mesh: b, bike: null, vel: new THREE.Vector3(), w: new THREE.Vector3(), settled: false, t: 0 };
+      });
+    }
     this.manholes = manholes;
     this.typeList = Object.values(this.types);
     this.water = new Particles(this.group, 420, { colors: ['#7fd3f5', '#e9f7ff', '#4fb5e8'], gravity: 17, drag: 0.4, grow: (t) => 1 - t * 0.5 });
@@ -399,8 +554,8 @@ class PropSystem {
     this.time = 0;
     this._zero = new THREE.Matrix4().makeScale(0, 0, 0);
     this._m = m; this._q = q; this._p = p; this._one = one; this._up = up;
-    this._dq = new THREE.Quaternion(); this._axis = new THREE.Vector3(); this._res = {};
-    this.stats = { ...stats, smashables: this.props.length, manholes: manholes.length, subway: (ctx.map.subway ?? []).length };
+    this._dq = new THREE.Quaternion(); this._axis = new THREE.Vector3(); this._res = {}; this._v = new THREE.Vector3();
+    this.stats = { ...stats, smashables: this.props.length, bikes: this.bikes.length, manholes: manholes.length, subway: (ctx.map.subway ?? []).length };
   }
 
   key(x, z) { return this.cellKey(Math.floor(x / 10), Math.floor(z / 10)); }
@@ -408,7 +563,7 @@ class PropSystem {
 
   /** Compile the debris / geyser shader variants up front so the first smash never hitches. */
   prewarm(renderer, scene, camera) {
-    const shown = [...Object.values(this.types).map((T) => T.pool[0].mesh), this.columns[0]];
+    const shown = [...Object.values(this.types).map((T) => T.pool[0].mesh), this.columns[0], ...(this.bikePool.length ? [this.bikePool[0].mesh] : [])];
     for (const m of shown) m.visible = true;
     renderer.compile(scene, camera);
     for (const m of shown) m.visible = false;
@@ -450,6 +605,9 @@ class PropSystem {
         }
       }
     }
+    // 1b) the car against the docked rental bikes: they come loose and tumble, nothing else happens
+    // (no "hits" counted, so no collision penalty in Taxi / Tour Bus and no speed lost)
+    if (this.bikeMesh && player.elev < 1.5) this.updateBikes(dt, player);
     // 2) tumbling debris: gravity, bounces off the ground and walls, settles
     for (const T of this.typeList) {
       for (const b of T.pool) {
@@ -508,6 +666,139 @@ class PropSystem {
       this.restore(pr);
     }
     return hits;
+  }
+
+  /** Detach the bikes the car clips, tumble them, and quietly dock them again once nobody is near. */
+  updateBikes(dt, player) {
+    const fx = Math.sin(player.heading), fz = Math.cos(player.heading);
+    const speed = Math.hypot(player.vel.x, player.vel.y);
+    for (const c of player.circles) {
+      const cx = player.pos.x + fx * c.off, cz = player.pos.z + fz * c.off;
+      const ix = Math.floor(cx / 10), iz = Math.floor(cz / 10);
+      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+        const cell = this.bikeGrid.get(this.cellKey(ix + a, iz + b));
+        if (!cell) continue;
+        for (const bk of cell) {
+          if (bk.detached) continue;
+          const rr = c.r + bk.r, dx = bk.x - cx, dz = bk.z - cz;
+          if (dx * dx + dz * dz < rr * rr) this.smashRow(this.rows[bk.row], player, speed);
+        }
+      }
+    }
+    for (const b of this.bikePool) {
+      if (!b.bike) continue;
+      b.t += dt;
+      if (b.settled) continue;
+      const m = b.mesh;
+      b.vel.y -= 20 * dt;
+      m.position.addScaledVector(b.vel, dt);
+      const wl = b.w.length();
+      if (wl > 1e-3) { this._dq.setFromAxisAngle(this._axis.copy(b.w).divideScalar(wl), wl * dt); m.quaternion.premultiply(this._dq); }
+      const floor = groundAt(m.position.x, m.position.z) + this.surface.heightAt(m.position.x, m.position.z) + 0.55; // the debris is centred on the bike's middle
+      if (m.position.y < floor) {
+        m.position.y = floor;
+        if (b.vel.y < -1.2) { b.vel.y *= -0.3; b.vel.x *= 0.7; b.vel.z *= 0.7; b.w.multiplyScalar(0.6); }
+        else { b.vel.y = 0; const f = Math.exp(-5 * dt); b.vel.x *= f; b.vel.z *= f; b.w.multiplyScalar(Math.exp(-4 * dt)); }
+      }
+      const res = this.world.resolveCircle(m.position.x, m.position.z, 0.55, this._res, (it) => it.tag === 'tall');
+      if (res.hit) {
+        m.position.x = res.x; m.position.z = res.z;
+        const vn = b.vel.x * res.nx + b.vel.z * res.nz;
+        if (vn < 0) { b.vel.x -= res.nx * vn * 1.4; b.vel.z -= res.nz * vn * 1.4; }
+      }
+      if (b.t > 0.6 && b.vel.lengthSq() < 0.04 && b.w.lengthSq() < 0.05 && m.position.y <= floor + 0.01) b.settled = true;
+    }
+    // the loosened dock rows tumble as one piece, carrying their dock modules with them
+    for (const r of this.rows) {
+      if (!r.detached || r.settled) continue;
+      r.vel.y -= 20 * dt;
+      r.pos.addScaledVector(r.vel, dt);
+      const wl = r.w.length();
+      if (wl > 1e-3) { this._dq.setFromAxisAngle(this._axis.copy(r.w).divideScalar(wl), wl * dt); r.quat.premultiply(this._dq); }
+      const floor = groundAt(r.pos.x, r.pos.z) + this.surface.heightAt(r.pos.x, r.pos.z) + 0.25;
+      if (r.pos.y < floor) {
+        r.pos.y = floor;
+        if (r.vel.y < -1.2) { r.vel.y *= -0.3; r.vel.x *= 0.7; r.vel.z *= 0.7; r.w.multiplyScalar(0.6); }
+        else { r.vel.y = 0; const f = Math.exp(-5 * dt); r.vel.x *= f; r.vel.z *= f; r.w.multiplyScalar(Math.exp(-4 * dt)); }
+      }
+      const res = this.world.resolveCircle(r.pos.x, r.pos.z, 1.0, this._res, (it) => it.tag === 'tall');
+      if (res.hit) {
+        r.pos.x = res.x; r.pos.z = res.z;
+        const vn = r.vel.x * res.nx + r.vel.z * res.nz;
+        if (vn < 0) { r.vel.x -= res.nx * vn * 1.4; r.vel.z -= res.nz * vn * 1.4; }
+      }
+      if (r.vel.lengthSq() < 0.04 && r.w.lengthSq() < 0.05 && r.pos.y <= floor + 0.01) r.settled = true;
+      this.updateRow(r);
+    }
+    for (const r of this.rows) {
+      if (!r.detached || this.time - r.t < 25) continue;
+      if (Math.hypot(r.x - player.pos.x, r.z - player.pos.z) < 110) continue;
+      this.restoreRow(r);
+    }
+  }
+
+  /** Put a dock row's tumbling modules where the row body is. */
+  updateRow(r) {
+    for (let k = 0; k < r.slots.length; k++) {
+      this._v.copy(r.locals[k]).applyQuaternion(r.quat).add(r.pos);
+      this.rackMesh.setMatrixAt(r.slots[k].i, this._m.compose(this._v, r.quat, this._one));
+    }
+    this.rackMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  /** A dock row is hit: the whole dock comes loose and tumbles, and every bike spills out. */
+  smashRow(r, player, speed) {
+    if (r.detached) return;
+    r.detached = true;
+    r.t = this.time;
+    r.settled = false;
+    r.pos.set(r.x, r.y + 0.25, r.z);
+    r.quat.setFromAxisAngle(this._up, r.rot);
+    r.vel.set(player.vel.x * 0.55 + (Math.random() - 0.5) * 2, 2 + speed * 0.1, player.vel.y * 0.55 + (Math.random() - 0.5) * 2);
+    r.w.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize().multiplyScalar(1.2 + speed * 0.12);
+    for (const bk of r.slots) this.detachBike(bk, player, speed);
+    this.updateRow(r);
+    player.vel.multiplyScalar(0.99); // a light clip: the car hardly feels it
+    this.bikeHits++;
+  }
+
+  detachBike(bk, player, speed) {
+    bk.detached = true;
+    bk.t = this.time;
+    this.bikeMesh.setMatrixAt(bk.i, this._zero);
+    this.bikeMesh.instanceMatrix.needsUpdate = true;
+    let b = this.bikePool.find((q) => !q.bike) ?? this.bikePool.reduce((a2, q) => (q.t > a2.t ? q : a2));
+    if (b.bike) b.bike.debris = null;
+    b.bike = bk;
+    bk.debris = b;
+    b.t = 0;
+    b.settled = false;
+    const m = b.mesh;
+    m.material.color.set(bk.tint);
+    m.visible = true;
+    m.position.set(bk.x, bk.y + 0.55, bk.z);
+    m.quaternion.setFromAxisAngle(this._up, bk.rot);
+    b.vel.set(player.vel.x * 0.85 + (Math.random() - 0.5) * 2.5, 2.6 + speed * 0.16 + Math.random(), player.vel.y * 0.85 + (Math.random() - 0.5) * 2.5);
+    b.w.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize().multiplyScalar(3.5 + speed * 0.3);
+  }
+
+  restoreRow(r) {
+    r.detached = false;
+    r.settled = false;
+    r.pos.set(r.x, r.y, r.z);
+    r.quat.setFromAxisAngle(this._up, r.rot);
+    r.vel.set(0, 0, 0);
+    r.w.set(0, 0, 0);
+    for (const bk of r.slots) this.restoreBike(bk);
+    for (const bk of r.slots) this.rackMesh.setMatrixAt(bk.i, this._m.compose(this._p.set(bk.mx, bk.y, bk.mz), this._q.setFromAxisAngle(this._up, r.rot), this._one));
+    this.rackMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  restoreBike(bk) {
+    bk.detached = false;
+    if (bk.debris) { bk.debris.mesh.visible = false; bk.debris.bike = null; bk.debris = null; }
+    this.bikeMesh.setMatrixAt(bk.i, this._m.compose(this._p.set(bk.x, bk.y, bk.z), this._q.setFromAxisAngle(this._up, bk.rot), this._one));
+    this.bikeMesh.instanceMatrix.needsUpdate = true;
   }
 
   smash(pr, player, speed) {

@@ -141,7 +141,7 @@ async function start() {
   // procedural sound (no audio files): starts on the first key / click / tap
   const audio = new GameAudio({ hud });
   // R: a tap turns the radio dial, holding it resets the car onto the road
-  let rDown = null, rDone = false;
+  let rDown = null, rDone = false, bikeHits = 0;
   input.on('KeyR', () => { rDown = performance.now(); rDone = false; }, () => { if (rDown != null && !rDone) audio.nextStation(); rDown = null; });
   hud.onRadioClick = () => audio.nextStation();
   input.on('KeyH', () => audio.toggleSiren());
@@ -286,6 +286,8 @@ async function start() {
     if (player.impact > 6) rig.addShake(Math.min(1.2, player.impact * 0.06));
     const smashed = city.props.update(dt, player);
     if (smashed) { rig.addShake(0.18); audio.sfx.clatter(); player.smashes = (player.smashes ?? 0) + smashed; } // smashed some street furniture (a taxi fare notices)
+    const nb = city.props.bikeHits;
+    if (nb !== bikeHits) { bikeHits = nb; audio.sfx.clatter(); } // a scattered rental bike: a light knock, no penalty
     city.poles.update(dt, player); // lamp posts / signal poles the fire engine knocked flying
     for (const a of city.animated) a.update(dt);
     city.eggs.update(dt, player); // pop-up movie nods appear out of sight and leave once you're far away (the singers stay put)
