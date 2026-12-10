@@ -337,6 +337,12 @@ body,
   line-height: 1.35;
   color: #4a3a7a;
 }
+.cs-streak {
+  margin-top: 6px;
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  color: #b1281f;
+}
 .cs-badge {
   position: absolute;
   top: 18px;
@@ -400,6 +406,7 @@ body,
 /* dispatch calls / takedowns: a short banner under the location sign */
 .hud-toast {
   position: absolute;
+  z-index: 28; /* over the street race's route map */
   top: 92px;
   left: 50%;
   transform: translate(-50%, -8px);
@@ -517,6 +524,52 @@ body,
   font-size: 12px;
   letter-spacing: 0.08em;
   opacity: 0.85;
+}
+/* the street race's route map: the whole course through the countdown, gone at GO */
+.hud-routemap {
+  position: fixed;
+  inset: 0;
+  z-index: 26;
+  display: none;
+  place-items: center;
+  padding-top: 120px; /* the countdown banner has the top */
+  background: rgba(36, 26, 72, 0.72);
+  pointer-events: none;
+}
+.hud-routemap.show {
+  display: grid;
+  animation: rm-in 0.16s ease-out;
+}
+@keyframes rm-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.hud-routemap-frame {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.hud-routemap-title {
+  font-size: 24px;
+  letter-spacing: 0.06em;
+  text-align: center;
+}
+.hud-routemap canvas {
+  display: block;
+  border: 5px solid #fff;
+  border-radius: 14px;
+  box-shadow: 0 0 0 4px var(--purple), 0 8px 0 4px var(--purple);
+}
+.hud-routemap-legend {
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  text-align: center;
+  opacity: 0.92;
+}
+/* the course's legend takes the bottom of the screen: the driving hints step aside while it's up */
+#hud:has(.hud-routemap.show) .hud-help {
+  opacity: 0;
 }
 .hud-radar canvas {
   width: 100%;
@@ -727,12 +780,25 @@ body,
   font-size: 26px;
   letter-spacing: 0.06em;
 }
+/* the race: the next checkpoint above the position, on one line, small enough for a street name */
+.hud-mission.place .hud-mission-timer {
+  font-size: 12px;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+}
+/* (solid pills, so both lines read over the street sign behind them) */
+.hud-mission.place.stacked .hud-mission-timer,
+.hud-mission.place.stacked .hud-mission-tank {
+  background: rgba(40, 30, 78, 0.85);
+}
 /* the tour: the countdown and the tips line in two pills, one above the other */
 .hud-mission.stacked {
   flex-direction: column;
   align-items: center;
   gap: 6px;
   padding: 0;
+  width: max-content; /* (centred by its offset, not boxed in by the right half of the screen) */
+  max-width: 94vw;
   background: none;
 }
 .hud-mission.stacked .hud-mission-timer,

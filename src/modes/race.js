@@ -1,24 +1,29 @@
 // race.js — Street Race: the player's orange import tuner lines up with three rival tuners at a Loop
-// intersection, a 3-2-1-GO countdown holds the throttle, then it's a run across the Loop to a finish
-// box at another intersection or landmark. Rivals follow the quickest route on the real road graph — a
-// shortest-path tree grown back from the finish, one-way streets taken either way (they're street
-// racers) — weave through traffic and crash like the stolen cars do, with a little rubber-banding to keep
-// it close. Your position on the HUD, the rivals as dots in their own colours on the minimap; the whole
-// finish junction is a checkered box, the checks running right out to glowing checkered posts on the
-// sidewalk corners (you can arrive from any direction) — except at Buckingham Fountain, where the box sits
-// on the plaza beside the fountain and the racers come off Columbus Drive up the walk to it. Rivals over
-// the line roll on through the box and pull up past it (at Buckingham: at the back of it), leaving the way
-// in clear. The next race sets itself up a few seconds after the line, never starting or finishing where
-// the last one did.
-//   • The rivals are quick (higher cruise, acceleration and cornering speed), with mild, smooth rubber-banding
-//     that keeps the pack tight without making it a procession. In Race 1 they launch off the grid a touch
-//     softer than your own car can for the first few seconds, so a clean start gets you away in front.
+// intersection, a 3-2-1-GO countdown holds the throttle, then it's a run round the Loop to a checkered
+// finish circle at a landmark. The course has two checkpoints on the way (B and C), each one 60–90 s
+// of racing after the one before, and at least one leg over the river, so every race takes in the north
+// side; passing B or C tops up the NOS bottle. Rivals follow the quickest route on the real road graph —
+// a shortest-path tree grown back from the next checkpoint, one-way streets taken either way (they're
+// street racers) — weave through traffic and crash like the stolen cars do, with smooth rubber-banding
+// that keeps it close. Your position on the HUD, the rivals as dots in their own colours on the minimap;
+// during the countdown a full-screen route map shows the whole course, A → B → C → checker, then clears
+// at GO. The whole finish junction is a checkered box, the checks running right out to glowing checkered
+// posts on the sidewalk corners (you can arrive from any direction) — except at Buckingham Fountain,
+// where the box sits on the plaza beside the fountain and the racers come off Columbus Drive up the walk
+// to it. Rivals over the line roll on through the box and pull up past it (at Buckingham: at the back of
+// it), leaving the way in clear. The next race sets itself up a few seconds after the line, never
+// starting or finishing where the last one did.
+//   • Rivals are quick, but they never go faster than your own car's top speed: the rubber-banding only
+//     eases them off when they're well ahead and lets them run at the cap when they fall behind, so no
+//     unfair breakaways and no hopeless gaps. In Race 1 they launch off the grid a touch softer than your
+//     own car can for the first few seconds, so a clean start gets you away in front.
 //   • Hold a drift and you come out of it accelerating extra hard; tuck in behind another car and the
 //     slipstream gives you stronger acceleration and a little more top speed. Nothing on screen — you feel it.
-//   • One NOS shot per race (Shift / N, or the touch NOS button): a blue flame out of the exhausts and a hard
-//     shove for nearly four seconds. It doesn't come back until the next race.
-//   • A winning streak: every 1st place adds one, anything else ends it; the best streak is kept. Each win
-//     makes the next race harder — quicker, sharper rivals who get less help from the rubber-banding.
+//   • One NOS shot per race (Shift / N, or the touch NOS button): a blue flame out of the exhausts and a
+//     hard shove for nearly four seconds. Passing checkpoint B or C tops the bottle up for another shot.
+//   • A winning streak: every 1st place adds one, anything else ends it; the streak in play and the best
+//     are both kept between visits. Each win makes the next race harder — sharper rivals who take the
+//     best line more often and get less help from the rubber-banding.
 import * as THREE from 'three';
 import { BOUNDARY_CLEAR } from '../traffic.js';
 import { PartBuilder, LAMP, setUnderglowNight, PHYS } from '../car.js';
@@ -26,7 +31,7 @@ import { vehicleMaterial, lampLevels } from '../materials.js';
 import { groundAt } from '../terrain.js';
 import { Polyline } from '../path.js';
 
-// curated race points: intersections (start or finish) and landmarks (finish, at the nearest junction)
+// curated race points: intersections (start or checkpoint) and landmarks (finish, at the nearest junction)
 const CROSSINGS = [
   ['State & Madison', 'State', 'Madison'], ['State & Lake', 'State', 'Lake'], ['State & Jackson', 'State', 'Jackson'],
   ['Michigan & Randolph', 'Michigan', 'Randolph'], ['Michigan & Jackson', 'Michigan', 'Jackson'], ['Wacker & Wells', 'Wacker', 'Wells'],
@@ -39,31 +44,40 @@ const LANDMARKS = [
   ['Daley Plaza', 'picasso'], ['Millennium Park', 'bean'], ['Willis Tower', 'willis'], ['the Art Institute', 'artinst'],
   ['the Chicago Theatre', 'theatre'], ['Buckingham Fountain', 'buckingham'], ['the Merchandise Mart', 'mart'],
   ['the Board of Trade', 'cbot'], ['Harold Washington Library', 'library'], ['the Civic Opera House', 'opera'],
+  ['the Wrigley Building', 'wrigley'], ['the Tribune Tower', 'tribune'], ['the Water Tower', 'watertower'],
 ];
 const RIVALS = [
-  { variant: 0, color: '#3f6fe0', cruise: 43, accel: 24, turnV: 22, wander: 0.18, name: 'BLUE' }, // blue boxy coupe, racing stripes
-  { variant: 1, color: '#e5283a', cruise: 45, accel: 25, turnV: 22.5, wander: 0.1, name: 'RED' }, // red fastback, shard graphics
-  { variant: 2, color: '#34cf6a', cruise: 47, accel: 26, turnV: 23, wander: 0.22, name: 'GREEN' }, // green winged coupe, purple graphics
+  { variant: 0, color: '#3f6fe0', cruise: 40, accel: 24, turnV: 22, wander: 0.18, name: 'BLUE' }, // blue boxy coupe, racing stripes
+  { variant: 1, color: '#e5283a', cruise: 41, accel: 25, turnV: 22.5, wander: 0.1, name: 'RED' }, // red fastback, shard graphics
+  { variant: 2, color: '#34cf6a', cruise: 42, accel: 26, turnV: 23, wander: 0.22, name: 'GREEN' }, // green winged coupe, purple graphics
 ];
+const RIVAL_MAX = PHYS.maxSpeed; // m/s — no rival ever goes quicker than the hero car's own top speed
+// the districts over the river: a checkpoint up here puts the north side on the course
+const NORTH = new Set(['RIVER NORTH', 'STREETERVILLE', 'NEAR NORTH SIDE', 'GOLD COAST']);
 const STREAK_KEY = 'cs-race-streak'; // the best winning streak
+const CURRENT_KEY = 'cs-race-current'; // the streak in play (kept between visits)
+const PACE = 20; // m/s the checkpoints' spacing is timed at
+const LEG_MIN = PACE * 60, LEG_MAX = PACE * 90; // m: checkpoints 60–90 s apart
+const CP_R = 22; // m: a rival is through a checkpoint gate within this of its junction
+const NOS_TOPUP = 2.2; // s added to a NOS shot still burning at a checkpoint
 /** How hard a race is at a given winning streak (0 = the first race). */
 const level = (n) => ({
-  cruise: Math.min(10, n * 1.6), // m/s on the rivals' cruise
+  cruise: Math.min(2.5, n * 0.4), // m/s on the rivals' cruise (capped at your own top speed)
   accel: Math.min(6, n * 0.9),
-  turn: Math.min(4.5, n * 0.7), // m/s through corners
-  push: 6 + Math.min(4, n * 0.6), // the most a trailing rival is pushed on
-  ease: Math.max(0, 5 - n * 0.8), // the most a leading rival eases off for you
+  turn: Math.min(5.5, n * 0.8), // m/s through corners: the real difficulty once they're at the cap
+  push: Math.min(5, 3 + n * 0.3), // the most a trailing rival is helped (m/s, never past the cap)
+  ease: Math.max(1.5, 4.5 - n * 0.4), // the most a leading rival eases off for you
   wander: Math.max(0.35, 1 - n * 0.12), // rivals take the best line more often
   launch: n ? 0 : 0.85, // Race 1: off the grid the rivals accelerate at this share of what your car can (0 = their own full pace)
 });
 const LAUNCH_T = 5, LAUNCH_FADE = 2; // s after GO the softer launch holds, then s it takes to come up to full pace
 const NOS_T = 3.9; // s of NOS
-const MIN_DIST = 650; // m, start to finish as the crow flies
 const POST_OUT = 1.6; // m the corner posts (and the checks) reach past the junction, out on the sidewalk corners
 const FRESH = 60; // m: a new race starts and finishes at least this far from the last one's start and finish
 const LANE_OFF = { 'racer-0': -4, 'racer-1': 0, 'racer-2': 4 }; // up an off-road finish walk side by side
 const ORD = (n) => `${n}${n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th'}`;
 const smoothstep = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const shuffle = (a) => { const out = a.slice(); for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [out[i], out[j]] = [out[j], out[i]]; } return out; };
 const _p = {};
 
 /** The NOS flame: twin blue cones out of the exhausts (unlit, additive), pointing back (−z) from z = 0. */
@@ -91,14 +105,18 @@ export class StreetRace {
     this.siren = false;
     this.state = 'idle';
     this.rivals = [];
+    this.checks = [];
     this.gate = null;
     this.spots = this.resolveSpots();
-    // reverse road graph once, for shortest paths back from any finish (both ways down one-way streets)
+    // reverse road graph once, for shortest paths back from any checkpoint (both ways down one-way streets)
     this.rev = new Map();
+    this.links = new Map(); // node → the streets out of it, both ways (for the route line on the map)
     for (const d of traffic.directedAll) {
       const from = d.dir > 0 ? d.edge.a : d.edge.b;
       if (!this.rev.has(d.to)) this.rev.set(d.to, []);
       this.rev.get(d.to).push({ from, edge: d.edge });
+      if (!this.links.has(from)) this.links.set(from, []);
+      this.links.get(from).push(d);
     }
   }
 
@@ -136,6 +154,18 @@ export class StreetRace {
     return wall ? spots.filter((s) => wall(s.node.x, s.node.z) >= BOUNDARY_CLEAR) : spots;
   }
 
+  /** A junction over the river? (the course's northern leg) */
+  isNorth(node) {
+    return NORTH.has(this.map.regionAt(node.x, node.z));
+  }
+
+  /** The two streets meeting at a junction, widest first — a checkpoint's name. */
+  nodeLabel(node) {
+    const adj = (this.map.adjacency[node.id] ?? []).filter((a) => !a.edge.minor && a.edge.name).sort((a, b) => b.edge.w - a.edge.w);
+    const names = [...new Set(adj.map((a) => a.edge.name))];
+    return names.length >= 2 ? `${names[0]} & ${names[1]}` : names[0] ?? 'checkpoint';
+  }
+
   /** Shortest road distance from every node to `goal` (Dijkstra on the reversed one-way graph). */
   distancesTo(goal) {
     const dist = {}, heap = [[0, goal]];
@@ -156,14 +186,157 @@ export class StreetRace {
     return dist;
   }
 
+  /** Distances to a node, cached for this race's course search (cleared at every setup). */
+  goalDist(node) {
+    const cache = this._dist ?? (this._dist = new Map());
+    let d = cache.get(node.id);
+    if (!d) { d = this.distancesTo(node.id); cache.set(node.id, d); }
+    return d;
+  }
+
+  /** The road from `fromNode` to `toNode` as a point list, with the junction each step reaches. */
+  routeLine(fromNode, toNode, dist) {
+    const pts = [[fromNode.x, fromNode.z]], nodes = [fromNode], cum = [0];
+    let n = fromNode, L = 0;
+    const seen = new Set([fromNode.id]);
+    while (n.id !== toNode.id && pts.length < 4000) {
+      let best = null, bc = Infinity;
+      for (const d of this.links.get(n.id) ?? []) {
+        if (d.edge.closed) continue;
+        const c = d.edge.len + (dist[d.to] ?? Infinity);
+        if (c < bc) { bc = c; best = d; }
+      }
+      if (!best || seen.has(best.to)) break;
+      seen.add(best.to);
+      const e = best.edge, p = best.dir > 0 ? e.pts : e.pts.slice().reverse();
+      for (const q of p) { const last = pts[pts.length - 1]; if (Math.hypot(q[0] - last[0], q[1] - last[1]) > 1) pts.push(q); }
+      L += e.len;
+      n = this.map.nodes[best.to];
+      nodes.push(n); cum.push(L);
+    }
+    const end = pts[pts.length - 1];
+    if (Math.hypot(end[0] - toNode.x, end[1] - toNode.z) > 1) pts.push([toNode.x, toNode.z]);
+    return { pts, nodes, cum };
+  }
+
+  // --- the course ---------------------------------------------------------------------------------------
+  /**
+   * The next course: a start A, checkpoints B and C, and the checkered finish at a landmark. Every leg is
+   * the quickest route on the real street grid and comes out 60–90 s apart at PACE, and B is always over
+   * the river, so each race takes in the north side. (`force` picks a start / finish by label, for testing.)
+   */
+  pickCourse(force = null) {
+    if (force?.start && force?.finish) {
+      const a = this.spots.find((s) => s.label === force.start), f = this.spots.find((s) => s.label === force.finish);
+      if (a && f) return this.courseByThirds(a, f);
+    }
+    const starts = shuffle(this.spots.filter((s) => !s.landmark && !this.isNorth(s.node)));
+    const norths = shuffle(this.spots.filter((s) => this.isNorth(s.node)));
+    const mids = shuffle(this.spots);
+    const fins = shuffle(this.spots.filter((s) => s.landmark));
+    const fresh = (s) => !(this.lastRace ?? []).some((p) => [s.node, s.at].some((q) => q && Math.hypot(q.x - p.x, q.z - p.z) < FRESH));
+    let pick = null;
+    for (const [lo, hi] of [[LEG_MIN, LEG_MAX], [LEG_MIN * 0.6, LEG_MAX * 1.5]]) {
+      const inLeg = (v) => v != null && v >= lo && v <= hi;
+      for (let t = 0; t < 240 && !pick; t++) {
+        const a = starts[t % starts.length];
+        const b = norths[(Math.random() * norths.length) | 0];
+        const dAB = this.goalDist(b.node)[a.node.id];
+        if (!inLeg(dAB)) continue;
+        const c = mids[(Math.random() * mids.length) | 0];
+        if (c.node === a.node || c.node === b.node) continue;
+        const dBC = this.goalDist(c.node)[b.node.id];
+        if (!inLeg(dBC)) continue;
+        const f = fins[(Math.random() * fins.length) | 0];
+        if (f.node === a.node || f.node === b.node || f.node === c.node) continue;
+        const dCD = this.goalDist(f.node)[c.node.id];
+        if (!inLeg(dCD)) continue;
+        if (!fresh(a) || !fresh(f)) continue;
+        pick = this.makeCourse(a, b, c, f, [dAB, dBC, dCD]);
+      }
+      if (pick) break;
+    }
+    if (pick) return pick;
+    // nothing fitted the window: any start and landmark, checkpoints at the route's thirds
+    return this.courseByThirds(starts[0], fins[0]);
+  }
+
+  /** A course with B and C at a third and two thirds of the route: the fallback (and forced test courses). */
+  courseByThirds(a, f) {
+    const dist = this.goalDist(f.node);
+    const total = dist[a.node.id] ?? 0;
+    const { nodes, cum } = this.routeLine(a.node, f.node, dist);
+    const junctionAt = (target) => {
+      let best = null, bd = Infinity;
+      for (let i = 1; i < nodes.length - 1; i++) {
+        const n = nodes[i];
+        if ((this.map.adjacency[n.id] ?? []).filter((x) => !x.edge.minor).length < 3) continue;
+        const d = Math.abs(cum[i] - target);
+        if (d < bd) { bd = d; best = n; }
+      }
+      return best ?? nodes[Math.round(nodes.length / 2)];
+    };
+    const b = junctionAt(total / 3), c = junctionAt((2 * total) / 3);
+    const spot = (node) => ({ label: this.nodeLabel(node), node, landmark: false });
+    const dAB = this.goalDist(b)[a.node.id] ?? total / 3;
+    const dBC = this.goalDist(c)[b.id] ?? total / 3;
+    const dCD = this.goalDist(f.node)[c.id] ?? total / 3;
+    return this.makeCourse(a, spot(b), spot(c), f, [dAB, dBC, dCD]);
+  }
+
+  /** Assemble the course object (legs, gates, the line for the route map). */
+  makeCourse(a, b, c, f, legs) {
+    const goals = [
+      { node: b.node, dist: this.goalDist(b.node) },
+      { node: c.node, dist: this.goalDist(c.node) },
+      { node: f.node, dist: this.goalDist(f.node) },
+    ];
+    const line = [];
+    let from = a.node;
+    for (let i = 0; i < goals.length; i++) {
+      const { pts } = this.routeLine(from, goals[i].node, goals[i].dist);
+      for (const q of pts) {
+        const last = line[line.length - 1];
+        if (!last || Math.hypot(q[0] - last[0], q[1] - last[1]) > 1) line.push(q);
+      }
+      from = goals[i].node;
+    }
+    return {
+      start: a,
+      // a checkpoint is a junction, never a landmark: it takes the names of the two streets that meet there
+      checks: [b, c].map((spot, i) => ({
+        label: spot.landmark ? this.nodeLabel(spot.node) : spot.label,
+        node: spot.node,
+        landmark: false,
+        mark: i ? 'C' : 'B',
+        box: this.junctionBox(spot.node),
+      })),
+      fin: f,
+      goals,
+      line,
+      total: legs.reduce((s, v) => s + v, 0),
+      title: `${a.label.toUpperCase()}  →  ${f.label.toUpperCase()}`,
+      legend: `START • A, B CHECKPOINTS (NOS TOP-UP) • CHECKER AT ${f.label.toUpperCase()}`,
+      // on the map: a green start (no letter), the checkpoints lettered A and B inside their circles, the checker
+      marks: [
+        { x: a.node.x, z: a.node.z, kind: 'start' },
+        { x: b.node.x, z: b.node.z, label: 'A', kind: 'check' },
+        { x: c.node.x, z: c.node.z, label: 'B', kind: 'check' },
+        { x: (f.at ?? f.node).x, z: (f.at ?? f.node).z, label: 'CHECKER', kind: 'finish' },
+      ],
+    };
+  }
+
   // --- lifecycle ------------------------------------------------------------------------------------------
   start() {
     this.active = true;
-    this.streak = 0; // a fresh streak each time you take the tuner out
+    this.streak = this.stored(CURRENT_KEY); // the streak in play carries over between visits
+    this.recordBefore = this.best();
     this.setupRace();
   }
 
   stop() {
+    if (this.active && (this.state === 'grid' || this.state === 'race')) this.saveStreak(0); // quitting mid-race ends the streak
     this.active = false;
     this.state = 'idle';
     this.clearRace();
@@ -173,6 +346,7 @@ export class StreetRace {
     this.hud.toast(null);
     this.hud.card(null);
     this.hud.setMission(null);
+    this.hud.hideRouteMap();
   }
 
   /** Back to plain driving: no drift-exit kick, no slipstream, no NOS, no flame. */
@@ -188,32 +362,23 @@ export class StreetRace {
     for (const r of this.rivals) this.traffic.removeSuspect(r);
     this.rivals = [];
     if (this.gate) { this.scene.remove(this.gate); this.gate.geometry.dispose(); this.gate = null; }
+    for (const c of this.checks) {
+      if (!c.mesh) continue;
+      this.scene.remove(c.mesh);
+      c.mesh.traverse((o) => { o.geometry?.dispose(); o.material?.dispose?.(); });
+    }
+    this.checks = [];
   }
 
   /** New race (optionally a given start / finish by label, for testing). */
   setupRace(force = null) {
     this.clearRace();
-    const starts = this.spots.filter((s) => !s.landmark);
-    let start = force ? starts.find((s) => s.label === force.start) : null, fin = force ? this.spots.find((s) => s.label === force.finish) : null;
-    // never where the last race started or finished (landmarks can share a junction with a crossing,
-    // so it's by place, not by name)
-    const last = this.lastRace ?? [];
-    const fresh = (s) => !last.some((p) => [s.node, s.at].some((q) => q && Math.hypot(q.x - p.x, q.z - p.z) < FRESH));
-    for (const strict of [true, false]) {
-      for (let k = 0; k < 120 && !fin; k++) {
-        const s = starts[Math.floor(Math.random() * starts.length)];
-        const f = this.spots[Math.floor(Math.random() * this.spots.length)];
-        if (f.node === s.node || Math.hypot(f.node.x - s.node.x, f.node.z - s.node.z) < MIN_DIST) continue;
-        if (strict && (!fresh(s) || !fresh(f))) continue;
-        start = s; fin = f;
-      }
-      if (fin) break;
-    }
-    if (!fin) { start = starts[0]; fin = this.spots[this.spots.length - 1]; }
-    this.lastRace = [start.node, fin.node, ...(fin.at ? [fin.at] : [])];
-    const dist = this.distancesTo(fin.node.id);
+    this._dist = new Map();
+    const course = this.pickCourse(force);
+    this.course = course;
+    const { start, fin } = course;
     const at = fin.at ?? fin.node; // where the finish line really is
-    // the grid: on the street out of the start junction that heads best towards the finish
+    const dist = course.goals[0].dist; // (the grid faces the first checkpoint)
     const T = this.traffic;
     // grid candidates: each street out of the start junction long enough for the grid — or, where the first
     // street is only a short link (to the far carriageway of a boulevard), the street that carries on from it
@@ -225,10 +390,10 @@ export class StreetRace {
       for (const q2 of T.outAll[q.to] ?? []) if (ok(q2) && q2.to !== start.node.id && q2.edge.len > 40) opts.push({ o: q2, from: this.map.nodes[q.to], cost: q.edge.len + q2.edge.len + dist[q2.to] });
     }
     if (!opts.length) { this.state = 'done'; this.next = 0.5; return; }
-    // of those about as short as the best route, start on the one that faces the finish (so the grid isn't
+    // of those about as short as the best route, start on the one that faces the checkpoint (so the grid isn't
     // pointing away from the objective with everyone turning round at GO)
     const best = Math.min(...opts.map((c) => c.cost));
-    const bx = at.x - start.node.x, bz = at.z - start.node.z, bl = Math.hypot(bx, bz) || 1;
+    const bx = course.goals[0].node.x - start.node.x, bz = course.goals[0].node.z - start.node.z, bl = Math.hypot(bx, bz) || 1;
     const facing = (c) => {
       const path = T.lanePath(c.o.edge, c.o.dir, 0);
       path.sample(Math.min(path.length, 40), _p);
@@ -245,9 +410,16 @@ export class StreetRace {
     T.lanePath(o.edge, o.dir, pl).sample(ps, _p);
     this.player.reset(_p.x, _p.z, Math.atan2(_p.dx, _p.dz));
     this.player.vel.set(0, 0);
-    this.goal = { node: fin.node, dist, at, finale: fin.at ? this.finale(fin.node, fin.at) : null };
+    this.lastRace = [start.node, fin.node, ...(fin.at ? [fin.at] : [])];
+    this.goal = { node: fin.node, dist: course.goals[2].dist, at, finale: fin.at ? this.finale(fin.node, fin.at) : null };
+    this.goals = course.goals.map((g, i) => (i === 2 ? { ...g, finale: this.goal.finale } : { ...g }));
+    this.checks = course.checks.map((c) => this.buildCheck(c));
     const L = (this.lv = level(this.streak ?? 0));
-    this.rivals = RIVALS.map((r, i) => T.addRacer({ ...r, cruise: r.cruise + L.cruise, accel: r.accel + L.accel, turnV: r.turnV + L.turn, wander: r.wander * L.wander, edge: o.edge, dir: o.dir, lane: slots[i + 1][0], s: slots[i + 1][1], goal: this.goal }));
+    this.rivals = RIVALS.map((r, i) => {
+      const car = T.addRacer({ ...r, cruise: Math.min(RIVAL_MAX, r.cruise + L.cruise), accel: r.accel + L.accel, turnV: r.turnV + L.turn, wander: r.wander * L.wander, edge: o.edge, dir: o.dir, lane: slots[i + 1][0], s: slots[i + 1][1], goal: this.goals[0] });
+      car.leg = 0;
+      return car;
+    });
     for (const r of this.rivals) r.fullAccel = r.accel; // (Race 1's soft launch eases them up to it)
     this.launching = L.launch > 0;
     // clear ordinary traffic off the grid
@@ -255,13 +427,13 @@ export class StreetRace {
     this.rig?.snap(this.player);
     this.buildGate(fin.at ? this.plazaBox(fin.at) : this.junctionBox(fin.node));
     this.label = `${start.label} to ${fin.label}`;
-    if (!this.streak) this.recordBefore = this.best(); // the record this streak is out to beat
     const n = (this.streak ?? 0) + 1;
     this.hud.toast(`RACE ${n}${n > 1 ? ` · STREAK ${n - 1}` : ''}: ${this.label}`, 3600, 'dispatch');
     // a full NOS bottle (held keys don't fire it on the grid)
     this.extras = { drift: 0, exit: 0, draft: false, nos: 0, nosUsed: false, nosHeld: true, clock: 0 };
     this.calm();
     this.hud.showNos(true);
+    this.hud.showRouteMap(course); // the whole course, up through 3-2-1-GO
     this.state = 'grid';
     this.timer = 4.2; // banner, then 3 · 2 · 1 · GO!
     this.lastCount = null;
@@ -316,6 +488,50 @@ export class StreetRace {
     return { x: node.x, z: node.z, y: 0, ux, uz, hx: across / 2 + 0.5, hz: along / 2 + 0.5 };
   }
 
+  /** (x, z) in the box's own frame: `a` across it, `l` along it. */
+  local(x, z, B = this.box) {
+    const dx = x - B.x, dz = z - B.z;
+    return { a: dx * B.uz - dz * B.ux, l: dx * B.ux + dz * B.uz };
+  }
+
+  /** On the checks (within `m` m of them — a car's nose over the edge counts). */
+  inBox(x, z, m = 1) {
+    const p = this.local(x, z);
+    return Math.abs(p.a) <= this.box.hx + m && Math.abs(p.l) <= this.box.hz + m;
+  }
+
+  /** In a checkpoint's junction (`m` m of the gate's edge: a car beside the box still counts). */
+  inGate(B, x, z, m = 1) {
+    const p = this.local(x, z, B);
+    return Math.abs(p.a) <= B.hx + m && Math.abs(p.l) <= B.hz + m;
+  }
+
+  /**
+   * A checkpoint gate: a glowing cyan ring across the junction, with a lit post on each corner. It turns
+   * green (and goes quiet) once you're through it.
+   */
+  buildCheck(spot) {
+    const box = spot.box, r = Math.max(box.hx, box.hz) + 2.2;
+    const g = new THREE.Group();
+    g.name = `race-check-${spot.mark}`;
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(r, r + 1.6, 48).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: '#39d6ff', transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }),
+    );
+    g.add(ring);
+    const postGeo = new THREE.BoxGeometry(0.45, 3.4, 0.45);
+    const postMat = new THREE.MeshBasicMaterial({ color: '#39d6ff' });
+    for (const sa of [-1, 1]) for (const sl of [-1, 1]) {
+      const a = sa * box.hx, l = sl * box.hz;
+      const post = new THREE.Mesh(postGeo, postMat);
+      post.position.set(a * box.uz + l * box.ux, 1.7, -a * box.ux + l * box.uz); // (the box's own frame)
+      g.add(post);
+    }
+    g.position.set(box.x, groundAt(box.x, box.z) + 0.08, box.z);
+    this.scene.add(g);
+    return { label: spot.label, mark: spot.mark, node: spot.node, box, mesh: g, ring, posts: postGeo, postMat, passed: false };
+  }
+
   /**
    * The finish: a checkered box with glowing checkered posts on its four corners — the posts stand out on the
    * sidewalk corners and the checks run right out to them (across each street mouth, from post to post).
@@ -340,18 +556,6 @@ export class StreetRace {
     this.scene.add(mesh);
     this.gate = mesh;
     this.box = { x: gx, z: gz, ux, uz, hx, hz }; // reaching the checks counts
-  }
-
-  /** (x, z) in the box's own frame: `a` across it, `l` along it. */
-  local(x, z) {
-    const B = this.box, dx = x - B.x, dz = z - B.z;
-    return { a: dx * B.uz - dz * B.ux, l: dx * B.ux + dz * B.uz };
-  }
-
-  /** On the checks (within `m` m of them — a car's nose over the edge counts). */
-  inBox(x, z, m = 1) {
-    const B = this.box, p = this.local(x, z);
-    return Math.abs(p.a) <= B.hx + m && Math.abs(p.l) <= B.hz + m;
   }
 
   /**
@@ -379,6 +583,7 @@ export class StreetRace {
       if (count && count !== this.lastCount) { this.hud.toast(count, count === 'GO!' ? 900 : 800, 'caught'); this.lastCount = count; }
       if (this.timer <= 0) {
         this.state = 'race';
+        this.hud.hideRouteMap(); // (the course map clears as the race starts)
         this.input.throttleLock = false;
         for (const r of this.rivals) { r.hold = false; r.speed = this.launching ? 0 : 2; }
         this.launch();
@@ -388,6 +593,13 @@ export class StreetRace {
     }
     if (this.state === 'race' || this.state === 'done') {
       if (this.state === 'race') { this.elapsed += dt; this.launch(); }
+      if (this.state === 'race') this.passChecks();
+      // rivals through their checkpoints: on to the next leg of the route
+      for (const r of this.rivals) {
+        if (!r.path || r.finished || r.leg >= this.goals.length - 1) continue;
+        const g = this.goals[r.leg];
+        if (Math.hypot(r.pos.x - g.node.x, r.pos.z - g.node.z) < CP_R) { r.leg++; r.goal = this.goals[r.leg]; }
+      }
       // finishers
       for (const r of this.rivals) {
         if (r.finished || !r.path || !this.inBox(r.pos.x, r.pos.z)) continue;
@@ -396,7 +608,8 @@ export class StreetRace {
         this.finishers.push(r);
       }
       if (this.state === 'race') this.raceExtras(dt);
-      if (this.state === 'race' && this.inBox(P.pos.x, P.pos.z)) {
+      const through = this.checks.every((c) => c.passed); // the checker only counts once B and C are done
+      if (this.state === 'race' && through && this.inBox(P.pos.x, P.pos.z)) {
         this.finishers.push('player');
         this.playerPlace = this.finishers.length;
         this.hud.cue('chime'); // (the result is on the card, no banner)
@@ -412,39 +625,114 @@ export class StreetRace {
       // positions and a little rubber-banding
       if ((this.rankClock -= dt) <= 0) {
         this.rankClock = 0.25;
-        const rem = (x, z) => {
+        // road distance from a point to the goal of one distance map (the car's nearest junction, plus its distance)
+        const rem = (x, z, dist) => {
           let best = Infinity;
           for (const n of this.map.nodes) {
             const dx = n.x - x, dz = n.z - z;
             if (Math.abs(dx) > 90 || Math.abs(dz) > 90) continue;
-            const dd = this.goal.dist[n.id];
+            const dd = dist[n.id];
             if (dd != null) best = Math.min(best, Math.hypot(dx, dz) + dd);
           }
           return best;
         };
-        const field = [{ who: 'player', rem: rem(P.pos.x, P.pos.z) }, ...this.rivals.map((r) => ({ who: r, rem: r.path ? rem(r.pos.x, r.pos.z) : Infinity }))];
+        // a car's leg: 0 and 1 run to the checkpoints, 2 runs to the checker (the last leg's map is the finish)
+        const legDist = (leg) => this.goals[Math.min(leg, this.goals.length - 1)].dist;
+        const cleared = this.checks.reduce((n, c) => n + (c.passed ? 1 : 0), 0); // checkpoints the player has cleared
+        const field = [
+          { who: 'player', done: cleared, next: rem(P.pos.x, P.pos.z, legDist(cleared)), rem: rem(P.pos.x, P.pos.z, this.goal.dist) },
+          ...this.rivals.map((r) => ({
+            who: r,
+            done: Math.min(r.leg ?? 0, 2),
+            next: r.path ? rem(r.pos.x, r.pos.z, legDist(r.leg ?? 0)) : Infinity,
+            rem: r.path ? rem(r.pos.x, r.pos.z, this.goal.dist) : Infinity,
+          })),
+        ];
         const playerRem = field[0].rem;
         for (const f of field) if (f.who !== 'player' && !f.who.finished) {
           const lead = playerRem - f.rem; // >0: the rival is ahead
-          const band = Math.max(-(this.lv?.ease ?? 5), Math.min(this.lv?.push ?? 6, -lead * 0.022)); // mild and smooth: ease off when well ahead, push when behind (less help the longer your streak)
-          f.who.cruise = Math.min(56, f.who.base + band);
-          f.who.turnV = (f.who.baseTurn ?? 20) + Math.max(0, band) * 0.3;
+          const band = Math.max(-(this.lv?.ease ?? 4.5), Math.min(this.lv?.push ?? 5, -lead * 0.03)); // smooth, small: ease off when well ahead, help when behind
+          const w = f.who;
+          w.band = (w.band ?? 0) + (band - (w.band ?? 0)) * 0.45; // eased in, so the pace never jumps
+          w.cruise = Math.min(RIVAL_MAX, w.base + w.band); // never quicker than the hero's own top speed
+          w.turnV = (w.baseTurn ?? 20) + Math.max(0, w.band) * 0.25;
         }
+        // over the line first, then more checkpoints cleared, then the closer to the next checkpoint
         field.sort((a, b) => {
           const fa = this.finishers.indexOf(a.who), fb = this.finishers.indexOf(b.who);
           if (fa >= 0 || fb >= 0) return (fa < 0 ? 99 : fa) - (fb < 0 ? 99 : fb);
-          return a.rem - b.rem;
+          return b.done - a.done || a.next - b.next;
         });
         this.position = field.findIndex((f) => f.who === 'player') + 1;
       }
+      this.pulseChecks();
       this.showPlace();
       if (this.state === 'done' && (this.next -= dt) <= 0) this.setupRace();
     }
   }
 
-  /** The top pill: just where you're running (or where you finished) — 1ST, 2ND, 3RD or 4TH. */
+  /**
+   * The top of the HUD: the gate still to reach (NEXT CHECKPOINT: CLARK & WELLS, then FINISH: …) over the
+   * position — 1ST, 2ND, 3RD or 4TH. Once the race is over, just where you finished.
+   */
   showPlace() {
-    this.hud.setMission({ tank: ORD(this.playerPlace || this.position || 1).toUpperCase(), place: true });
+    const next = this.state === 'done' ? null : this.nextLabel();
+    this.hud.setMission({ timer: next, tank: ORD(this.playerPlace || this.position || 1).toUpperCase(), place: true, stack: !!next });
+  }
+
+  /** The line over the position: the next checkpoint by name, else the finish by name. */
+  nextLabel() {
+    const c = this.nextCheck();
+    if (c) return `NEXT CHECKPOINT: ${this.shortName(c.label)}`;
+    return `FINISH: ${this.course.fin.label.toUpperCase()}`;
+  }
+
+  /** A junction's name, short for the top of the HUD: "N Rush St & E Hubbard St" → "RUSH & HUBBARD". */
+  shortName(label) {
+    const trim = (s) => s.replace(/^(N|S|E|W)\s+/i, '').replace(/\s+(St|Ave|Blvd|Dr|Rd|Pl|Ct|Way|Pkwy|Ter)$/i, '').trim();
+    const parts = label.split(/\s*&\s*/);
+    if (parts.length >= 2) return `${trim(parts[0])} & ${trim(parts[1])}`.toUpperCase();
+    return label.toUpperCase();
+  }
+
+  /** Through B, then C: each one tops the NOS bottle up. */
+  passChecks() {
+    const P = this.player;
+    for (let i = 0; i < this.checks.length; i++) {
+      const c = this.checks[i];
+      if (c.passed || (i > 0 && !this.checks[i - 1].passed)) continue; // in order
+      if (!this.inGate(c.box, P.pos.x, P.pos.z, 6)) continue;
+      c.passed = true;
+      c.ring.material.color.set('#3ddc84');
+      c.postMat.color.set('#3ddc84');
+      c.ring.material.opacity = 0.16;
+      this.topUp();
+      this.hud.toast(`CHECKPOINT ${c.mark} · ${c.label.toUpperCase()} · NOS TOP-UP`, 2400, 'dispatch');
+      this.hud.cue('nos', 0.6);
+    }
+  }
+
+  /** A fresh NOS shot; a shot still burning just gets longer. */
+  topUp() {
+    const X = this.extras;
+    if (!X) return;
+    if (X.nos > 0) X.nos = Math.min(NOS_T, X.nos + NOS_TOPUP);
+    X.nosUsed = false;
+    X.nosHeld = !!this.input.nos; // (a held key must be pressed again)
+    this.hud.showNos(true);
+  }
+
+  /** The next gate on the course still to pass, or null when the finish is open. */
+  nextCheck() {
+    if (this.checks.length && this.checks.every((c) => c.passed)) return null;
+    return this.checks.find((c) => !c.passed) ?? null;
+  }
+
+  /** The gate you're heading for breathes. */
+  pulseChecks() {
+    const c = this.nextCheck();
+    if (!c) return;
+    c.ring.material.opacity = 0.38 + 0.22 * Math.sin(performance.now() / 220);
   }
 
   /**
@@ -485,7 +773,7 @@ export class StreetRace {
         break;
       }
     }
-    // the one NOS shot of the race (a fresh press, not a key held down since the grid)
+    // a NOS shot (a fresh press, not a key held down since the grid)
     const press = this.input.nos, tap = !!this.input.touch.nosTap;
     this.input.touch.nosTap = false;
     if (((press && !X.nosHeld) || tap) && !X.nosUsed) {
@@ -519,40 +807,67 @@ export class StreetRace {
     for (const pipe of f.children) pipe.scale.set(0.8 + fade * 0.2, 0.8 + fade * 0.2, (0.75 + Math.random() * 0.5) * (0.35 + fade * 0.65));
   }
 
+  // --- streaks --------------------------------------------------------------------------------------------
+  stored(key) {
+    try { return Number(localStorage.getItem(key)) || 0; } catch { return 0; }
+  }
+
+  best() {
+    return this.stored(STREAK_KEY);
+  }
+
+  /** The streak in play (this race's, or the one kept between visits when the tuner is parked). */
+  current() {
+    return this.active ? this.streak ?? 0 : this.stored(CURRENT_KEY);
+  }
+
+  saveStreak(cur) {
+    this.streak = cur;
+    try {
+      localStorage.setItem(CURRENT_KEY, String(cur));
+      if (cur > this.best()) localStorage.setItem(STREAK_KEY, String(cur));
+    } catch { /* private mode */ }
+  }
+
+  /** The Car Selection Screen's line for the tuner: the streak in play and the best. */
+  streakLine() {
+    return `CURRENT STREAK ${this.current()} · BEST STREAK ${this.best()}`;
+  }
+
   /**
-   * The streak: a win extends it (and the next race is harder), anything else ends it; the best is kept.
-   * One card says how it went (no banner as well):
-   *   a win — WIN · STREAK n / Record: best
-   *   a loss — 2ND PLACE / Streak lost at n / New record! (or Record: best) / Win a race to start a new streak
+   * The streak: a win extends it (and the next race is harder), anything else ends it; the streak in play is
+   * kept between visits, and the best too. One card says how it went (no banner as well):
+   *   a win — WIN · STREAK n / Current streak: n / Best streak: n / New record!
+   *   a loss — 2ND PLACE / Streak lost at n / Current streak: 0 / Best streak: m
    */
   endRace(place) {
     this.calm();
     this.hud.showNos(false);
     const was = this.streak ?? 0, best0 = this.best();
     if (place === 1) {
-      this.streak = was + 1;
-      if (this.streak > best0) try { localStorage.setItem(STREAK_KEY, String(this.streak)); } catch { /* private mode */ }
-      this.hud.card(`WIN · STREAK ${this.streak}`, [`Record: ${Math.max(best0, this.streak)}`], 6000);
+      const cur = was + 1, best = Math.max(best0, cur);
+      this.saveStreak(cur);
+      this.hud.card(`WIN · STREAK ${cur}`, [
+        `Current streak: ${cur}`,
+        `Best streak: ${best}`,
+        ...(cur > best0 && cur > (this.recordBefore ?? 0) ? ['New record!'] : []),
+      ], 6000);
     } else {
-      this.streak = 0;
-      // the streak just lost was itself the record if it beat the best there was when it began (it's already
-      // saved: the record is kept win by win)
-      const record = was > (this.recordBefore ?? best0);
+      this.saveStreak(0);
       this.hud.card(`${ORD(place).toUpperCase()} PLACE`, [
         ...(was ? [`Streak lost at ${was}`] : []), // (no streak to lose on Race 1)
-        record ? 'New record!' : `Record: ${best0}`,
+        'Current streak: 0',
+        `Best streak: ${best0}`,
         'Win a race to start a new streak',
       ], 6000);
     }
   }
 
-  best() {
-    try { return Number(localStorage.getItem(STREAK_KEY)) || 0; } catch { return 0; }
-  }
-
-  /** Minimap objective: the finish line. */
+  /** Minimap objective: the next checkpoint, then the finish line. */
   target() {
     if (!this.active || !this.goal || this.state === 'done') return null;
+    const c = this.nextCheck();
+    if (c) return { x: c.node.x, z: c.node.z, kind: 'checkpoint' };
     return { x: this.goal.at.x, z: this.goal.at.z, kind: 'finish' };
   }
 }

@@ -38,6 +38,11 @@ export class ModeManager {
     return Object.entries(MODES).map(([id, m]) => ({ id, ...m }));
   }
 
+  /** An extra line for a vehicle's card (the tuner's win streak), or '' when the mode has none. */
+  stats(id) {
+    return MODES[id]?.mission === 'race' ? this.race.streakLine() : '';
+  }
+
   /** The running mission (police / fire), or null in Free Drive. */
   get mission() {
     return this.missions[MODES[this.id].mission] ?? null;

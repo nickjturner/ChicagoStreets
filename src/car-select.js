@@ -51,6 +51,7 @@ export class CarSelect {
         <div class="cs-name outline-w">${c.name}</div>
         <div class="cs-mode">${c.mode}</div>
         <div class="cs-desc">${c.desc}</div>
+        <div class="cs-streak"></div>
         <div class="cs-badge">DRIVING</div>`;
       b.addEventListener('click', () => {
         if (performance.now() < this.noClickUntil) return; // that was the end of a swipe
@@ -156,8 +157,13 @@ export class CarSelect {
   refresh(animate = true) {
     const n = this.list.length;
     this.cards.forEach((b, v) => {
+      const id = this.list[v % n].id;
       b.classList.toggle('focus', v === this.vpos);
-      b.classList.toggle('active', this.list[v % n].id === this.modes.id);
+      b.classList.toggle('active', id === this.modes.id);
+      const line = this.modes.stats?.(id) ?? ''; // (the street race's win streak)
+      const streak = b.querySelector('.cs-streak');
+      if (streak.textContent !== line) streak.textContent = line;
+      streak.style.display = line ? '' : 'none';
     });
     this.layout(animate);
   }

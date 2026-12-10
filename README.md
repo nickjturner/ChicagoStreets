@@ -197,9 +197,13 @@ Every mode's calls, starts and finishes stay at least a block (120 m) from the b
 suspects steer away from it.
 
 **Street Race:** the orange Import Tuner lines up beside three rival tuners (a blue coupe with racing stripes, a red
-fastback and a green winged coupe) at a Loop intersection, on the street that faces the finish. After a 3-2-1-GO countdown it's a run across the Loop to a checkered finish
-junction at another intersection or a landmark (Daley Plaza, Millennium Park, Willis Tower …), which you can arrive at
-from any direction. At Buckingham Fountain the finish is out on the plaza right beside the fountain: off Columbus Drive
+fastback and a green winged coupe) at a Loop intersection, on the street that faces the first checkpoint. During the
+3-2-1 countdown a full-screen route map shows the whole course — a green start circle, then the blue checkpoints
+**A** and **B**, then a checkered finish circle at a major landmark (Daley Plaza, Millennium Park, Willis Tower …) —
+and it clears as the race starts. The map shows no route line, so the course is yours to find. Checkpoints are plain
+junctions (never a landmark), 60–90 s of racing apart, and every course takes in a leg over the river, north side
+included.
+You can arrive at the finish from any direction. At Buckingham Fountain the finish is out on the plaza right beside the fountain: off Columbus Drive
 and up the walk. No race starts or finishes where the previous one did. Rivals take the quickest route on the real street grid — one-way streets
 included, either way. They're quick, with a little smooth rubber-banding to keep the pack tight.
 
@@ -208,12 +212,18 @@ There's nothing on screen to watch, you feel it in the car:
 - tuck in behind another car and the slipstream pulls you along faster.
 
 Once per race you get a **NOS** shot (Shift / N, or the NOS button on a phone): a blue flame out of the exhausts and a
-hard shove for a couple of seconds. It doesn't come back until the next race.
+hard shove for a couple of seconds. Each checkpoint you pass tops the bottle up, so a race has up to three shots; the
+last of them doesn't come back until the next race.
+
+Rivals are quick but never quicker than your own car: their top speed is capped at the hero car's, and the
+rubber-banding only eases them off when they're well ahead and helps them catch up when they're behind, so a race
+stays close without a breakaway or a hopeless gap.
 
 Racing is a **winning streak** challenge. Every win adds one to your streak, and each win makes the next race harder:
 quicker rivals, sharper through the corners, taking the best line more often, with less help from the rubber-banding.
-Anything but 1st ends the streak. Your position, streak and best streak are on the HUD, and the best is kept between
-visits. The next race lines up a few seconds after you cross the line.
+Anything but 1st ends the streak, and so does quitting a race halfway. Your position is on the HUD; the **current
+streak** and the **best streak** are both kept between visits, and both show on the Car Selection Screen's tuner card
+and on the result card. The next race lines up a few seconds after you cross the line.
 
 In the emergency missions (police, fire, ambulance) the lightbar only runs on a live call, and traffic ahead of you pulls over to the curb to let you
 through. An objective out of the minimap's range sits on its outline ring, in its direction.

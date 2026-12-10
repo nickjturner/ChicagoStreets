@@ -13,6 +13,7 @@ function targetColor(kind, pulse) {
     case 'fire': return on ? '#ff7a1a' : '#ffd23f';
     case 'station': return on ? '#ffffff' : '#ff3b4a';
     case 'finish': return on ? '#ffe14a' : '#1d1d24';
+    case 'checkpoint': return on ? '#39d6ff' : '#ffffff';
     case 'medical': return on ? '#ff3b4a' : '#ffffff';
     case 'hospital': return on ? '#2a5ac8' : '#ffffff';
     case 'fare': return on ? '#ffd23f' : '#1d1d24';
@@ -69,6 +70,7 @@ export class HUD {
       </div>
       <div class="hud-radar" title="Big map (Tab)"><canvas></canvas><div class="hud-radar-pin"></div></div>
       <div class="hud-bigmap"><div class="hud-bigmap-frame"><canvas></canvas><div class="hud-bigmap-where outline-w"></div><div class="hud-bigmap-hint outline-w"></div></div></div>
+      <div class="hud-routemap"><div class="hud-routemap-frame"><canvas></canvas><div class="hud-routemap-title outline-y"></div><div class="hud-routemap-legend outline-w"></div></div></div>
       <div class="hud-speedo">
         <div class="hud-speed"><span class="hud-speed-num outline-w">0</span><span class="hud-speed-unit outline-y">MPH</span></div>
         <div class="hud-bar"><div class="hud-bar-fill"></div></div>
@@ -111,7 +113,12 @@ export class HUD {
       bigmap: root.querySelector('.hud-bigmap'),
       bigWhere: root.querySelector('.hud-bigmap-where'),
       bigHint: root.querySelector('.hud-bigmap-hint'),
+      routemap: root.querySelector('.hud-routemap'),
+      routeTitle: root.querySelector('.hud-routemap-title'),
+      routeLegend: root.querySelector('.hud-routemap-legend'),
     };
+    this.routeCanvas = root.querySelector('.hud-routemap canvas');
+    this.routeOpen = false;
     this.bigCanvas = root.querySelector('.hud-bigmap canvas');
     this.bigCtx = this.bigCanvas.getContext('2d');
     this.bigOpen = false;
@@ -128,7 +135,7 @@ export class HUD {
     // the big map: tap / click the minimap to open it, anywhere on it to close (Tab on a keyboard, main.js)
     this.el.radar.addEventListener('click', () => this.toggleBigMap(true));
     this.el.bigmap.addEventListener('click', () => this.toggleBigMap(false));
-    window.addEventListener('resize', () => { if (this.bigOpen) this.sizeBigMap(); });
+    window.addEventListener('resize', () => { if (this.bigOpen) this.sizeBigMap(); if (this.routeOpen) this.drawRouteMap(); });
     if (document.documentElement.classList.contains('touch-device'))
       this.el.help.innerHTML = '<span>LEFT THUMB: drag up to go, down to brake</span> · <span>hard down + hard steer = handbrake</span> · <span>RIGHT THUMB: drag to steer</span> · <span>TAP THE MAP TO OPEN IT</span>';
     setTimeout(() => this.el.help.classList.add('fade'), 9000);
@@ -488,6 +495,102 @@ export class HUD {
     g.fillText('N ▲', this.bigCanvas.width - 30 * d, 22 * d);
     const where = `${this.el.street.textContent}${this.el.area.textContent ? ` · ${this.el.area.textContent}` : ''}`;
     if (this.el.bigWhere.textContent !== where) this.el.bigWhere.textContent = where;
+  }
+
+  /**
+   * The street race's route map: the whole course full screen during the countdown — the start, the A and B
+   * checkpoints, then the checkered finish at its landmark — and gone the moment the race starts. `route`
+   * comes from race.js: { title, legend, line: [[x,z]…], marks: [{ x, z, label?, kind: 'start'|'check'|'finish' }] }.
+   */
+  showRouteMap(route) {
+    if (!route) { this.hideRouteMap(); return; }
+    this.route = route;
+    this.routeOpen = true;
+    this.el.routeTitle.textContent = route.title ?? '';
+    this.el.routeLegend.textContent = route.legend ?? '';
+    this.el.routemap.classList.add('show');
+    this.drawRouteMap();
+  }
+
+  hideRouteMap() {
+    if (!this.routeOpen) return;
+    this.routeOpen = false;
+    this.route = null;
+    this.el.routemap.classList.remove('show');
+  }
+
+  /** Fit the course into the screen (keeping its shape) and draw the map and its marks. */
+  drawRouteMap() {
+    const r = this.route, c = this.routeCanvas;
+    if (!r?.line?.length) return;
+    const g = c.getContext('2d'), d = this.dpr;
+    const { minX, maxX, minZ, maxZ } = this.map.bounds;
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const [x, z] of r.line) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+    const pad = 95; // m, room for the circles and labels round the course
+    x0 = Math.max(minX, x0 - pad); x1 = Math.min(maxX, x1 + pad);
+    z0 = Math.max(minZ, z0 - pad); z1 = Math.min(maxZ, z1 + pad);
+    const W = x1 - x0 || 1, H = z1 - z0 || 1;
+    const maxH = Math.max(160, Math.min(window.innerHeight * 0.62, window.innerHeight - 190)); // (clear of the countdown)
+    const k = Math.min((window.innerWidth * 0.88 - 10) / W, maxH / H);
+    c.style.width = `${Math.round(W * k)}px`;
+    c.style.height = `${Math.round(H * k)}px`;
+    c.width = Math.round(W * k * d);
+    c.height = Math.round(H * k * d);
+    const X = (x) => (x - x0) * k * d, Z = (z) => (z - z0) * k * d;
+    const font = (px) => `bold ${Math.round(px * d)}px "Arial Rounded MT Bold", "Nunito", system-ui, sans-serif`;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, c.width, c.height);
+    g.imageSmoothingEnabled = true;
+    g.drawImage(this.worldImage, (x0 - minX) * RADAR_RES, (z0 - minZ) * RADAR_RES, W * RADAR_RES, H * RADAR_RES, 0, 0, c.width, c.height);
+    // no route line: just the street map and the four marks (the course's corners stay hidden until the race)
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    for (const m of r.marks) {
+      const px = X(m.x), pz = Z(m.z);
+      if (m.kind === 'finish') {
+        const R = 13 * d, n = 4, sq = (R * 2) / n;
+        g.save();
+        g.beginPath();
+        g.arc(px, pz, R, 0, Math.PI * 2);
+        g.clip();
+        g.fillStyle = '#1d1d24';
+        g.fillRect(px - R, pz - R, R * 2, R * 2);
+        g.fillStyle = '#f4f4f0';
+        for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) if ((i + j) % 2) g.fillRect(px - R + i * sq, pz - R + j * sq, sq, sq);
+        g.restore();
+        g.beginPath();
+        g.arc(px, pz, R, 0, Math.PI * 2);
+        g.strokeStyle = '#ffffff';
+        g.lineWidth = 3 * d;
+        g.stroke();
+      } else {
+        g.beginPath();
+        g.arc(px, pz, 13 * d, 0, Math.PI * 2);
+        g.fillStyle = m.kind === 'start' ? '#3ddc84' : '#39d6ff';
+        g.strokeStyle = '#1d1d24';
+        g.lineWidth = 3 * d;
+        g.fill();
+        g.stroke();
+        // a checkpoint's letter sits dark, inside its circle; the start carries none
+        if (m.kind === 'check' && m.label) {
+          g.font = font(14);
+          g.fillStyle = '#0d2b3c';
+          g.fillText(m.label, px, pz + d);
+        }
+        continue;
+      }
+      if (!m.label) continue;
+      g.font = font(13);
+      g.lineWidth = 5 * d;
+      g.strokeStyle = '#3a2a68';
+      g.fillStyle = '#ffd84a';
+      const half = g.measureText(m.label).width / 2 + 4 * d;
+      const lx = Math.max(half, Math.min(c.width - half, px));
+      const ly = Math.max(20 * d, Math.min(c.height - 12 * d, pz < 44 * d ? pz + 26 * d : pz - 26 * d)); // (kept inside the frame)
+      g.strokeText(m.label, lx, ly);
+      g.fillText(m.label, lx, ly);
+    }
   }
 
   drawRadar(s) {
