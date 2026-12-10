@@ -19,6 +19,7 @@ import { Input } from './input.js';
 import { TouchControls, isTouchDevice } from './touch-controls.js';
 import { Winter } from './winter.js';
 import { CraneDrop } from './crane-drop.js';
+import { AmbientEvents } from './ambient.js';
 import { ModeManager } from './modes/mode-manager.js';
 import { CarSelect } from './car-select.js';
 import { FreeDriveStats } from './modes/free-stats.js';
@@ -169,6 +170,9 @@ async function start() {
   craneDrop.canFire = () => modes.onTask;
   craneDrop.routeOf = () => modes.route;
   craneDrop.avoidOf = () => modes.keepClear; // a race keeps two blocks either side of its gates clear
+  // ambient emergency and traffic events: crashes, police chases, a building fire, an ambulance — all
+  // atmospheric, none of them scored or tied to a mission
+  const ambient = new AmbientEvents({ scene, map, city, traffic, player, effects, modes });
   const freeStats = new FreeDriveStats({ map }); // Free Drive's lifetime stats (the garage's trophy panel)
   const carSelect = new CarSelect({ modes, input, renderer, freeStats }); // the garage: pick a car, play its mode
   input.on('KeyM', () => { hud.toggleBigMap(false); carSelect.show(); });
@@ -303,6 +307,7 @@ async function start() {
     traffic.update(dt, player);
     touch.update(dt);
     modes.update(dt);
+    ambient.update(dt);
     if (rDown != null && !rDone && input.has('KeyR') && performance.now() - rDown > 420) { rDone = true; player.resetToRoad(map); }
     player.update(dt, input, traffic);
     if (player.impact > 6) rig.addShake(Math.min(1.2, player.impact * 0.06));
@@ -395,5 +400,5 @@ async function start() {
   window.addEventListener('orientationchange', syncPause);
 
   // Dev handle for debugging / automated checks.
-  if (import.meta.env.DEV) window.__chicago = { THREE, map, city, player, traffic, train, boats, rig, renderer, input, scene, groundAt, tod, modes, carSelect, freeStats, audio, touch, syncPause, craneDrop, roadWorks: city.roadWorks };
+  if (import.meta.env.DEV) window.__chicago = { THREE, map, city, player, traffic, train, boats, rig, renderer, input, scene, groundAt, tod, modes, carSelect, freeStats, audio, touch, syncPause, craneDrop, ambient, roadWorks: city.roadWorks };
 }

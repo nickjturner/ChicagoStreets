@@ -68,6 +68,14 @@ Campus stop on the Adler causeway (round the end of the harbour breakwaters). Th
 shown in the sky: they run from 7 am to 9 pm, then tie up at their stops for the night (any without a free berth
 slip away out of sight), so the water is quiet in the small hours.
 
+**Ambient emergencies:** now and then the city has trouble of its own, always out of sight, so you come across
+it: two cars crashed across a street, now and then a T-bone with one driven into the side of the other, their
+hazards blinking and the one that hit smoking; a stolen car
+tearing away with a police cruiser or two on its lights; a building burning at street level while a fire
+engine works it from the kerb with its deck gun; and an ambulance weaving through the traffic. At most two
+are out at once, each packs up once you have driven well clear, and none of them touch a mission's targets,
+dispatch calls or score. Add `?ambient=8` to the address to make them come every few seconds.
+
 **Eating out:** all year, little sidewalk cafés (bistro tables, planters, a stanchion rope) line the Financial
 District's LaSalle, Adams, Monroe and Jackson sidewalks. From May to September the Riverwalk fills with summer patios
 (umbrellas, bar counters, strings of warm bulbs), and the 400 block of N Clark St (Kinzie to Hubbard) closes for street
