@@ -7,6 +7,7 @@ export class AudioEngine {
   constructor() {
     this.ctx = null;
     this.ready = false;
+    this.paused = false;
     this.listeners = [];
   }
 
@@ -21,8 +22,20 @@ export class AudioEngine {
     });
   }
 
+  /** Silence everything while the game is paused (menu up, app backgrounded): the timers see a frozen clock. */
+  suspend() {
+    this.paused = true;
+    if (this.ctx?.state === 'running') this.ctx.suspend().catch(() => {});
+  }
+
+  /** Pick the sound back up (never while the tab is hidden). */
+  resume() {
+    this.paused = false;
+    if (this.ctx?.state === 'suspended' && !document.hidden) this.ctx.resume().catch(() => {});
+  }
+
   start() {
-    if (this.ctx) { if (this.ctx.state === 'suspended' && !document.hidden) this.ctx.resume(); return; }
+    if (this.ctx) { if (!this.paused && this.ctx.state === 'suspended' && !document.hidden) this.ctx.resume(); return; }
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     const ctx = (this.ctx = new AC({ latencyHint: 'interactive' }));

@@ -97,6 +97,7 @@ export class CarSelect {
     this.input.intercept = (e) => this.key(e);
     this.el.classList.add('show');
     this.refresh(false);
+    this.onOpen?.(true); // main.js pauses frames + sound while a full-screen menu is up
   }
 
   hide() {
@@ -105,6 +106,7 @@ export class CarSelect {
     this.input.menu = false;
     this.input.intercept = null;
     this.el.classList.remove('show');
+    this.onOpen?.(false);
   }
 
   /** Keys while open (returns true = consumed, nothing reaches the car or the other shortcuts). */

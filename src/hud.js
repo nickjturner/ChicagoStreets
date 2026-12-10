@@ -339,6 +339,7 @@ export class HUD {
   }
 
   update(dt, s) {
+    this.lastState = s; // (the big map redraws itself from this when a full-screen menu pauses the frame loop)
     // FPS
     this.fpsAcc += dt;
     this.fpsFrames++;
@@ -347,6 +348,23 @@ export class HUD {
       this.fpsAcc = 0;
       this.fpsFrames = 0;
     }
+    // Phones: the DOM readouts run at 10 Hz and the minimap at 15 Hz, not once per animation frame
+    // (the map is a per-pixel canvas redraw and the text costs a layout each time). Desktop stays per frame.
+    this.domClock = (this.domClock ?? 0) - dt;
+    if (!this.touch || this.domClock <= 0) {
+      this.domClock = this.touch ? 0.1 : 0;
+      this.updateDom(dt, s);
+    }
+    this.radarClock = (this.radarClock ?? 0) - dt;
+    if (!this.touch || this.radarClock <= 0) {
+      this.radarClock = this.touch ? 1 / 15 : 0;
+      this.drawRadar(s);
+    }
+    if (this.bigOpen) this.drawBigMap(s);
+  }
+
+  /** The DOM half of the HUD: clock, speedometer, gear, street / area banner. Throttled on phones. */
+  updateDom(dt, s) {
     // on touch devices the clock drops its LIVE / DUSK … tag and keeps just the time
     if (s.clock) this.text('clock', this.el.clock, this.touch ? s.clock.replace(/^[^·]*·\s*/, '') : s.clock);
     const mph = Math.round(Math.abs(s.speed) * 2.237);
@@ -360,8 +378,6 @@ export class HUD {
       this.text('street', this.el.street, loc.street);
       this.text('area', this.el.area, loc.area);
     }
-    this.drawRadar(s);
-    if (this.bigOpen) this.drawBigMap(s);
   }
 
   /** Open / close (or flip) the full-city map; onBigMap(open) lets main.js pause driving while it's up. */
@@ -371,6 +387,7 @@ export class HUD {
     this.el.bigmap.classList.toggle('show', open);
     if (open) {
       this.sizeBigMap();
+      if (this.lastState) this.drawBigMap(this.lastState); // (the first draw: frames may pause while it's up)
       this.el.bigHint.textContent = document.documentElement.classList.contains('touch-device') ? 'TAP TO CLOSE' : 'TAB OR CLICK TO CLOSE';
     }
     this.onBigMap?.(open);

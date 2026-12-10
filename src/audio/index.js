@@ -34,6 +34,10 @@ export class GameAudio {
     this.music.next();
   }
 
+  /** Pause / resume all sound (a full-screen menu, the app hidden). */
+  suspend() { this.eng.suspend(); }
+  resume() { this.eng.resume(); }
+
   toggleSiren() {
     this.hud.audioLabel(this.sfx.toggleSiren() ? 'SIREN ON' : 'SIREN MUTED');
   }

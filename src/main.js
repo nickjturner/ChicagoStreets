@@ -55,8 +55,12 @@ async function start() {
   // --- renderer / scene --------------------------------------------------------------------
   const mobile = isTouchDevice();
   document.documentElement.classList.toggle('touch-device', mobile); // HUD swaps in the thumb hint
-  const DPR = Math.min(window.devicePixelRatio || 1, mobile ? 1.5 : 2); // phones: fewer pixels, steady 60 FPS
-  const renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true, powerPreference: 'high-performance' });
+  // Battery: cap the pixel ratio, and drop MSAA on high-DPR phones where the 3D buffer is the big cost.
+  // A low-DPR desktop keeps its antialiasing (the edges are soft there without it).
+  const rawDPR = window.devicePixelRatio || 1;
+  const DPR = Math.min(rawDPR, mobile ? 1.25 : 1.5); // phones: fewer pixels, steady 30 FPS
+  const antialias = !(mobile && rawDPR >= 2);
+  const renderer = new THREE.WebGLRenderer({ antialias, stencil: true, powerPreference: 'default' });
   renderer.setPixelRatio(DPR);
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.shadowMap.enabled = true;
@@ -79,8 +83,10 @@ async function start() {
   scene.add(hemi);
   const sun = new THREE.DirectionalLight('#fffee6', 2.2);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(mobile ? 2048 : 4096, mobile ? 2048 : 4096);
-  const SHADOW_HALF = 170;
+  sun.shadow.mapSize.set(1024, 1024); // 1k is plenty now the frustum is tight round the hero car
+  // A tight orthographic frustum round the hero car: 1k texels go further, and less of the city is redrawn
+  // into the shadow map every frame. (Phones drop to a 70 m half-size for a few more texels per metre.)
+  const SHADOW_HALF = mobile ? 70 : 95;
   Object.assign(sun.shadow.camera, { left: -SHADOW_HALF, right: SHADOW_HALF, top: SHADOW_HALF, bottom: -SHADOW_HALF, near: 10, far: 2600 });
   sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.bias = -0.0004;
@@ -159,6 +165,7 @@ async function start() {
   input.on('Tab', () => { if (!carSelect.open) hud.toggleBigMap(); });
   hud.onBigMap = (open) => {
     input.menu = open;
+    syncPause(); // a full-screen menu up: no frames, no sound
     input.intercept = open ? (e) => {
       if (e.code === 'Tab' || e.code === 'Escape') { e.preventDefault(); if (!e.repeat) hud.toggleBigMap(false); return true; }
       return false; // the other shortcuts (time of day, radio …) still work
@@ -231,7 +238,7 @@ async function start() {
       lightRight.crossVectors(lightFwd, UP).normalize();
       lightUp.crossVectors(lightRight, lightFwd).normalize();
     }
-    focus.copy(rig.target);
+    focus.copy(player.pos); // the shadow box hugs the hero car (the camera can trail well behind it)
     const r = Math.round(focus.dot(lightRight) / TEXEL) * TEXEL;
     const u = Math.round(focus.dot(lightUp) / TEXEL) * TEXEL;
     const f = focus.dot(lightFwd);
@@ -261,13 +268,16 @@ async function start() {
 
   // --- main loop -----------------------------------------------------------------------------
   let last = performance.now(), clock = 0;
+  let paused = false; // (set by syncPause: no animation frames while a menu is up or the tab is hidden)
+  const frameMs = mobile ? 1000 / 30 : 0; // phones: a 30 FPS cap (battery)
   /** Proximity sound for the spot (x, z): easter-egg music, Millennium Park events, patio chatter. */
   function soundLevels(x, z) {
     const levels = city.parkEvents.soundLevels(x, z, city.eggs.soundLevels(x, z));
     levels.chatter = Math.max(levels.chatter ?? 0, city.dining.chatterLevel(x, z)); // patios + Taste of Chicago
     return levels;
   }
-  renderer.setAnimationLoop((now) => {
+  function frame(now) {
+    if (frameMs && now - last < frameMs - 2) return; // still inside the current 30 Hz slot: skip the whole frame
     const dt = Math.min(Math.max((now - last) / 1000, 0), 1 / 20);
     last = now;
     clock += dt;
@@ -329,12 +339,36 @@ async function start() {
       impact: player.impact,
       siren: !!modes.mission?.siren,
       spraying: !!modes.mission?.spraying,
-      paused: input.paused,
+      paused: input.paused || paused,
       radioOn: audio.music.index >= 0,
     }, soundLevels(player.pos.x, player.pos.z));
     renderer.render(scene, camera);
-  });
+  }
+  renderer.setAnimationLoop(frame);
+
+  // --- pause: the tab / app is backgrounded, a full-screen menu is up, or the phone is in portrait ----
+  // No animation frames and a suspended audio context: the battery goes quiet while nothing is on screen.
+  function syncPause() {
+    const want = document.hidden || hud.bigOpen || carSelect.open || !!touch.rotate?.classList.contains('show');
+    if (want === paused) {
+      if (paused) audio.suspend(); // (the engine's own visibility handler may have resumed the context)
+      return;
+    }
+    paused = want;
+    if (paused) {
+      renderer.setAnimationLoop(null);
+      audio.suspend();
+    } else {
+      last = performance.now(); // no catch-up burst on the way back
+      renderer.setAnimationLoop(frame);
+      audio.resume();
+    }
+  }
+  document.addEventListener('visibilitychange', syncPause);
+  carSelect.onOpen = syncPause;
+  window.addEventListener('resize', syncPause);
+  window.addEventListener('orientationchange', syncPause);
 
   // Dev handle for debugging / automated checks.
-  if (import.meta.env.DEV) window.__chicago = { THREE, map, city, player, traffic, train, boats, rig, renderer, input, scene, groundAt, tod, modes, carSelect, audio, touch };
+  if (import.meta.env.DEV) window.__chicago = { THREE, map, city, player, traffic, train, boats, rig, renderer, input, scene, groundAt, tod, modes, carSelect, audio, touch, syncPause };
 }
