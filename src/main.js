@@ -20,6 +20,7 @@ import { TouchControls, isTouchDevice } from './touch-controls.js';
 import { Winter } from './winter.js';
 import { ModeManager } from './modes/mode-manager.js';
 import { CarSelect } from './car-select.js';
+import { FreeDriveStats } from './modes/free-stats.js';
 import { segmentHitsBox } from './collision.js';
 import { GameAudio } from './audio/index.js';
 import { MODES } from './modes/mode-manager.js';
@@ -157,7 +158,8 @@ async function start() {
   ['live', 'dawn', 'noon', 'dusk', 'night'].forEach((m, i) => input.on(`Digit${i}`, () => tod.set(m)));
   // game modes: Free Drive ↔ Police Pursuit (M, or the corner button)
   const modes = new ModeManager({ player, traffic, hud, map, scene, camera, city, rig, input });
-  const carSelect = new CarSelect({ modes, input, renderer }); // the garage: pick a car, play its mode
+  const freeStats = new FreeDriveStats({ map }); // Free Drive's lifetime stats (the garage's trophy panel)
+  const carSelect = new CarSelect({ modes, input, renderer, freeStats }); // the garage: pick a car, play its mode
   input.on('KeyM', () => { hud.toggleBigMap(false); carSelect.show(); });
   hud.onModeClick = () => { hud.toggleBigMap(false); carSelect.toggle(); };
   // the big map (north up): Tab, or tap / click the minimap; driving waits while it's open
@@ -300,6 +302,15 @@ async function start() {
     // a docked rental bike row scattered: a light knock, no speed lost, and one minor collision
     if (nb !== bikeHits) { player.minors = (player.minors ?? 0) + (nb - bikeHits); bikeHits = nb; audio.sfx.clatter(); }
     city.poles.update(dt, player); // lamp posts / signal poles the fire engine knocked flying
+    // Free Drive stats (only in Free Drive): distance, the crash-free streak, roads, landmarks, bridges,
+    // smashed street furniture and the radio station played the longest
+    freeStats.update(dt, {
+      active: modes.id === 'free',
+      player,
+      bikeHits: city.props.bikeHits,
+      busHits: city.props.busHits,
+      radio: audio.music,
+    });
     for (const a of city.animated) a.update(dt);
     city.eggs.update(dt, player); // pop-up movie nods appear out of sight and leave once you're far away (the singers stay put)
     city.parkEvents.update(dt, { hour: tod.hour, night: tod.night }); // Millennium Park's summer events
@@ -372,5 +383,5 @@ async function start() {
   window.addEventListener('orientationchange', syncPause);
 
   // Dev handle for debugging / automated checks.
-  if (import.meta.env.DEV) window.__chicago = { THREE, map, city, player, traffic, train, boats, rig, renderer, input, scene, groundAt, tod, modes, carSelect, audio, touch, syncPause };
+  if (import.meta.env.DEV) window.__chicago = { THREE, map, city, player, traffic, train, boats, rig, renderer, input, scene, groundAt, tod, modes, carSelect, freeStats, audio, touch, syncPause };
 }

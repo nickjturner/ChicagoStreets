@@ -487,6 +487,7 @@ class PropSystem {
     this.bikeMesh = null;
     this.rackMesh = null;
     this.bikeHits = 0;
+    this.busHits = 0; // bus shelters smashed (Free Drive stats)
     if (bikeSlots.length) {
       const TINTS = ['#12c8e6', '#28b2ea', '#3f8ee8'];
       const bikePB = new PartBuilder();
@@ -832,6 +833,7 @@ class PropSystem {
         this.glass.spawn(sx, pr.y + h, sz, player.vel.x * 0.5 + (Math.random() - 0.5) * 5, 2 + Math.random() * 4, player.vel.y * 0.5 + (Math.random() - 0.5) * 5, 0.06 + Math.random() * 0.08, 1.4 + Math.random() * 0.6);
       }
     }
+    if (pr.kind === 'shelter') this.busHits++; // one bus stop smashed (Free Drive stats)
     if (pr.kind === 'hydrant') {
       const col = this.columns.find((c) => !c.visible && !this.geysers.some((g) => g.col === c));
       this.geysers.push({ x: pr.x, y: pr.y, z: pr.z, t: 0, dur: 7, acc: 0, col });

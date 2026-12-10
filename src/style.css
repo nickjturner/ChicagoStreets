@@ -417,6 +417,110 @@ body,
   cursor: pointer;
   box-shadow: 0 3px 0 var(--purple);
 }
+/* the trophy button (Free Drive stats), beside CLOSE under the row of cards */
+.cs-foot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+.cs-trophy {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font: inherit;
+  font-size: 14px;
+  letter-spacing: 0.08em;
+  color: #3a2470;
+  background: var(--yellow);
+  border: 3px solid #fff;
+  border-radius: 999px;
+  padding: 6px 16px 6px 12px;
+  cursor: pointer;
+  box-shadow: 0 3px 0 var(--purple);
+}
+.cs-trophy:hover {
+  background: #ffe680;
+}
+.cs-trophy svg {
+  width: 21px;
+  height: 21px;
+  flex: none;
+}
+/* the Free Drive stats card the trophy opens */
+#free-stats {
+  position: fixed;
+  inset: 0;
+  z-index: 31;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  background: rgba(36, 24, 72, 0.62);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  font-family: "Arial Rounded MT Bold", "Nunito", system-ui, sans-serif;
+}
+#free-stats.show {
+  display: flex;
+  animation: cs-in 0.18s ease-out;
+}
+.fs-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(460px, 92vw);
+  max-height: 88vh;
+  overflow: auto;
+  padding: 16px 18px 14px;
+  border: 4px solid #fff;
+  border-radius: 22px;
+  background: #b9b0e3;
+  box-shadow: 0 6px 0 var(--purple);
+  color: #3a2470;
+}
+.fs-title {
+  font-size: 22px;
+  letter-spacing: 0.08em;
+  text-align: center;
+  color: #3a2470;
+}
+.fs-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.fs-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(74, 45, 125, 0.1);
+  font-size: 13px;
+  letter-spacing: 0.03em;
+}
+.fs-row:nth-child(even) {
+  background: rgba(74, 45, 125, 0.17);
+}
+.fs-k {
+  opacity: 0.82;
+}
+.fs-v {
+  font-size: 14px;
+  letter-spacing: 0.04em;
+  text-align: right;
+}
+.fs-panel .cs-close {
+  align-self: center;
+}
+@media (max-height: 520px) {
+  .fs-panel { gap: 6px; padding: 10px 12px 8px; }
+  .fs-title { font-size: 16px; }
+  .fs-row { padding: 3px 8px; font-size: 11px; }
+  .fs-v { font-size: 12px; }
+}
 /* short landscape phones: smaller cards, no title */
 @media (max-height: 520px) {
   .cs-title { display: none; }

@@ -13,10 +13,10 @@ const SWIPE = 40; // px of horizontal travel that counts as a swipe
 export class CarSelect {
   /**
    * @param {{ modes: import('./modes/mode-manager.js').ModeManager, input: import('./input.js').Input,
-   *   renderer: THREE.WebGLRenderer }} deps
+   *   renderer: THREE.WebGLRenderer, freeStats?: import('./modes/free-stats.js').FreeDriveStats }} deps
    */
-  constructor({ modes, input, renderer }) {
-    Object.assign(this, { modes, input, renderer });
+  constructor({ modes, input, renderer, freeStats }) {
+    Object.assign(this, { modes, input, renderer, freeStats });
     this.list = modes.list(); // [{ id, name, mode, desc, car: [kind, colour] }]
     this.focus = 0;
     this.open = false;
@@ -33,9 +33,25 @@ export class CarSelect {
           <button class="cs-arrow cs-next" type="button" aria-label="Next car">&#8250;</button>
         </div>
         <div class="cs-hint outline-w"></div>
-        <button class="cs-close" type="button">CLOSE</button>
+        <div class="cs-foot">
+          <button class="cs-trophy" type="button" aria-label="Free Drive stats" title="Free Drive stats"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#ffd84a" stroke="#4a2d7d" stroke-width="1.7" stroke-linejoin="round" d="M7.2 3h9.6v5.2a4.8 4.8 0 0 1-9.6 0Z"/><path fill="none" stroke="#4a2d7d" stroke-width="1.7" d="M7.2 4.6H4.4a3.2 3.2 0 0 0 3.2 5M16.8 4.6h2.8a3.2 3.2 0 0 1-3.2 5"/><path fill="#ffd84a" stroke="#4a2d7d" stroke-width="1.4" d="M11.2 13.2h1.6v2.4h-1.6z"/><path fill="#ffd84a" stroke="#4a2d7d" stroke-width="1.7" stroke-linejoin="round" d="M8.2 20.6c0-2.1 1.8-2.8 3.1-2.8h1.4c1.3 0 3.1.7 3.1 2.8Z"/></svg><span>STATS</span></button>
+          <button class="cs-close" type="button">CLOSE</button>
+        </div>
       </div>`;
     document.body.appendChild(el);
+    // the trophy's stats panel: a compact card over the Car Selection Screen (no extra pause needed —
+    // that screen already stops driving and sound)
+    const stats = (this.statsEl = document.createElement('div'));
+    stats.id = 'free-stats';
+    stats.innerHTML = `
+      <div class="fs-panel">
+        <div class="fs-title">FREE DRIVE STATS</div>
+        <div class="fs-list"></div>
+        <button class="cs-close" type="button">CLOSE</button>
+      </div>`;
+    document.body.appendChild(stats);
+    this.statsList = stats.querySelector('.fs-list');
+    this.statsOpen = false;
     this.track = el.querySelector('.cs-track');
     // an endless carousel: three copies of the row; the focus moves freely along them and is quietly
     // re-centred on the middle copy after each slide, so it never rewinds to the start
@@ -63,6 +79,9 @@ export class CarSelect {
     el.querySelector('.cs-prev').addEventListener('click', () => this.step(-1));
     el.querySelector('.cs-next').addEventListener('click', () => this.step(1));
     el.querySelector('.cs-close').addEventListener('click', () => this.hide());
+    el.querySelector('.cs-trophy').addEventListener('click', () => this.showStats());
+    stats.querySelector('.cs-close').addEventListener('click', () => this.hideStats());
+    stats.addEventListener('click', (e) => { if (e.target === stats) this.hideStats(); }); // tap outside the card
     el.addEventListener('click', (e) => { if (e.target === el) this.hide(); }); // tap outside the panel
     el.querySelector('.cs-hint').textContent = document.documentElement.classList.contains('touch-device')
       ? 'SWIPE TO BROWSE  ·  TAP A CAR TO DRIVE IT'
@@ -102,6 +121,7 @@ export class CarSelect {
 
   hide() {
     if (!this.open) return;
+    this.hideStats();
     this.open = false;
     this.input.menu = false;
     this.input.intercept = null;
@@ -109,9 +129,39 @@ export class CarSelect {
     this.onOpen?.(false);
   }
 
+  /** The trophy button: Free Drive's eight stats, from the tracker main.js hands over. */
+  showStats() {
+    const rows = this.freeStats?.summary?.() ?? [];
+    this.statsList.replaceChildren(...rows.map(([k, v]) => {
+      const row = document.createElement('div');
+      row.className = 'fs-row';
+      const key = document.createElement('span');
+      key.className = 'fs-k';
+      key.textContent = k;
+      const val = document.createElement('span');
+      val.className = 'fs-v';
+      val.textContent = v;
+      row.append(key, val);
+      return row;
+    }));
+    this.statsOpen = true;
+    this.statsEl.classList.add('show');
+  }
+
+  hideStats() {
+    if (!this.statsOpen) return;
+    this.statsOpen = false;
+    this.statsEl.classList.remove('show');
+  }
+
   /** Keys while open (returns true = consumed, nothing reaches the car or the other shortcuts). */
   key(e) {
     if (e.type !== 'keydown') return true;
+    if (this.statsOpen) { // the stats card covers the cards: any of the closing keys dismisses it
+      if (['Escape', 'KeyM', 'Enter', 'NumpadEnter', 'Space'].includes(e.code) && !e.repeat) this.hideStats();
+      e.preventDefault();
+      return true;
+    }
     switch (e.code) {
       case 'ArrowLeft': case 'KeyA': this.step(-1); break;
       case 'ArrowRight': case 'KeyD': this.step(1); break;
