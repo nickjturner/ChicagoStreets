@@ -38,12 +38,10 @@ export class ModeManager {
     return Object.entries(MODES).map(([id, m]) => ({ id, ...m }));
   }
 
-  /** An extra line for a vehicle's card (the tuner's win streak, the cab's driver rating and best shift), or ''. */
+  /** The best-stat line for a vehicle's Mode Select card, read from that mode's saved stats. */
   stats(id) {
-    const m = MODES[id]?.mission;
-    if (m === 'race') return this.race.streakLine();
-    if (m === 'taxi') return this.taxi.statsLine();
-    return '';
+    const mission = this.missions[MODES[id]?.mission];
+    return mission ? mission.bestLine() : 'FREE ROAM · NO SCORE';
   }
 
   /** The running mission (police / fire), or null in Free Drive. */

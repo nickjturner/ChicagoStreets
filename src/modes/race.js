@@ -829,9 +829,11 @@ export class StreetRace {
     } catch { /* private mode */ }
   }
 
-  /** The Car Selection Screen's line for the tuner: the streak in play and the best. */
-  streakLine() {
-    return `CURRENT STREAK ${this.current()} · BEST STREAK ${this.best()}`;
+  /** The Mode Select card's line: the streak in play and the best, or a note that there is none yet. */
+  bestLine() {
+    const best = this.best(), cur = this.current();
+    if (!best && !cur) return 'NO RACES YET';
+    return `${cur > 0 ? `CURRENT STREAK ${cur} · ` : ''}BEST STREAK ${best}`;
   }
 
   /**

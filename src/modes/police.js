@@ -118,6 +118,13 @@ export class PolicePursuit {
     return { record: 0, bestBust: 0, busts: 0, bestShift: 0 };
   }
 
+  /** The Mode Select card's line: the best shift score and the record arrest streak, or a note that there is none. */
+  bestLine() {
+    const { record, bestShift } = this.load();
+    if (!(bestShift > 0)) return 'NO SHIFTS YET';
+    return `BEST SHIFT ${pts(bestShift)} PTS${record > 0 ? ` · RECORD STREAK ${record}` : ''}`;
+  }
+
   /** How far through the shift we are: 0 at the start, 1 at 0:00 (and in overtime). */
   ramp() {
     return Math.max(0, Math.min(1, 1 - this.shiftLeft / SHIFT));

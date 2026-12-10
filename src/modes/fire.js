@@ -217,6 +217,12 @@ export class FireDispatch {
     try { return Number(localStorage.getItem(STORE)) || 0; } catch { return 0; }
   }
 
+  /** The Mode Select card's line: the best shift score, or a note that there is none yet. */
+  bestLine() {
+    const b = this.best();
+    return b > 0 ? `HIGH SCORE ${pts(b)} PTS` : 'NO SHIFTS YET';
+  }
+
   // --- calls ----------------------------------------------------------------------------------------------
   dispatch() {
     const A = SHIFT[this.alarm], n = this.alarm + 1, p = this.player.pos;

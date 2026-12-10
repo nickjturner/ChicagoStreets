@@ -123,6 +123,13 @@ export class OpenTour {
     this.hud.setMission(null);
   }
 
+  /** The Mode Select card's line: the last tour's takings (the bus keeps no saved best), or a note that there is none. */
+  bestLine() {
+    const t = this.lastTour;
+    if (!t) return 'NO TOURS YET';
+    return `LAST TOUR $${pts(t.total)} · ${t.sights}/${this.sights.length} SIGHTS`;
+  }
+
   /** The next group of sightseers waiting at the stop: how many, and their seats in boarding order. */
   newGroup() {
     const n = Math.min(this.seats.length, 16 + Math.floor(Math.random() * 13));

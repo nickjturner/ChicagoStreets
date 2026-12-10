@@ -158,9 +158,11 @@ export class TaxiDriver {
     return h.length ? h.reduce((a, b) => a + b, 0) / h.length : 5;
   }
 
-  /** The Mode Select card's line: the permanent driver rating and the best shift. */
-  statsLine() {
-    return `DRIVER ★${this.rating.toFixed(2)} · BEST SHIFT ${money(this.stats.bestShift)}`;
+  /** The Mode Select card's line: the permanent driver rating and the best shift, or a note that there is none. */
+  bestLine() {
+    const s = this.stats;
+    if (!s.history.length && !(s.bestShift > 0) && !s.fares) return 'NO SHIFTS YET';
+    return `DRIVER ★${this.rating.toFixed(2)} · BEST SHIFT ${money(s.bestShift)}`;
   }
 
   // --- lifecycle ------------------------------------------------------------------------------------------

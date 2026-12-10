@@ -449,6 +449,12 @@ export class Medevac {
     try { localStorage.setItem(STORE, JSON.stringify(st)); } catch { /* private mode */ }
   }
 
+  /** The Mode Select card's line: the best shift score, or a note that there is none yet. */
+  bestLine() {
+    const { bestShift } = this.loadStats();
+    return bestShift > 0 ? `BEST SHIFT ${bestShift.toLocaleString('en-US')} PTS` : 'NO SHIFTS YET';
+  }
+
   /** A lost patient: heavy points off the shift score, and the call-out is over. */
   patientLost() {
     const st = this.loadStats(), R = this.run;
