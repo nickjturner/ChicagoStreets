@@ -789,12 +789,13 @@ body,
   align-items: stretch; /* both icons get the same width */
   gap: 8px;
 }
-/* the station name, under the buttons */
+/* the station name, beside the radio button (the lower of the two icons) */
 .touch-device .hud-audio {
   position: absolute;
-  top: 100%;
-  left: 0;
-  margin-top: 4px;
+  top: auto;
+  bottom: 12px; /* the middle of the 44 px radio button */
+  left: calc(100% + 10px);
+  margin-top: 0;
   white-space: nowrap;
 }
 @media (max-height: 520px) {

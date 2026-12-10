@@ -83,10 +83,10 @@ async function start() {
   scene.add(hemi);
   const sun = new THREE.DirectionalLight('#fffee6', 2.2);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(1024, 1024); // 1k is plenty now the frustum is tight round the hero car
-  // A tight orthographic frustum round the hero car: 1k texels go further, and less of the city is redrawn
-  // into the shadow map every frame. (Phones drop to a 70 m half-size for a few more texels per metre.)
-  const SHADOW_HALF = mobile ? 70 : 95;
+  sun.shadow.mapSize.set(mobile ? 2048 : 4096, mobile ? 2048 : 4096);
+  // A wide orthographic frustum round the hero car: 170 m (phones 150 m) of shadow each way, so the edge of
+  // the shadow map never shows up on the road ahead. The 4k map keeps 8 cm texels over that span on a desktop.
+  const SHADOW_HALF = mobile ? 150 : 170;
   Object.assign(sun.shadow.camera, { left: -SHADOW_HALF, right: SHADOW_HALF, top: SHADOW_HALF, bottom: -SHADOW_HALF, near: 10, far: 2600 });
   sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.bias = -0.0004;
