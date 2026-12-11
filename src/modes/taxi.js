@@ -74,7 +74,7 @@ export function landmarkStop(map, decks, kind, maxDist = 180, street = null) {
   let rx = -best.uz, rz = best.ux;
   if ((l.x - best.px) * rx + (l.z - best.pz) * rz < 0) { rx = -rx; rz = -rz; }
   const off = best.e.w / 2 - 1.8;
-  return { x: best.px + rx * off, z: best.pz + rz * off, edge: best.e, ux: best.ux, uz: best.uz, rx, rz };
+  return { x: best.px + rx * off, z: best.pz + rz * off, edge: best.e, ux: best.ux, uz: best.uz, rx, rz, lx: l.x, lz: l.z };
 }
 
 const baseName = (name) => (name ?? '')

@@ -406,11 +406,11 @@ function campusGrounds(ctx, sf) {
   const bed = (x0, z0, x1, z1, grid = 2) => { // raised soil, a few low blooms
     B.box(x0, Y, z0, x1, Y + 0.16, z1, SOIL, { cast: false });
     for (let x = x0 + grid / 2; x < x1 - 0.4; x += grid)
-      for (let z = z0 + grid / 2; z < z1 - 0.4; z += grid) B.geometry(GEO.ico, place(x, Y + 0.42, z, 0.62, 0.4, 0.62), BLOOM[Math.floor(Math.abs(x * 3 + z * 7)) % 4], { cast: false });
+      for (let z = z0 + grid / 2; z < z1 - 0.4; z += grid) B.geometry(GEO.ico, place(x, Y + 0.42, z, 0.62, 0.4, 0.62), BLOOM[Math.floor(Math.abs(x * 3 + z * 7)) % 4], { cast: false, mass: true });
   };
   const rowsBed = (x0, z0, x1, z1, k) => { // a formal bed: soil planted in bands of colour along its length
     B.box(x0, Y, z0, x1, Y + 0.16, z1, SOIL, { cast: false });
-    for (let z = z0 + 0.5, i = k; z < z1 - 0.9; z += 1.45, i++) B.box(x0 + 0.5, Y + 0.16, z, x1 - 0.5, Y + 0.44, z + 0.85, BLOOM[i % 4], { cast: false });
+    for (let z = z0 + 0.5, i = k; z < z1 - 0.9; z += 1.45, i++) B.box(x0 + 0.5, Y + 0.16, z, x1 - 0.5, Y + 0.44, z + 0.85, BLOOM[i % 4], { cast: false, mass: true });
   };
   /** A parterre: a clipped hedge border open mid-way along each side onto a gravel cross, four planted beds
    *  and a clipped cone at each inner corner. */
@@ -490,7 +490,7 @@ function campusGrounds(ctx, sf) {
     surface.addPolygon({ outer: disc, holes: [] }, Y + 0.02);
     B.geometry(CYL12, place(fx, Y + 0.25, oz, 6.6, 0.5, 6.6, Math.PI / 12), MARBLE_DK);
     B.geometry(CYL12, place(fx, Y + 0.52, oz, 6, 0.06, 6, Math.PI / 12), SOIL, { cast: false });
-    for (let k = 0; k < 18; k++) { const a = (k / 18) * Math.PI * 2, r = k % 2 ? 4.6 : 3.2; B.geometry(GEO.ico, place(fx + Math.cos(a) * r, Y + 0.78, oz + Math.sin(a) * r, 0.7, 0.45, 0.7), BLOOM[k % 4], { cast: false }); }
+    for (let k = 0; k < 18; k++) { const a = (k / 18) * Math.PI * 2, r = k % 2 ? 4.6 : 3.2; B.geometry(GEO.ico, place(fx + Math.cos(a) * r, Y + 0.78, oz + Math.sin(a) * r, 0.7, 0.45, 0.7), BLOOM[k % 4], { cast: false, mass: true }); }
     topiary(fx, oz, Y + 0.55);
     world.addCircle(fx, oz, 6.7);
     for (let k = 0; k < 4; k++) { const a = Math.PI / 4 + (k * Math.PI) / 2; bench(fx + Math.cos(a) * 11, oz + Math.sin(a) * 11, -Math.cos(a), -Math.sin(a)); }

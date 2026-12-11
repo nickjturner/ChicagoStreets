@@ -4,8 +4,8 @@
 // Park, the Water Tower, the Art Institute, Willis Tower, Daley Plaza, the Merchandise Mart, Navy Pier,
 // Buckingham Fountain, the Field Museum, the Shedd Aquarium and the Adler Planetarium — all show at once as
 // flashing minimap markers and glowing magenta curb rings, in any order. Stop in an unvisited ring for a Photo
-// Op (about 1.75 s of camera flashes glinting on the top deck) and it's ticked off for this run, winding the
-// clock on. Each stop pays a tip based on how calm the drive was since the last stop: crashes and bumps cut it
+// Op (about 3 s of camera flashes glinting on the top deck, the chase camera swinging round the side of the
+// bus to look over at the sight until you pull away) and it's ticked off for this run, winding the clock on. Each stop pays a tip based on how calm the drive was since the last stop: crashes and bumps cut it
 // hard, and a minor knock against street furniture a quarter as much. Back in the Wrigley zone the tour ends:
 // everyone gets off and a summary
 // card shows the sights seen, each stop's tip and the return tip for the time left. Miss the clock and the
@@ -27,12 +27,15 @@ const TIME_BOOST = 8; // s: every landmark seen winds the clock on
 const FINAL_T = 45; // s left when the drop-off becomes the final leg
 const ZONE_R = 10; // m: the bus's middle inside a curb ring
 const SLOW = 5 / 2.237; // under 5 mph counts as stopped
-const BOARD_T = 2, PHOTO_T = 1.75, OFF_T = 1.4; // s
-const SIGHTS = [ // [label, landmark, the street its curb stop is on (default: the nearest)]
-  ['Millennium Park', 'bean'], ['the Water Tower', 'watertower'], ['the Art Institute', 'artinst'], ['Willis Tower', 'willis'],
-  ['Daley Plaza', 'picasso'], ['the Merchandise Mart', 'mart'], ['Navy Pier', 'wheel'], ['Buckingham Fountain', 'buckingham', /Columbus/],
+const BOARD_T = 2, PHOTO_T = 3, OFF_T = 1.4; // s (the photo op: long enough for the camera to come round and settle)
+// [label, landmark, the street its curb stop is on (default: the nearest), how high the camera aims at it (m;
+// default: the middle of its building, up to AIM_MAX)]
+const SIGHTS = [
+  ['Millennium Park', 'bean', null, 5], ['the Water Tower', 'watertower'], ['the Art Institute', 'artinst'], ['Willis Tower', 'willis'],
+  ['Daley Plaza', 'picasso', null, 8], ['the Merchandise Mart', 'mart'], ['Navy Pier', 'wheel', null, 28], ['Buckingham Fountain', 'buckingham', /Columbus/, 4],
   ['the Field Museum', 'field', /Solidarity/], ['the Shedd Aquarium', 'shedd', /Solidarity/], ['the Adler Planetarium', 'adler', /Solidarity/],
 ];
+const AIM_MAX = 30; // m: the camera looks no higher up a tall landmark than this (Willis Tower is 442 m)
 const TIP_MAX = 60, TIP_TIME = 2; // best tip for a perfectly calm stop, and the return tip per second left
 const CALM_CRASH = 45, CALM_BUMP = 18, CALM_MINOR = Math.round(CALM_BUMP * MINOR_SHARE); // calm lost per knock
 const DROP_OFF = 'GET BACK TO THE DROP-OFF BEFORE TIME RUNS OUT';
@@ -50,9 +53,9 @@ export class OpenTour {
     this.depot = landmarkStop(map, decks, 'wrigley', 180, /Michigan/); // its Michigan Ave frontage, on the Wrigley side
     if (this.depot) this.depot.ring = this.makeRing('#ffc83a', 'tour-depot');
     this.sights = [];
-    for (const [label, kind, street] of SIGHTS) {
+    for (const [label, kind, street, aim] of SIGHTS) {
       const stop = landmarkStop(map, decks, kind, 180, street); // Buckingham: on Columbus Dr at the walk in to the plaza
-      if (stop) this.sights.push({ label, ...stop, ring: this.makeRing('#ff4fd8', `tour-sight-${kind}`) });
+      if (stop) this.sights.push({ label, ...stop, aim: aim ?? this.middleOf(stop.lx, stop.lz), ring: this.makeRing('#ff4fd8', `tour-sight-${kind}`) });
     }
     // the riders: one instanced mesh of shirts, one of heads (shown by count; parented to the bus body on start)
     const toonMat = (c) => new THREE.MeshToonMaterial({ color: c, gradientMap: getGradientMap() });
@@ -116,6 +119,7 @@ export class OpenTour {
   stop() {
     this.active = false;
     this.state = 'idle';
+    this.photo = this.posed = null;
     this.input.cutscene = false;
     for (const m of [this.torsos, this.heads, this.glints]) m.removeFromParent();
     if (this.depot) this.depot.ring.visible = false;
@@ -174,6 +178,8 @@ export class OpenTour {
       s.ring.children[1].material.opacity = done ? 0.12 : on ? 0.3 : 0.18;
     }
     if (R && this.state !== 'disembark') this.trackKnocks(R);
+    // the camera keeps the sight framed after the photo until the bus pulls away
+    if (this.posed && (this.state !== 'touring' || speed > SLOW || !inZone(this.posed))) this.posed = null;
     if (R && (this.state === 'touring' || this.state === 'photo')) {
       R.time -= dt;
       if (!inZone(this.depot)) R.left = true;
@@ -252,6 +258,7 @@ export class OpenTour {
     R.calm = 100; // a fresh stretch of road to the next stop
     this.state = 'touring';
     this.photo = null;
+    this.posed = s;
   }
 
   endTour() {
@@ -303,6 +310,19 @@ export class OpenTour {
       const tank = `TIPS $${pts(tips)} · ${R.seen.size}/${this.sights.length} LANDMARKS VISITED`;
       this.hud.setMission({ timer: R.late ? 'LATE!' : mmss(R.time), urgent: R.late || R.time < 30, tank, stack: true });
     }
+  }
+
+  /** How high the middle of the building at (x, z) is (its camera box), up to AIM_MAX; 5 m if there's none. */
+  middleOf(x, z) {
+    let top = 0;
+    for (const o of this.city.occluders) if (x >= o.minX - 6 && x <= o.maxX + 6 && z >= o.minZ - 6 && z <= o.maxZ + 6) top = Math.max(top, o.maxY - groundAt(x, z));
+    return top ? Math.max(4, Math.min(AIM_MAX, top / 2)) : 5;
+  }
+
+  /** The sight the camera comes round to frame (its middle): at a photo stop, until the bus pulls away. */
+  camFocus() {
+    const s = this.photo?.s ?? this.posed;
+    return s && s.lx != null ? { x: s.lx, z: s.lz, y: s.aim } : null;
   }
 
   /** No GPS route line: the tour's route planning stays manual (every sight is already on the map). */

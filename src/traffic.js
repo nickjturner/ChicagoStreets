@@ -466,7 +466,7 @@ export class TrafficSystem {
         if (dist < bd) { bd = dist; best = { e, dir: d.dir, s: s2 }; }
       }
     }
-    if (!best) { this.spawnNear(car, x, z, 0, 150); return; }
+    if (!best) { this.spawnNear(car, x, z, 0, 150, false); return; }
     car.knock = null;
     car.weave = car.weaveV = car.weaveT = 0;
     car.bump.x = car.bump.z = car.bump.vx = car.bump.vz = 0;
@@ -496,8 +496,13 @@ export class TrafficSystem {
     }
   }
 
-  spawnNear(car, px, pz, dMin, dMax) {
-    for (let tries = 0; tries < 80; tries++) {
+  /**
+   * Put `car` on a random lane dMin–dMax m from (px, pz), somewhere the camera can't see (main.js sets
+   * `sight`), so it never pops into shot; `unseen` false to allow anywhere. No spot found: hidden for now.
+   */
+  spawnNear(car, px, pz, dMin, dMax, unseen = true) {
+    let looks = 0; // (the building test is the costly part: only a few per call)
+    for (let tries = 0; tries < 100; tries++) {
       const d = this.directed[Math.floor(this.rng() * this.directed.length)];
       if (!d) break;
       if (d.edge.closed || d.trap || ((car.bus || car.plow) && !BUS_ROADS.has(d.edge.cls))) continue;
@@ -510,6 +515,10 @@ export class TrafficSystem {
       const dist = Math.hypot(this._a.x - px, this._a.z - pz);
       if (dist < dMin || dist > dMax) continue;
       if (this.cars.some((o) => o !== car && o.path && Math.hypot(o.pos.x - this._a.x, o.pos.z - this._a.z) < 16)) continue;
+      if (unseen && this.sight?.sees(this._a.x, this._a.z, { occlusion: false })) {
+        // in the view: still fine round a corner, behind a building
+        if (++looks > 12 || this.sight.sees(this._a.x, this._a.z)) continue;
+      }
       this.enterEdge(car, d.edge, d.dir, lane, s);
       car.path.sample(car.s, car.pos);
       car.speed = car.cruise * 0.6;
@@ -676,7 +685,7 @@ export class TrafficSystem {
       const far = Math.hypot(k.x - player.pos.x, k.z - player.pos.z);
       if (car.agile) { if (k.t > 3.5) this.recoverAgile(car, k.x, k.z); } // back on the nearest lane and off again
       else if (car.parked) { /* a parked wreck: it stops where the hit left it (its own event clears it) */ }
-      else if (far > 55 || k.t > 30) this.spawnNear(car, player.pos.x, player.pos.z, 110, 200);
+      else if ((far > 55 || k.t > 30) && !this.sight?.sees(k.x, k.z)) this.spawnNear(car, player.pos.x, player.pos.z, 110, 200); // (not in shot)
       else if (Math.floor(k.still) !== Math.floor(k.still - dt)) this.tryRejoin(car);
     }
   }
@@ -732,7 +741,9 @@ export class TrafficSystem {
       for (const car of this.cars) {
         if (car.agile || car.parked) continue; // the pursuit / race / an ambient event owns these
         const d = car.path ? Math.hypot(car.pos.x - player.pos.x, car.pos.z - player.pos.z) : Infinity;
-        if (d > 230) this.spawnNear(car, player.pos.x, player.pos.z, 110, 200);
+        // a car left behind is moved on to a street near the player — but not while it's still in shot
+        // (down a long straight road the camera can see it a long way off)
+        if (d > 230 && !(car.path && this.sight?.sees(car.pos.x, car.pos.z, { y: car.pos.y }))) this.spawnNear(car, player.pos.x, player.pos.z, 110, 200);
       }
     }
   }

@@ -44,12 +44,13 @@ export class StaticBuilder {
     for (let i = n0; i < b.pos.length; i += 3) b.pid.push(this.pid);
   }
 
-  bucket(color, { cast = true, receive = true, offset = 0, facade = false, glow = false, grate = false, surface = null, sunk = false, lit = null, pool = false } = {}) {
-    const key = `${color}|${cast}|${receive}|${offset}|${facade}|${glow}|${grate}|${surface}|${sunk}|${lit}|${pool}`;
+  bucket(color, { cast = true, receive = true, offset = 0, facade = false, glow = false, grate = false, surface = null, sunk = false, lit = null, pool = false, mass = false } = {}) {
+    const key = `${color}|${cast}|${receive}|${offset}|${facade}|${glow}|${grate}|${surface}|${sunk}|${lit}|${pool}|${mass}`;
     let b = this.buckets.get(key);
     if (!b) {
-      // lit = glow colour after dark (toonLit); pool = additive ground light pool (night only)
-      b = { color, cast: cast && !glow && !grate && !pool, receive: receive && !pool, offset, facade, glow, grate, surface, sunk, lit, pool, pos: [], nrm: [], geos: [] };
+      // lit = glow colour after dark (toonLit); pool = additive ground light pool (night only); mass = lots of
+      // little pieces that read together as one patch from afar (flower-bed blooms): never cut for size
+      b = { color, cast: cast && !glow && !grate && !pool, receive: receive && !pool, offset, facade, glow, grate, surface, sunk, lit, pool, mass, pos: [], nrm: [], geos: [] };
       this.buckets.set(key, b);
     }
     return b;
@@ -449,6 +450,9 @@ export class StaticBuilder {
       for (const geo of merged.getAttribute('position').count / 3 > CHUNK_MIN ? splitByCell(merged, CHUNK) : [merged]) {
         geo.computeBoundingSphere();
         const mesh = new THREE.Mesh(geo, material);
+        // (draw-distance.js: too small to see from here, it isn't drawn — but anything that glows is kept, as a
+        // bright speck still shows: the lamp heads and lit windows down a long road at dusk)
+        mesh.userData.feat = b.glow || b.lit || b.pool || b.mass ? Infinity : longestEdge(geo);
         mesh.castShadow = b.cast;
         mesh.receiveShadow = b.receive;
         mesh.matrixAutoUpdate = false;
@@ -463,9 +467,26 @@ export class StaticBuilder {
 }
 
 // --- neighbourhood chunks ----------------------------------------------------------------------
-// The chase camera only ever sees ~150 m around the car, so a bucket spanning the whole map is cut
-// into CHUNK-sized squares (by triangle centroid). Small buckets stay whole to keep draw calls down.
-const CHUNK = 200, CHUNK_MIN = 4000;
+// A bucket spanning the whole map is cut into CHUNK-sized squares (by triangle centroid), so frustum culling
+// skips what's off-screen. Small buckets stay whole to keep draw calls down. 400 m, not smaller: the low chase
+// views (and the open-road tilt) can see to the horizon, where every bucket × square is a draw call — this
+// halves them there for ~15% more triangles drawn close up.
+const CHUNK = 400, CHUNK_MIN = 4000;
+
+/** The longest triangle edge in a geometry (m): about the size of the biggest thing in it. */
+function longestEdge(geo) {
+  const p = geo.getAttribute('position').array, idx = geo.index?.array;
+  const n = idx ? idx.length : p.length / 3;
+  let m = 0;
+  for (let t = 0; t + 2 < n; t += 3) {
+    const a = (idx ? idx[t] : t) * 3, b = (idx ? idx[t + 1] : t + 1) * 3, c = (idx ? idx[t + 2] : t + 2) * 3;
+    const abx = p[b] - p[a], aby = p[b + 1] - p[a + 1], abz = p[b + 2] - p[a + 2];
+    const bcx = p[c] - p[b], bcy = p[c + 1] - p[b + 1], bcz = p[c + 2] - p[b + 2];
+    const cax = p[a] - p[c], cay = p[a + 1] - p[c + 1], caz = p[a + 2] - p[c + 2];
+    m = Math.max(m, abx * abx + aby * aby + abz * abz, bcx * bcx + bcy * bcy + bcz * bcz, cax * cax + cay * cay + caz * caz);
+  }
+  return Math.sqrt(m);
+}
 
 /** Split a non-indexed geometry into one geometry per CHUNK cell. */
 function splitByCell(geo, cell) {

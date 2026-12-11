@@ -14,6 +14,8 @@ import { groundAt } from './terrain.js';
 import { Boats } from './boats.js';
 import { SkidMarks, Smoke } from './effects.js';
 import { CameraRig } from './cameraRig.js';
+import { DrawDistance } from './draw-distance.js';
+import { Sight } from './sight.js';
 import { HUD } from './hud.js';
 import { Input } from './input.js';
 import { TouchControls, isTouchDevice } from './touch-controls.js';
@@ -87,18 +89,30 @@ async function start() {
   const sun = new THREE.DirectionalLight('#fffee6', 2.2);
   sun.castShadow = true;
   sun.shadow.mapSize.set(mobile ? 2048 : 4096, mobile ? 2048 : 4096);
-  // A wide orthographic frustum round the hero car: 170 m (phones 150 m) of shadow each way, so the edge of
-  // the shadow map never shows up on the road ahead. The 4k map keeps 8 cm texels over that span on a desktop.
-  const SHADOW_HALF = mobile ? 150 : 170;
+  // A wide orthographic frustum, 230 m (phones 190 m) each way, pushed out ahead of the car the way the camera
+  // looks (updateSun): the low chase view sees a long way down the road, so that's where the shadow goes —
+  // ~355 m ahead (phones ~295 m) against ~100 m behind, where only the foot of the frame is. The 4k map keeps
+  // 11 cm texels over that span on a desktop. Shadows fade out over the box's outer tenth (patched in below),
+  // so its edge never shows as a line where they pop in.
+  const SHADOW_HALF = mobile ? 190 : 230, SHADOW_AHEAD = SHADOW_HALF * 0.55;
   Object.assign(sun.shadow.camera, { left: -SHADOW_HALF, right: SHADOW_HALF, top: SHADOW_HALF, bottom: -SHADOW_HALF, near: 10, far: 2600 });
   sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.4;
   scene.add(sun, sun.target);
+  // Fade shadows out toward the shadow box's edge instead of stopping dead at it (the directional / spot
+  // shadow lookups only: they're the ones with a frustum test; point-light shadows are left alone).
+  THREE.ShaderChunk.shadowmap_pars_fragment = THREE.ShaderChunk.shadowmap_pars_fragment.replaceAll(
+    'bool frustumTest = inFrustum && shadowCoord.z <= 1.0;',
+    `bool frustumTest = inFrustum && shadowCoord.z <= 1.0;
+			vec2 edgeRoom = min( shadowCoord.xy, 1.0 - shadowCoord.xy );
+			shadowIntensity *= smoothstep( 0.0, 0.1, min( edgeRoom.x, edgeRoom.y ) ); // (ChicagoStreets: soft edge)`,
+  );
 
   // --- world ---------------------------------------------------------------------------------
   const city = buildCity(map);
   scene.add(city.group);
+  const drawDistance = new DrawDistance(city.group); // static chunks under a pixel from here aren't drawn
 
   const signals = new Signals();
   const effects = { skids: new SkidMarks(scene), smoke: new Smoke(scene) };
@@ -149,11 +163,16 @@ async function start() {
   rig.ceilings = city.overheads; // rises over the Old Post Office while you're in its tunnel
   rig.bounds = city.bounds; // and looks down near the model's edge, so you don't see past the freight line
   rig.wallDist = city.wallDist; // right beside the boundary wall it looks straight down
+  // what the camera can see this frame: traffic, ambient events and pop-ups only come and go out of shot
+  const sight = new Sight(camera, city.occluders);
+  traffic.sight = sight;
+  city.eggs.sight = sight;
   city.props.prewarm(renderer, scene, camera);
   rig.snap(player);
 
   const hud = new HUD(map);
   const input = new Input();
+  rig.input = input; // hands off the controls at a standstill: the camera drifts into its parked orbit
   const touch = new TouchControls(input); // invisible two-thumb driving on phones / tablets
   // procedural sound (no audio files): starts on the first key / click / tap
   const audio = new GameAudio({ hud });
@@ -181,6 +200,7 @@ async function start() {
   // ambient emergency and traffic events: crashes, police chases, a building fire, an ambulance — all
   // atmospheric, none of them scored or tied to a mission
   const ambient = new AmbientEvents({ scene, map, city, traffic, player, effects, modes });
+  ambient.sight = sight; // (sites and pack-ups out of shot only: round a corner, never in plain view)
   const freeStats = new FreeDriveStats({ map }); // Free Drive's lifetime stats (the garage's trophy panel)
   bridgeLift.stats = freeStats; // a jump off the leaves counts as a bridge jump there
   const carSelect = new CarSelect({ modes, input, renderer, freeStats }); // the garage: pick a car, play its mode
@@ -263,7 +283,8 @@ async function start() {
       lightRight.crossVectors(lightFwd, UP).normalize();
       lightUp.crossVectors(lightRight, lightFwd).normalize();
     }
-    focus.copy(player.pos); // the shadow box hugs the hero car (the camera can trail well behind it)
+    // the shadow box rides out ahead of the hero car the way the camera faces (which is where the screen is)
+    focus.set(player.pos.x + Math.sin(rig.yaw) * SHADOW_AHEAD, player.pos.y, player.pos.z + Math.cos(rig.yaw) * SHADOW_AHEAD);
     const r = Math.round(focus.dot(lightRight) / TEXEL) * TEXEL;
     const u = Math.round(focus.dot(lightUp) / TEXEL) * TEXEL;
     const f = focus.dot(lightFwd);
@@ -349,8 +370,11 @@ async function start() {
     effects.skids.flush();
     city.glints.update(dt);
 
+    rig.focus = modes.mission?.camFocus?.() ?? null; // a sight to swing round and frame (the tour's photo stop)
     rig.update(dt, player);
     camera.updateMatrixWorld();
+    drawDistance.update(camera, renderer.domElement.height);
+    sight.update();
     updateSun();
     player.xray.visible = carHidden();
 
@@ -410,5 +434,5 @@ async function start() {
   window.addEventListener('orientationchange', syncPause);
 
   // Dev handle for debugging / automated checks.
-  if (import.meta.env.DEV) window.__chicago = { THREE, map, city, player, traffic, train, boats, rig, renderer, input, scene, groundAt, tod, modes, carSelect, freeStats, audio, touch, syncPause, craneDrop, bridgeLift, ambient, roadWorks: city.roadWorks };
+  if (import.meta.env.DEV) window.__chicago = { THREE, map, city, player, traffic, train, boats, rig, renderer, input, scene, groundAt, tod, modes, carSelect, freeStats, audio, touch, syncPause, craneDrop, bridgeLift, ambient, roadWorks: city.roadWorks, drawDistance, sight };
 }

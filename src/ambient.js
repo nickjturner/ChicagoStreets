@@ -25,7 +25,7 @@ const TEST_GAP = Number.isFinite(TEST_ARG) && TEST_ARG > 0 ? TEST_ARG : params.h
 
 const MAX_EVENTS = 2; // out at once
 const FIRST_GAP = 12; // s before the first one, so the session starts on its own feet
-const MIN_D = 95, MAX_D = 210; // m from the player: off screen, a short drive away
+const MIN_D = 95, MAX_D = 210; // m from the player: a short drive away (and never in shot: `sight`, main.js)
 const CLEAR = 250; // m: an event packs up this far away
 const CLEAR_BEHIND = 140; // m behind the player, after which it packs up too
 const AVOID_TARGET = 55; // m around the mode's objective that stays clear of ambient work
@@ -94,8 +94,9 @@ export class AmbientEvents {
       if (ev.lead?.pos) { ev.x = ev.lead.pos.x; ev.z = ev.lead.pos.z; } // an event that moves follows its car
       const d = Math.hypot(ev.x - p.x, ev.z - p.z);
       const behind = (ev.x - p.x) * hx + (ev.z - p.z) * hz < 0;
-      // a chase or an ambulance drives away on its own, so it gets a longer leash than a wreck or a fire
-      if (ev.age > ev.life || d > (ev.far ?? CLEAR) || (d > CLEAR_BEHIND && behind && ev.age > 8)) this.clearEvent(ev);
+      // a chase or an ambulance drives away on its own, so it gets a longer leash than a wreck or a fire;
+      // either way it only packs up out of shot (a long straight road can see it a long way off)
+      if ((ev.age > ev.life || d > (ev.far ?? CLEAR) || (d > CLEAR_BEHIND && behind && ev.age > 8)) && !this.seen(ev.x, ev.z)) this.clearEvent(ev);
     }
     this.updateParticles(dt);
 
@@ -180,7 +181,7 @@ export class AmbientEvents {
       const dist = Math.hypot(a.x - p.x, a.z - p.z);
       if (dist < min || dist > max) continue;
       if ((a.x - p.x) * hx + (a.z - p.z) * hz < -24) continue;
-      if (!this.clearOf(a.x, a.z)) continue;
+      if (!this.clearOf(a.x, a.z) || this.seen(a.x, a.z)) continue; // out of shot: round a corner, never in plain view on an open road
       const site = { x: a.x, z: a.z, dx: a.dx, dz: a.dz, w: e.w, edge: e, dist };
       if (test && !test(site)) continue;
       return site;
@@ -197,10 +198,15 @@ export class AmbientEvents {
       const n = this.map.nodes[d.dir > 0 ? e.a : e.b]; // the junction it leaves from
       if (!n || !this.traffic.out[n.id]?.length) continue;
       const dist = Math.hypot(n.x - p.x, n.z - p.z);
-      if (dist < min || dist > max || !this.clearOf(n.x, n.z)) continue;
+      if (dist < min || dist > max || !this.clearOf(n.x, n.z) || this.seen(n.x, n.z)) continue;
       return n;
     }
     return null;
+  }
+
+  /** Could the camera see an event at (x, z)? (A fire's smoke stands tall, so it counts up to 25 m.) */
+  seen(x, z) {
+    return !!this.sight?.sees(x, z, { h: 25, r: 12 });
   }
 
   /** Is (x, z) clear of the objective, a race's gates, the other events and the traffic already there? */

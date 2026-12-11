@@ -337,7 +337,7 @@ function flowerBed(B, x, z, r, seed) {
   const n = Math.round(r * r * 0.9);
   for (let i = 0; i < n; i++) {
     const a = seed * 1.7 + i * 2.39996, d = (r - 0.9) * Math.sqrt((i + 0.5) / n);
-    B.geometry(GEO.ico, place(x + Math.cos(a) * d, Y0 + 0.55, z + Math.sin(a) * d, 0.55, 0.38, 0.55), FLOWERS[(i * 7 + seed) % FLOWERS.length], { cast: false });
+    B.geometry(GEO.ico, place(x + Math.cos(a) * d, Y0 + 0.55, z + Math.sin(a) * d, 0.55, 0.38, 0.55), FLOWERS[(i * 7 + seed) % FLOWERS.length], { cast: false, mass: true });
   }
 }
 
@@ -362,6 +362,6 @@ function flowerFill(B, x0, z0, x1, z1, seed) {
   for (let x = x0 + 0.9; x < x1 - 0.5; x += 1.6)
     for (let z = z0 + 0.9; z < z1 - 0.5; z += 1.6) {
       k = (Math.imul(k, 1103515245) + 12345) >>> 0;
-      B.geometry(GEO.ico, place(x, Y0 + 0.42, z, 0.62, 0.4, 0.62), FLOWERS[(k >>> 16) % FLOWERS.length], { cast: false });
+      B.geometry(GEO.ico, place(x, Y0 + 0.42, z, 0.62, 0.4, 0.62), FLOWERS[(k >>> 16) % FLOWERS.length], { cast: false, mass: true });
     }
 }

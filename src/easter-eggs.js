@@ -1443,6 +1443,11 @@ export class EasterEggs {
     return out;
   }
 
+  /** Could the camera see a pop-up at spot `s`? (`sight` is set by main.js; a pop-up is big, so it counts far off.) */
+  seen(s) {
+    return !!this.sight?.sees(s.x, s.z, { h: 14, r: 16, far: 1300 });
+  }
+
   /** Every couple of seconds: spawn pop-ups out of sight, retire them once the player is far away (the singers stay put). */
   update(dt, player) {
     crowdTime.value = (crowdTime.value + dt) % 3600; // the parade crowd's dance (vertex shader)
@@ -1455,11 +1460,11 @@ export class EasterEggs {
       if (p.fixed) continue;
       if (p.active) {
         p.alive += step;
-        if (p.alive > 25 && Math.hypot(p.active.x - px, p.active.z - pz) > 650) this.despawn(p);
+        if (p.alive > 25 && Math.hypot(p.active.x - px, p.active.z - pz) > 650 && !this.seen(p.active)) this.despawn(p);
         continue;
       }
       if ((p.cool -= step) > 0) continue;
-      const spots = p.spots.filter((s) => { const d = Math.hypot(s.x - px, s.z - pz); return d > 180 && d < 900; });
+      const spots = p.spots.filter((s) => { const d = Math.hypot(s.x - px, s.z - pz); return d > 180 && d < 900 && !this.seen(s); });
       if (!spots.length || this.rng() > 0.3) continue;
       this.spawn(p, spots[Math.floor(this.rng() * spots.length)]);
     }

@@ -1167,7 +1167,7 @@ function buildGardens(ctx) {
         // perennial drifts: the flower colour follows big soft patches, not per-plant noise
         const drift = Math.floor((Math.sin(px * 0.09 + pz * 0.05) + Math.sin(px * 0.04 - pz * 0.11) + 2) * 1.6) % (FLOWERS.length + 2);
         if (drift >= FLOWERS.length || rng() < 0.35) B.geometry(GEO.ico, place(px, y1 + 0.3, pz, 0.6 + rng() * 0.3, 0.4, 0.6 + rng() * 0.3, rng() * 6), WINTER ? (rng() < 0.5 ? '#c9d3c0' : '#eef0f6') : rng() < 0.5 ? '#4f7f36' : '#6a9a3e');
-        else if (!WINTER) B.box(px - 0.45, y1, pz - 0.45, px + 0.45, y1 + 0.28, pz + 0.45, FLOWERS[drift], { cast: false }); // (no flowers in January)
+        else if (!WINTER) B.box(px - 0.45, y1, pz - 0.45, px + 0.45, y1 + 0.28, pz + 0.45, FLOWERS[drift], { cast: false, mass: true }); // (no flowers in January)
       }
     }
     if (ringArea(g.outer) >= 25) world.addPolygon(g.outer);
