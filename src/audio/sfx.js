@@ -15,6 +15,10 @@ const VOICE = {
   tourbus: { base: 22, bright: 0.6, sub: 0.8 }, // big diesel
 };
 const GEARS = [0, 8, 15, 23, 31, 44]; // m/s at the top of each gear (the car tops out near 44)
+// siren voicing per service — police wail, ambulance yelp, the fire truck's slow mechanical growl:
+// [tone Hz, sweep depth Hz, sweep Hz, sweep wave]. The player's own siren and the ambient ones share it.
+const SIRENS = { wail: [1050, 420, 0.23, 'triangle'], yelp: [1100, 380, 3.2, 'sawtooth'], mech: [760, 380, 0.16, 'sine'] };
+const SIREN_DEFAULT = [1000, 400, 0.25, 'triangle'];
 
 export class Sfx {
   constructor(eng) {
@@ -100,6 +104,35 @@ export class Sfx {
     this.sDepth.connect(this.sOsc2.frequency);
     for (const o of [this.sOsc, this.sOsc2, this.sLfo]) o.start();
 
+    // --- ambient sirens (ambient.js): two more of the same siren, for the nearest emergency vehicles out in
+    // the city — each through its own speaker grit and band, then a low-pass that dulls it with distance and
+    // a panner to put it where it is; a Doppler bend rides on the oscillators' detune
+    this.amb = [0, 1].map(() => {
+      const g = ctx.createGain();
+      g.gain.value = 0;
+      const vGrit = ctx.createWaveShaper();
+      vGrit.curve = eng.curve(2.5);
+      const band = ctx.createBiquadFilter();
+      band.type = 'bandpass'; band.frequency.value = 1100; band.Q.value = 0.9;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass'; lp.frequency.value = 6000; lp.Q.value = 0.5;
+      const pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+      g.connect(vGrit).connect(band).connect(lp);
+      if (pan) lp.connect(pan).connect(out);
+      else lp.connect(out);
+      const o1 = ctx.createOscillator(), o2 = ctx.createOscillator(), o2g = ctx.createGain(), lfo = ctx.createOscillator(), depth = ctx.createGain();
+      o1.type = 'square';
+      o2.type = 'sawtooth';
+      o2g.gain.value = 0.5;
+      o1.connect(g);
+      o2.connect(o2g).connect(g);
+      lfo.connect(depth);
+      depth.connect(o1.frequency);
+      depth.connect(o2.frequency);
+      for (const o of [o1, o2, lfo]) o.start();
+      return { g, lp, pan, o1, o2, lfo, depth, pattern: null, level: 0 };
+    });
+
     // --- car alarm (a knocked parked car, street-parking.js): a little siren speaker cycling its tones — rising
     // whoops, a fast yelp, horn honks, a slow wail. One voice: the loudest alarm in earshot, panned to it.
     this.aGain = ctx.createGain();
@@ -169,8 +202,7 @@ export class Sfx {
     if (!this.eOsc) return;
     const v = VOICE[kind] ?? VOICE.sport, now = this.eng.now;
     this.eSubG.gain.setValueAtTime(v.sub * 0.6, now); // the sub stays quiet
-    // siren voicing per service: police wail, ambulance yelp, the fire truck's slow mechanical growl
-    const S = { wail: [1050, 420, 0.23, 'triangle'], yelp: [1100, 380, 3.2, 'sawtooth'], mech: [760, 380, 0.16, 'sine'] }[v.siren] ?? [1000, 400, 0.25, 'triangle'];
+    const S = SIRENS[v.siren] ?? SIREN_DEFAULT;
     this.sOsc.frequency.setValueAtTime(S[0], now);
     this.sOsc2.frequency.setValueAtTime(S[0] * 1.004, now);
     this.sDepth.gain.setValueAtTime(S[1], now);
@@ -184,7 +216,7 @@ export class Sfx {
   }
 
   /** Per frame. */
-  update(dt, { speed, throttle, skidding, slip, impact, siren, spraying, paused, radioOn, alarm }) {
+  update(dt, { speed, throttle, skidding, slip, impact, siren, spraying, paused, radioOn, alarm, sirens }) {
     if (!this.eOsc) return;
     const now = this.eng.now, v = VOICE[this.kind] ?? VOICE.sport, sp = Math.abs(speed);
     // engine: rpm climbs through each gear, drops at the shift
@@ -239,6 +271,37 @@ export class Sfx {
       this.sirenOn = on;
       this.sGain.gain.setTargetAtTime(on ? 0.04 : 0, now, on ? 0.08 : 0.2);
     }
+    this.ambientSirens(sirens, paused || this.sirenMuted, radioOn);
+  }
+
+  /**
+   * The ambient sirens (ambient.sirenSound): per voice null or { pattern, level 0…1, pan, pitch }. H mutes
+   * them along with the player's own. The second voice sits a touch higher and sweeps a touch faster, so two
+   * squad cars wailing together beat against each other the way real ones do.
+   */
+  ambientSirens(list, off, radioOn) {
+    const now = this.eng.now;
+    this.amb.forEach((v, i) => {
+      const src = off ? null : list?.[i];
+      if (src && src.pattern !== v.pattern) {
+        v.pattern = src.pattern;
+        const S = SIRENS[src.pattern] ?? SIREN_DEFAULT, up = i ? 1.03 : 1;
+        v.o1.frequency.setValueAtTime(S[0] * up, now);
+        v.o2.frequency.setValueAtTime(S[0] * up * 1.004, now);
+        v.depth.gain.setValueAtTime(S[1] * up, now);
+        v.lfo.frequency.setValueAtTime(S[2] * (i ? 1.12 : 1), now);
+        v.lfo.type = S[3];
+      }
+      const level = src ? src.level * 0.035 * (radioOn ? 0.8 : 1) : 0;
+      if (Math.abs(level - v.level) > 0.0002) v.g.gain.setTargetAtTime(level, now, level > v.level ? 0.12 : 0.25);
+      v.level = level;
+      if (!src) return;
+      const cents = 1200 * Math.log2(Math.max(0.85, Math.min(1.15, src.pitch)));
+      v.o1.detune.setTargetAtTime(cents, now, 0.15);
+      v.o2.detune.setTargetAtTime(cents, now, 0.15);
+      v.lp.frequency.setTargetAtTime(1600 + 5400 * src.level, now, 0.2); // far off: dull
+      v.pan?.pan.setTargetAtTime(src.pan, now, 0.1);
+    });
   }
 
   thud(w) {

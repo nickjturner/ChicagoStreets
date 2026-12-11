@@ -199,7 +199,7 @@ async function start() {
   // a bridge lift fires on a live leg of a mission and in Free Drive, but never while a race is running
   bridgeLift.canFire = () => modes.onTask && modes.id !== 'race';
   bridgeLift.avoidOf = () => modes.keepClear;
-  // ambient emergency and traffic events: crashes, police chases, a building fire, an ambulance — all
+  // ambient emergency and traffic events: crashes, police chases, a building fire, an ambulance or fire engine on a run — all
   // atmospheric, none of them scored or tied to a mission
   const ambient = new AmbientEvents({ scene, map, city, traffic, player, effects, modes });
   ambient.sight = sight; // (sites and pack-ups out of shot only: round a corner, never in plain view)
@@ -412,6 +412,7 @@ async function start() {
       paused: input.paused || paused,
       radioOn: audio.music.index >= 0,
       alarm: city.parked.alarmSound(camera), // the loudest parked car's alarm in earshot
+      sirens: ambient.sirenSound(camera, dt), // ambient squad cars / ambulances / engines in earshot
     }, soundLevels(player.pos.x, player.pos.z));
     renderer.render(scene, camera);
   }

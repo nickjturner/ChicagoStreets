@@ -330,8 +330,10 @@ export class PolicePursuit {
         s.chased = seen || this.hiddenFor < 3;
         if (seen) this.spotted = true;
         // harder as the shift runs on (and with the streak): quicker, sooner gone, less grace
+        // (it eases off when it slows to traffic pace, never stamping on the brakes for no reason)
         const X = this.press = pressure(this.ramp(), this.streak);
-        s.cruise = s.chased ? X.cruise : 15;
+        const want = s.chased ? X.cruise : 15;
+        s.cruise = want >= s.cruise ? want : Math.max(want, s.cruise - 3 * dt);
         s.accel = s.chased ? X.accel : 7;
         this.gap = Math.hypot(s.pos.x - this.player.pos.x, s.pos.z - this.player.pos.z);
         if (this.spotted && this.gap > X.escapeDist * 0.72 && !this.warned) { this.warned = true; this.hud.toast('SUSPECT PULLING AWAY!', 1600, 'lost'); }
