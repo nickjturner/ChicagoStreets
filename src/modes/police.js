@@ -1,5 +1,11 @@
 // police.js — Police Pursuit: dispatch picks a random Loop intersection and car colour, the suspect
-// flees along the road graph (traffic.js suspect mode), and ramming it at 15 mph or more pulls it over.
+// potters along the lanes like traffic until it's on screen with the cruiser, then flees, and ramming it at
+// 15 mph or more pulls it over. Fleeing, it drives like a getaway driver (ai-pilot.js, the street race's
+// free driver): off the lanes, for a bolt-hole a few blocks off that it's nearer than you are, on the far
+// side from you, by roads that keep clear of the cruiser (re-planned as you close in or cut it off) —
+// cutting corners across sidewalks and plazas, the wrong way down one-ways, threading through the traffic,
+// swerving as it goes and dodging the cruiser; your rams really shove it. Once it's lost you it eases back
+// onto the lanes.
 // The cruiser's roof lightbar flashes red / blue through emissive lamp tags — no real lights.
 //   • A shift is 5 minutes long. Dispatch calls come in back to back, and the shift gets harder as it runs:
 //     the suspect (and the streak) grows quicker, gets away sooner, and has a tighter window to be caught
@@ -20,6 +26,7 @@ import { hitTier } from './collisions.js';
 const TAKEDOWN = 15 / 2.237; // 15 mph in m/s
 const nextCallDelay = () => 5 + Math.random() * 10; // seconds from a catch / lost suspect to the next call
 const ESCAPE_AFTER = 60; // once a chase has run this long, losing sight of the suspect ends it (less on a streak)
+const FLEE_MIN = 260, FLEE_MAX = 650; // m: how far off a fleeing suspect's bolt-hole is
 const STORE = 'cs-police';
 const CRASH = 90; // points off for each collateral Major hit into traffic (15 mph or more)
 const MINOR_CRASH = 30; // … and for each Minor one, under 15 mph
@@ -53,8 +60,8 @@ const baseName = (name) => (name ?? '')
   .trim();
 
 export class PolicePursuit {
-  constructor({ traffic, hud, map, scene, player, camera, city }) {
-    Object.assign(this, { traffic, hud, map, scene, player, camera, city });
+  constructor({ traffic, hud, map, scene, player, camera, city, pilot }) {
+    Object.assign(this, { traffic, hud, map, scene, player, camera, city, pilot });
     this.active = false;
     this.siren = false; // lights on (a live call): traffic pulls over
     this.suspect = null;
@@ -162,6 +169,9 @@ export class PolicePursuit {
       const [name, hex] = COLORS[Math.floor(Math.random() * COLORS.length)];
       const car = this.traffic.addSuspect(hex, call.node.id);
       if (!car) continue;
+      // its getaway driver: free of the lanes only while it's being chased
+      this.flee = null;
+      this.pilot?.attach(car, (c) => this.aim(c), { wantFree: (c) => c.chased && !c.caught, swerve: 2.2 });
       const ramp = this.ramp(), dist = Math.hypot(call.node.x - p.x, call.node.z - p.z);
       this.suspect = car;
       this.chaseTime = 0;
@@ -336,6 +346,7 @@ export class PolicePursuit {
         const want = s.chased ? X.cruise : 15;
         s.cruise = want >= s.cruise ? want : Math.max(want, s.cruise - 3 * dt);
         s.accel = s.chased ? X.accel : 7;
+        s.turnV = s.chased ? 17 : 12; // (its corner speed, driving free)
         this.gap = Math.hypot(s.pos.x - this.player.pos.x, s.pos.z - this.player.pos.z);
         if (this.spotted && this.gap > X.escapeDist * 0.72 && !this.warned) { this.warned = true; this.hud.toast('SUSPECT PULLING AWAY!', 1600, 'lost'); }
         if (this.gap < X.escapeDist * 0.6) this.warned = false;
@@ -358,6 +369,53 @@ export class PolicePursuit {
       if (this.suspect?.caught) { this.clear(); this.timer = Math.max(0.5, this.nextCall - 3.2); } // towed away; next call 5–15 s after the catch
       else if (!this.suspect) this.dispatch();
     }
+  }
+
+  /** Where the fleeing suspect's driver heads (ai-pilot.js): its bolt-hole, by roads clear of the cruiser. */
+  aim(s) {
+    const f = this.fleePlan(s);
+    return f ? { x: f.node.x, z: f.node.z, dist: f.dist } : null;
+  }
+
+  /**
+   * The bolt-hole: a junction FLEE_MIN–FLEE_MAX m off that the suspect is nearer than the cruiser, on the far
+   * side from it, never with the cruiser in the way, away from the boundary track; the road distances to it
+   * cost any street near the cruiser a long detour, so the way there steers round it. Kept while it holds;
+   * a new one on arrival, as soon as the cruiser gets between the suspect and it (or nearer it than the
+   * suspect), and every few seconds.
+   */
+  fleePlan(s) {
+    const P = this.player.pos, f = this.flee, now = this.clock;
+    // the cruiser between the suspect and (x, z): ahead along the line there, short of it, and near it
+    const between = (x, z) => {
+      const ux = x - s.pos.x, uz = z - s.pos.z, L = Math.hypot(ux, uz) || 1, px = P.x - s.pos.x, pz = P.z - s.pos.z;
+      const along = (px * ux + pz * uz) / L;
+      return along > 0 && along < L && Math.abs(px * uz - pz * ux) / L < 45 + along * 0.25;
+    };
+    if (f) {
+      const dS = Math.hypot(f.node.x - s.pos.x, f.node.z - s.pos.z), dP = Math.hypot(f.node.x - P.x, f.node.z - P.z);
+      const blocked = between(f.node.x, f.node.z);
+      if (!blocked && (now - f.t < 1.5 || (now - f.t < 6 && dS > 60 && dP > dS * 0.8))) return f;
+      if (blocked && now - f.t < 0.5) return f; // (a fresh plan gets a moment)
+    }
+    const ax = s.pos.x - P.x, az = s.pos.z - P.z, al = Math.hypot(ax, az) || 1, nodes = this.map.nodes;
+    let best = null, bs = -Infinity;
+    for (let i = 0; i < 80; i++) {
+      const n = nodes[(Math.random() * nodes.length) | 0];
+      if (!this.traffic.out[n.id]?.length) continue;
+      const dx = n.x - s.pos.x, dz = n.z - s.pos.z, d = Math.hypot(dx, dz);
+      if (d < FLEE_MIN || d > FLEE_MAX || between(n.x, n.z) || this.map.freight?.wallDist?.(n.x, n.z) < BOUNDARY_CLEAR || this.city?.eggs?.spawnBlocked?.(n.x, n.z)) continue;
+      const lead = Math.hypot(n.x - P.x, n.z - P.z) - d; // how much nearer it the suspect is than the cruiser
+      const score = lead + ((dx * ax + dz * az) / (d * al)) * 150 + Math.random() * 60; // (and away from the cruiser)
+      if (score > bs) { bs = score; best = n; }
+    }
+    if (!best) return f;
+    const px = P.x, pz = P.z;
+    const dist = this.pilot.distancesTo(best.id, (e) => {
+      const m = e.pts[(e.pts.length / 2) | 0];
+      return e.len + (Math.hypot(m[0] - px, m[1] - pz) < 90 ? 600 : 0); // past the cruiser: a long way round
+    });
+    return (this.flee = { node: best, dist, t: now });
   }
 
   /** Is the suspect's car inside the camera's view? */

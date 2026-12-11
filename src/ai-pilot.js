@@ -10,6 +10,8 @@
 // roads and trenches it takes on the rails (a lane), switching back to free driving on the street beyond.
 // Wedged, it backs out; stuck over and over out of sight, it's put back on the nearest lane — and if it's
 // getting nowhere at all (circling some awkward spot for seconds on end), it takes the lanes for a while.
+// Used by the street race (its rivals and squad cars) and Police Pursuit (the fleeing suspect, free only
+// while it's being chased, swerving as it goes). One shared Pilot: mode-manager.js makes it.
 const CELL = 3; // m: the blocked-ground raster (the river, the riverwalk, a ramp too low to drive under)
 const NAV_T = 0.2; // s between looks at the route
 const LOOK_T = 0.066; // s between whisker sweeps
@@ -41,11 +43,15 @@ export class Pilot {
       if (Math.abs(d.prof[0]) > 0.5) offGrade[d.edge.a] = 1;
       if (Math.abs(d.prof[d.prof.length - 1]) > 0.5) offGrade[d.edge.b] = 1;
     }
-    // the streets into each junction (for the run onto a bridge)
+    // the streets into each junction (for the run onto a bridge), and the reversed graph for shortest paths
+    // back from a goal (both ways down one-way streets)
     this.into = new Map();
+    this.rev = new Map();
     for (const d of traffic.directedAll) {
       if (!this.into.has(d.to)) this.into.set(d.to, []);
       this.into.get(d.to).push(d);
+      if (!this.rev.has(d.to)) this.rev.set(d.to, []);
+      this.rev.get(d.to).push({ from: d.dir > 0 ? d.edge.a : d.edge.b, edge: d.edge });
     }
     // the junctions it can drive to, by 60 m cell
     this.cells = new Map();
@@ -58,9 +64,35 @@ export class Pilot {
     this.raster = null; // (built the first time it's needed)
   }
 
-  /** Give `car` a driver; `target(car)` says where it's going: { x, z, dist } (dist: road distances to its goal). */
-  attach(car, target) {
-    car.ai = { pilot: this, target, navT: 0, lookT: 0, ax: car.pos.x, az: car.pos.z, head: null, clear: 99, side: 1, cornerA: 0, cornerD: 99, stuck: 0, rev: 0, revs: 0, railHold: 0, moving: 0 };
+  /**
+   * Give `car` a driver; `target(car)` says where it's going: { x, z, dist } (dist: road distances to its goal).
+   * Options: `wantFree(car)` — drive free only while this holds (on the lanes otherwise); `swerve` — metres it
+   * wanders either side of its line now and then (a desperate driver).
+   */
+  attach(car, target, { wantFree = null, swerve = 0 } = {}) {
+    car.ai = { pilot: this, target, wantFree, swerve, swerveOff: 0, swerveT: 0, navT: 0, lookT: 0, ax: car.pos.x, az: car.pos.z, head: null, clear: 99, side: 1, cornerA: 0, cornerD: 99, stuck: 0, rev: 0, revs: 0, railHold: 0, moving: 0 };
+  }
+
+  /**
+   * Shortest road distance from every junction to `goal` (Dijkstra on the reversed graph, either way down a
+   * one-way). `cost(edge)`, if given, is what a street costs instead of its length (a detour round trouble).
+   */
+  distancesTo(goal, cost = null) {
+    const dist = {}, heap = [];
+    const push = (item) => { heap.push(item); let i = heap.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
+    const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } } return top; };
+    dist[goal] = 0;
+    push([0, goal]);
+    while (heap.length) {
+      const [d, n] = pop();
+      if (d > dist[n]) continue;
+      for (const { from, edge } of this.rev.get(n) ?? []) {
+        if (edge.closed) continue;
+        const nd = d + (cost ? cost(edge) : edge.len);
+        if (nd < (dist[from] ?? Infinity)) { dist[from] = nd; push([nd, from]); }
+      }
+    }
+    return dist;
   }
 
   // --- where the ground is blocked ------------------------------------------------------------------------
@@ -139,8 +171,9 @@ export class Pilot {
    * raised road or a trench on the route, it goes onto the rails.
    */
   navigate(car, ai, k) {
-    const tg = ai.target?.(car);
     const x = k.x, z = k.z, v = Math.hypot(k.vx, k.vz);
+    if (ai.wantFree && !ai.wantFree(car)) { this.toRail(car, k, 1); return; } // (its owner wants it back on the lanes)
+    const tg = ai.target?.(car);
     // going nowhere (circling some awkward spot): the lanes know the way through, so take them for a while
     const an = ai.anchor ?? (ai.anchor = { x, z, t: 0 });
     an.t += NAV_T;
@@ -156,7 +189,7 @@ export class Pilot {
     ai.cornerD = 99;
     if (!tg) { ai.ax = x + Math.sin(k.yaw) * 30; ai.az = z + Math.cos(k.yaw) * 30; return; }
     const dT = Math.hypot(tg.x - x, tg.z - z);
-    if (dT < SEE && this.clearLine(x, z, tg.x, tg.z)) { ai.ax = tg.x; ai.az = tg.z; ai.direct = true; return; }
+    if (dT < SEE && this.clearLine(x, z, tg.x, tg.z)) { ai.ax = tg.x; ai.az = tg.z; ai.direct = true; this.swerveAim(ai); return; }
     ai.direct = false;
     const dist = tg.dist;
     if (!dist) { ai.ax = tg.x; ai.az = tg.z; return; }
@@ -194,13 +227,24 @@ export class Pilot {
         if (this.clearLine(x, z, tx, tz)) { ai.ax = tx; ai.az = tz; }
       }
     }
+    this.swerveAim(ai);
+  }
+
+  /**
+   * A desperate driver wanders off its line now and then: a few metres to one side, then back (it bends the
+   * whiskers' line, not where it's going, so it never slows for a swerve as if it were a corner).
+   */
+  swerveAim(ai) {
+    if (!ai.swerve) return;
+    if ((ai.swerveT -= NAV_T) <= 0) { ai.swerveT = 0.8 + Math.random() * 1.6; ai.swerveTo = (Math.random() * 2 - 1) * ai.swerve; }
+    ai.swerveOff += ((ai.swerveTo ?? 0) - ai.swerveOff) * 0.35;
   }
 
   // --- the whiskers ----------------------------------------------------------------------------------------
   /** Fan out from its line: the first heading (nearest the line) with a clear run, else the clearest. */
   look(car, ai, k) {
     const T = this.traffic, x = k.x, z = k.z, v = Math.hypot(k.vx, k.vz), elev = car.elev ?? 0;
-    const want = Math.atan2(ai.ax - x, ai.az - z), toAim = Math.hypot(ai.ax - x, ai.az - z);
+    const toAim = Math.hypot(ai.ax - x, ai.az - z), want = Math.atan2(ai.ax - x, ai.az - z) + (ai.swerveOff ? Math.atan2(ai.swerveOff, Math.max(15, toAim)) : 0);
     const R = Math.min(60, Math.max(14, 10 + v * 1.1)), need = Math.min(R, toAim + 3);
     const obs = this.obs;
     obs.length = 0;
@@ -372,7 +416,7 @@ export class Pilot {
   onRails(car, dt) {
     const ai = car.ai;
     ai.railHold = Math.max(0, ai.railHold - dt);
-    if (car.hold || ai.railHold > 0 || car.mode !== 'edge' || car.s < 3 || car.next?.finale) return false;
+    if ((ai.wantFree && !ai.wantFree(car)) || car.hold || ai.railHold > 0 || car.mode !== 'edge' || car.s < 3 || car.next?.finale) return false;
     if (this.rails.has(car.edge) || (car.next?.edge && this.rails.has(car.next.edge) && car.path.length - car.s < 70)) return false;
     const r = car.model.root, yaw = car.yaw ?? Math.atan2(car.pos.dx, car.pos.dz);
     car.knock = { x: r.position.x, z: r.position.z, yaw, vx: Math.sin(yaw) * car.speed, vz: Math.cos(yaw) * car.speed, w: 0, t: 0, still: 0, roll: 0, drive: true };

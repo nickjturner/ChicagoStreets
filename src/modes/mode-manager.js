@@ -9,6 +9,7 @@ import { Medevac } from './medevac.js';
 import { TaxiDriver } from './taxi.js';
 import { OpenTour } from './tour.js';
 import { GpsRoute } from '../gps.js';
+import { Pilot } from '../ai-pilot.js';
 
 export const MODES = {
   free: { name: 'Red Sports Car', mode: 'Free Drive', label: 'FREE DRIVE', desc: 'Cruise the Loop at your own pace — no rules, no rush.', car: ['sport', '#dd2b2b'] },
@@ -23,9 +24,10 @@ export const MODES = {
 export class ModeManager {
   constructor({ player, traffic, hud, map, scene, camera, city, rig, input }) {
     Object.assign(this, { player, traffic, hud });
-    this.police = new PolicePursuit({ traffic, hud, map, scene, player, camera, city });
+    const pilot = (this.pilot = new Pilot({ traffic, city, map })); // the free driver: a race's rivals and squad cars, the pursuit's suspect
+    this.police = new PolicePursuit({ traffic, hud, map, scene, player, camera, city, pilot });
     this.fire = new FireDispatch({ traffic, hud, map, scene, player, camera, city, rig });
-    this.race = new StreetRace({ traffic, hud, map, scene, player, camera, rig, input, city });
+    this.race = new StreetRace({ traffic, hud, map, scene, player, camera, rig, input, city, pilot });
     this.medevac = new Medevac({ traffic, hud, map, scene, player, camera, city, input });
     this.taxi = new TaxiDriver({ traffic, hud, map, scene, player, camera, city, input });
     this.tour = new OpenTour({ traffic, hud, map, scene, player, camera, city, input });

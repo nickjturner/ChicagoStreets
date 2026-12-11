@@ -113,27 +113,23 @@ function makeFlame() {
 }
 
 export class StreetRace {
-  constructor({ traffic, hud, map, scene, player, camera, rig, input, city }) {
+  constructor({ traffic, hud, map, scene, player, camera, rig, input, city, pilot }) {
     Object.assign(this, { traffic, hud, map, scene, player, camera, rig, input, city });
     this.hud.onNos = (down) => { this.input.touch.nos = down; if (down) this.input.touch.nosTap = true; }; // (latched: a tap between frames still counts)
     this.active = false;
     this.siren = false;
     this.state = 'idle';
     this.rivals = [];
-    this.pilot = new Pilot({ traffic, city, map }); // (the rivals' and the squad cars' driver: off the lanes)
+    this.pilot = pilot ?? new Pilot({ traffic, city, map }); // (the rivals' and the squad cars' driver: off the lanes)
     this.police = new RacePolice({ traffic, player, hud, rig, input, distancesTo: (id) => this.distancesTo(id), pilot: this.pilot });
     const prior = traffic.onPlayerHit; // (Police Pursuit's takedowns)
     traffic.onPlayerHit = (car, speed, closing) => (car.cop ? this.police.hit(car, closing ?? 0) : prior?.(car, speed, closing) ?? false);
     this.checks = [];
     this.gate = null;
     this.spots = this.resolveSpots();
-    // reverse road graph once, for shortest paths back from any checkpoint (both ways down one-way streets)
-    this.rev = new Map();
     this.links = new Map(); // node → the streets out of it, both ways (for the route line on the map)
     for (const d of traffic.directedAll) {
       const from = d.dir > 0 ? d.edge.a : d.edge.b;
-      if (!this.rev.has(d.to)) this.rev.set(d.to, []);
-      this.rev.get(d.to).push({ from, edge: d.edge });
       if (!this.links.has(from)) this.links.set(from, []);
       this.links.get(from).push(d);
     }
@@ -185,24 +181,9 @@ export class StreetRace {
     return names.length >= 2 ? `${names[0]} & ${names[1]}` : names[0] ?? 'checkpoint';
   }
 
-  /** Shortest road distance from every node to `goal` (Dijkstra on the reversed one-way graph). */
+  /** Shortest road distance from every node to `goal` (either way down a one-way): the shared pilot's search. */
   distancesTo(goal) {
-    const dist = {}, heap = [[0, goal]];
-    dist[goal] = 0;
-    const push = (item) => { heap.push(item); let i = heap.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
-    const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } } return top; };
-    heap.length = 0;
-    push([0, goal]);
-    while (heap.length) {
-      const [d, n] = pop();
-      if (d > dist[n]) continue;
-      for (const { from, edge } of this.rev.get(n) ?? []) {
-        if (edge.closed) continue;
-        const nd = d + edge.len;
-        if (nd < (dist[from] ?? Infinity)) { dist[from] = nd; push([nd, from]); }
-      }
-    }
-    return dist;
+    return this.pilot.distancesTo(goal);
   }
 
   /** Distances to a node, cached for this race's course search (cleared at every setup). */
