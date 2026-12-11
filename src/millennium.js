@@ -39,6 +39,19 @@ function roundRect(x0, z0, x1, z1, r, seg = 3) {
 }
 
 /**
+ * The Jay Pritzker Pavilion's fixed seating: a rectangle from the stage apron toward the Great Lawn, sunk
+ * into the terrace (the hole is cut here, the tiers are built in landmarks.js). A standing pit `pit` deep at
+ * the apron, then `tiers` concrete tiers `tier` deep, each with two rows of seats, climbing to the lawn.
+ */
+export function pritzkerBowl(lm) {
+  const pts = lm.outlines?.length ? lm.outlines.flat() : [[lm.x - 46, lm.z - 11], [lm.x + 46, lm.z + 11]];
+  const xs = pts.map((p) => p[0]), cx = (Math.min(...xs) + Math.max(...xs)) / 2;
+  const z0 = Math.max(...pts.map((p) => p[1])) + 14; // the apron (the stage reaches 14 m past the proscenium)
+  const pit = 3.5, tier = 4, tiers = 8;
+  return { cx, x0: cx - 27, x1: cx + 27, z0, z1: z0 + pit + tier * tiers, pit, tier, tiers };
+}
+
+/**
  * Before anything is built: find the park and take the generic lawn / garden / plaza / basin pieces off
  * it (they would poke through the deck). Remembers the real Crown Fountain pool for the rebuild.
  */
@@ -201,7 +214,9 @@ export function buildMillennium(ctx) {
   rimSweep(B, deck.ring, false, 0.12, SLAB_H, SLAB_H + 0.35, '#9d97b4', { cast: false }); // the wall's darker plinth course
 
   // 2) the upper terrace (3.6 m) — the Chicago dog's plaza and the Pritzker precinct, on the garage roof,
-  // overlooking the rink: grand stairs down to the rink, stairs and ramps down to the deck
+  // overlooking the rink: grand stairs down to the rink, stairs and ramps down to the deck. The Pritzker's
+  // fixed seating sits in a hole cut down to the deck (landmarks.js steps its tiers up out of it).
+  const pl = ctx.map.landmarks?.find((l) => l.kind === 'pritzker'), bowl = pl && pritzkerBowl(pl);
   raise(ctx, [[224, 296], [300, 296], [300, 236], [418, 236], [418, 430], [224, 430]], [
     { x: 224, z: 304, w: 10, depth: 9, stair: true }, // down to the rink (north end)
     { x: 224, z: 378, w: 10, depth: 9, stair: true }, // down to the rink (south end)
@@ -209,7 +224,7 @@ export function buildMillennium(ctx) {
     { x: 255, z: 430, w: 14, depth: 6, stair: true }, // from the Crown Fountain side
     { x: 304, z: 430, w: 10, depth: 16 }, // car ramp from the south lawn
     { x: 418, z: 282, w: 10, depth: 16 }, // car ramp from Columbus Dr
-  ], TERRACE_Y);
+  ], TERRACE_Y, bowl ? [rect(bowl.x0, bowl.z0, bowl.x1, bowl.z1)] : []);
 
   const pad = deck.notches.find((N) => N.flat);
   lawns(ctx);

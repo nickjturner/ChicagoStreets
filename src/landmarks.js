@@ -12,6 +12,7 @@ import { groundAt } from './terrain.js';
 import { HEIGHT_SCALE, SLAB_H } from './mapData.js';
 import { CAMPUS_BUILDERS } from './museum-campus.js';
 import { SOUTH_LOOP_BUILDERS } from './south-loop.js';
+import { pritzkerBowl } from './millennium.js';
 
 const UP = [0, 1, 0];
 
@@ -643,7 +644,8 @@ const BUILDERS = {
 
   // Jay Pritzker Pavilion: the stage house fills the OSM pavilion strip on the north side (backed by
   // the Harris Theater) and faces SOUTH — raised stage inside a silver proscenium, stainless ribbons
-  // bursting off the frame, fixed seating, then the steel trellis vaulting south over the Great Lawn.
+  // bursting off the frame, red fixed seating sunk below the lawn, then the steel trellis vaulting south over
+  // the Great Lawn.
   pritzker({ B, world, surface, overheads, keepClear, map }, lm) {
     let x0 = lm.x - 46, x1 = lm.x + 46, z0 = lm.z - 11, z1 = lm.z + 11;
     if (lm.outlines?.length) {
@@ -652,7 +654,8 @@ const BUILDERS = {
       z0 = Math.min(...pts.map((p) => p[1])); z1 = Math.max(...pts.map((p) => p[1]));
     }
     const cx = (x0 + x1) / 2, FZ = z1; // proscenium plane = the footprint's south face
-    const y0 = surface.heightAt(cx, FZ + 30);
+    const bowl = pritzkerBowl(lm); // the seating's hole in the terrace (millennium.js)
+    const y0 = surface.heightAt(cx, bowl.z1 + 6); // the lawn's level, just behind the seating
     const steel = '#d6dbe4', concrete = '#bfc3cc', house = '#aeb4c0', wood = '#b08458';
     const OPEN = 15, FRAME = 18.5, TOP = y0 + 21, HOUSE = y0 + 16;
     const BACK = Math.max(z0 + 2, FZ - 11); // back wall of the open stage box
@@ -669,7 +672,7 @@ const BUILDERS = {
     for (const sx of [-1, 1]) B.box(Math.min(cx + sx * OPEN, cx + sx * FRAME), y0, FZ - 3, Math.max(cx + sx * OPEN, cx + sx * FRAME), TOP, FZ + 1, steel);
     B.box(cx - FRAME, HOUSE, FZ - 3, cx + FRAME, TOP, FZ + 1, steel);
     // raised stage from the shell out toward the audience
-    const APRON = FZ + 14;
+    const APRON = bowl.z0;
     B.box(cx - OPEN, y0, BACK, cx + OPEN, y0 + 1.6, APRON, '#6f7586');
     B.box(cx - OPEN + 0.4, y0 + 1.6, BACK + 0.4, cx + OPEN - 0.4, y0 + 1.75, APRON - 0.4, '#c29a6a', { cast: false });
     // headdress: big brushed-stainless ribbons rooted on the frame, peeling outward and curling
@@ -697,11 +700,38 @@ const BUILDERS = {
         px = ex; py = ey; pz = ez;
       }
     });
-    // fixed seating stepping up toward the lawn
-    const SEATS0 = APRON + 2, ROWS = 6, ROW = 5.5;
-    for (let r = 0; r < ROWS; r++) B.box(cx - 26, y0, SEATS0 + r * ROW, cx + 26, y0 + 0.35 * (r + 1), SEATS0 + (r + 1) * ROW, r % 2 ? '#8f95a8' : '#9aa1b3');
+    // fixed seating, sunk below the lawn: a standing pit at the foot of the stage, then concrete tiers stepping
+    // up to the lawn's level, two rows of red seats on each, split into four sections by three aisles; a low
+    // parapet runs round the rim. (Off the map's Millennium deck there is no hole: the tiers lie flat.)
+    const floor = surface.heightAt(cx, bowl.z0 + bowl.pit / 2), rise = (y0 - floor) / bowl.tiers;
+    const T0 = bowl.z0 + bowl.pit, AISLES = [-13.5, 0, 13.5], AW = 0.8; // aisle centres (from cx) and half-width
+    const sections = [];
+    let sx = bowl.x0 + 0.6;
+    for (const a of AISLES) { sections.push([sx, cx + a - AW]); sx = cx + a + AW; }
+    sections.push([sx, bowl.x1 - 0.6]);
+    const stand = []; // where people stand, just in front of each row of seats (park-events.js)
+    B.box(cx - OPEN, floor, APRON - 0.1, cx + OPEN, y0, APRON + 0.15, '#6f7586'); // the stage front, down to the pit
+    for (let r = 0; r < bowl.tiers; r++) {
+      const za = T0 + r * bowl.tier, zb = za + bowl.tier, top = floor + (r + 1) * rise;
+      B.box(bowl.x0, floor, za, bowl.x1, top, zb, r % 2 ? '#c4bfd2' : '#d0cbdd');
+      surface.addRect(bowl.x0, za, bowl.x1, zb, top);
+      for (let k = 0; k < 2; k++) {
+        const zs = za + 0.9 + k * (bowl.tier / 2); // the seat's front edge
+        for (const [a, b] of sections) {
+          B.box(a, top, zs, b, top + 0.45, zs + 0.5, '#b2262f', { cast: false }); // seats
+          B.box(a, top, zs + 0.5, b, top + 0.95, zs + 0.64, '#d23a40'); // backs
+        }
+        stand.push({ z: zs - 0.45, y: top });
+      }
+    }
+    const coping = '#e2ddeb', PH = 0.6;
+    B.box(bowl.x0 - 0.4, y0, bowl.z0, bowl.x0, y0 + PH, bowl.z1 + 0.4, coping);
+    B.box(bowl.x1, y0, bowl.z0, bowl.x1 + 0.4, y0 + PH, bowl.z1 + 0.4, coping);
+    B.box(bowl.x0, y0, bowl.z1, bowl.x1, y0 + PH, bowl.z1 + 0.4, coping);
+    for (const s of [-1, 1]) B.box(Math.min(cx + s * OPEN, cx + s * 27.4), y0, bowl.z0 - 0.4, Math.max(cx + s * OPEN, cx + s * 27.4), y0 + PH, bowl.z0, coping);
     world.addBox(cx - 19, FZ - 1, cx + 19, APRON); // stage (the footprint itself already collides)
-    world.addBox(cx - 26, SEATS0, cx + 26, SEATS0 + ROWS * ROW);
+    world.addBox(bowl.x0 - 0.4, bowl.z0 - 0.4, bowl.x1 + 0.4, bowl.z1 + 0.4); // the seating and its parapet
+    const lawnZ0 = bowl.z1 + 3;
     // trellis: crisscrossing steel pipes vaulted over the seats and an oval Great Lawn, springing from the
     // frame top. Footprint = an ellipse narrowing to the frame at the stage end; the vault sags towards
     // the rim and the far end.
@@ -752,7 +782,7 @@ const BUILDERS = {
     const lawn = [];
     for (let k = 0; k < 40; k++) {
       const t = (k / 40) * Math.PI * 2, pz = ZC + 6 + Math.sin(t) * (RB - 12), px = cx + Math.cos(t) * (W - 6);
-      lawn.push([px, Math.max(SEATS0 + ROWS * ROW + 3, pz)]);
+      lawn.push([px, Math.max(lawnZ0, pz)]);
     }
     B.extrude({ outer: lawn, holes: [] }, y0, y0 + 0.06, PALETTE.grass, PALETTE.grass, { cast: false, surface: 'lawn' }, { cast: false });
     map?.parks.push({ outer: lawn, holes: [], deck: true }); // green on the minimap
@@ -764,8 +794,9 @@ const BUILDERS = {
     }
     overheads.push({ minX: cx - W, maxX: cx + W, minY: y0 + 14, maxY: TOP + 3, minZ: L0, maxZ: L1 });
     keepClear.push({ x0: cx - W - 2, x1: cx + W + 2, z0: z0 - 2, z1: L1 + 2 }); // the Great Lawn stays open
-    // for Movies in the Park (movie-night.js): the stage opening, its height and the lawn (stage faces +z)
-    if (map) map.pritzker = { cx, FZ, y0, OPEN, HOUSE, APRON, lawn, lawnZ0: SEATS0 + ROWS * ROW + 3, ZC, RB, W };
+    // for the park events (park-events.js): the stage opening, its height, the seating and the lawn (stage faces +z)
+    const seats = { x0: bowl.x0, x1: bowl.x1, sections, aisles: AISLES.map((a) => cx + a), rows: stand, pit: { z0: APRON + 0.6, z1: T0 - 0.4, y: floor } };
+    if (map) map.pritzker = { cx, FZ, y0, OPEN, HOUSE, APRON, seats, lawn, lawnZ0, ZC, RB, W };
   },
 
   // Buckingham Fountain: tiered pink Georgia-marble fountain in Grant Park.

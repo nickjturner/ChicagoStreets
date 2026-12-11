@@ -1,7 +1,8 @@
 // park-events.js — Millennium Park and Grant Park through the summer, on the Chicago calendar (preview with
 // ?month=6 … 9; each event keeps its hours on the clock shown in the sky):
 //   • June & September — the Blues Festival / Jazz Festival: a band playing on the Jay Pritzker Pavilion stage
-//     (bobbing in time), the Great Lawn full of blankets with dancers down at the front, and a small pop-up
+//     (bobbing in time), dancers on their feet in the red fixed seating, the Great Lawn behind it all picnic
+//     blankets with groups of friends on them, and a small pop-up
 //     stage by Cloud Gate with its own band and crowd. Near the park you hear the singers' jump-blues band.
 //   • July — Taste of Chicago: food tents (the Christkindlmarket huts and tents, minus the wreaths) in two long
 //     rows on the deck by Cloud Gate, facing each other across a walkway, with two rows of picnic tables down
@@ -96,8 +97,11 @@ export class ParkEvents {
   }
 
   // --- shared pieces ----------------------------------------------------------------------------------------
-  /** People sitting on picnic blankets across the Pritzker's Great Lawn, facing the stage; `dayShare` of them first. */
-  blanketCrowd(P, rng, { dayShare = 0.25, zFrom = P.lawnZ0 + 3 } = {}) {
+  /**
+   * People sitting on picnic blankets across the Pritzker's Great Lawn, facing the stage, `group` to 4 on each;
+   * `dayShare` of them first.
+   */
+  blanketCrowd(P, rng, { dayShare = 0.25, zFrom = P.lawnZ0 + 3, group = 1 } = {}) {
     const spots = [];
     for (let z = zFrom; z < P.ZC + P.RB - 8; z += 5.1) for (let x = P.cx - P.W; x <= P.cx + P.W; x += 5.4) {
       const px = x + (rng() - 0.5) * 1.6, pz = z + (rng() - 0.5) * 1.4;
@@ -116,7 +120,7 @@ export class ParkEvents {
       const y = drapeY(s.x, P.y0 + 0.07, s.z);
       blankets.setMatrixAt(i, m4.compose(p3.set(s.x, y, s.z), q.setFromAxisAngle(up, s.rot), one));
       blankets.setColorAt(i, c.set(BLANKETS[Math.floor(rng() * BLANKETS.length)]));
-      const n = 1 + Math.floor(rng() * 4), cs = Math.cos(s.rot), sn = Math.sin(s.rot);
+      const n = group + Math.floor(rng() * (5 - group)), cs = Math.cos(s.rot), sn = Math.sin(s.rot);
       for (let k = 0; k < n; k++) {
         const lx = (k - (n - 1) / 2) * 0.55 + (rng() - 0.5) * 0.1, lz = -0.2 + (rng() - 0.5) * 0.3;
         people.push({ x: s.x + lx * cs + lz * sn, y: y + 0.04, z: s.z - lx * sn + lz * cs, rot: s.rot + (rng() - 0.5) * 0.4 });
@@ -206,14 +210,21 @@ export class ParkEvents {
     const bandMesh = dancerMesh(band);
     bandMesh.position.set(P.cx, drapeY(P.cx, stageY, P.FZ), P.FZ);
     group.add(bandMesh);
-    // the lawn: blankets all over, dancers standing down at the front
-    const lawn = this.blanketCrowd(P, rng, { dayShare: 1, zFrom: P.lawnZ0 + 16 });
-    const front = [];
-    for (let z = P.lawnZ0 + 1.5; z < P.lawnZ0 + 13; z += 1.35) for (let x = P.cx - 26; x <= P.cx + 26; x += 1.3) {
-      const px = x + (rng() - 0.5) * 0.7, pz = z + (rng() - 0.5) * 0.6;
-      if (!inRing(px, pz, P.lawn) || rng() < 0.18) continue;
-      front.push({ x: px, y: drapeY(px, P.y0 + 0.06, pz), z: pz, rot: Math.PI + (rng() - 0.5) * 0.5 });
+    // the dancers fill the fixed seating: packed into the pit at the foot of the stage, up out of their seats
+    // along every row (thinning toward the back) and a few in the aisles. The lawn is all picnic blankets.
+    const lawn = this.blanketCrowd(P, rng, { dayShare: 1, group: 2 });
+    const S = P.seats, front = [];
+    const stand = (x, y, z) => front.push({ x, y: drapeY(x, y, z), z, rot: Math.PI + (rng() - 0.5) * 0.5 });
+    for (let z = S.pit.z0; z <= S.pit.z1; z += 1.05) for (let x = S.x0 + 0.7; x <= S.x1 - 0.7; x += 1.0) {
+      if (rng() < 0.15) continue;
+      stand(x + (rng() - 0.5) * 0.45, S.pit.y, z + (rng() - 0.5) * 0.35);
     }
+    S.rows.forEach((row, i) => {
+      const fill = 0.5 - (0.32 * i) / S.rows.length;
+      for (const [a, b] of S.sections) for (let x = a + 0.4; x <= b - 0.4; x += 0.8) if (rng() < fill) stand(x + (rng() - 0.5) * 0.2, row.y, row.z + (rng() - 0.5) * 0.15);
+      for (const x of S.aisles) if (rng() < 0.15) stand(x + (rng() - 0.5) * 0.4, row.y, row.z + 0.6);
+    });
+    while (front.length > 420) front.splice(Math.floor(rng() * front.length), 1); // (phones: keep it a few hundred)
     const dancers = standingCrowd(front, rng, { bounce: jazz ? 0.09 : 0.13, sway: 0.1, freq: jazz ? 0.85 : 0.95 });
     const fence = crowdBarrier(ctx, P.lawn, (x, z) => drapeY(x, P.y0 + 0.06, z)); // the Great Lawn fenced off
     group.add(...lawn.meshes, ...dancers.meshes, fence.mesh);
