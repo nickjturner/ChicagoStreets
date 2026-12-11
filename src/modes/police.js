@@ -8,8 +8,11 @@
 // onto the lanes.
 // The cruiser's roof lightbar flashes red / blue through emissive lamp tags — no real lights.
 //   • A shift is 5 minutes long. Dispatch calls come in back to back, and the shift gets harder as it runs:
-//     the suspect (and the streak) grows quicker, gets away sooner, and has a tighter window to be caught
-//     in (callWindow).
+//     the suspect (and the streak) grows quicker and gives you less grace once it's out of sight.
+//   • Each call gives you 30 s to catch the suspect, counted from when you reach the scene (within ON_SCENE
+//     of where it was stolen) or first see it — not shown, kept internal. Once that's gone it gets away as
+//     soon as it's out of sight (a moment's grace round a corner).
+//   • The top of the HUD is two pills: the shift clock, and SHIFT SCORE.
 //   • Scoring: each bust pays by how quick the intercept was, multiplied by the arrest streak
 //     (×1, ×1.5, ×2 … ×4). An escape costs points and ends the streak; every collateral crash into
 //     traffic costs points too (a Major hit at 15 mph or more more than a Minor one under it), and a
@@ -25,7 +28,8 @@ import { hitTier } from './collisions.js';
 
 const TAKEDOWN = 15 / 2.237; // 15 mph in m/s
 const nextCallDelay = () => 5 + Math.random() * 10; // seconds from a catch / lost suspect to the next call
-const ESCAPE_AFTER = 60; // once a chase has run this long, losing sight of the suspect ends it (less on a streak)
+const CATCH_T = 30; // s to catch the suspect, from reaching the scene; after that it gets away once out of sight
+const ON_SCENE = 150; // m from where the car was stolen that counts as reaching the scene
 const FLEE_MIN = 260, FLEE_MAX = 650; // m: how far off a fleeing suspect's bolt-hole is
 const STORE = 'cs-police';
 const CRASH = 90; // points off for each collateral Major hit into traffic (15 mph or more)
@@ -44,12 +48,9 @@ const pts = (n) => n.toLocaleString('en-US');
 const pressure = (ramp, streak) => ({
   cruise: 30 + ramp * 8 + Math.min(8, streak * 1.2), // the suspect's getaway speed (m/s) once chased
   accel: 12 + ramp * 3 + Math.min(4, streak * 0.6),
-  escapeDist: Math.max(230, 460 - streak * 35 - ramp * 80), // out of sight and this far ahead: gone
-  escapeAfter: Math.max(30, ESCAPE_AFTER - streak * 4 - ramp * 16), // … or this long into the chase and out of sight
-  grace: Math.max(1, 2 - streak * 0.15 - ramp * 0.5), // seconds out of sight before either counts
+  escapeDist: Math.max(230, 460 - streak * 35 - ramp * 80), // this far ahead: SUSPECT PULLING AWAY (a warning)
+  grace: Math.max(1, 2 - streak * 0.15 - ramp * 0.5), // seconds out of sight (the window gone) before it's away
 });
-/** Seconds a call stays open (dispatch → takedown), shorter as the shift runs on. */
-const callWindow = (dist, ramp) => Math.max(25, Math.round((45 + dist / 22) * (1 - 0.2 * ramp)));
 const _pv = new THREE.Matrix4(), _frustum = new THREE.Frustum(), _sphere = new THREE.Sphere();
 const COLORS = [['Red', '#d8343a'], ['Blue', '#2f6fd6'], ['Green', '#2f9a4a'], ['Yellow', '#f2c14e'], ['Orange', '#f07a2a'], ['Purple', '#7b3fa0'], ['Silver', '#b9bfcc'], ['Teal', '#1fa39a']];
 
@@ -110,7 +111,6 @@ export class PolicePursuit {
     this.overtime = false; // the clock has run out: an open call may still be finished, no new ones
     this.finished = false;
     this.press = null;
-    this.limit = 0;
     this.warned30 = false;
     this.timer = 1.2;
     this.hud.toast('NEW SHIFT · 5 MINUTES', 2000, 'mode');
@@ -172,9 +172,11 @@ export class PolicePursuit {
       // its getaway driver: free of the lanes only while it's being chased
       this.flee = null;
       this.pilot?.attach(car, (c) => this.aim(c), { wantFree: (c) => c.chased && !c.caught, swerve: 2.2 });
-      const ramp = this.ramp(), dist = Math.hypot(call.node.x - p.x, call.node.z - p.z);
+      const ramp = this.ramp();
       this.suspect = car;
-      this.chaseTime = 0;
+      this.callAt = { x: call.node.x, z: call.node.z }; // where it was stolen: the catch clock starts once you're here
+      this.onScene = false;
+      this.chaseTime = 0; // (seconds since you reached the scene: the catch window, and the bust's pay)
       this.hiddenFor = 99; // not seen yet: it starts off unhurried
       this.spotted = false; // the escape rules only start once it has seen the cruiser
       this.crashes = 0;
@@ -183,7 +185,6 @@ export class PolicePursuit {
       this.bumpMark = this.player.bumps ?? 0;
       this.warned = false;
       this.press = pressure(ramp, this.streak);
-      this.limit = callWindow(dist, ramp); // the window to catch it in, tighter later in the shift
       this.hud.toast(`DISPATCH: ${name} car stolen at ${call.label}`, 4500, 'dispatch');
       return;
     }
@@ -230,7 +231,7 @@ export class PolicePursuit {
     st.bestBust = Math.max(st.bestBust, score);
     st.busts++;
     this.save();
-    this.hud.toast('SUSPECT CAUGHT!', 2600, 'caught');
+    this.hud.cue('chime'); // (just the card with the stats: no banner over it)
     this.hud.card(`BUSTED · ${score >= 0 ? '+' : '−'}${pts(Math.abs(score))}`, [
       `Intercept ${fmtT(t)} · ${pts(base)}${mult > 1 ? ` × ${mult.toFixed(1)} streak` : ''}${this.crashes ? ` · ${this.crashes} collateral −${pts(this.crashes * CRASH)}` : ' · no collateral'}${this.minorCrashes ? ` · ${this.minorCrashes} minor −${pts(this.minorCrashes * MINOR_CRASH)}` : ''}${this.bumpCrashes ? ` · ${this.bumpCrashes} bump −${pts(this.bumpCrashes * BUMP)}` : ''}`,
       `Streak ${this.streak}${record ? ' · NEW RECORD' : ` · Record ${st.record}`} · Shift ${pts(this.score)}`,
@@ -281,22 +282,15 @@ export class PolicePursuit {
   }
 
   /**
-   * Mission panel: the shift clock (pulsing for the last 30 s and in overtime), the shift score, and — on
-   * a live call — the time left in its window, or "LOSING THEM".
+   * Mission panel: two pills — the shift clock (pulsing for the last 30 s and in overtime) and the shift
+   * score. The window to catch the suspect is kept internal.
    */
   hudUpdate() {
     if (!this.active) return;
     if (this.finished) { this.hud.setMission({ timer: null, tank: `SHIFT OVER · SCORE ${pts(this.score)}` }); return; }
-    const s = this.suspect, live = s && !s.caught, late = this.overtime || this.shiftLeft <= WARN;
+    const late = this.overtime || this.shiftLeft <= WARN;
     const clockTxt = this.overtime ? 'OVERTIME' : fmtT(Math.ceil(this.shiftLeft));
-    const score = `SCORE ${pts(this.score)}`;
-    let tank = `${score} · STREAK ${this.streak}`;
-    let losing = false;
-    if (live) {
-      losing = this.spotted && this.gap > (this.press?.escapeDist ?? 460) * 0.72;
-      tank = losing ? `${score} · LOSING THEM` : `${score} · CATCH ${fmtT(Math.max(0, this.limit - this.chaseTime))}`;
-    }
-    this.hud.setMission({ timer: clockTxt, tank, urgent: losing || late });
+    this.hud.setMission({ timer: clockTxt, tank: `SHIFT SCORE ${pts(this.score)}`, stack: true, urgent: late });
   }
 
   update(dt) {
@@ -333,13 +327,16 @@ export class PolicePursuit {
       this.marker.rotation.y += dt * 2;
       // it gets away only once the chase has run a minute: out of sight (a moment's grace round corners)
       if (!s.caught) {
-        this.chaseTime += dt;
         const seen = this.onScreen(s);
         this.hiddenFor = seen ? 0 : this.hiddenFor + dt;
         // easy to reach, hard to catch: it potters along like traffic until it's on screen with the
         // cruiser, then floors it (and keeps fleeing hard for a few seconds after slipping out of view)
         s.chased = seen || this.hiddenFor < 3;
         if (seen) this.spotted = true;
+        // the catch clock: from reaching the scene (or seeing the suspect, if that's first)
+        const P = this.player.pos;
+        if (!this.onScene && (this.spotted || Math.hypot(P.x - this.callAt.x, P.z - this.callAt.z) < ON_SCENE)) this.onScene = true;
+        if (this.onScene) this.chaseTime += dt;
         // harder as the shift runs on (and with the streak): quicker, sooner gone, less grace
         // (it eases off when it slows to traffic pace, never stamping on the brakes for no reason)
         const X = this.press = pressure(this.ramp(), this.streak);
@@ -350,9 +347,8 @@ export class PolicePursuit {
         this.gap = Math.hypot(s.pos.x - this.player.pos.x, s.pos.z - this.player.pos.z);
         if (this.spotted && this.gap > X.escapeDist * 0.72 && !this.warned) { this.warned = true; this.hud.toast('SUSPECT PULLING AWAY!', 1600, 'lost'); }
         if (this.gap < X.escapeDist * 0.6) this.warned = false;
-        if (this.spotted && this.hiddenFor > X.grace && this.gap > X.escapeDist) this.escaped('SUSPECT GOT AWAY');
-        else if (this.chaseTime >= X.escapeAfter && this.hiddenFor > X.grace) this.escaped('SUSPECT GOT AWAY');
-        else if (this.chaseTime >= this.limit) this.escaped('CALL EXPIRED — SUSPECT GOT AWAY');
+        // the window to catch it gone: it gets away as soon as it's out of sight (a moment's grace round corners)
+        if (this.chaseTime >= CATCH_T && this.hiddenFor > X.grace) this.escaped('SUSPECT GOT AWAY');
       }
     }
     // bump collateral: street furniture clipped during a live chase costs a little
