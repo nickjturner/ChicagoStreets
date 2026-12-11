@@ -266,6 +266,16 @@ export class HUD {
     for (const p of this.map.blocks) poly(p, '#a9a4d0');
     for (const p of this.map.parks) poly(p, '#8fbf4a');
     for (const p of this.map.plazas ?? []) poly(p, '#cdc6e2');
+    const me = this.map.metra; // the Metra Electric's sunk channel, the streets crossing it on their decks
+    if (me?.open?.length) {
+      g.strokeStyle = '#8e869c';
+      g.lineWidth = me.hw * 2;
+      g.lineCap = 'butt';
+      g.beginPath();
+      me.open.forEach(([x, z], i) => (i ? g.lineTo(x - minX, z - minZ) : g.moveTo(x - minX, z - minZ)));
+      g.stroke();
+      for (const d of me.decks ?? []) poly({ outer: d }, '#6e6a9c');
+    }
     const fr = this.map.freight; // the freight corridor round the edge
     if (fr) {
       const band = (x0, z0, x1, z1) => poly({ outer: [[x0, z0], [x1, z0], [x1, z1], [x0, z1]] }, '#8e869c');
@@ -332,7 +342,8 @@ export class HUD {
       }
     }
     let area = this.map.regionAt(x, z);
-    if (best?.bridge && area !== 'CHICAGO RIVER') area = 'CHICAGO RIVER';
+    this.riverSpans ??= new Set((this.map.bridges ?? []).map((b) => this.map.edges[b.edge])); // (over the water, not the Metra cut)
+    if (best?.bridge && this.riverSpans.has(best) && area !== 'CHICAGO RIVER') area = 'CHICAGO RIVER';
     const underL = distToL(this.map.elevated, x, z) < 9;
     if (underL && area === 'THE LOOP') area = 'THE LOOP · UNDER THE L';
     return { street: (best?.name ?? '').toUpperCase(), area };

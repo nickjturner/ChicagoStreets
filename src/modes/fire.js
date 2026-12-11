@@ -363,15 +363,16 @@ export class FireDispatch {
     // its walls: the OSM footprints, or the hand-built museums' (museum-campus.js), or Willis's square
     const rings = lm.outlines?.length ? lm.outlines : lm.footprint ?? (lm.size ? [[[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [lm.x + (a * lm.size) / 2, lm.z + (b * lm.size) / 2])] : []);
     const inside = (x, z) => rings.some((r) => inRing(x, z, r));
-    // the street segments anywhere near it
+    // the street segments anywhere near it (far enough out to find the drive past a museum set back on its
+    // lawn — the Shedd's walls stand ~95 m off Solidarity Dr — so its fire still faces the road side)
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
     for (const r of rings) for (const [x, z] of r) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
-    const segs = [];
+    const segs = [], R = 150;
     for (const e of this.map.edges) {
       if (e.minor || e.closed) continue;
       for (let i = 1; i < e.pts.length; i++) {
         const [ax, az] = e.pts[i - 1], [bx, bz] = e.pts[i];
-        if (Math.max(ax, bx) < x0 - 60 || Math.min(ax, bx) > x1 + 60 || Math.max(az, bz) < z0 - 60 || Math.min(az, bz) > z1 + 60) continue;
+        if (Math.max(ax, bx) < x0 - R || Math.min(ax, bx) > x1 + R || Math.max(az, bz) < z0 - R || Math.min(az, bz) > z1 + R) continue;
         segs.push([ax, az, bx, bz, e.w / 2]);
       }
     }

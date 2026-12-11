@@ -24,35 +24,70 @@ four pairs of bronze sea horses spouting arcs, hedged flower beds along the driv
 green-roofed pavilions on the corners, and the round rose gardens north of the plaza.
 
 **The South Loop and the Museum Campus:** the map runs south to Roosevelt Rd, the last street before the freight line
-(nothing runs on south of it). Grant Park's south end has softball diamonds with backstops and benches, plus tennis
-and basketball courts. Lake Shore Drive swings west as it passes Balbo, round the Museum Campus, which has moved up
+(nothing runs on south of it). Grant Park's south end has softball diamonds with backstops and benches and a basketball
+court. Tennis and pickleball courts stand where they really are (from OpenStreetMap), fenced: Grant Park's six tennis and
+sixteen pickleball courts by 9th St between the Metra cut and Columbus Dr, six more tennis courts in Grant Park by
+Randolph and the Drive, and Roosevelt Park's pair of each by Roosevelt Rd. Lake Shore Drive swings west as it passes Balbo, round the Museum Campus, which has moved up
 from its real spot to just south of Balbo, each museum at its real east–west position, on land made out of the south
 end of Monroe Harbor:
 - the **Field Museum**, a long white-marble hall with Ionic porticoes up grand steps and the skylit central hall rising
   above the wings;
-- the **Shedd Aquarium**, a Greek cross round an octagonal hall under a stepped roof and lantern, with a Doric portico
-  facing west and the curved glass Oceanarium on the lake side;
+- the **Shedd Aquarium**, north-east of the Field Museum on its own round-ended peninsula, as on the real campus: a
+  Greek cross round an octagonal hall under a stepped roof and lantern, its Doric portico facing west onto the forecourt
+  it shares with the Field Museum's north steps, and the curved glass Oceanarium on the lake side;
 - the **Adler Planetarium**, a twelve-sided rosy granite drum under a copper dome with its glass Sky Pavilion, out
   at the end of the Solidarity Drive causeway (with a turning loop);
-- **Northerly Island**, carrying on south from the Adler with a lakefront path, a beach and the pavilion amphitheater.
+- **Northerly Island**, carrying on south from the Adler with a lakefront path, a beach and the pavilion amphitheater;
+- **Soldier Field**, south of the Field Museum across Solidarity Drive: the Doric colonnades east and west, the
+  seating bowl inside them with the tall glass-and-steel east stand cantilevered out over its colonnade, the field with
+  its yard lines, end zones and goalposts, and a paved apron round it.
+
+The campus grounds tie it together:
+- **the forecourt** both museums open onto: a raised stone terrace before each (parapets, planters, benches), three
+  hedged parterres planted in bands of colour, a round garden where the Field Museum's axis crosses the Shedd's, walks
+  between them under allées of trees, and open lawn running back to the Drive;
+- **the lakefront trail**, from a trailhead on Grant Park's shore (a round landing under a flat timber canopy with a
+  snack kiosk, after the real Chicago Horizon pavilion) curving along the Shedd's peninsula and round the Oceanarium,
+  out along the causeway's north shore and round the Adler to Northerly Island's path, lined with trees and benches
+  facing the water; its branch crosses Solidarity Drive and runs down the harbour shore past Soldier Field;
+- a promenade from the Field Museum's south steps across Solidarity Drive (on a zebra) to the stadium, with hedges and
+  flower beds either side; walks down the museum's east side (past its east door) to the stadium, round its north-east
+  corner past the Shedd to Solidarity Drive, and in from the harbour to the stadium's east side; trees round the stadium.
 
 The South Loop itself:
 - **River City** curves along the South Branch: Goldberg's serpentine concrete block on its podium, stepping up in
   terraces toward the middle, a scalloped balcony lip on every floor, and boats tied up at its marina.
 - **Printer's Row** lines Dearborn between Harrison and Polk: red-brick printing-house lofts with striped awnings,
   blade signs and café tables, ending at Dearborn Station's clock tower at Polk.
+- Behind the station, **Dearborn Park** is a walled-in community: a brick wall with stone-capped piers runs down
+  Clark St from Polk, along Roosevelt to State, up State to Polk with its one opening at 9th St, and back along Polk,
+  where the only ways in are Plymouth Ct and the drive north of S Park Terrace, either side of the station. Inside,
+  Roosevelt Park has its tennis and pickleball courts.
 - Across the river stands the **Union Station power plant**: brick turbine hall, twin stacks and a fenced transformer yard.
+  North of it, between the Amtrak yard and the river, the **ComEd Taylor St substation** fills its real site: an
+  outdoor switchyard of steel gantries, busbars, transformers and insulators round its control buildings, behind a
+  security fence.
 - The **Hilton Chicago** fills its block on Michigan at Balbo: buff brick, an E-shaped tower, a mansard roofline and
   rooftop pavilions.
 - By Michigan and Roosevelt are Grant Park's **skate plaza** (quarter pipes, a funbox, ledges, a rail and a bowl) and
   **"Agora"**: 106 headless iron figures striding every which way across their gravel field.
 
 The **railways** are real OSM tracks, drawn as ballast, ties and rails:
-- the Union Station / Amtrak / Metra yards on the west bank, and the Metra Electric down the Grant Park cut;
-- the Rock Island line out of LaSalle Street Station, on its embankment with girder spans over the cross streets.
+- the Union Station / Amtrak / Metra yards on the west bank. The lines come out from under the post office south of
+  Harrison, through a dark opening in its face, cross Polk St and fan out into the yard;
+- the Rock Island line out of LaSalle Street Station: the tracks come straight out of the station's train shed over
+  Ida B. Wells Dr, already up on their embankment, with girder spans over the cross streets. The line carries on south
+  over the freight line and off the model, and a **diesel Metra set** (locomotive at the south end, three gallery
+  cars, a cab car) runs it: out of the shed, south and off the edge, then back in a while later;
+- the **Metra Electric**, sunk in a three-track channel from Monroe St to the south edge: concrete retaining walls
+  under an iron fence, overhead catenary, platforms at Van Buren St and Museum Campus / 11th St, and bridge decks
+  (with sidewalks and parapets) wherever a street crosses — Jackson, Ida B. Wells, Balbo and Roosevelt. Bi-level
+  **electric sets** come out of the tunnel under Monroe St (the underground Millennium Station is beyond), call at
+  the platforms and run off the south edge under the freight line, and come back the other way. Grant Park's lawns
+  run right up to the cut.
 
-Every main line climbs to cross Roosevelt on a steel span, then curves onto the freight line's track at the edge, so
-it joins the freight railway round the model. Yard tracks end at buffer stops.
+The other main lines climb to cross Roosevelt on a steel span, then curve onto the freight line's track at the edge,
+so they join the freight railway round the model. Yard tracks end at buffer stops.
 
 In Taxi Driver and Open Top Bus — Hop On, Hop Off all three museums are destinations. The South Side 'L' leaves the Loop at Wabash and
 Van Buren and runs down the alley between State and Wabash, with a station at Roosevelt. The Green Line now runs
@@ -69,7 +104,8 @@ shown in the sky: they run from 7 am to 9 pm, then tie up at their stops for the
 slip away out of sight), so the water is quiet in the small hours.
 
 **Bridge lifts:** now and then a river bascule lifts for a boat, chosen from the bridges nearest you (never the
-Kinzie St bridge, which stands open for good, and never the 'L'-carrying Wells and Lake spans). Its bell dings,
+Kinzie St bridge, which stands raised for good like the Ida B. Wells crossing, its gate arms down on both banks, and
+never the 'L'-carrying Wells and Lake spans). Its bell dings,
 the traffic brakes and queues at the bridge entrance with no gates or barriers, the two leaves swing up and stand
 for 20–30 seconds, then come back down and the traffic runs on. While the leaves are still shallow they make a
 ramp: hit one fast and you fly the gap, Blues Brothers style, and it counts as a bridge jump in Free Drive. Fall
@@ -88,7 +124,8 @@ dispatch calls or score. Add `?ambient=8` to the address to make them come every
 District's LaSalle, Adams, Monroe and Jackson sidewalks. From May to September the Riverwalk fills with summer patios
 (umbrellas, bar counters, strings of warm bulbs), and the 400 block of N Clark St (Kinzie to Hubbard) closes for street
 dining: barricades, tables down the middle of the street, lights strung overhead, and traffic routes round it.
-Diners fill the tables, and you hear the chatter as you pass.
+Diners fill the tables, and you hear the chatter as you pass — there, at the Printer's Row café tables, on the Millennium
+Park cafe's patio, and round the market stalls (Taste of Chicago, the Christkindlmarket).
 
 **Summer in the park** (by the Chicago calendar; preview with `?month=6` … `?month=9`):
 - **June and September:** the Blues Festival and the Jazz Festival. A band plays on the Pritzker Pavilion stage, the
@@ -129,7 +166,8 @@ down to the plaza and ramps down to the deck. You'll find:
 
 - Crown Fountain's two glass-block towers either side of a shallow pool you can splash through (their faces
   glow after dark)
-- McCormick Tribune Plaza: the cafe's glass front faces tables and umbrellas, or the ice rink from Nov 20 to Jan 31:
+- McCormick Tribune Plaza: the cafe's glass front faces a loose scatter of tables (a new arrangement each visit, most
+  under umbrellas), or the ice rink from Nov 20 to Jan 31:
   a dozen skaters, each at their own pace and on their own wandering loop (a few go the other way round), blades on
   the ice, pushing from side to side and leaning into the turns; in December a big decorated Christmas tree stands on
   the deck just north of the rink

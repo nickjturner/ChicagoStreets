@@ -303,7 +303,214 @@ export function buildPrintersRow(ctx) {
       for (const dz of [-0.6, 0.6]) B.box(tx - 0.18, 0.25, tz + dz - 0.18, tx + 0.18, 0.7, tz + dz + 0.18, '#3a3f52', { cast: false });
       world.addCircle(tx, tz, 0.6);
       n++;
+      if (!(ctx.chatter ?? []).some((c) => Math.hypot(c.x - tx, c.z - tz) < 25)) ctx.chatter?.push({ x: tx, z: tz, r0: 8, r1: 40 }); // the diners' chatter
     }
   }
   return n;
+}
+
+// --- Dearborn Park: the walled-in community behind Dearborn Station ---------------------------------------------
+// A continuous brick wall (user spec) runs round the superblock behind the station: down Clark St from Polk,
+// along Roosevelt to State, up State to Polk with its one opening at 9th St, and back along Polk, where the only
+// ways in are the streets either side of the station — Plymouth Ct, and the drive north of S Park Terrace by the
+// Ferd Kramer garden. The station itself fronts Polk unwalled (it is the gateway; its forecourt holds the South
+// Loop Medical bay). The wall stands on the sidewalk a couple of metres in from the curb, wherever a building
+// leaves room; it never touches the roads, so traffic, the GPS and the missions are unchanged.
+const DP = {
+  corners: [[-362, 1499], [-114, 1494], [-110, 2036], [-354, 2040]], // Clark & Polk, State & Polk, State & Roosevelt, Clark & Roosevelt
+  streets: /\b(Polk|Clark|Roosevelt|State)\b/,
+  // openings on the Polk side (x ranges): the drive north of S Park Terrace, the station's frontage up to Plymouth
+  open: [[-288.5, -201.5]],
+  inset: 2.2, H: 2.1,
+};
+/** Distance from (x, z) to segment a→b, and the parameter along it. */
+const segDist = (x, z, ax, az, bx, bz) => {
+  const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+  return Math.hypot(x - ax - dx * t, z - az - dz * t);
+};
+
+export function buildDearbornParkWall(ctx) {
+  const { map, B, world, keepClear } = ctx;
+  const dsSt = map.landmarks?.find((l) => l.kind === 'dearborn');
+  if (!dsSt) return null;
+  // the perimeter streets' segments near the superblock
+  const segs = [];
+  for (const e of map.edges) {
+    if (!DP.streets.test(e.name ?? '') || e.minor) continue;
+    for (let i = 1; i < e.pts.length; i++) {
+      const [ax, az] = e.pts[i - 1], [bx, bz] = e.pts[i];
+      if (Math.max(ax, bx) < -400 || Math.min(ax, bx) > -80 || Math.max(az, bz) < 1470 || Math.min(az, bz) > 2070) continue;
+      segs.push([ax, az, bx, bz, e.w / 2]);
+    }
+  }
+  const facesStreet = (mx, mz, ux, uz) => segs.some(([ax, az, bx, bz, hw]) => {
+    const L = Math.hypot(bx - ax, bz - az) || 1;
+    return Math.abs(((bx - ax) * ux + (bz - az) * uz) / L) > 0.8 && segDist(mx, mz, ax, az, bx, bz) < hw + 1.2;
+  });
+  const rings = [...map.buildings.map((b) => b.o), ...(map.landmarks ?? []).flatMap((l) => l.outlines ?? [])]
+    .filter((o) => o.some(([x, z]) => x > -400 && x < -80 && z > 1470 && z < 2070));
+  const inBuilding = (x, z, r) => rings.some((o) => inRing(x, z, o) || [[r, 0], [-r, 0], [0, r], [0, -r]].some(([dx, dz]) => inRing(x + dx, z + dz, o)));
+  const open = (x, z) => z < 1530 && DP.open.some(([a, b]) => x > a && x < b);
+  // walk every block inside the superblock; along each edge that faces a perimeter street, step in from the curb
+  const runs = [];
+  for (const blk of map.blocks) {
+    const ring = blk.outer;
+    let cx = 0, cz = 0;
+    for (const [x, z] of ring) { cx += x; cz += z; }
+    cx /= ring.length; cz /= ring.length;
+    if (!inRing(cx, cz, DP.corners)) continue;
+    let run = [];
+    const flush = () => { if (run.length >= 2) runs.push(run); run = []; };
+    for (let i = 0; i < ring.length; i++) {
+      const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length], L = Math.hypot(bx - ax, bz - az);
+      if (L < 0.05) continue;
+      const ux = (bx - ax) / L, uz = (bz - az) / L;
+      let nx = -uz, nz = ux; // a normal; turned to point into the block
+      if (!inPoly((ax + bx) / 2 + nx * 0.6, (az + bz) / 2 + nz * 0.6, blk)) { nx = -nx; nz = -nz; }
+      if (!facesStreet((ax + bx) / 2, (az + bz) / 2, ux, uz)) { flush(); continue; }
+      for (let s = 0; s < L; s += 2) {
+        const x = ax + ux * s, z = az + uz * s;
+        // in from the curb by the inset, or less where a building stands close (never closer than 0.9 m)
+        let d = DP.inset;
+        while (d > 0.9 && inBuilding(x + nx * d, z + nz * d, 0.5)) d -= 0.3;
+        const px = x + nx * d, pz = z + nz * d;
+        if (inBuilding(px, pz, 0.35) || open(px, pz) || !inPoly(px, pz, blk)) { flush(); continue; }
+        run.push([px, pz]);
+      }
+    }
+    flush();
+  }
+  // down Clark, S Park Terrace runs hard against the curb for a block (the two streets' asphalt meets): there the
+  // wall threads between them, midway from Clark's outer lane to Park Terrace's (traffic keeps its lanes)
+  const clark = map.edges.filter((e) => /\bClark\b/.test(e.name ?? '') && e.w >= 10), pt = map.edges.find((e) => /Park Terrace/.test(e.name ?? '') && e.pts.some(([x, z]) => x < -330 && z > 1850));
+  const xAt = (e, z) => { for (let i = 1; i < e.pts.length; i++) { const [ax, az] = e.pts[i - 1], [bx, bz] = e.pts[i]; if ((az - z) * (bz - z) <= 0 && az !== bz) return ax + ((bx - ax) * (z - az)) / (bz - az); } return null; };
+  const lanes = (e) => (e.one ? Array.from({ length: Math.max(1, e.lanes) }, (_, i) => (i - (Math.max(1, e.lanes) - 1) / 2) * Math.min(3.7, e.w / Math.max(1, e.lanes))) : [-1, 1].map((sd) => sd * 0.5 * Math.min(3.7, e.w / 2 / Math.max(1, Math.floor(e.lanes / 2)))));
+  if (pt) {
+    const thread = [];
+    for (let z = 1832; z <= 1916; z += 4) {
+      const xp = xAt(pt, Math.min(z, 1905)), cs = clark.map((e) => [e, xAt(e, z)]).filter(([, x]) => x != null).sort((a, b) => b[1] - a[1])[0];
+      if (xp == null || !cs) continue;
+      const [ce, xc] = cs, left = xc + Math.max(...lanes(ce)) + 1.0, right = xp + Math.min(...lanes(pt)) - 1.0;
+      thread.push([(left + right) / 2, z]);
+    }
+    if (thread.length >= 2) runs.push(thread);
+  }
+  // runs whose ends nearly meet join up (a street stub on the far side of State clipped the sidewalk; the
+  // corners): the real openings are all much wider
+  for (let joined = true; joined;) {
+    joined = false;
+    for (let i = 0; i < runs.length && !joined; i++) for (let j = i + 1; j < runs.length && !joined; j++) {
+      const a = runs[i], b = runs[j];
+      for (const [ra, rb] of [[false, false], [false, true], [true, false], [true, true]]) {
+        const A = ra ? a.slice().reverse() : a, Bq = rb ? b.slice().reverse() : b;
+        const [ex, ez] = A[A.length - 1], [sx, sz] = Bq[0];
+        if (Math.hypot(ex - sx, ez - sz) > 14 || open((ex + sx) / 2, (ez + sz) / 2)) continue;
+        runs[i] = [...A, ...Bq];
+        runs.splice(j, 1);
+        joined = true;
+        break;
+      }
+    }
+  }
+  // the wall itself: brick between piers, a stone coping, a pier at every end and corner
+  const BR = '#9b4a3a', BR_DK = '#7e3c30', CAP = '#e4d6ba', T = 0.4, H = DP.H;
+  let length = 0, piers = 0;
+  for (const run of runs) {
+    // drop near-duplicate points, keep corners crisp
+    const pts = run.filter((p, i) => i === 0 || Math.hypot(p[0] - run[i - 1][0], p[1] - run[i - 1][1]) > 0.5);
+    if (pts.length < 2) continue;
+    const flat = pts.flat();
+    B.sweep(flat, false, -T / 2, T / 2, 0, H, BR);
+    B.sweep(flat, false, -T / 2 - 0.08, T / 2 + 0.08, H, H + 0.14, CAP, { cast: false });
+    let acc = 0;
+    for (let i = 0; i < pts.length; i++) {
+      if (i) acc += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+      const corner = i > 0 && i < pts.length - 1 && (() => {
+        const [a, b, c] = [pts[i - 1], pts[i], pts[i + 1]];
+        const u = [b[0] - a[0], b[1] - a[1]], v = [c[0] - b[0], c[1] - b[1]];
+        return Math.abs(u[0] * v[1] - u[1] * v[0]) / ((Math.hypot(...u) * Math.hypot(...v)) || 1) > 0.35;
+      })();
+      if (i === 0 || i === pts.length - 1 || corner || acc >= 8) {
+        const [x, z] = pts[i];
+        B.box(x - 0.36, 0, z - 0.36, x + 0.36, H + 0.35, z + 0.36, BR_DK);
+        B.box(x - 0.44, H + 0.35, z - 0.44, x + 0.44, H + 0.5, z + 0.44, CAP, { cast: false });
+        piers++;
+        acc = 0;
+      }
+    }
+    for (let i = 1; i < pts.length; i++) {
+      const [ax, az] = pts[i - 1], [bx, bz] = pts[i], L = Math.hypot(bx - ax, bz - az) || 1, nx = (-(bz - az) / L) * (T / 2 + 0.05), nz = ((bx - ax) / L) * (T / 2 + 0.05);
+      const it = world.addPolygon([[ax + nx, az + nz], [bx + nx, bz + nz], [bx - nx, bz - nz], [ax - nx, az - nz]], 'tall');
+      if (it) it.wall = true; // (a patient or a fare is never put on the far side of it: collision.js crosses)
+      keepClear.push({ poly: [[ax + nx * 3, az + nz * 3], [bx + nx * 3, bz + nz * 3], [bx - nx * 3, bz - nz * 3], [ax - nx * 3, az - nz * 3]] }); // no lamp or hydrant in it
+      length += L;
+    }
+  }
+  return { runs: runs.length, length: Math.round(length), piers };
+}
+
+// --- the ComEd Taylor St substation: the power station on the rail corridor, between the Amtrak yard and the
+// river, from Polk St down toward Taylor and Roosevelt (OSM way 95357393, power=substation, 138–345 kV) ----------
+// An outdoor switchyard on a gravel pad inside a security fence: rows of galvanized steel gantries carrying the
+// busbars, transformers with their radiator fins and bushings, insulator stacks, round its real control
+// buildings (they come from the bake). Static geometry, the fence collides.
+const TAYLOR_SUB = [[-938, 1543.3], [-798.6, 1537.6], [-792.9, 1592.2], [-792.5, 1603.4], [-786.4, 1667], [-774.5, 1748.8], [-781, 1750.1], [-791, 1752.5], [-816.3, 1758.4], [-897.8, 1760.8], [-925.2, 1723.7], [-933.6, 1649.7], [-941.5, 1587.4], [-940.1, 1564.2]];
+
+export function buildTaylorSubstation(ctx) {
+  const { map, B, world, keepClear } = ctx;
+  const ring = TAYLOR_SUB;
+  // only where the model has it: on dry land, clear of the yard's tracks
+  if (!ring.every(([x, z]) => x > map.bounds.minX && z < map.bounds.maxZ)) return null;
+  const STEEL = '#a9aebb', STEEL_DK = '#8b91a0', XF = '#6f7484', FIN = '#5f6474', PORC = '#d9cfbd', GRAVEL = '#948ea3', FENCE = '#7d7a8c';
+  B.extrude({ outer: ring, holes: [] }, 0.2, 0.32, GRAVEL, GRAVEL, { cast: false }, { cast: false });
+  const bld = map.buildings.filter((b) => b.o.some(([x, z]) => inRing(x, z, ring)) || inRing(...centroid(b.o), ring)).map((b) => b.o);
+  const nearRail = (x, z) => (map.rails ?? []).some((r) => r.pts.some(([px, pz], i) => i && segDist(x, z, r.pts[i - 1][0], r.pts[i - 1][1], px, pz) < 6));
+  const free = (x, z, r) => inRing(x, z, ring) && [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]].every(([dx, dz]) => inRing(x + dx, z + dz, ring) && !bld.some((o) => inRing(x + dx, z + dz, o))) &&
+    !bld.some((o) => o.some(([px, pz]) => Math.hypot(px - x, pz - z) < r + 3)) && !nearRail(x, z);
+  // the bays: a gantry (two lattice posts and a beam) across each, insulators and a transformer under every other
+  let bays = 0, xfs = 0;
+  const BAY_X = 16, BAY_Z = 24;
+  for (let z = 1556; z < 1752; z += BAY_Z) {
+    const rowPosts = [];
+    for (let x = -930; x < -785; x += BAY_X) {
+      const cx = x + BAY_X / 2;
+      if (!free(cx, z, 9)) continue;
+      bays++;
+      for (const sd of [-1, 1]) {
+        const px = cx + sd * 6;
+        B.box(px - 0.3, 0.32, z - 0.3, px + 0.3, 13, z + 0.3, STEEL); // the lattice post (as a slim column)
+        for (let y = 2; y < 12.5; y += 2.6) B.beam(px - 0.3, y, z, px + 0.3, y + 1.3, z, 0.08, STEEL_DK, { cast: false }); // a hint of lacing
+      }
+      B.box(cx - 6.4, 12.4, z - 0.35, cx + 6.4, 13.2, z + 0.35, STEEL); // the beam
+      for (const k of [-1, 0, 1]) { // the three phases: insulator strings hanging off the beam, post insulators below
+        B.box(cx + k * 3.4 - 0.12, 10.6, z - 0.12, cx + k * 3.4 + 0.12, 12.4, z + 0.12, PORC, { cast: false });
+        B.box(cx + k * 3.4 - 0.18, 0.32, z + 5 - 0.18, cx + k * 3.4 + 0.18, 3.6, z + 5 + 0.18, PORC, { cast: false });
+      }
+      if ((bays & 1) && free(cx, z + 11, 4)) { // a transformer: tank, radiator fins, bushings on top
+        const tz = z + 11;
+        B.box(cx - 3, 0.32, tz - 2.2, cx + 3, 4.4, tz + 2.2, XF);
+        for (const f of [-2.2, -1.1, 0, 1.1, 2.2]) B.box(cx + f - 0.15, 0.8, tz - 2.9, cx + f + 0.15, 3.9, tz + 2.9, FIN, { cast: false });
+        for (const f of [-1.6, 0, 1.6]) B.box(cx + f - 0.18, 4.4, tz - 0.18, cx + f + 0.18, 6.6, tz + 0.18, PORC, { cast: false });
+        world.addBox(cx - 3, tz - 2.9, cx + 3, tz + 2.9);
+        xfs++;
+      }
+      rowPosts.push(cx);
+    }
+    // the busbars: the bay beams in a row strung together at the beam height
+    for (let i = 1; i < rowPosts.length; i++) if (rowPosts[i] - rowPosts[i - 1] < BAY_X + 1) B.beam(rowPosts[i - 1] + 6.4, 12.8, z, rowPosts[i] - 6.4, 12.8, z, 0.12, STEEL_DK, { cast: false });
+  }
+  // the security fence, with a barbed top strand
+  let fence = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length], L = Math.hypot(bx - ax, bz - az);
+    if (L < 0.5) continue;
+    const n = Math.max(1, Math.round(L / 3.5));
+    for (let k = 0; k <= n; k++) { const t = k / n, px = ax + (bx - ax) * t, pz = az + (bz - az) * t; B.box(px - 0.06, 0.2, pz - 0.06, px + 0.06, 3.0, pz + 0.06, FENCE, { cast: false }); }
+    for (const y of [1.5, 2.85, 3.1]) B.beam(ax, y, az, bx, y, bz, 0.05, FENCE, { cast: false });
+    const nx = (-(bz - az) / L) * 0.15, nz = ((bx - ax) / L) * 0.15;
+    world.addPolygon([[ax - nx, az - nz], [bx - nx, bz - nz], [bx + nx, bz + nz], [ax + nx, az + nz]], 'tall');
+    fence += L;
+  }
+  keepClear.push({ poly: ring });
+  return { bays, transformers: xfs, fence: Math.round(fence) };
 }

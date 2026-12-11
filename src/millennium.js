@@ -268,17 +268,35 @@ function plaza(ctx, N) {
   else patio(ctx, area, y);
 }
 
-function patio({ B, world }, a, y) {
-  const cols = ['#f2c43c', '#2f7fd0'];
-  let k = 0;
-  for (let x = a.x0 + 3; x <= a.x1 - 3; x += 7) for (let z = a.z0 + 3; z <= a.z1 - 3; z += 8) {
-    const c = cols[k++ % 2];
+/**
+ * The cafe's patio (spring to fall): a dozen-odd tables scattered loosely in front of the glass — a fresh
+ * arrangement every visit, not a grid — some under umbrellas, two to four chairs each, turned every which way.
+ * Diners' chatter drifts off it (ctx.chatter → street-dining.js chatterLevel → the crowd cue).
+ */
+function patio({ B, world, chatter }, a, y) {
+  const rng = mulberry32((Date.now() ^ 0x5eed) >>> 0);
+  const cols = ['#f2c43c', '#2f7fd0', '#e8eaf0', '#c8323c'];
+  const placed = [];
+  const n = 11 + Math.floor(rng() * 6);
+  for (let tries = 0; placed.length < n && tries < 400; tries++) {
+    // denser toward the glass (east), thinning out toward Michigan Ave
+    const x = a.x1 - 2.6 - (a.x1 - a.x0 - 5.2) * rng() ** 1.4, z = a.z0 + 3 + (a.z1 - a.z0 - 6) * rng();
+    if (placed.some(([px, pz]) => Math.hypot(px - x, pz - z) < 5.2)) continue;
+    placed.push([x, z]);
+    const rot = rng() * Math.PI * 2, chairs = 2 + Math.floor(rng() * 3);
     B.geometry(GEO.cyl8, place(x, y + 0.75, z, 0.8, 0.06, 0.8), '#eeeef4'); // table top
-    B.box(x - 0.06, y, z - 0.06, x + 0.06, y + 2.5, z + 0.06, '#8d93a6', { cast: false }); // umbrella pole
-    B.geometry(GEO.pyramid, place(x, y + 2.75, z, 3.4, 0.7, 3.4), c);
-    for (const [ox, oz] of [[1.1, 0], [-1.1, 0], [0, 1.1], [0, -1.1]]) B.box(x + ox - 0.22, y, z + oz - 0.22, x + ox + 0.22, y + 0.45, z + oz + 0.22, '#6d728a', { cast: false });
+    B.box(x - 0.06, y, z - 0.06, x + 0.06, y + 0.75, z + 0.06, '#8d93a6', { cast: false }); // its stem
+    if (rng() < 0.7) { // an umbrella
+      B.box(x - 0.06, y + 0.75, z - 0.06, x + 0.06, y + 2.5, z + 0.06, '#8d93a6', { cast: false });
+      B.geometry(GEO.pyramid, place(x, y + 2.75, z, 3.4, 0.7, 3.4, rot), cols[Math.floor(rng() * cols.length)]);
+    }
+    for (let c = 0; c < chairs; c++) {
+      const ang = rot + (c / chairs) * Math.PI * 2 + (rng() - 0.5) * 0.4, ox = Math.cos(ang) * 1.1, oz = Math.sin(ang) * 1.1;
+      B.box(x + ox - 0.22, y, z + oz - 0.22, x + ox + 0.22, y + 0.45, z + oz + 0.22, '#6d728a', { cast: false });
+    }
     world.addCircle(x, z, 1.4);
   }
+  chatter?.push({ x: (a.x0 + a.x1) / 2, z: (a.z0 + a.z1) / 2, r0: 18, r1: 70 });
 }
 
 /** The ice: a rounded slab inside white dasher boards, with a few skaters circling. */

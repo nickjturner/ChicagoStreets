@@ -450,21 +450,39 @@ if (spanning.length) {
 // The real campus (Field Museum, Shedd Aquarium, Adler Planetarium, Northerly Island) lies just south of
 // the map. Here each museum keeps its real east–west position but moves up to just south of Balbo Dr, on
 // land made out of the south end of Monroe Harbor: the Field Museum where Lake Shore Drive used to run (the
-// Drive now swings west at Balbo to pass it), the Shedd on the lakefront east of it, the Adler on its
-// peninsula at the end of the Solidarity Dr causeway, and Northerly Island carrying on south from there.
+// Drive now swings west at Balbo to pass it), the Shedd north-east of it on its own round-ended peninsula — as
+// on the real campus, the Shedd's west portico and the Field Museum's north steps open onto one forecourt —
+// the Adler on its peninsula at the end of the Solidarity Dr causeway, and Northerly Island carrying on south.
 const CAMPUS = maxZ > 1900 && maxX > 1800;
+const SHEDD_Z = 1342; // the Shedd's east–west axis (museum-campus.js builds round it)
 const ringAt = (cx, cz, r, n = 28) => Array.from({ length: n }, (_, i) => [cx + Math.cos((i / n) * Math.PI * 2) * r, cz + Math.sin((i / n) * Math.PI * 2) * r]);
+const arcAt = (cx, cz, r, a0, a1, step) => { const out = []; for (let a = a0; a <= a1 + 1e-6; a += step) out.push([r1(cx + Math.cos((a * Math.PI) / 180) * r), r1(cz + Math.sin((a * Math.PI) / 180) * r)]); return out; };
 const CAMPUS_LAND = (CAMPUS ? [
-  [[760, 1404], [1132, 1404], [1158, 1413], [1168, 1438], [1168, 1960], [1150, 1998], [760, 1998]], // the campus
-  [[1150, 1452], [1545, 1452], [1545, 1528], [1150, 1528]], // the causeway
-  ringAt(1628, 1484, 100), // the Adler's peninsula
-  [[1508, 1540], [1700, 1530], [1745, 1600], [1752, 1760], [1738, 1900], [1702, 1990], [1645, 2040], [1575, 2042], [1528, 2000], [1504, 1900], [1494, 1760], [1496, 1620]], // Northerly Island
-] : []).map((outer, i) => ({ outer, holes: [], name: i === 3 ? 'Northerly Island' : 'Museum Campus' }));
+  // the campus: the Shedd's peninsula (its north shore carries Grant Park's lakefront on east, its round end
+  // wraps the Oceanarium), then the harbour shore bowing gently south past Soldier Field to Roosevelt
+  // (its north-west corner meets the end of the harbour's water-level walk: no notch of water left between them)
+  { outer: [[760, 1404], [834, 1404], [834, 1212], [843, 1212], [848, 1226], [849, 1233], [860, 1244], [890, 1251], [950, 1254], [1000, 1255], [1040, 1255],
+    ...arcAt(1064, SHEDD_Z, 88, -90, 30, 10), [1150, 1412], [1160, 1438], [1168, 1452],
+    [1172, 1540], [1178, 1640], [1180, 1740], [1176, 1840], [1166, 1920], [1150, 1998], [760, 1998]] },
+  // the causeway, flaring out into the Adler's peninsula (room for the lakefront trail round the turning loop)
+  { outer: [[1150, 1452], [1440, 1452], [1478, 1449], [1510, 1440], [1538, 1425], [1562, 1408], [1588, 1398], [1600, 1500], [1545, 1528], [1150, 1528]] },
+  { outer: ringAt(1628, 1484, 100) }, // the Adler's peninsula
+  { outer: [[1508, 1540], [1700, 1530], [1745, 1600], [1752, 1760], [1738, 1900], [1702, 1990], [1645, 2040], [1575, 2042], [1528, 2000], [1504, 1900], [1494, 1760], [1496, 1620]], name: 'Northerly Island' },
+  // the forecourt in front of the Field Museum and the Shedd, from the rerouted Drive's kerb to the old shore:
+  // already land (the Drive's old line through Grant Park, bare paving till now) — campus lawn, not made land
+  { outer: [[773, 1222], [836, 1222], [836, 1404], [655, 1407], [661, 1397], [670, 1384], [679, 1372], [690, 1361], [724, 1325], [735, 1313], [746, 1299], [754, 1287], [762, 1274], [768, 1262], [772, 1245], [773, 1233]], dry: true },
+  // and the rest of the parkland east of the Drive, beside the campus and south of it to the freight line, so the
+  // campus lawn runs on unbroken to the Drive's kerb and the embankment (no kerb lines across the turf)
+  { outer: [[646, 1400], [762, 1400], [762, 2000], [646, 2000]], dry: true },
+  { outer: [[646, 1996], [1149, 1996], [1150, 2010], [1150, 2030], [1147, 2043], [1141, 2056], [1133, 2068], [1122, 2080], [1118, 2100], [646, 2100]], dry: true }, // (inside the real shore)
+] : []).map(({ outer, name, dry }) => ({ outer, holes: [], name: name ?? 'Museum Campus', ...(dry ? { dry } : {}) }));
 const inCampusLand = (x, z) => CAMPUS_LAND.some((p) => inRing(x, z, p.outer));
+const inMadeLand = (x, z) => CAMPUS_LAND.some((p) => !p.dry && inRing(x, z, p.outer)); // (the old lake level: no lidar)
 if (CAMPUS) {
   // the real Adler peninsula's tip pokes into the map's south edge: lake again (it lives up by Balbo now)
   const wet = boolOp(ClipType.ctIntersection, normPaths([{ outer: [[1560, 2050], [maxX + 10, 2050], [maxX + 10, maxZ + 10], [1560, maxZ + 10]], holes: [] }]), BBOX_PATHS);
   lake = boolOp(ClipType.ctUnion, [...normPaths(lake), ...normPaths(wet)], null).filter(bigEnough(500));
+  // (all of it: the forecourt piece also takes the sliver of harbour OSM leaves along the old shore, now inland)
   lake = boolOp(ClipType.ctDifference, normPaths(lake), normPaths(CAMPUS_LAND)).filter(bigEnough(500));
   river = boolOp(ClipType.ctDifference, normPaths(river), normPaths(CAMPUS_LAND)).filter(bigEnough(200));
 }
@@ -628,11 +646,13 @@ if (CAMPUS) {
     // 4) whatever ran east of the new line south of Balbo (the old Drive's links, the campus service roads) goes
     const eastOf = ([x, z]) => z > 1380 && x > xAt('nb', z) + 8;
     for (let i = roads.length - 1; i >= 0; i--) if (!customRoads.has(roads[i]) && (roads[i].pts.every(eastOf) || roads[i].pts.every(([x, z]) => inCampusLand(x, z)))) roads.splice(i, 1);
-    // 5) Solidarity Dr: off the Drive south of the Field Museum, past the Shedd, out along the causeway to a
-    //    turning loop at the Adler
+    // 5) Solidarity Dr: off the Drive south of the Field Museum, east to the old Shedd corner, north (as the
+    //    real Museum Campus Dr does) and out along the causeway to a turning loop at the Adler — the bend kept
+    //    well in from the harbour, so the lakefront trail has its lawn along the shore
+    const solPts = [[SB_X, Z_SOL], [NB_X, Z_SOL], [700, 1612], [800, 1612], [900, 1612], [960, 1612], [990, 1609], [1012, 1600], [1027, 1584], [1035, 1562],
+      [1038, 1538], [1044, 1516], [1058, 1500], [1080, 1491], [1110, 1489], [1192, 1489], [1260, 1489], [1360, 1489], [1440, 1489], [1504, 1489]];
     const sol = { id: -9103, name: 'E Solidarity Dr', cls: 'unclassified', w: 11.2, lanes: 2, one: 0, bridge: 0, layer: 0, ai: 1,
-      ids: ['sol-sb', 'sol-nb', 'sol-1', 'sol-2', 'sol-3', 'sol-4', 'sol-5', 'sol-6', 'sol-7', 'sol-8', 'sol-9', 'sol-10', 'sol-11', 'sol-12', 'sol-13', 'sol-14', 'sol-loop'],
-      pts: [[SB_X, Z_SOL], [NB_X, Z_SOL], [700, 1612], [800, 1612], [900, 1612], [1000, 1612], [1078, 1612], [1112, 1607], [1134, 1592], [1146, 1566], [1152, 1534], [1166, 1506], [1192, 1491], [1260, 1489], [1360, 1489], [1440, 1489], [1504, 1489]] };
+      ids: solPts.map((_, i) => (i === 0 ? 'sol-sb' : i === 1 ? 'sol-nb' : i === solPts.length - 1 ? 'sol-loop' : `sol-${i - 1}`)), pts: solPts };
     // (in two halves: a closed way with one junction would collapse to nothing in the graph)
     const half = (id, ids, pts) => ({ id, name: 'E Solidarity Dr', cls: 'unclassified', w: 8, lanes: 1, one: 1, bridge: 0, layer: 0, ai: 1, ids, pts });
     const loopA = half(-9104, ['sol-loop', 'sol-l1', 'sol-l2', 'sol-l3'], [[1504, 1489], [1522, 1512], [1548, 1520], [1570, 1504]]);
@@ -768,6 +788,8 @@ DIVES.forEach((dv, k) => {
 });
 // --- railways: the tracks at grade and on their embankments (never the ones underground or under a roof) ----
 const rails = [];
+const metraPieces = []; // the Metra Electric down the Grant Park cut: redrawn as one sunk three-track line (below)
+const isMetraElectric = (pts) => pts.every(([x, z]) => x > 150 && z > 500); // (everything east of Michigan, south of Monroe)
 for (const w of raw.rail?.elements ?? []) {
   const t = w.tags ?? {};
   if (w.type !== 'way' || !w.geometry || t.tunnel || t.covered === 'yes' || Number(t.layer) < 0) continue;
@@ -775,10 +797,11 @@ for (const w of raw.rail?.elements ?? []) {
     if (plLength(piece.pts) < 8) continue;
     const [mx, mz] = plSample(piece.pts, plLength(piece.pts) / 2);
     if (mx > 1000 && mz < 0) continue; // (an old spur along Navy Pier)
+    if (isMetraElectric(piece.pts)) { if (t.usage === 'main') metraPieces.push(piece.pts); continue; }
     rails.push({ pts: rp(simplify(piece.pts, 0.3)), ...(t.usage === 'main' ? { main: 1 } : {}), ...(t.bridge && t.bridge !== 'no' ? { br: 1 } : {}), name: t.name ?? t.operator ?? '' });
   }
 }
-console.log(`• railways: ${rails.length} track pieces (${rails.filter((r) => r.main).length} on main lines)`);
+console.log(`• railways: ${rails.length} track pieces (${rails.filter((r) => r.main).length} on main lines); the Metra Electric from ${metraPieces.length} main-line pieces`);
 const joinedIds = new Set(); // old dead ends of JOINS streets: their portals stay open
 for (const j of JOINS) {
   const near = ([x, z], [qx, qz]) => Math.hypot(x - qx, z - qz) < 2;
@@ -1235,6 +1258,43 @@ const cutsUnion = cuts.length ? boolOp(ClipType.ctUnion, normPaths(cuts), null) 
 cuts.length = 0;
 cuts.push(...cutsUnion);
 if (cuts.length) land = boolOp(ClipType.ctDifference, pathsOf(land), normPaths(cuts)).filter(bigEnough(50));
+
+// --- the Metra Electric: a sunk three-track channel from Monroe St to the freight line (user spec) -----------
+// The real tracks run in a cut below Grant Park; OSM's fan of main-line tracks is averaged into one centreline
+// (smoothed, a function of z: the line runs north–south), the channel is carved out of the ground and the app
+// lays three tracks in it, a tunnel mouth under Monroe St (into the underground Millennium Station) at its north
+// end and a portal under the freight embankment at its south end. Streets cross it on bridge decks.
+const METRA = { hw: 8.5, depth: 6.6, z0: 563 }; // half-width (3 tracks + side walkways / platforms), depth, start (Monroe's south curb)
+let metra = null, metraChannel = [];
+if (metraPieces.length) {
+  const xAt = (pts, z) => {
+    for (let i = 1; i < pts.length; i++) {
+      const [ax, az] = pts[i - 1], [bx, bz] = pts[i];
+      if ((az - z) * (bz - z) <= 0 && az !== bz) return ax + ((bx - ax) * (z - az)) / (bz - az);
+    }
+    return null;
+  };
+  const raw = [];
+  for (let z = METRA.z0 - 8; z <= maxZ + 8; z += 8) {
+    const xs = metraPieces.map((p) => xAt(p, z)).filter((v) => v != null);
+    if (xs.length) raw.push([z, xs.reduce((a, b) => a + b, 0) / xs.length]);
+  }
+  const smooth = raw.map(([z], i) => {
+    let s = 0, n = 0;
+    for (let k = -6; k <= 6; k++) if (raw[i + k]) { s += raw[i + k][1]; n++; }
+    return [s / n, z];
+  });
+  const line = simplify(smooth, 0.25);
+  // from Monroe's curb to the south edge (the freight embankment covers the last 16 m), straight on past the
+  // last sample if the tracks stopped short of it
+  const [pa, pb] = line.slice(-2), xEnd = xAt(line, maxZ) ?? pb[0] + ((pb[0] - pa[0]) * (maxZ - pb[1])) / (pb[1] - pa[1] || 1);
+  const pts = [[xAt(line, METRA.z0) ?? line[0][0], METRA.z0], ...line.filter(([, z]) => z > METRA.z0 + 0.5 && z < maxZ - 0.5), [xEnd, maxZ]];
+  metra = { pts: rp(pts), hw: METRA.hw, depth: METRA.depth };
+  metraChannel = bufferLines([{ pts: plSub(pts, 0, plLength(pts) - 15.5), half: METRA.hw }], EndType.etOpenButt);
+  land = boolOp(ClipType.ctDifference, pathsOf(land), normPaths(metraChannel)).filter(bigEnough(50));
+  console.log(`• Metra Electric: sunk channel ${Math.round(plLength(pts))} m long (${pts.length} pts, x ${r1(pts[0][0])} → ${r1(pts[pts.length - 1][0])}), ${METRA.hw * 2} m wide, ${METRA.depth} m deep`);
+}
+const inMetraChannel = (x, z) => metraChannel.some((p) => inPoly(x, z, p));
 const shortfall = gradeX.filter((c) => c.upper && c.lower && profAt(up2.get(c.upper), edgeLen.get(c.upper), c.sU) + dipAt(c) < CLEAR - 0.3).length;
 const sunkJunctions = sunkNodes.length;
 console.log(`• levels: ${gradeX.length} grade-separated crossings → ${raisedEdges} raised deck segments + ${dippedEdges} underpass dips, ${sunkNodes.length} sunk junctions (max grade ${(maxGrade * 100).toFixed(1)} %, ${steepRamps} segments over ${Math.round(MAX_GRADE * 100)} %, ${shortfall} crossings short of full clearance); ${lowerWays.length} lower-level ways kept as hidden level −1`);
@@ -1264,10 +1324,23 @@ blocks = offsetPolys(offsetPolys(blocks, -1.5), 1.5).filter(bigEnough(25));
 
 // --- parks, lawns, plazas, park paths -------------------------------------------------------
 const rooftop = (t) => Number(t.layer) > 0 || Number(t.level) > 0 || /roof/i.test(`${t.location ?? ''} ${t['garden:type'] ?? ''} ${t.name ?? ''}`);
+// (the hand-made Museum Campus keeps its own layout: OSM's beds and lawns that land on it — the real campus's
+// gardens, displaced by the move up to Balbo — go; the big parks that merely overlap it stay)
+const onCampus = (f) => CAMPUS && Math.abs(area(f.outer)) < 20000 && (inCampusLand(...centroid(f.outer)) || f.outer.filter(([x, z]) => inCampusLand(x, z)).length >= f.outer.length * 0.3);
 const greenFeatures = featurePolys(
   (t) => (/^(park|garden)$/.test(t.leisure ?? '') || /^(grass|recreation_ground|meadow)$/.test(t.landuse ?? '')) && !rooftop(t)
-);
+).filter((f) => !onCampus(f));
 for (const p of CAMPUS_LAND) greenFeatures.push({ outer: p.outer, holes: [], tags: { leisure: 'park', name: p.name }, id: `campus-${p.name}` }); // the made land is parkland
+// OSM leaves the old railway corridor out of Grant Park: now the Metra runs in its narrow channel, the lawns run
+// right up to it from Jackson to Roosevelt (plazas left alone). Lawn only — it doesn't count as parkland for
+// dropping small buildings (the station headhouses stay).
+if (metra) {
+  const band = bufferLines([{ pts: metra.pts.filter(([, z]) => z > 600), half: 130 }], EndType.etOpenButt); // (cut to Jackson → Roosevelt by the box)
+  let fill = boolOp(ClipType.ctIntersection, normPaths(band), normPaths([{ outer: [[176, 835], [466, 835], [466, 2045], [176, 2045]], holes: [] }]));
+  const squares = featurePolys((t) => t.place === 'square' || (t.highway === 'pedestrian' && t.area === 'yes'));
+  if (squares.length) fill = boolOp(ClipType.ctDifference, pathsOf(fill), normPaths(squares));
+  for (const p of fill) greenFeatures.push({ outer: p.outer, holes: p.holes, tags: { leisure: 'park', name: 'Grant Park' }, id: 'metra-lawn', lawnOnly: true });
+}
 const byName = new Map();
 for (const f of greenFeatures) {
   const k = f.tags.leisure === 'park' && f.tags.name ? f.tags.name : '';
@@ -1282,14 +1355,30 @@ for (const [name, feats] of byName) {
   for (const p of boolOp(ClipType.ctIntersection, pathsOf(union), pathsOf(blocks)).flatMap((q) => offsetPolys([q], -1.2)).filter(bigEnough(40)))
     parks.push({ ...p, name });
 }
-const parkland = boolOp(ClipType.ctUnion, normPaths(greenFeatures.filter((f) => f.tags.leisure === 'park' || /^(grass|recreation_ground|meadow)$/.test(f.tags.landuse ?? ''))), null);
+/** The campus lawn is one sweep of turf: the Grant Park lawns OSM runs on into it (the old Drive's line, the old
+ *  shore) stop at its edge instead of drawing their kerbs across it — cut from the finished (framed) lawns, so
+ *  the two meet edge to edge with no framing walk between. */
+function clipToCampusLawn(lawns) {
+  if (!CAMPUS) return lawns;
+  const campusNames = new Set(CAMPUS_LAND.map((p) => p.name)), campusLawn = lawns.filter((p) => campusNames.has(p.name));
+  const out = [];
+  for (const p of lawns) {
+    if (campusNames.has(p.name) || !campusLawn.some((c) => p.outer.some(([x, z]) => inRing(x, z, c.outer)) || c.outer.some(([x, z]) => inRing(x, z, p.outer)))) { out.push(p); continue; }
+    for (const q of boolOp(ClipType.ctDifference, pathsOf([p]), pathsOf(campusLawn)).filter(bigEnough(40))) out.push({ ...q, name: p.name });
+  }
+  return out;
+}
+const parkland = boolOp(ClipType.ctUnion, normPaths(greenFeatures.filter((f) => !f.lawnOnly && (f.tags.leisure === 'park' || /^(grass|recreation_ground|meadow)$/.test(f.tags.landuse ?? '')))), null);
 const parklandBoxes = parkland.map((p) => bboxOf(p.outer));
 const inParkland = (x, z) => parkland.some((p, i) => {
   const b = parklandBoxes[i];
   return x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1 && inPoly(x, z, p);
 });
 const plazaFeatures = featurePolys((t) => t.place === 'square' || (t.highway === 'pedestrian' && t.area === 'yes'));
-const plazas = boolOp(ClipType.ctIntersection, normPaths(plazaFeatures), pathsOf(blocks)).filter(bigEnough(30));
+let plazas = boolOp(ClipType.ctIntersection, normPaths(plazaFeatures), pathsOf(blocks)).filter(bigEnough(30));
+// (nor OSM's paved paths: the campus walks are hand-laid — Grant Park's lakefront path stops at the forecourt,
+// where museum-campus.js carries the trail on)
+if (CAMPUS_LAND.length) plazas = boolOp(ClipType.ctDifference, pathsOf(plazas), normPaths(CAMPUS_LAND)).filter(bigEnough(30));
 const parkPaths = [];
 /** Open polylines minus polygons (Clipper open-path difference). */
 function linesOutside(lines, polys) {
@@ -1474,7 +1563,7 @@ const LANDMARK_SPECS = [
   { id: 'union-power', kind: 'powerplant', xz: [-765, 1912], osm: true, name: /union station power plant/i, reach: 60 },
   { id: 'hilton', kind: 'hilton', xz: [95, 1471], clear: 75 },
   { id: 'skate-park', kind: 'skatepark', xz: [297, 1883], clear: 0 },
-  { id: 'agora', kind: 'agora', xz: [214, 1984], clear: 0 },
+  { id: 'agora', kind: 'agora', xz: [219, 1984], clear: 0 }, // (5 m east of the first placing: clear of the Michigan Ave sidewalk)
   { id: 'macys', kind: 'macys', at: [-87.6276, 41.8834], osm: true, name: /macy|marshall field/i, reach: 110 },
   { id: 'chicago-theatre', kind: 'theatre', at: [-87.6278, 41.8855], osm: true, name: /chicago theat/i, reach: 80 },
   { id: 'cbot', kind: 'cbot', at: [-87.6322, 41.8782], osm: true, name: /board of trade/i, reach: 120 },
@@ -1499,9 +1588,11 @@ const LANDMARK_SPECS = [
   { id: 'crown-fountain', kind: 'crown', at: [-87.6236, 41.8821], clear: 42 },
   // the Museum Campus, moved up to just south of Balbo (each museum at its real east–west position; xz in metres)
   { id: 'field-museum', kind: 'field', xz: [776, 1498.5], clear: 150, campus: true },
-  { id: 'shedd', kind: 'shedd', xz: [1042.5, 1500], clear: 100, campus: true },
+  { id: 'shedd', kind: 'shedd', xz: [1042.5, SHEDD_Z], clear: 100, campus: true }, // north-east of the Field Museum, its portico on the shared forecourt
   { id: 'adler', kind: 'adler', xz: [1628.5, 1482], clear: 60, campus: true },
   { id: 'northerly', kind: 'northerly', xz: [1622, 1790], clear: 10, campus: true },
+  // Soldier Field, south of the Field Museum at its real east–west position, between Solidarity Dr and the campus's south shore
+  { id: 'soldier-field', kind: 'soldierfield', xz: [792, 1806], clear: 0, campus: true },
 ];
 /** Oriented bounding box (rot like obox: local z runs along the longest edge). */
 function obbOf(ring) {
@@ -1775,6 +1866,7 @@ const footprints = []; // ground-level footprints → colliders
 let inParkDropped = 0, clipped = 0, estimated = 0, withParts = 0, spans = 0;
 for (const o of [...outlines, ...orphanParts]) {
   if (!inBounds(o.cx, o.cz) || nearHero(o.cx, o.cz)) continue;
+  if (inMetraChannel(o.cx, o.cz)) continue; // (signal huts down in the Metra Electric's cut)
   if (claimedByLandmark(o)) {
     if (o.landmark) footprints.push(...clipToMap({ outer: o.outer, holes: [] })); // landmark bodies still collide
     continue;
@@ -2219,7 +2311,11 @@ if (main.length > 3) {
   const band = (w) => {
     let b = boolOp(ClipType.ctIntersection, pathsOf(offsetPolys(land, w)), pathsOf(riverOnly));
     b = boolOp(ClipType.ctIntersection, pathsOf(b), normPaths([southOfMain]));
-    return boolOp(ClipType.ctIntersection, pathsOf(b), normPaths([span]));
+    b = boolOp(ClipType.ctIntersection, pathsOf(b), normPaths([span]));
+    // the harbour's water-level walk along Grant Park stops where the Shedd's peninsula begins: the lakefront
+    // trail carries on up top (museum-campus.js)
+    if (CAMPUS) b = boolOp(ClipType.ctDifference, pathsOf(b), normPaths([{ outer: [[760, 1212], [RW_X[1] + 10, 1212], [RW_X[1] + 10, maxZ + 50], [760, maxZ + 50]], holes: [] }]));
+    return b;
   };
   // rooms: between consecutive Main Branch bridges (named after the real Riverwalk rooms)
   const mainZ = (x) => { let best = main[0]; for (const q of main) if (Math.abs(q[0] - x) < Math.abs(best[0] - x)) best = q; return best[1]; };
@@ -2325,7 +2421,7 @@ if (rawElev) {
   const valid = new Uint8Array(n);
   for (let i = 0; i < n; i++) {
     const x = ex0 + (i % ecols) * ELEV_STEP, z = ez0 + Math.floor(i / ecols) * ELEV_STEP;
-    valid[i] = Number.isFinite(raw[i]) && raw[i] > 100 && raw[i] < 400 && !inWater(x, z) && !inCampusLand(x, z) ? 1 : 0; // (made land: the old lake level)
+    valid[i] = Number.isFinite(raw[i]) && raw[i] > 100 && raw[i] < 400 && !inWater(x, z) && !inMadeLand(x, z) ? 1 : 0; // (made land: the old lake level)
   }
   // 1) 3×3 median (knocks out lidar spikes from elevated roads, river walls and multi-level streets)
   const med = new Float64Array(n).fill(NaN);
@@ -2387,7 +2483,7 @@ const out = {
     : water).map((p) => ({ ...roundPoly(p), kind: p.kind })),
   blocks: blocks.map(roundPoly),
   // big lawns are framed by a concrete walkway (a clean inset from the sidewalk edge)
-  parks: parks.flatMap((p) => (Math.abs(area(p.outer)) > 2500 ? offsetPolys([p], -2.2).filter(bigEnough(40)).map((q) => ({ ...q, name: p.name })) : [p]))
+  parks: clipToCampusLawn(parks.flatMap((p) => (Math.abs(area(p.outer)) > 2500 ? offsetPolys([p], -2.2).filter(bigEnough(40)).map((q) => ({ ...q, name: p.name })) : [p])))
     .map((p) => ({ ...roundPoly(p), ...(p.name ? { name: p.name } : {}) })),
   gardens: gardenBeds.map(roundPoly),
   basins,
@@ -2413,6 +2509,7 @@ const out = {
   sunk: sunkNodes,
   subway,
   rails,
+  ...(metra ? { metra } : {}), // the Metra Electric's sunk channel: centreline (north → south), half-width, depth
   trees: [], // no OSM street trees: park trees are scattered procedurally inside park lawns
   landmarks,
   streets,

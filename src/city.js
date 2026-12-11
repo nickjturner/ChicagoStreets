@@ -5,9 +5,10 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { StaticBuilder, GEO, place } from './builder.js';
 import { buildLandmarks } from './landmarks.js';
-import { buildGrantParkSouth, GRANT_PARK_SOUTH } from './museum-campus.js';
+import { buildGrantParkSouth, GRANT_PARK_SOUTH, COURTS } from './museum-campus.js';
 import { buildRails } from './rails.js';
-import { buildPrintersRow } from './south-loop.js';
+import { buildMetraElectric } from './metra.js';
+import { buildPrintersRow, buildDearbornParkWall, buildTaylorSubstation } from './south-loop.js';
 import { buildBridges, markOpenBridges, liftableBridges, L_DECK } from './bridges.js';
 import { initTerrain, drapeGeometry, liftBox, groundAt } from './terrain.js';
 import { Decks } from './roads.js';
@@ -38,6 +39,21 @@ import { ParkEvents } from './park-events.js';
 const UP = [0, 1, 0];
 
 // --- small helpers -------------------------------------------------------------------------
+/** Inside a keep-clear zone? Polygon zones cache a bounding box: the list runs to a couple of thousand entries
+ *  (wall strips, court fences, the Metra cut) and every lamp, tree and prop asks. */
+function inKeepClear(list, x, z) {
+  for (const c of list) {
+    if (c.poly) {
+      let b = c._bb;
+      if (!b) {
+        b = c._bb = [Infinity, -Infinity, Infinity, -Infinity];
+        for (const [px, pz] of c.poly) { b[0] = Math.min(b[0], px); b[1] = Math.max(b[1], px); b[2] = Math.min(b[2], pz); b[3] = Math.max(b[3], pz); }
+      }
+      if (x >= b[0] && x <= b[1] && z >= b[2] && z <= b[3] && inRing(x, z, c.poly)) return true;
+    } else if (c.r ? Math.hypot(x - c.x, z - c.z) < c.r : x > c.x0 && x < c.x1 && z > c.z0 && z < c.z1) return true;
+  }
+  return false;
+}
 const flat = (pts) => pts.flat();
 const pick = (arr, rng) => arr[Math.floor(rng() * arr.length) % arr.length];
 function distToPolyline(x, z, pts) {
@@ -120,11 +136,11 @@ export function buildCity(map) {
     families: FAMILIES, // building palettes (the blocks beyond the freight line borrow them)
     busStops: [],
     signPosts: [],
+    chatter: [], // { x, z, r0, r1 }: where diners / a market crowd chatter (street-dining.js chatterLevel plays them)
   };
   ctx.decks = new Decks(map); // raised streets (grade separations) — geometry built after the colliders
   ctx.poles = new Poles(ctx.world); // lamp posts and signal poles the fire engine can mow down (poles.js)
-  const cleared = (x, z) =>
-    ctx.keepClear.some((c) => (c.poly ? inRing(x, z, c.poly) : c.r ? Math.hypot(x - c.x, z - c.z) < c.r : x > c.x0 && x < c.x1 && z > c.z0 && z < c.z1));
+  const cleared = (x, z) => inKeepClear(ctx.keepClear, x, z);
   ctx.onSidewalk = (x, z, r = 0.45) => ctx.surface.heightAt(x, z) >= SLAB_H - 0.01 && !cleared(x, z) && !ctx.world.hits(x, z, r);
   // building footprints are only turned into colliders later, so query the data directly
   const bBoxes = map.buildings.map((b) => {
@@ -137,7 +153,7 @@ export function buildCity(map) {
       [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]].some(([dx, dz]) => inRing(x + dx, z + dz, b.o))) ||
     (map.landmarks ?? []).some((l) => l.outlines?.some((o) => inRing(x, z, o)));
 
-  markOpenBridges(map); // the raised Ida B. Wells bascule: no paint, props or traffic on its leaves
+  markOpenBridges(map); // the raised Ida B. Wells and Kinzie St bascules: no paint, props or traffic on their leaves
   prepShoppingStreets(map); // the Sullivan Center's rounded corner (its iron front comes with the shops)
   prepMillennium(map); // the park's generic lawns / beds / pools make way for the raised deck
   prepBuckingham(map); // ditto round Buckingham Fountain: the plaza, basin and gardens are built from reference
@@ -151,9 +167,12 @@ export function buildCity(map) {
   buildBridges(ctx);
   buildRailings(ctx);
   buildLandmarks(ctx);
-  if (map.landmarks?.some((l) => l.kind === 'field')) buildGrantParkSouth(ctx, GRANT_PARK_SOUTH); // ballfields and courts down by Roosevelt
-  ctx.railStats = buildRails(ctx); // the yards, the Rock Island embankment and the lines into the freight railway
+  buildGrantParkSouth(ctx, [...(map.landmarks?.some((l) => l.kind === 'field') ? GRANT_PARK_SOUTH : []), ...COURTS]); // ballfields down by Roosevelt; tennis / pickleball where they really are
+  ctx.railStats = buildRails(ctx); // the yards, the Rock Island embankment out of LaSalle Street Station and its diesel train
+  ctx.metraStats = buildMetraElectric(ctx); // the Metra Electric in its sunk channel, bridges over it, its electric trains
   ctx.printersRow = buildPrintersRow(ctx); // awnings, signs and café tables along Dearborn
+  ctx.dearbornPark = buildDearbornParkWall(ctx); // the brick wall round the community behind Dearborn Station
+  ctx.substation = buildTaylorSubstation(ctx); // the ComEd Taylor St switchyard on the rail corridor
   buildRiverwalk(ctx);
   buildGardens(ctx);
   buildBuildings(ctx);
@@ -217,7 +236,11 @@ export function buildCity(map) {
     parkEvents,
     dibs,
     railStats: ctx.railStats,
+    metraStats: ctx.metraStats,
+    commuterTrains: [...(ctx.metraTrains ?? []), ...(ctx.rockIsland ? [ctx.rockIsland.train] : [])], // (Metra Electric sets, the Rock Island diesel)
     printersRow: ctx.printersRow,
+    dearbornPark: ctx.dearbornPark,
+    substation: ctx.substation,
     postOffice: ctx.postOffice,
     shops: ctx.shops,
     stats: B.stats,
@@ -1059,6 +1082,11 @@ function buildFurniture(ctx) {
     trunks.add(x, z);
     i++;
   };
+  // hand-placed rows framing a landmark's grounds first (museum-campus.js), then the scatter round them
+  for (const [x, z] of ctx.treeSpots ?? []) {
+    if (!ctx.onSidewalk(x, z, 2.2) || map.water.some((w) => inPoly(x, z, w)) || (map.plazas ?? []).some((p) => inPoly(x, z, p)) || trunks.near(x, z, MIN_GAP)) continue;
+    tree(x, z);
+  }
   for (const lawn of map.parks) {
     const xs = lawn.outer.map((p) => p[0]), zs = lawn.outer.map((p) => p[1]);
     const x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
@@ -1102,7 +1130,7 @@ class SpatialGrid {
 // --- designed park pieces: raised garden beds (OSM gardens) and stone-rimmed fountains / basins ------
 function buildGardens(ctx) {
   const { map, B, world } = ctx;
-  const cleared = (x, z) => ctx.keepClear.some((c) => (c.poly ? inRing(x, z, c.poly) : c.r ? Math.hypot(x - c.x, z - c.z) < c.r : x > c.x0 && x < c.x1 && z > c.z0 && z < c.z1));
+  const cleared = (x, z) => inKeepClear(ctx.keepClear, x, z);
   const centre = (ring) => ring.reduce((a, q) => [a[0] + q[0] / ring.length, a[1] + q[1] / ring.length], [0, 0]);
   const rng = mulberry32(2024);
   const FLOWERS = ['#e86fb0', '#9b72e8', '#f2d04a', '#f08a4b', '#fbf7ff', '#e8505b'];

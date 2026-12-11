@@ -238,7 +238,7 @@ export function buildStreetDining(ctx) {
     .define('diner', diner())
     .define('dinerHead', dinerHead());
   kit.rng = mulberry32(9191);
-  kit.chatter = []; // { x, z, r0, r1 }: full volume inside r0, silent past r1
+  kit.chatter = ctx.chatter ?? []; // { x, z, r0, r1 }: full volume inside r0, silent past r1 (shared: the park cafe, Printer's Row)
   const stats = { cafes: financialCafes(ctx, kit) };
   if (SUMMER) {
     stats.riverwalkPatios = riverwalkPatios(ctx, kit);

@@ -88,6 +88,26 @@ export class CollisionWorld {
     return it;
   }
 
+  /**
+   * True if the segment (ax, az) → (bx, bz) crosses the outline of any polygon collider passing `filter` — e.g. a
+   * boundary wall (`it.wall`): is a spot on the far side of it from a street?
+   */
+  crosses(ax, az, bx, bz, filter) {
+    const list = this.hash.query(Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz), this._cross ?? (this._cross = []));
+    const rx = bx - ax, rz = bz - az;
+    for (const it of list) {
+      if (it.type !== POLY || it.off || !filter(it)) continue;
+      const p = it.pts;
+      for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
+        const sx = p[i][0] - p[j][0], sz = p[i][1] - p[j][1], den = rx * sz - rz * sx;
+        if (Math.abs(den) < 1e-9) continue;
+        const t = ((p[j][0] - ax) * sz - (p[j][1] - az) * sx) / den, u = ((p[j][0] - ax) * rz - (p[j][1] - az) * rx) / den;
+        if (t >= 0 && t <= 1 && u >= 0 && u <= 1) return true;
+      }
+    }
+    return false;
+  }
+
   /** True if a circle at (x,z) would touch any collider (used to place props on free ground). */
   hits(x, z, r) {
     const res = this.resolveCircle(x, z, r, this._probe || (this._probe = {}));

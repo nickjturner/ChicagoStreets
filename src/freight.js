@@ -436,7 +436,7 @@ function buildFringe(ctx) {
     // the real streets carry on; between them, blocks of buildings
     const streets = fr.crossings[name].filter((c) => c.at > S.from && c.at < S.to && !isWet(c.at - c.w / 2, c.at + c.w / 2));
     // gaps between the blocks: the streets, and the 'L' legs carrying on overhead (an alley under each)
-    const gaps = [...streets.map((c) => [c.at - c.w / 2, c.at + c.w / 2]), ...lGaps(map, name).map((at) => [at - 11, at + 11])].sort((p, q) => p[0] - q[0]);
+    const gaps = [...streets.map((c) => [c.at - c.w / 2, c.at + c.w / 2]), ...lGaps(map, name).map((at) => [at - 11, at + 11]), ...(name === 'south' ? railGaps(map) : [])].sort((p, q) => p[0] - q[0]);
     const merged = [];
     for (const g of gaps) { const last = merged[merged.length - 1]; if (last && g[0] <= last[1]) last[1] = Math.max(last[1], g[1]); else merged.push([...g]); }
     const cuts = [S.from - 1e3, ...merged.flat(), S.to + 1e3];
@@ -477,6 +477,18 @@ function buildFringe(ctx) {
   wl(b.maxX, b.minZ - D, b.maxX + D, b.maxZ + D);
   wl(fr.nLand, b.minZ - D, b.maxX, b.minZ);
   wl(fr.sLand, b.maxZ, b.maxX, b.maxZ + D);
+}
+/** The x-spans where the Rock Island main line runs off the south edge and on over the blocks beyond (rails.js). */
+function railGaps(map) {
+  const b = map.bounds, out = [];
+  for (const r of map.rails ?? []) {
+    if (!r.main || !r.pts.every(([x]) => x > -620 && x < -320)) continue; // (the Rock Island: rails.js isRockIsland)
+    const p = r.pts[0][1] > r.pts[r.pts.length - 1][1] ? r.pts.slice().reverse() : r.pts, [ax, az] = p[p.length - 2], [x, z] = p[p.length - 1];
+    if (z < b.maxZ - 1) continue;
+    const x1 = x + ((x - ax) / Math.max(0.3, z - az)) * FRINGE; // where it reaches the frame
+    out.push([Math.min(x, x1) - 10, Math.max(x, x1) + 10]);
+  }
+  return out;
 }
 /** Where the 'L' legs cross a map edge ('west' → z, 'north' / 'south' → x). */
 function lGaps(map, side) {

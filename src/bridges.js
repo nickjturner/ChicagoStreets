@@ -44,8 +44,8 @@ function segmentRect(ax, az, bx, bz, half) {
 
 /**
  * The crossings that can lift (bridge-lift.js swings their leaves): the standard single-deck bascules over
- * the river. Never the Kinzie St bridge (it stands open for good), the 'L'-carrying spans, the open Ida B.
- * Wells / Eisenhower crossing, a high bridge over a slip, or half of a twin carriageway.
+ * the river. Never the raised-for-good Kinzie St and Ida B. Wells / Eisenhower crossings, the 'L'-carrying
+ * spans, a high bridge over a slip, or half of a twin carriageway.
  */
 export function liftableBridges(map) {
   const { wells, lake } = lBridges(map);
@@ -269,10 +269,12 @@ function buildBridge(ctx, br, kind, { high = false, lift = false } = {}) {
   }
 }
 
-// --- the Ida B. Wells Dr (Congress Pkwy / Eisenhower) crossing: left raised, both leaves up --------------
-// As seen from the river in front of the Old Post Office: the double-leaf bascule stands open, so the
-// expressway ends at gate arms on each bank instead of at barricades. Not drivable, not routed.
-const OPEN_BRIDGE = /eisenhower|congress|ida b\.? wells/i;
+// --- the bridges left raised: both leaves up -----------------------------------------------------------------
+// The Ida B. Wells Dr (Congress Pkwy / Eisenhower) crossing, as seen from the river in front of the Old Post
+// Office, and the Kinzie St bridge over the North Branch (user spec: lifted for good, like its famous
+// railroad neighbour): each double-leaf bascule stands open, so the street ends at gate arms on each bank
+// instead of at barricades. Not drivable, not routed, and never part of a bridge lift (bridge-lift.js).
+const OPEN_BRIDGE = /eisenhower|congress|ida b\.? wells|kinzie/i;
 const LEAF_TILT = 76 * Math.PI / 180;
 
 /** A box given in a leaf / span frame: P(s, l, y) maps local coords to world; faces get explicit normals. */
@@ -288,7 +290,7 @@ function frameBox(B, P, s0, s1, l0, l1, y0, y1, color, opts = { cast: true }) {
   B.face(c(s1, l0, y0), c(s1, l1, y0), c(s1, l1, y1), c(s1, l0, y1), S, color, opts);
 }
 
-/** Flag the open crossing's road edges before anything paints or furnishes them (and close them to traffic). */
+/** Flag the open crossings' road edges before anything paints or furnishes them (and close them to traffic). */
 export function markOpenBridges(map) {
   for (const br of map.bridges ?? []) {
     const e = OPEN_BRIDGE.test(br.name ?? '') && map.edges[br.edge];

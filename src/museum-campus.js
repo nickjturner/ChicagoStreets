@@ -2,16 +2,25 @@
 // the land out of the south end of Monroe Harbor; each museum keeps its real east–west position):
 //   • the Field Museum: long white-marble Greek-revival hall, Ionic porticoes north and south up grand steps,
 //     the skylit central hall rising above the wings
-//   • the Shedd Aquarium: Greek-cross plan round an octagonal hall under a stepped pyramidal roof and lantern,
-//     a Doric portico facing west, and the curved glass Oceanarium on the lake side
+//   • the Shedd Aquarium, north-east of it on its own peninsula: Greek-cross plan round an octagonal hall under a
+//     stepped pyramidal roof and lantern, a Doric portico facing west onto the forecourt it shares with the Field
+//     Museum's north steps, and the curved glass Oceanarium on the lake side
 //   • the Adler Planetarium: twelve-sided rosy-granite drum with corner piers under a dark copper dome, the
 //     glass Sky Pavilion wrapped round its lake side
 //   • Northerly Island: lakefront path loop, a sandy beach on the open-lake side, and the summer amphitheater
 //     (white tent-peak roof over the stage, a fan of seating and a lawn)
+//   • Soldier Field, south of the Field Museum: the Doric colonnades east and west, the seating bowl inside
+//     them with the tall glass-and-steel east stand cantilevered out over its colonnade, the field with its
+//     yard lines and goalposts, a paved apron round it — and the grounds tying the campus together: the shared
+//     forecourt (terraces, parterres, a round garden, allées), the tree-lined lakefront trail from Grant Park
+//     round the Shedd and out to the Adler with its branch down the harbour past the stadium, the promenade
+//     from the Field Museum's south steps, and the walks between
 // All static geometry through the shared builder — no lights, no new materials, a handful of colour buckets.
 import * as THREE from 'three';
 import { GEO, place } from './builder.js';
 import { PALETTE } from './materials.js';
+import { SLAB_H } from './mapData.js';
+import { Polyline } from './path.js';
 
 const MARBLE = '#f1ece2', MARBLE_SH = '#ddd6ca', MARBLE_DK = '#c9c1b4', ROOF = '#b9b3c4', SKY = '#c7dbe8', GLASS = '#9fc8dc';
 const GRANITE = '#c79c9a', GRANITE_DK = '#a77e80', COPPER = '#5f8f84', STEP = '#e3ddd2';
@@ -62,6 +71,34 @@ function pilasters(B, x0, x1, zf, nz, y0, y1, gap, color) {
   for (let x = x0 + gap / 2; x < x1; x += gap) B.box(x - 0.7, y0, Math.min(zf, zf + nz * 0.6), x + 0.7, y1, Math.max(zf, zf + nz * 0.6), color, { cast: false });
 }
 
+/** A rounded-square ring (a squircle) round (cx, cz): n points, the same parameter on every ring, so two rings of
+ *  different sizes pair up vertex for vertex (stadium tiers). */
+function squircle(cx, cz, hx, hz, n = 48) {
+  const out = [];
+  for (let k = 0; k < n; k++) {
+    const t = (k / n) * Math.PI * 2, c = Math.cos(t), s = Math.sin(t);
+    out.push([cx + hx * Math.sign(c) * Math.abs(c) ** 0.5, cz + hz * Math.sign(s) * Math.abs(s) ** 0.5]);
+  }
+  return out;
+}
+
+/** Faces joining ring A at height yA to ring B at yB (closed): 'up' = a rake / roof, 'in' / 'out' = a wall facing
+ *  the centre (cx, cz) or away from it. */
+function band(B, A, R, yA, yB, color, facing, cx, cz, opts = {}) {
+  for (let k = 0; k < A.length; k++) {
+    const j = (k + 1) % A.length;
+    const p0 = [A[k][0], yA, A[k][1]], p1 = [A[j][0], yA, A[j][1]], p2 = [R[j][0], yB, R[j][1]], p3 = [R[k][0], yB, R[k][1]];
+    const ux = p1[0] - p0[0], uy = p1[1] - p0[1], uz = p1[2] - p0[2], vx = p3[0] - p0[0], vy = p3[1] - p0[1], vz = p3[2] - p0[2];
+    let n = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+    const L = Math.hypot(...n) || 1;
+    n = n.map((v) => v / L);
+    const ox = (p0[0] + p2[0]) / 2 - cx, oz = (p0[2] + p2[2]) / 2 - cz;
+    const flip = facing === 'up' ? n[1] < 0 : (n[0] * ox + n[2] * oz > 0) !== (facing === 'out');
+    if (flip) n = n.map((v) => -v);
+    B.face(p0, p1, p2, p3, n, color, opts);
+  }
+}
+
 /** Northerly Island's pavilion stage (park-events.js puts the summer band on it): deck front edge faces +x. */
 export const pavilionStage = (lm) => ({ x: 1532, z: lm.z - 70, deck: 1.6 });
 
@@ -101,12 +138,13 @@ export const CAMPUS_BUILDERS = {
     lm.footH = POD + H;
   },
 
-  // The Shedd Aquarium (x 962–1123, z 1430–1570): Greek cross round the octagon, portico west, Oceanarium east.
+  // The Shedd Aquarium (x 941–1120, lm.z ± 52): Greek cross round the octagon, portico west onto the forecourt it
+  // shares with the Field Museum's north steps, the Oceanarium east on the round end of its peninsula.
   shedd({ B, world, occluders, keepClear }, lm) {
-    const cz = lm.z, ox = 1012, oz = cz, POD = 2.2, H = 15;
-    B.box(962 - 2, 0, 1450, 1080, POD, 1550, MARBLE_DK);
+    const ox = 1012, oz = lm.z, POD = 2.2, H = 15, N0 = oz - 50, N1 = oz + 50;
+    B.box(962 - 2, 0, N0, 1080, POD, N1, MARBLE_DK);
     // the four arms
-    for (const [a0, a1, b0, b1] of [[962, 1062, oz - 15, oz + 15], [ox - 15, ox + 15, 1450, 1550]]) {
+    for (const [a0, a1, b0, b1] of [[962, 1062, oz - 15, oz + 15], [ox - 15, ox + 15, N0, N1]]) {
       B.box(a0, POD, b0, a1, POD + H, b1, MARBLE);
       B.box(a0 - 0.6, POD + H - 1, b0 - 0.6, a1 + 0.6, POD + H, b1 + 0.6, MARBLE_SH, { cast: false });
       B.box(a0 + 1, POD + H, b0 + 1, a1 - 1, POD + H + 0.7, b1 - 1, ROOF, { cast: false });
@@ -118,7 +156,7 @@ export const CAMPUS_BUILDERS = {
     B.geometry(FRUSTUM8, place(ox, POD + H + 6 + 4, oz, 20, 8, 20, Math.PI / 8), '#cfc8bd');
     B.geometry(GEO.cyl8, place(ox, POD + H + 14 + 1.8, oz, 6.5, 3.6, 6.5, Math.PI / 8), MARBLE);
     B.geometry(FRUSTUM8, place(ox, POD + H + 17.6 + 1.6, oz, 6.8, 3.2, 6.8, Math.PI / 8), '#cfc8bd');
-    // the Doric portico facing west (toward the Field Museum) and its steps
+    // the Doric portico facing west (onto the forecourt) and its steps
     colonnade(B, 955, oz - 12, 955, oz + 12, 6, POD, POD + 11, 0.95, MARBLE);
     B.box(951, POD + 11, oz - 15, 962, POD + 13.4, oz + 15, MARBLE);
     pediment(B, 956.5, POD + 13.4, oz, 30.5, 4.4, 12, Math.PI / 2, MARBLE);
@@ -130,16 +168,17 @@ export const CAMPUS_BUILDERS = {
     for (let k = 0; k <= 14; k += 2) { const a = -Math.PI / 2 + (k / 14) * Math.PI; B.box(1062 + Math.cos(a) * 58 - 0.5, POD, oz + Math.sin(a) * 50 - 0.5, 1062 + Math.cos(a) * 58 + 0.5, POD + 12, oz + Math.sin(a) * 50 + 0.5, '#f4f4f6', { cast: false }); }
     B.sweep(arc, false, -1, 31, POD + 12, POD + 13.2, '#f4f4f6');
     B.box(1040, 0, oz - 52, 1064, POD + 12, oz + 52, MARBLE_SH); // where the glass meets the old building
-    world.addBox(949, oz - 16, 1062, oz + 16);
-    world.addBox(ox - 41, 1449, ox + 41, 1551);
+    world.addBox(941, oz - 16, 1062, oz + 16); // (the portico and its steps)
+    world.addBox(ox - 41, N0 - 1, ox + 41, N1 + 1);
     world.addCircle(1072, oz, 48);
-    occluders.push({ minX: 950, maxX: 1121, minY: 0, maxY: POD + H + 21, minZ: 1448, maxZ: 1552 });
-    keepClear.push({ x0: 940, x1: 1126, z0: 1440, z1: 1560 });
+    occluders.push({ minX: 950, maxX: 1121, minY: 0, maxY: POD + H + 21, minZ: N0 - 2, maxZ: N1 + 2 });
+    // (hugging the building, so the lakefront trail's trees can line its peninsula)
+    keepClear.push({ x0: 936, x1: 1066, z0: oz - 56, z1: oz + 56 }, { x: 1062, z: oz, r: 64 });
     // its walls, for a 5-alarm fire (fire.js): the cross with its filled crooks, the west arm, the north and
     // south arms, and the Oceanarium's glass half-round on the lake side
     const ocean = [];
     for (let k = 0; k <= 14; k++) { const a = Math.PI / 2 - (k / 14) * Math.PI; ocean.push([1062 + Math.cos(a) * 58, oz + Math.sin(a) * 50]); }
-    lm.footprint = [rect(ox - 40, oz - 40, 1062, oz + 40), rect(962, oz - 15, ox - 40, oz + 15), rect(ox - 15, 1450, ox + 15, oz - 40), rect(ox - 15, oz + 40, ox + 15, 1550), ocean];
+    lm.footprint = [rect(ox - 40, oz - 40, 1062, oz + 40), rect(962, oz - 15, ox - 40, oz + 15), rect(ox - 15, N0, ox + 15, oz - 40), rect(ox - 15, oz + 40, ox + 15, N1), ocean];
     lm.footH = POD + H;
   },
 
@@ -173,7 +212,7 @@ export const CAMPUS_BUILDERS = {
 
   // Northerly Island: the lakefront path loop, the beach and the summer amphitheater.
   northerly({ B, world, occluders, keepClear, map }, lm) {
-    const isle = (map.parkAreas ?? []).find((p) => p.name === 'Northerly Island');
+    const isle = largest((map.parkAreas ?? []).filter((p) => p.name === 'Northerly Island'));
     if (isle) {
       // the path: the shoreline pulled in ~12 m toward the island's middle
       const ring = isle.outer, n = ring.length;
@@ -182,7 +221,7 @@ export const CAMPUS_BUILDERS = {
       mx /= n; mz /= n;
       const path = [];
       for (const [x, z] of ring) { const d = Math.hypot(x - mx, z - mz) || 1, k = Math.max(0, d - 13) / d; path.push(mx + (x - mx) * k, mz + (z - mz) * k); }
-      B.sweep(path, true, -1.8, 1.8, 0.37, 0.37, PALETTE.path, { cast: false, sides: false }); // (just over the turf)
+      B.sweep(path, true, -2.5, 2.5, 0.37, 0.37, PALETTE.path, { cast: false, sides: false }); // (just over the turf; the lakefront trail joins it)
       // the beach along the open-lake (east) shore
       const beach = [];
       for (const [x, z] of ring) if (x > mx + 40) beach.push([x, z]);
@@ -211,11 +250,369 @@ export const CAMPUS_BUILDERS = {
     occluders.push({ minX: sx - 11, maxX: sx + 8, minY: 0, maxY: 17, minZ: sz - 20, maxZ: sz + 20 });
     keepClear.push({ x: sx + 30, z: sz, r: 62 });
   },
+
+  // Soldier Field (x 692–892, z 1638–1974): the field runs north–south between the colonnades.
+  soldierfield(ctx, lm) {
+    const { B, world, occluders, keepClear, surface } = ctx;
+    const cx = lm.x, cz = lm.z, Y = 0.42; // the apron's top: just proud of the lawn
+    const SEAT = '#46578a', CONC = '#cfc9d9', CONC_DK = '#b5aec4', STEEL = '#8f97a6', GLASSW = '#93a9c2', TURF = '#5f9a34', TURF2 = '#57902f';
+    // the paved apron round the whole stadium
+    const apron = squircle(cx, cz, 100, 168, 40);
+    B.extrude({ outer: apron, holes: [] }, SLAB_H, Y, PALETTE.plaza, CONC_DK, { cast: false, surface: 'paving' }, { cast: false });
+    surface.addPolygon({ outer: apron, holes: [] }, Y);
+    // the field: turf with mowing stripes every 10 yards, darker end zones, white lines, yellow goalposts
+    const FW = 24.4, FL = 54.9; // half-width, half-length of the field of play (end zones included)
+    B.box(cx - 30, Y - 0.02, cz - 63, cx + 30, Y + 0.06, cz + 63, TURF, { cast: false });
+    for (let k = -5; k < 5; k += 2) B.box(cx - FW, Y + 0.06, cz + k * 9.14, cx + FW, Y + 0.07, cz + (k + 1) * 9.14, TURF2, { cast: false });
+    for (const s of [-1, 1]) B.box(cx - FW, Y + 0.06, cz + s * 45.7, cx + FW, Y + 0.075, cz + s * FL, '#2f4f86', { cast: false }); // the end zones
+    for (let k = -5; k <= 5; k++) B.box(cx - FW, Y + 0.08, cz + k * 9.14 - 0.12, cx + FW, Y + 0.09, cz + k * 9.14 + 0.12, '#f4f3ee', { cast: false });
+    for (const s of [-1, 1]) {
+      B.box(cx + s * FW - 0.15, Y + 0.08, cz - FL, cx + s * FW + 0.15, Y + 0.09, cz + FL, '#f4f3ee', { cast: false }); // sidelines
+      B.box(cx - FW, Y + 0.08, cz + s * FL - 0.15, cx + FW, Y + 0.09, cz + s * FL + 0.15, '#f4f3ee', { cast: false }); // end lines
+      const gz = cz + s * (FL + 0.5); // the goalposts: a gooseneck post, the crossbar, two uprights
+      B.box(cx - 0.15, Y, gz - 0.15 + s * 1.2, cx + 0.15, Y + 3.05, gz + 0.15 + s * 1.2, '#f2c43c');
+      B.box(cx - 0.12, Y + 2.9, gz - 0.12, cx + 0.12, Y + 3.15, gz + 1.32 * s, '#f2c43c');
+      B.box(cx - 2.85, Y + 2.95, gz - 0.1, cx + 2.85, Y + 3.15, gz + 0.1, '#f2c43c');
+      for (const u of [-1, 1]) B.box(cx + u * 2.85 - 0.1, Y + 3.05, gz - 0.1, cx + u * 2.85 + 0.1, Y + 12, gz + 0.1, '#f2c43c', { cast: false });
+    }
+    // the bowl: a front wall round the field, the lower rake up to the concourse, the outer wall down to the apron
+    const R0 = squircle(cx, cz, 31, 64), R1 = squircle(cx, cz, 55, 90), R2 = squircle(cx, cz, 58, 93);
+    band(B, R0, R0, Y, 2.4, '#3d3a4c', 'in', cx, cz);
+    band(B, R0, R1, 2.4, 14, SEAT, 'up', cx, cz);
+    band(B, R1, R2, 14, 14.2, CONC, 'up', cx, cz, { cast: false });
+    band(B, R2, R2, 14.2, Y, CONC_DK, 'out', cx, cz);
+    world.addPolygon(R2);
+    // the upper stands along the sides: raked decks backed by a glass curtain wall; the east one taller, its
+    // canopy cantilevered out over the colonnade (the "spaceship" set into the old stadium)
+    for (const [sd, top, over] of [[1, 36, 10], [-1, 28, 4]]) {
+      const xi = cx + sd * 58, xo = cx + sd * 76, z0 = cz - 72, z1 = cz + 72, n = [-sd, 0, 0];
+      const P = (x, y, z) => [x, y, z];
+      B.face(P(xi, 16, z0), P(xi, 16, z1), P(xo, top, z1), P(xo, top, z0), [-sd * 0.75, 0.66, 0], SEAT); // the rake
+      B.face(P(xi, 14, z0), P(xi, 14, z1), P(xi, 16, z1), P(xi, 16, z0), n, CONC); // its front
+      B.face(P(xo, Y, z0), P(xo, Y, z1), P(xo, top, z1), P(xo, top, z0), [sd, 0, 0], GLASSW); // the curtain wall
+      for (const [z, nz] of [[z0, -1], [z1, 1]]) B.face(P(xi, 14, z), P(xi, 16, z), P(xo, top, z), P(xo, Y, z), [0, 0, nz], STEEL);
+      for (let z = z0 + 6; z < z1 - 1; z += 9) B.box(Math.min(xo, xo + sd * 0.5), Y, z - 0.25, Math.max(xo, xo + sd * 0.5), top, z + 0.25, STEEL, { cast: false }); // its fins
+      const c0 = cx + sd * 64, c1 = cx + sd * (76 + over);
+      B.box(Math.min(c0, c1), top, z0 + 4, Math.max(c0, c1), top + 1.8, z1 - 4, '#aeb8c8'); // the canopy
+      B.box(Math.min(c1, c1 - sd * 0.6), top - 0.3, z0 + 4, Math.max(c1, c1 - sd * 0.6), top + 0.1, z1 - 4, '#e9eef6', { lit: '#fff6d8', cast: false }); // its lit lip
+      world.addBox(Math.min(xi, xo), z0, Math.max(xi, xo), z1);
+      occluders.push({ minX: Math.min(cx + sd * 58, c1), maxX: Math.max(cx + sd * 58, c1), minY: 0, maxY: top + 1.8, minZ: z0, maxZ: z1 });
+    }
+    // the colonnades: paired rows of Doric columns on a stylobate under the entablature, east and west
+    for (const sd of [-1, 1]) {
+      const xc = cx + sd * 88, z0 = cz - 78, z1 = cz + 78;
+      B.box(xc - 3, Y, z0 - 1, xc + 3, Y + 1, z1 + 1, CONC_DK);
+      for (const dx of [-1.6, 1.6]) colonnade(B, xc + dx, z0, xc + dx, z1, 25, Y + 1, Y + 16, 0.85, MARBLE);
+      B.box(xc - 3, Y + 16, z0 - 1, xc + 3, Y + 18, z1 + 1, MARBLE);
+      B.box(xc - 3.4, Y + 18, z0 - 1.4, xc + 3.4, Y + 18.6, z1 + 1.4, MARBLE_SH, { cast: false });
+      world.addBox(xc - 3, z0 - 1, xc + 3, z1 + 1);
+      occluders.push({ minX: xc - 3.4, maxX: xc + 3.4, minY: 0, maxY: Y + 18.6, minZ: z0 - 1.4, maxZ: z1 + 1.4 });
+    }
+    // the scoreboards over the end stands
+    for (const [s, w] of [[-1, 20], [1, 13]]) {
+      const z = cz + s * 92;
+      for (const u of [-1, 1]) B.box(cx + u * w * 0.6 - 0.5, 14, z - 0.5, cx + u * w * 0.6 + 0.5, 18, z + 0.5, STEEL);
+      B.box(cx - w, 18, z - 0.8, cx + w, 27, z + 0.8, '#26252e');
+      B.box(cx - w + 0.8, 18.8, z - s * 0.85, cx + w - 0.8, 26.2, z - s * 0.8, '#3a5f9a', { lit: '#7fb2ff', cast: false });
+    }
+    occluders.push({ minX: cx - 58, maxX: cx + 58, minY: 0, maxY: 14.2, minZ: cz - 93, maxZ: cz + 93 });
+    keepClear.push({ poly: apron });
+    lm.footprint = [R2]; // (its outer wall: a 5-alarm fire, should a mode ever send one here)
+    lm.footH = 14;
+    campusGrounds(ctx, lm);
+  },
 };
+
+/** Chaikin-smoothed open polyline [[x, z]…] (ends kept): the walks curve instead of kinking. */
+function smooth(pts, passes = 2) {
+  let p = pts;
+  for (let k = 0; k < passes; k++) {
+    const out = [p[0]];
+    for (let i = 0; i < p.length - 1; i++) {
+      const [ax, az] = p[i], [bx, bz] = p[i + 1];
+      if (i > 0) out.push([ax * 0.75 + bx * 0.25, az * 0.75 + bz * 0.25]);
+      if (i < p.length - 2) out.push([ax * 0.25 + bx * 0.75, az * 0.25 + bz * 0.75]);
+    }
+    out.push(p[p.length - 1]);
+    p = out;
+  }
+  return p;
+}
+/** Points round (cx, cz) at radius r from angle a0 to a1 (degrees; +z is 90°, so rising angles run clockwise on the map). */
+const arcPts = (cx, cz, r, a0, a1, step) => {
+  const out = [];
+  for (let a = a0; a <= a1 + 1e-6; a += step) out.push([cx + Math.cos((a * Math.PI) / 180) * r, cz + Math.sin((a * Math.PI) / 180) * r]);
+  return out;
+};
+
+/**
+ * The grounds that tie the campus together:
+ *  • the forecourt the Field Museum's north steps and the Shedd's west portico both open onto: a raised stone
+ *    terrace in front of each, the Field Museum's two hedged parterres, a round garden where its axis crosses
+ *    the Shedd's, tree-lined walks between them and open lawn;
+ *  • the lakefront trail: on from Grant Park's along the Shedd's peninsula, round the Oceanarium's end, out
+ *    along the causeway's north shore and round the Adler to Northerly Island's path, trees all along it — and
+ *    its branch over Solidarity Dr, down the harbour shore past Soldier Field to the south lawn;
+ *  • the promenade from the Field Museum's south steps to the stadium, walks from its east door and the
+ *    forecourt down to the stadium and Solidarity Dr's bend, one in from the harbour to the stadium's east
+ *    side, hedges, beds and the ring of trees round the stadium.
+ */
+function campusGrounds(ctx, sf) {
+  const { B, world, map, surface, keepClear } = ctx;
+  const field = map.landmarks.find((l) => l.kind === 'field'), shedd = map.landmarks.find((l) => l.kind === 'shedd');
+  const spots = (ctx.treeSpots ??= []);
+  const Y = SLAB_H + 0.12, TY = SLAB_H + 0.35, HEDGE = '#4f7d3a', SOIL = '#6a4e3c', WOOD = '#a0714a', IRON = '#4a4a58';
+  const BLOOM = ['#e85a8a', '#f2c94c', '#f4f1ea', '#b56fd6'];
+  /** A walk just over the turf, and a band keeping the park's scattered trees off it (in short pieces). */
+  const walk = (pts, w) => {
+    B.sweep(pts.flat(), false, -w / 2, w / 2, Y - 0.04, Y, PALETTE.path, { cast: false, sides: false });
+    const half = w / 2 + 1.5;
+    for (let i = 0; i < pts.length - 1; i += 6) {
+      const seg = pts.slice(i, Math.min(pts.length, i + 7)), L = [], R = [];
+      seg.forEach(([x, z], k) => {
+        const [ax, az] = seg[Math.max(0, k - 1)], [bx, bz] = seg[Math.min(seg.length - 1, k + 1)];
+        const d = Math.hypot(bx - ax, bz - az) || 1, nx = -(bz - az) / d, nz = (bx - ax) / d;
+        L.push([x - nx * half, z - nz * half]);
+        R.push([x + nx * half, z + nz * half]);
+      });
+      keepClear.push({ poly: [...L, ...R.reverse()] });
+    }
+  };
+  /** Trees every `gap` m, `off` m to the right of travel (negative: the left), from `start` m in. */
+  const row = (pts, gap, off, start = gap / 2) => {
+    const t = {}, pl = new Polyline(pts.flat());
+    for (let s = start; s < pl.length; s += gap) { pl.sample(s, t); spots.push([t.x - t.dz * off, t.z + t.dx * off]); }
+  };
+  /** A park bench at (x, z) facing (fx, fz): a slatted seat and back on two iron ends. */
+  const bench = (x, z, fx, fz) => {
+    const rot = Math.atan2(fx, fz), y = surface.heightAt(x, z);
+    B.obox(x, y + 0.42, z, 1.8, 0.07, 0.48, rot, WOOD, { cast: false });
+    B.obox(x - fx * 0.24, y + 0.72, z - fz * 0.24, 1.8, 0.4, 0.06, rot, WOOD, { cast: false });
+    for (const u of [-0.8, 0.8]) B.obox(x + fz * u, y + 0.21, z - fx * u, 0.07, 0.42, 0.46, rot, IRON, { cast: false });
+    world.addPolygon(rotRect(x, z, 0.95, 0.3, rot));
+  };
+  const benchesAlong = (pts, gap, off, start, faceLake) => { // facing the walk (or, faceLake, away from it)
+    const t = {}, pl = new Polyline(pts.flat());
+    for (let s = start; s < pl.length; s += gap) {
+      pl.sample(s, t);
+      const sd = Math.sign(off), nx = -t.dz * sd, nz = t.dx * sd; // (from the walk toward the bench)
+      bench(t.x + nx * Math.abs(off), t.z + nz * Math.abs(off), faceLake ? nx : -nx, faceLake ? nz : -nz);
+    }
+  };
+  const hedge = (x0, z0, x1, z1, h = 0.85) => {
+    B.box(x0, Y, z0, x1, Y + h, z1, HEDGE);
+    world.addBox(x0, z0, x1, z1);
+  };
+  const bed = (x0, z0, x1, z1, grid = 2) => { // raised soil, a few low blooms
+    B.box(x0, Y, z0, x1, Y + 0.16, z1, SOIL, { cast: false });
+    for (let x = x0 + grid / 2; x < x1 - 0.4; x += grid)
+      for (let z = z0 + grid / 2; z < z1 - 0.4; z += grid) B.geometry(GEO.ico, place(x, Y + 0.42, z, 0.62, 0.4, 0.62), BLOOM[Math.floor(Math.abs(x * 3 + z * 7)) % 4], { cast: false });
+  };
+  const rowsBed = (x0, z0, x1, z1, k) => { // a formal bed: soil planted in bands of colour along its length
+    B.box(x0, Y, z0, x1, Y + 0.16, z1, SOIL, { cast: false });
+    for (let z = z0 + 0.5, i = k; z < z1 - 0.9; z += 1.45, i++) B.box(x0 + 0.5, Y + 0.16, z, x1 - 0.5, Y + 0.44, z + 0.85, BLOOM[i % 4], { cast: false });
+  };
+  /** A parterre: a clipped hedge border open mid-way along each side onto a gravel cross, four planted beds
+   *  and a clipped cone at each inner corner. */
+  const parterre = (x0, z0, x1, z1, k) => {
+    const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
+    for (const [a, b] of [[x0, mx - 1.6], [mx + 1.6, x1]]) { hedge(a, z0, b, z0 + 0.6); hedge(a, z1 - 0.6, b, z1); }
+    for (const [a, b] of [[z0 + 0.6, mz - 1.4], [mz + 1.4, z1 - 0.6]]) { hedge(x0, a, x0 + 0.6, b); hedge(x1 - 0.6, a, x1, b); }
+    B.box(x0 + 0.6, SLAB_H, mz - 1.1, x1 - 0.6, Y + 0.01, mz + 1.1, PALETTE.path, { cast: false });
+    B.box(mx - 1.1, SLAB_H, z0 + 0.6, mx + 1.1, Y + 0.01, z1 - 0.6, PALETTE.path, { cast: false });
+    let i = k;
+    for (const [a, b] of [[x0 + 1.6, mx - 2.1], [mx + 2.1, x1 - 1.6]]) for (const [c, d] of [[z0 + 1.6, mz - 2.1], [mz + 2.1, z1 - 1.6]]) rowsBed(a, c, b, d, i++);
+    for (const tx of [mx - 3, mx + 3]) for (const tz of [mz - 3, mz + 3]) topiary(tx, tz);
+    keepClear.push({ x0: x0 - 2, x1: x1 + 2, z0: z0 - 2, z1: z1 + 2 });
+  };
+  const topiary = (x, z, y = Y) => {
+    B.geometry(GEO.cone6, place(x, y + 1.1, z, 0.9, 2.2, 0.9), HEDGE);
+    world.addCircle(x, z, 0.6);
+  };
+  const balustrade = (x0, z0, x1, z1) => { // a stone parapet along a terrace edge
+    B.box(x0, TY, z0, x1, TY + 0.8, z1, MARBLE_SH);
+    B.box(x0 - 0.12, TY + 0.8, z0 - 0.12, x1 + 0.12, TY + 0.95, z1 + 0.12, MARBLE, { cast: false });
+    world.addBox(x0, z0, x1, z1);
+  };
+  const planter = (x, z) => {
+    B.geometry(GEO.cyl8, place(x, TY + 0.4, z, 1.5, 0.8, 1.5, Math.PI / 8), MARBLE_DK);
+    B.geometry(GEO.ico, place(x, TY + 1.4, z, 1.35, 1.1, 1.35), PALETTE.leaf2);
+    world.addCircle(x, z, 1.6);
+  };
+  /** A raised terrace's paving and kerb (cars ride up onto it). */
+  const terrace = (x0, z0, x1, z1) => {
+    B.box(x0, SLAB_H, z0, x1, TY, z1, STEP, { surface: 'paving' });
+    surface.addRect(x0, z0, x1, z1, TY);
+  };
+  /** Solidarity Dr's carriageway edges at x (where it runs east–west), for the crossings. */
+  const sol = map.edges.filter((e) => /Solidarity/.test(e.name ?? ''));
+  const roadAt = (x) => {
+    for (const e of sol) for (let i = 1; i < e.pts.length; i++) {
+      const [ax, az] = e.pts[i - 1], [bx, bz] = e.pts[i];
+      if ((x - ax) * (x - bx) > 0 || Math.abs(bx - ax) < Math.abs(bz - az)) continue;
+      const z = az + ((bz - az) * (x - ax)) / (bx - ax || 1);
+      return [z - e.w / 2, z + e.w / 2];
+    }
+    return null;
+  };
+  const zebra = (x, hw) => { // bars along the traffic, across the walk
+    const r = roadAt(x);
+    if (!r) return null;
+    for (let z = r[0] + 1.2; z < r[1] - 0.8; z += 1.4) B.box(x - hw, 0.01, z - 0.35, x + hw, 0.03, z + 0.35, '#eceaf4', { cast: false });
+    return r;
+  };
+
+  // --- the forecourt -------------------------------------------------------------------------------------
+  const fx = field ? field.x : sf.x, fzN = field ? field.z - 68.5 : sf.z - 300, oz = shedd ? shedd.z : fzN - 88;
+  const zTer = fzN - 21.2, zTerN = zTer - 22.5; // the Field Museum's steps come down to zTer; its terrace runs north to zTerN
+  if (field && shedd) {
+    // the Field Museum's terrace: a parapet along its north edge, open in the middle onto a short stair
+    terrace(fx - 72, zTerN, fx + 72, zTer + 0.3);
+    balustrade(fx - 72, zTerN, fx - 12, zTerN + 0.5);
+    balustrade(fx + 12, zTerN, fx + 72, zTerN + 0.5);
+    for (const [k, dz] of [[1, 1.5], [2, 3]]) B.box(fx - 12, SLAB_H, zTerN - dz, fx + 12, TY - k * 0.12, zTerN - dz + 1.5, STEP, { cast: false });
+    for (const dx of [-56, -30, 30, 56]) planter(fx + dx, zTerN + 10);
+    for (const dx of [-43, 43]) for (const dz of [5, 15]) bench(fx + dx, zTerN + dz, 0, dz < 10 ? 1 : -1);
+    // the axis walk north from its stair to the round garden, the parterres either side
+    const zG = oz + 15; // the round garden's south rim
+    B.box(fx - 6, SLAB_H, zG - 1, fx + 6, Y + 0.02, zTerN - 3, PALETTE.path, { cast: false, surface: 'paving' });
+    surface.addRect(fx - 6, zG - 1, fx + 6, zTerN - 3, Y + 0.02);
+    // three parterres: two either side of the axis in front of the terrace, one north of the Shedd's walk
+    const pz0 = zG + 3, pz1 = zTerN - 5;
+    parterre(fx - 66, pz0, fx - 12, pz1, 0);
+    parterre(fx + 12, pz0, fx + 66, pz1, 2);
+    parterre(fx + 12, oz - 42, fx + 66, oz - 21, 1);
+    keepClear.push({ x0: fx - 76, x1: fx + 76, z0: zTerN - 4, z1: zTer + 2 });
+    // the round garden where the axes cross: paving, a stone-rimmed bed of flowers round a clipped cone,
+    // benches facing in
+    const disc = Array.from({ length: 16 }, (_, k) => [fx + Math.cos((k / 16) * Math.PI * 2) * 15, oz + Math.sin((k / 16) * Math.PI * 2) * 15]);
+    B.extrude({ outer: disc, holes: [] }, SLAB_H, Y + 0.02, PALETTE.path, PALETTE.path, { cast: false, surface: 'paving' }, { cast: false });
+    surface.addPolygon({ outer: disc, holes: [] }, Y + 0.02);
+    B.geometry(CYL12, place(fx, Y + 0.25, oz, 6.6, 0.5, 6.6, Math.PI / 12), MARBLE_DK);
+    B.geometry(CYL12, place(fx, Y + 0.52, oz, 6, 0.06, 6, Math.PI / 12), SOIL, { cast: false });
+    for (let k = 0; k < 18; k++) { const a = (k / 18) * Math.PI * 2, r = k % 2 ? 4.6 : 3.2; B.geometry(GEO.ico, place(fx + Math.cos(a) * r, Y + 0.78, oz + Math.sin(a) * r, 0.7, 0.45, 0.7), BLOOM[k % 4], { cast: false }); }
+    topiary(fx, oz, Y + 0.55);
+    world.addCircle(fx, oz, 6.7);
+    for (let k = 0; k < 4; k++) { const a = Math.PI / 4 + (k * Math.PI) / 2; bench(fx + Math.cos(a) * 11, oz + Math.sin(a) * 11, -Math.cos(a), -Math.sin(a)); }
+    keepClear.push({ x: fx, z: oz, r: 17 });
+    // the Shedd's terrace before its steps, parapets on three sides, open to the walk from the round garden
+    const sx0 = 896, sx1 = 941;
+    terrace(sx0, oz - 30, sx1, oz + 30);
+    balustrade(sx0, oz - 30, sx0 + 0.5, oz - 7);
+    balustrade(sx0, oz + 7, sx0 + 0.5, oz + 30);
+    for (const sd of [-1, 1]) balustrade(sx0, sd < 0 ? oz - 30 : oz + 29.5, sx1 - 4, sd < 0 ? oz - 29.5 : oz + 30);
+    for (const [k, dx] of [[1, 1.5], [2, 3]]) B.box(sx0 - dx, SLAB_H, oz - 7, sx0 - dx + 1.5, TY - k * 0.12, oz + 7, STEP, { cast: false });
+    for (const dz of [-22, -11, 11, 22]) planter(sx0 + 12, oz + dz);
+    for (const dz of [-17, 17]) bench(sx0 + 26, oz + dz, 0, -Math.sign(dz));
+    keepClear.push({ x0: sx0 - 5, x1: sx1, z0: oz - 32, z1: oz + 32 });
+    // the walk between them, an allée either side and benches under it
+    const w2 = [[fx + 15, oz], [sx0 - 3, oz]];
+    walk(w2, 9);
+    for (const sd of [-1, 1]) row(w2, 12, sd * 10.5, 8);
+    benchesAlong(w2, 24, 6.2, 14, false);
+    benchesAlong(w2, 24, -6.2, 14, false);
+    // the axis walk on north to the lakefront trail, between its own allée
+    const w5 = smooth([[fx, oz - 15], [fx, oz - 44], [fx + 8, oz - 66], [fx + 26, oz - 82], [fx + 50, oz - 90], [fx + 64, oz - 92]]);
+    walk(w5, 7);
+    row([[fx, oz - 18], [fx, oz - 46]], 9, -8.5); // (the third parterre lines its east side)
+    // diagonal walks off the Field Museum's terrace: to the Shedd's, and round the museum's north-east corner
+    // past the Shedd's south front to Solidarity Dr's bend (where the cabs pull in)
+    walk(smooth([[fx + 70, zTerN + 4], [fx + 100, zTerN - 4], [sx0 + 2, oz + 28]], 1), 5);
+    const w4 = smooth([[fx + 72, zTer - 4], [fx + 129, zTer - 3], [962, zTer + 12], [1012, zTer + 38], [1046, zTer + 63], [1068, zTer + 79]]);
+    walk(w4, 5);
+    row(w4.slice(4), 14, 6);
+  }
+
+  // --- the lakefront trail ---------------------------------------------------------------------------------
+  // (Grant Park's lakefront path ends at the forecourt's edge: this carries it on)
+  const sh = { x: 1064, z: oz }, ad = { x: 1628, z: 1484 }; // the round ends of the Shedd's and the Adler's peninsulas (the bake's land)
+  // the trailhead on Grant Park's shore: a round landing under a flat timber canopy on slender posts with a
+  // snack kiosk (the Chicago Horizon pavilion stands where the real trail turns toward the Shedd), benches facing
+  // the harbour
+  const hx = 819, hz = 1194; // (Grant Park's shore wall is at x ≈ 833)
+  const landing = Array.from({ length: 16 }, (_, k) => [hx + Math.cos((k / 16) * Math.PI * 2) * 11, hz + Math.sin((k / 16) * Math.PI * 2) * 11]);
+  B.extrude({ outer: landing, holes: [] }, SLAB_H, Y + 0.02, PALETTE.path, PALETTE.path, { cast: false, surface: 'paving' }, { cast: false });
+  surface.addPolygon({ outer: landing, holes: [] }, Y + 0.02);
+  B.box(hx - 7, Y + 4.4, hz - 7, hx + 7, Y + 4.85, hz + 7, '#c8a87a');
+  B.box(hx - 7.15, Y + 4.25, hz - 7.15, hx + 7.15, Y + 4.4, hz + 7.15, '#a98a5e', { cast: false });
+  for (const [dx, dz] of [[-5, -5], [5, -5], [-5, 5], [5, 5]]) {
+    B.box(hx + dx - 0.12, Y, hz + dz - 0.12, hx + dx + 0.12, Y + 4.3, hz + dz + 0.12, '#3c3a48', { cast: false });
+    world.addCircle(hx + dx, hz + dz, 0.25);
+  }
+  B.box(hx - 4.5, Y, hz - 2, hx - 1, Y + 2.8, hz + 2, '#f4f1ea'); // the kiosk, its hatch onto the landing
+  B.box(hx - 1.02, Y + 1.1, hz - 1.3, hx - 0.98, Y + 2.1, hz + 1.3, '#2e6f8e', { cast: false });
+  world.addBox(hx - 4.5, hz - 2, hx - 1, hz + 2);
+  for (const dz of [-4, 4]) bench(hx + 7.5, hz + dz, 1, 0);
+  keepClear.push({ x: hx, z: hz, r: 13 });
+  const tA = [[hx, hz + 11], [827, 1214], [829, 1230], [836, 1246], [850, 1258], [880, 1264], [950, 1266], [1000, 1266], [sh.x - 24, sh.z - 76]];
+  const tS = [...arcPts(sh.x, sh.z, 76, -90, 40, 10), [1128, sh.z + 74], [1138, sh.z + 98], [1156, sh.z + 116], [1185, 1464]];
+  const tC = [[1230, 1463], [1300, 1463], [1400, 1463], [1440, 1463], [1478, 1461], [1512, 1452], [1540, 1442]];
+  const tD = arcPts(ad.x, ad.z, 80, -148, 50, 9);
+  const trail = smooth([...tA, ...tS, ...tC, ...tD]);
+  walk(trail, 6);
+  row(trail, 13, 6.8); // the inland side all the way
+  row(smooth(tA.slice(3)), 15, -7.2, 6); // the lake side, where the shore leaves room
+  row(tD, 14, -7.5, 5);
+  benchesAlong(smooth(tA.slice(3)), 36, -4.6, 20, true); // facing the lake
+  benchesAlong(tC, 42, -4.4, 24, true);
+  benchesAlong(tD, 40, -4.6, 20, true);
+
+  // the branch: from the trail's turn onto the causeway across Solidarity Dr, then down the harbour shore past
+  // Soldier Field and round to the stadium's south apron
+  const xH = 1140, cross = zebra(xH, 3);
+  if (cross) walk([[xH, sh.z + 100], [xH, cross[0]]], 5);
+  const z0H = cross ? cross[1] : 1495;
+  const harbour = smooth([[xH, z0H], [1142, z0H + 17], [1149, 1535], [1155, 1570], [1160, 1620], [1164, 1700], [1165, 1760], [1162, 1830], [1155, 1890], [1144, 1918], [1124, 1940], [1096, 1958], [1060, 1975], [1010, 1984], [940, 1982], [880, 1976], [sf.x + 40, sf.z + 164]]);
+  walk(harbour, 5);
+  const shore = smooth([[xH, z0H + 20], [1149, 1535], [1155, 1570], [1160, 1620], [1164, 1700], [1165, 1760], [1162, 1830], [1155, 1890], [1144, 1918]]);
+  row(shore, 14, 6.4);
+  row(shore, 14, -6.8, 10);
+  row(smooth([[1124, 1940], [1096, 1958], [1060, 1975], [1010, 1984], [940, 1982], [880, 1976], [sf.x + 40, sf.z + 164]]), 14, 4.8);
+  benchesAlong(shore, 45, -4.2, 30, true);
+  // in from the harbour to the stadium's east side
+  const east = [[1160, 1800], [1060, 1802], [960, 1805], [sf.x + 101, sf.z]];
+  walk(east, 4);
+  row(east, 16, -5, 12);
+
+  // --- the promenade, Field Museum → Soldier Field's north apron, with a zebra across Solidarity Dr -----------
+  const px = fx, zSteps = field ? field.z + 68.5 + 22 : sf.z - 230, zApron = sf.z - 166;
+  const road = roadAt(px), zRoadN = road ? road[0] : zSteps + 15, zRoadS = road ? road[1] : zRoadN + 11;
+  for (const [z0, z1] of [[zSteps, zRoadN], [zRoadS, zApron]]) if (z1 - z0 > 2) {
+    B.box(px - 6, SLAB_H, z0, px + 6, Y + 0.02, z1, PALETTE.path, { cast: false, surface: 'paving' });
+    surface.addRect(px - 6, z0, px + 6, z1, Y + 0.02);
+  }
+  zebra(px, 5);
+  // low hedges and two beds either side of the promenade on the museum's south lawn
+  for (const sd of [-1, 1]) {
+    const hx = px + sd * 9;
+    if (zRoadN - zSteps > 6) hedge(hx - 0.45, zSteps + 1.5, hx + 0.45, zRoadN - 2.5, 0.95);
+    const bx0 = px + sd * 14, bx1 = px + sd * 40, z0 = zRoadS + 5, z1 = zApron - 4;
+    if (z1 - z0 > 6) bed(Math.min(bx0, bx1), z0, Math.max(bx0, bx1), z1, 1.7);
+  }
+  // from the forecourt down the Field Museum's east side (a spur to its east door), over Solidarity Dr and on
+  // to the stadium's north-east apron
+  if (field) {
+    const xE = field.x + 120 + 18, crossE = zebra(xE, 2.5);
+    walk([[xE, zTer - 3], [xE, field.z], [xE, crossE ? crossE[0] : 1606]], 4);
+    walk([[field.x + 120 + 2, field.z], [xE, field.z]], 4);
+    const down = smooth([[xE, crossE ? crossE[1] : 1618], [xE - 4, 1650], [xE - 18, 1675], [sf.x + 94, sf.z - 116]], 1);
+    walk(down, 4);
+    row([[xE, zTer + 8], [xE, crossE ? crossE[0] - 4 : 1600]], 14, -5);
+  }
+  // a ring of trees just off the stadium's apron
+  for (const [x, z] of squircle(sf.x, sf.z, 108, 176, 36)) spots.push([x, z]);
+}
+
+// (the Northerly Island path) the island's own outline — OSM also names a sliver of it at the map's south edge
+const largest = (areas) => areas.reduce((best, p) => {
+  let a = 0;
+  for (let i = 0, j = p.outer.length - 1; i < p.outer.length; j = i++) a += p.outer[j][0] * p.outer[i][1] - p.outer[i][0] * p.outer[j][1];
+  return !best || Math.abs(a) > best.a ? { p, a: Math.abs(a) } : best;
+}, null)?.p;
 
 // --- Grant Park South: softball diamonds and courts ----------------------------------------------------------
 const FAN = new THREE.CylinderGeometry(1, 1, 1, 10, 1, false, -Math.PI / 4, Math.PI / 2); // a quarter wedge round +z
-const DIRT = '#c9a27a', BASE = '#f7f5ee', LINE = '#f4f3ee', FENCE = '#8b8899', COURT = '#6d9cc0', COURT_RIM = '#8fb47c', HARD = '#c98a5e';
+const DIRT = '#c9a27a', BASE = '#f7f5ee', LINE = '#f4f3ee', FENCE = '#8b8899', COURT = '#6d9cc0', COURT_RIM = '#8fb47c', HARD = '#c98a5e', PICKLE = '#4f8fb8';
 
 /** A softball diamond: home plate at (x, z), the outfield toward heading `rot` (0 = +z). */
 function diamond(B, world, keepClear, x, z, rot, y0) {
@@ -247,11 +644,12 @@ function diamond(B, world, keepClear, x, z, rot, y0) {
   keepClear.push({ x: mx, z: mz, r: 30 });
 }
 
-/** A court (tennis or basketball), long axis along heading `rot`. */
+/** A court (tennis, pickleball or basketball), long axis along heading `rot`. */
 function court(B, world, keepClear, x, z, rot, kind, y0) {
-  const L = kind === 'tennis' ? 23.8 : 28, W = kind === 'tennis' ? 11 : 15;
-  B.obox(x, y0 + 0.02, z, W + 6, 0.04, L + 8, rot, COURT_RIM, { cast: false });
-  B.obox(x, y0 + 0.05, z, W, 0.04, L, rot, kind === 'tennis' ? COURT : HARD, { cast: false });
+  const L = { tennis: 23.8, pickleball: 13.4, basket: 28 }[kind], W = { tennis: 11, pickleball: 6.1, basket: 15 }[kind];
+  const rim = kind === 'pickleball' ? 2 : 3; // the run-off round the lines
+  B.obox(x, y0 + 0.02, z, W + rim * 2, 0.04, L + rim * 2 + (kind === 'pickleball' ? 0 : 2), rot, COURT_RIM, { cast: false });
+  B.obox(x, y0 + 0.05, z, W, 0.04, L, rot, kind === 'basket' ? HARD : kind === 'pickleball' ? PICKLE : COURT, { cast: false });
   const fx = Math.sin(rot), fz = Math.cos(rot), rx = fz, rz = -fx;
   const line = (f0, r0, f1, r1) => B.beam(x + fx * f0 + rx * r0, y0 + 0.08, z + fz * f0 + rz * r0, x + fx * f1 + rx * r1, y0 + 0.08, z + fz * f1 + rz * r1, 0.1, LINE, { cast: false });
   for (const s of [-1, 1]) { line(-L / 2, s * W / 2, L / 2, s * W / 2); line(s * L / 2, -W / 2, s * L / 2, W / 2); }
@@ -260,6 +658,9 @@ function court(B, world, keepClear, x, z, rot, kind, y0) {
     B.obox(x, y0 + 0.5, z, W + 1.8, 0.9, 0.06, rot, '#3c3a48', { cast: false }); // the net
     for (const s of [-1, 1]) line(s * 6.4, -4.1, s * 6.4, 4.1);
     line(-6.4, 0, 6.4, 0);
+  } else if (kind === 'pickleball') {
+    for (const s of [-1, 1]) { line(s * 2.13, -W / 2, s * 2.13, W / 2); line(s * 2.13, 0, s * L / 2, 0); } // the kitchen lines, the centre lines
+    B.obox(x, y0 + 0.47, z, W + 0.6, 0.84, 0.05, rot, '#3c3a48', { cast: false }); // the net
   } else {
     line(0, -W / 2, 0, W / 2);
     for (const s of [-1, 1]) { // the hoops
@@ -273,29 +674,64 @@ function court(B, world, keepClear, x, z, rot, kind, y0) {
   keepClear.push({ x, z, r: Math.hypot(L, W) / 2 + 4 });
 }
 
+/** A chain-link fence (posts and rails: the mesh reads as see-through) round a rotated rectangle — centre,
+ *  half-sizes, heading — with a gate gap on its +x side. */
+function courtFence(B, world, x, z, hw, hd, rot, y0) {
+  const fx = Math.sin(rot), fz = Math.cos(rot), rx = fz, rz = -fx, P = (a, f) => [x + rx * a + fx * f, z + rz * a + fz * f];
+  const sides = [[[-hw, -hd], [hw, -hd]], [[hw, -hd], [hw, -2.2]], [[hw, 2.2], [hw, hd]], [[hw, hd], [-hw, hd]], [[-hw, hd], [-hw, -hd]]];
+  for (const [[a0, f0], [a1, f1]] of sides) {
+    const [ax, az] = P(a0, f0), [bx, bz] = P(a1, f1), L = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.round(L / 3.5));
+    for (let k = 0; k <= n; k++) { const t = k / n, px = ax + (bx - ax) * t, pz = az + (bz - az) * t; B.box(px - 0.05, y0, pz - 0.05, px + 0.05, y0 + 3.2, pz + 0.05, FENCE, { cast: false }); }
+    for (const y of [y0 + 1.6, y0 + 3.1]) B.beam(ax, y, az, bx, y, bz, 0.06, FENCE, { cast: false });
+    const nx = -(bz - az) / (L || 1) * 0.12, nz = (bx - ax) / (L || 1) * 0.12;
+    world.addPolygon([[ax - nx, az - nz], [bx - nx, bz - nz], [bx + nx, bz + nz], [ax + nx, az + nz]]);
+  }
+}
+
 // (home plate / court centre, heading of the outfield / long axis)
 // The diamonds face south-east: their foul lines run off away from Balbo Dr, which is only 45 m north of the
 // top two home plates, so facing north-east threw a foul line straight across the road.
 export const GRANT_PARK_SOUTH = [
   { kind: 'diamond', x: 365, z: 1440, rot: Math.PI * 0.25 },
-  { kind: 'diamond', x: 365, z: 1600, rot: Math.PI * 0.25 },
   { kind: 'diamond', x: 505, z: 1460, rot: Math.PI * 0.25 },
   { kind: 'diamond', x: 505, z: 1640, rot: Math.PI * 0.25 },
-  { kind: 'tennis', x: 512, z: 1815, rot: 0 },
-  { kind: 'tennis', x: 532, z: 1815, rot: 0 },
   { kind: 'basket', x: 560, z: 1818, rot: 0 },
 ];
 
-/** Grant Park's south fields: softball diamonds between the Metra cut and Columbus Dr and on Hutchinson
- *  Field, courts by Roosevelt and Columbus — each only where the lawn is clear. */
+// Tennis and pickleball at their real places (OpenStreetMap leisure=pitch, projected): Grant Park's courts by
+// 9th St between the Metra cut and Columbus Dr (six tennis, sixteen pickleball), the six tennis courts in
+// Grant Park by Randolph and the Drive, and Roosevelt Park's pair of each by Roosevelt Rd, inside Dearborn Park.
+const row = (kind, xs, z, rot = 0) => xs.map((x) => ({ kind, x, z, rot }));
+export const COURTS = [
+  ...row('tennis', [363, 377.2, 391.4, 405.5, 419.8, 434.2], 1639),
+  ...row('pickleball', [359.5, 369.3, 381.5, 391.6, 403.8, 413.7, 425.7, 435.7], 1589.4),
+  ...row('pickleball', [359.9, 370, 382.1, 392, 404, 413.9, 426, 435.7], 1607.8),
+  { kind: 'fence', x: 398.7, z: 1639, hw: 44, hd: 13.6, rot: 0 },
+  { kind: 'fence', x: 397.6, z: 1598.6, hw: 43.5, hd: 18.2, rot: 0 },
+  ...[[818, 204.6], [832.5, 203.1], [847.2, 201.4], [861.5, 199.9], [876.2, 198.5], [890.9, 196.9]].map(([x, z]) => ({ kind: 'tennis', x, z, rot: 0.101 })),
+  { kind: 'fence', x: 854.5, z: 200.7, hw: 44.5, hd: 13.6, rot: 0.101 },
+  { kind: 'tennis', x: -308.8, z: 1995.8, rot: 0.025 },
+  { kind: 'tennis', x: -294.2, z: 1995.5, rot: 0.025 },
+  { kind: 'pickleball', x: -323.4, z: 2005.1, rot: 0.01 },
+  { kind: 'pickleball', x: -323.6, z: 1987, rot: 0.01 },
+  { kind: 'fence', x: -308.6, z: 1996, hw: 22.6, hd: 18.6, rot: 0.02 },
+];
+
+/** Grant Park's south fields (softball diamonds between the Metra cut and Columbus Dr and on Hutchinson Field, a
+ *  basketball court by Roosevelt and Columbus) and the real tennis / pickleball courts (COURTS), fences round them. */
 export function buildGrantParkSouth(ctx, spots) {
   const { B, world, keepClear, surface } = ctx;
   let n = 0;
   for (const s of spots) {
     const y0 = surface.heightAt(s.x, s.z); // on the lawn (0.35 m: slab + turf)
     if (s.kind === 'diamond') diamond(B, world, keepClear, s.x, s.z, s.rot, y0);
+    else if (s.kind === 'fence') { courtFence(B, world, s.x, s.z, s.hw, s.hd, s.rot, y0); keepClear.push({ poly: rotRect(s.x, s.z, s.hw + 1.5, s.hd + 1.5, s.rot) }); }
     else court(B, world, keepClear, s.x, s.z, s.rot, s.kind, y0);
     n++;
   }
   return n;
 }
+const rotRect = (x, z, hw, hd, rot) => {
+  const fx = Math.sin(rot), fz = Math.cos(rot), rx = fz, rz = -fx;
+  return [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]].map(([a, f]) => [x + rx * a + fx * f, z + rz * a + fz * f]);
+};

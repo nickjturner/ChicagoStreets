@@ -308,10 +308,11 @@ export class Medevac {
   /** A clear spot on the sidewalk round the junction corner. */
   cornerSpot(call, rMin = 8, rMax = 15) {
     const free = (x, z) => this.city.surface.heightAt(x, z) >= SLAB_H - 0.01 && !this.city.world.hits(x, z, 0.9);
+    const walled = (x, z) => this.city.world.crosses(call.node.x, call.node.z, x, z, (it) => it.wall); // behind a boundary wall from the street
     for (let k = 0; k < 40; k++) {
       const a = Math.random() * Math.PI * 2, r = rMin + Math.random() * (rMax - rMin);
       const x = call.node.x + Math.cos(a) * r, z = call.node.z + Math.sin(a) * r;
-      if (free(x, z) && free(x + 0.9, z) && free(x - 0.9, z) && free(x, z + 0.9) && free(x, z - 0.9)) return [x, z];
+      if (free(x, z) && free(x + 0.9, z) && free(x - 0.9, z) && free(x, z + 0.9) && free(x, z - 0.9) && !walled(x, z)) return [x, z];
     }
     return null;
   }
@@ -362,6 +363,7 @@ export class Medevac {
         if ((px - node.x) * nx + (pz - node.z) * nz > 0) { nx = -nx; nz = -nz; }
         const sx = px + nx * 1.6, sz = pz + nz * 1.6;
         if (this.city.surface.heightAt(sx, sz) < SLAB_H - 0.01 || this.city.world.hits(sx, sz, 0.6)) continue;
+        if (this.city.world.crosses(node.x, node.z, sx, sz, (it) => it.wall)) continue; // behind a boundary wall
         best = { d, px, pz, nx, nz, tx: dx / L, tz: dz / L };
       }
     }
