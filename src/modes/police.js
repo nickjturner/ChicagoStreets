@@ -53,8 +53,8 @@ const baseName = (name) => (name ?? '')
   .trim();
 
 export class PolicePursuit {
-  constructor({ traffic, hud, map, scene, player, camera }) {
-    Object.assign(this, { traffic, hud, map, scene, player, camera });
+  constructor({ traffic, hud, map, scene, player, camera, city }) {
+    Object.assign(this, { traffic, hud, map, scene, player, camera, city });
     this.active = false;
     this.siren = false; // lights on (a live call): traffic pulls over
     this.suspect = null;
@@ -154,8 +154,9 @@ export class PolicePursuit {
     if (this.shiftLeft <= 0) { this.endShift(); return; } // no new call once the 5 minutes are up
     const p = this.player.pos;
     // somewhere a short drive away: not on top of us, not across the city
-    const pool = this.calls.filter((c) => { const d = Math.hypot(c.node.x - p.x, c.node.z - p.z); return d > 140 && d < 650; });
-    const tries = pool.length ? pool : this.calls;
+    const open = (c) => !this.city?.eggs?.spawnBlocked?.(c.node.x, c.node.z); // not the parade's block
+    const pool = this.calls.filter((c) => { const d = Math.hypot(c.node.x - p.x, c.node.z - p.z); return d > 140 && d < 650 && open(c); });
+    const tries = pool.length ? pool : this.calls.filter(open);
     for (let k = 0; k < 8 && tries.length; k++) {
       const call = tries[Math.floor(Math.random() * tries.length)];
       const [name, hex] = COLORS[Math.floor(Math.random() * COLORS.length)];

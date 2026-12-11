@@ -364,7 +364,7 @@ async function start() {
       radio: audio.music,
     });
     for (const a of city.animated) a.update(dt);
-    city.eggs.update(dt, player); // pop-up movie nods appear out of sight and leave once you're far away (the singers stay put)
+    city.eggs.update(dt, player, tod.hour); // pop-up movie nods appear out of sight and leave once you're far away (the singers stay put; the parade keeps 9 am – 8 pm)
     craneDrop.update(dt, player); // the rare crane pipe drop: watches for a narrow street entering view
     city.parkEvents.update(dt, { hour: tod.hour, night: tod.night }); // Millennium Park's summer events
     city.popcorn.update(tod.hour); // the popcorn shops' queues come out for business hours only

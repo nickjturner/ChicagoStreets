@@ -279,7 +279,7 @@ export class Medevac {
     const p = this.player.pos;
     // anywhere in the city: a few blocks off, never the last call again
     let list = this.calls
-      .filter((c) => c !== this.lastCall)
+      .filter((c) => c !== this.lastCall && !this.city?.eggs?.spawnBlocked?.(c.node.x, c.node.z)) // (not the parade's block)
       .map((c) => ({ c, d: Math.hypot(c.node.x - p.x, c.node.z - p.z), h: this.nearestHospitalAt(c.node.x, c.node.z).i }))
       .filter((q) => q.d > 160);
     const near = list.filter((q) => q.d < 2600);

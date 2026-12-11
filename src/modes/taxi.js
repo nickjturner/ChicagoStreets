@@ -239,8 +239,9 @@ export class TaxiDriver {
   spawnHailer([dMin, dMax] = [NEAR_MIN, 700]) {
     const p = this.player.pos, taken = [...this.hailers.map((h) => h.spot), ...(this.trip ? [this.trip.dest] : [])];
     const ok = (s) => { const d = Math.hypot(s.x - p.x, s.z - p.z); return d > dMin && d < dMax && !taken.some((t) => Math.hypot(t.x - s.x, t.z - s.z) < 70); };
-    let pool = this.spots.filter(ok);
-    if (!pool.length) pool = this.spots.filter((s) => !taken.some((t) => Math.hypot(t.x - s.x, t.z - s.z) < 70));
+    const open = (s) => !this.city?.eggs?.spawnBlocked?.(s.x, s.z); // no fares inside the parade's block
+    let pool = this.spots.filter((s) => open(s) && ok(s));
+    if (!pool.length) pool = this.spots.filter((s) => open(s) && !taken.some((t) => Math.hypot(t.x - s.x, t.z - s.z) < 70));
     if (!pool.length) return false;
     const spot = pool[Math.floor(Math.random() * pool.length)];
     const fig = this.makeFigure();

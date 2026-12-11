@@ -23,9 +23,9 @@ export const MODES = {
 export class ModeManager {
   constructor({ player, traffic, hud, map, scene, camera, city, rig, input }) {
     Object.assign(this, { player, traffic, hud });
-    this.police = new PolicePursuit({ traffic, hud, map, scene, player, camera });
+    this.police = new PolicePursuit({ traffic, hud, map, scene, player, camera, city });
     this.fire = new FireDispatch({ traffic, hud, map, scene, player, camera, city, rig });
-    this.race = new StreetRace({ traffic, hud, map, scene, player, camera, rig, input });
+    this.race = new StreetRace({ traffic, hud, map, scene, player, camera, rig, input, city });
     this.medevac = new Medevac({ traffic, hud, map, scene, player, camera, city, input });
     this.taxi = new TaxiDriver({ traffic, hud, map, scene, player, camera, city, input });
     this.tour = new OpenTour({ traffic, hud, map, scene, player, camera, city, input });

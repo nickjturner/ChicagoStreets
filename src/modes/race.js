@@ -99,8 +99,8 @@ function makeFlame() {
 }
 
 export class StreetRace {
-  constructor({ traffic, hud, map, scene, player, camera, rig, input }) {
-    Object.assign(this, { traffic, hud, map, scene, player, camera, rig, input });
+  constructor({ traffic, hud, map, scene, player, camera, rig, input, city }) {
+    Object.assign(this, { traffic, hud, map, scene, player, camera, rig, input, city });
     this.hud.onNos = (down) => { this.input.touch.nos = down; if (down) this.input.touch.nosTap = true; }; // (latched: a tap between frames still counts)
     this.active = false;
     this.siren = false;
@@ -231,10 +231,11 @@ export class StreetRace {
       const a = this.spots.find((s) => s.label === force.start), f = this.spots.find((s) => s.label === force.finish);
       if (a && f) return this.courseByThirds(a, f);
     }
-    const starts = shuffle(this.spots.filter((s) => !s.landmark && !this.isNorth(s.node)));
-    const norths = shuffle(this.spots.filter((s) => this.isNorth(s.node)));
-    const mids = shuffle(this.spots);
-    const fins = shuffle(this.spots.filter((s) => s.landmark));
+    const open = (s) => !this.city?.eggs?.spawnBlocked?.(s.node.x, s.node.z); // not the parade's block
+    const starts = shuffle(this.spots.filter((s) => !s.landmark && !this.isNorth(s.node) && open(s)));
+    const norths = shuffle(this.spots.filter((s) => this.isNorth(s.node) && open(s)));
+    const mids = shuffle(this.spots.filter(open));
+    const fins = shuffle(this.spots.filter((s) => s.landmark && open(s)));
     const fresh = (s) => !(this.lastRace ?? []).some((p) => [s.node, s.at].some((q) => q && Math.hypot(q.x - p.x, q.z - p.z) < FRESH));
     let pick = null;
     for (const [lo, hi] of [[LEG_MIN, LEG_MAX], [LEG_MIN * 0.6, LEG_MAX * 1.5]]) {

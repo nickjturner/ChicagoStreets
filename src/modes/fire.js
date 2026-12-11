@@ -231,7 +231,7 @@ export class FireDispatch {
     else {
       // a Loop corner 150–600 m off (at least the eight nearest past 150 m — some firehouses are well out of
       // the Loop), never the last one again
-      const byDist = this.calls.filter((c) => c !== this.lastCall).map((c) => ({ c, d: Math.hypot(c.node.x - p.x, c.node.z - p.z) })).filter((q) => q.d > 150).sort((a, b) => a.d - b.d);
+      const byDist = this.calls.filter((c) => c !== this.lastCall && !this.city?.eggs?.spawnBlocked?.(c.node.x, c.node.z)).map((c) => ({ c, d: Math.hypot(c.node.x - p.x, c.node.z - p.z) })).filter((q) => q.d > 150).sort((a, b) => a.d - b.d); // (not the parade's block)
       let list = byDist.filter((q) => q.d < 600);
       if (list.length < 8) list = byDist.slice(0, 8);
       for (let k = 0; k < 16 && list.length && !fire; k++) {

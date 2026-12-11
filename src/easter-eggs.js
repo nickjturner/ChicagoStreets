@@ -14,7 +14,8 @@
 //                 buckets (a bucket groove fades in with distance — see bucketCue in audio/music.js)
 //   Pop-ups     • a street parade on the Dearborn St block beside Federal Plaza: marching band, a float
 //                 with dancers and a performer up top, crowds behind barriers; the block is closed to traffic.
-//                 It appears out of sight at random intervals and vanishes once you're far away.
+//                 It appears out of sight at random intervals, only between 9 am and 8 pm, and the band,
+//                 float and flag bearers march slowly on south through the blockade while the crowd stays put.
 //   Seasonal    • March: the river runs Kelly green (city.js reads SEASON)
 //   (Chicago    • December: Christkindlmarket fills Daley Plaza (stalls, light-wrapped trees, crowds, crowd
 //    date)        barriers); Macy's State St with Marshall Field's gold Christmas horns,
@@ -717,7 +718,11 @@ function streetFloat(rng) {
   return pb;
 }
 
-/** The whole parade on a closed street block (local: +z along the street, x across; road at y = 0). */
+/**
+ * The whole parade on a closed street block (local: +z along the street, x across; road at y = 0).
+ * Returns the fixed part — sawhorses, barriers and the cheering crowd — and the marching column (band,
+ * float, flag bearers) on its own, so the column can march south while the crowd stays put.
+ */
 function streetParade(L, w, onWalk, rng, floatAt = null) {
   const pb = new PartBuilder();
   // police sawhorses across both ends of the block
@@ -735,24 +740,26 @@ function streetParade(L, w, onWalk, rng, floatAt = null) {
       }
     }
   }
-  // in the street: the marching band leads, the float follows, flag bearers bring up the rear
+  // in the street: the marching band leads, the float follows, flag bearers bring up the rear — a
+  // column of its own, so it can march slowly south through the blockade
+  const column = new PartBuilder();
   const kinds = ['sousa', 'sousa', 'brass', 'brass', 'brass', 'drum'];
   // line the float up with `floatAt` (local z) when given, keeping band and flags inside the barriers
   const lead = kinds.length * 1.9 + 8.5; // band front → float centre
   const front = floatAt == null ? L / 2 - 9 : Math.max(-L / 2 + lead + 11, Math.min(L / 2 - 4, floatAt + lead));
   kinds.forEach((kind, r) => {
-    for (let c = 0; c < 5; c++) dance(pb, bandMember(kind, rng), (c - 2) * 1.55 + (rng() - 0.5) * 0.15, 0, front - r * 1.9, (rng() - 0.5) * 0.25, { bounce: 0.2, sway: 0.03, freq: 1 }); // high-stepping in time
+    for (let c = 0; c < 5; c++) dance(column, bandMember(kind, rng), (c - 2) * 1.55 + (rng() - 0.5) * 0.15, 0, front - r * 1.9, (rng() - 0.5) * 0.25, { bounce: 0.2, sway: 0.03, freq: 1 }); // high-stepping in time
   });
   const fz = front - kinds.length * 1.9 - 8.5;
-  merge(pb, streetFloat(rng), 0, 0, fz, 0);
+  merge(column, streetFloat(rng), 0, 0, fz, 0);
   for (let c = 0; c < 4; c++) {
     const fb = person({ coat: '#2a3f8f', legs: '#f4f2ec', shirt: '#f4f2ec', skin: pickSkin(rng), hair: HAIR[Math.floor(rng() * HAIR.length)] });
     beam(fb, [0.35, 0.9, 0.25], [0.35, 3.6, 0.25], 0.06, '#d9d9df');
     for (let r = 0; r < 5; r++) fb.box(1.05, 3.4 - r * 0.16, 0.25, 1.35, 0.16, 0.03, r % 2 ? '#f4f4f0' : '#c8323c');
     fb.box(0.68, 3.25, 0.26, 0.6, 0.48, 0.04, '#2a3f8f');
-    dance(pb, fb, (c - 1.5) * 1.8, 0, fz - 9.5, 0, { phase: Math.PI / 2, bounce: 0.16, sway: 0.05, freq: 1 });
+    dance(column, fb, (c - 1.5) * 1.8, 0, fz - 9.5, 0, { phase: Math.PI / 2, bounce: 0.16, sway: 0.05, freq: 1 });
   }
-  return pb;
+  return { still: pb, column, front };
 }
 
 /** Christkindlmarket stalls: 'hut' = timber with a red-and-white striped roof, 'tent' = white chalet tent. */
@@ -840,14 +847,53 @@ function rectRing(x, z, rot, hx, hz) {
 }
 
 // --- the Orleans St bridge: a rare coach over a tour boat -----------------------------------------------
-// Once every few minutes, and only when an architecture tour boat is about to slide under the Orleans
-// Street bridge, a plain enclosed tour coach runs the span. As the coach crosses the middle, a comically
-// large brown splash lets go of the underside and lands on the boat below. The coach and the splash are
-// one merged mesh each (two draw calls), with no colliders, no traffic entry and no player physics: the
-// egg only moves its own two meshes.
+// Once every several minutes, and only when an architecture tour boat is about to slide under the Orleans
+// Street bridge, a plain enclosed tour coach drives in along the street from the south, crosses the span
+// and drives on north — a normal vehicle, appearing and leaving out of shot. As the coach crosses the
+// middle, a comically large brown splash lets go of the underside and lands on the boat below. The coach
+// and the splash are one merged mesh each (two draw calls), with no colliders, no traffic entry and no
+// player physics: the egg only moves its own two meshes.
 const ORLEANS = /orleans/i;
-const COACH_SPEED = 8.4; // m/s across the span
-const COACH_GAP = [210, 540]; // s between crossings (3.5–9 minutes): rare
+const COACH_SPEED = 8.4; // m/s along the street
+const COACH_GAP = [420, 1080]; // s between crossings (7–18 minutes): rare
+const COACH_RUN = 140; // m of street it drives either side of the bridge, in and out of sight
+const COACH_LANE = 2.0; // m right of the centreline: the kerb lane, like the traffic
+const _run = { x: 0, z: 0, dx: 0, dz: 1 };
+
+/**
+ * The street out from a junction, kept to the straightest continuation (`dir`) for about `reach` m:
+ * points [[x, z]…] from the node outwards. Orleans runs on as Franklin at Upper Wacker, so the coach
+ * follows the same line of street rather than stopping at the bridge.
+ */
+function streetRun(map, nodeId, prevEdge, dir, reach) {
+  const pts = [];
+  let n = map.nodes[nodeId], edge = prevEdge, dx = dir[0], dz = dir[1], total = 0;
+  if (!n) return pts;
+  pts.push([n.x, n.z]);
+  for (let k = 0; k < 60 && total < reach; k++) {
+    let best = null;
+    for (const a of map.adjacency[n.id] ?? []) {
+      if (a.edge === edge || a.edge.minor || a.edge.closed) continue;
+      const p = a.atStart ? a.edge.pts : a.edge.pts.slice().reverse(); // from this junction outwards
+      const [x, z] = p[1] ?? p[0], L = Math.hypot(x - n.x, z - n.z) || 1;
+      const dot = ((x - n.x) * dx + (z - n.z) * dz) / L;
+      if (dot < 0.7 || (best && dot <= best.dot)) continue; // a crossing street, not the way on
+      best = { a, p, dot };
+    }
+    if (!best) break;
+    for (let i = 1; i < best.p.length; i++) {
+      const [x, z] = best.p[i], last = pts[pts.length - 1];
+      total += Math.hypot(x - last[0], z - last[1]);
+      pts.push([x, z]);
+    }
+    const q = best.p, [x0, z0] = q[q.length - 2] ?? q[0], [x1, z1] = q[q.length - 1];
+    const L = Math.hypot(x1 - x0, z1 - z0) || 1;
+    dx = (x1 - x0) / L; dz = (z1 - z0) / L;
+    edge = best.a.edge; n = map.nodes[best.a.other];
+    if (!n) break;
+  }
+  return pts;
+}
 
 /**
  * A plain enclosed tour coach (local +z forward): deep green body, cream roof, gold coach stripe and a
@@ -938,18 +984,39 @@ class OrleansBusEgg {
     const L = Math.hypot(x1 - x0, z1 - z0) || 1;
     this.x = (x0 + x1) / 2;
     this.z = (z0 + z1) / 2;
-    this.dx = (x1 - x0) / L;
+    this.dx = (x1 - x0) / L; // the bridge's own direction: the coach drives on along the street
     this.dz = (z1 - z0) / L;
     this.rot = Math.atan2(this.dx, this.dz);
-    this.from = -(L / 2 + 10); // start back on the approach street
-    this.to = L / 2 + 10;
-    this.midTime = -this.from / COACH_SPEED; // seconds from the start to mid-span
+    this.path = this.makeRun(br);
+    if (!this.path) return false;
+    this.midS = this.spanS; // how far the coach drives from its start to the middle of the span
+    this.midTime = this.midS / COACH_SPEED;
     const force = params.get('eggs');
-    this.cool = force === 'all' || force?.split(',').includes('orleans') ? 4 : 25 + this.rng() * 80;
+    this.cool = force === 'all' || force?.split(',').includes('orleans') ? 4 : 50 + this.rng() * 160;
     this.bridge = br;
     this.bus.rotation.y = this.rot;
-    this.bus.position.set(this.x + this.dx * this.from, 0.02, this.z + this.dz * this.from);
-    return { x: Math.round(this.x), z: Math.round(this.z), span: Math.round(L) };
+    this.path.sample(0, _run);
+    this.bus.position.set(_run.x, 0.02, _run.z);
+    return { x: Math.round(this.x), z: Math.round(this.z), span: Math.round(L), run: Math.round(this.path.length) };
+  }
+
+  /** The coach's run: the same street each way from the bridge, so it drives in and out like traffic. */
+  makeRun(br) {
+    const { map } = this.ctx, e = map.edges?.[br.edge];
+    if (!e || e.pts.length < 2) return null;
+    const [ax, az] = e.pts[0], [bx, bz] = e.pts[e.pts.length - 1];
+    const L = Math.hypot(bx - ax, bz - az) || 1;
+    const north = streetRun(map, e.a, e, [(ax - bx) / L, (az - bz) / L], COACH_RUN).reverse(); // its start → the span
+    const south = streetRun(map, e.b, e, [(bx - ax) / L, (bz - az) / L], COACH_RUN); // the span → the far end
+    let head = 0; // the drive from the start to the span's south end (node a)
+    for (let i = 1; i < north.length; i++) head += Math.hypot(north[i][0] - north[i - 1][0], north[i][1] - north[i - 1][1]);
+    this.spanS = head + L / 2;
+    const pts = [];
+    for (const [x, z] of [...north, ...e.pts.slice(1), ...south.slice(1)]) {
+      const last = pts[pts.length - 1];
+      if (!last || Math.hypot(x - last[0], z - last[1]) > 0.3) pts.push([x, z]);
+    }
+    return pts.length > 3 ? new Polyline(pts.flat()) : null;
   }
 
   /** Every frame: wait for a rare slot, then time the run so the coach crosses over the boat. */
@@ -969,12 +1036,15 @@ class OrleansBusEgg {
       const d = Math.hypot(px - this.x, pz - this.z);
       if (d < 16 || d > 340) return; // never through the player, and only where it can be seen
     }
+    // never start it in shot: it comes in from up the street, out of sight
+    this.path.sample(0, _run);
+    if (this.ctx.sight?.sees(_run.x, _run.z, { h: 3.6, r: 2.8, far: 420 })) return;
     let pick = null, best = Infinity;
     for (const b of boats) {
       if (b.taxi || b.hidden || b.speed < 2.5) continue;
       const g = b.group.position;
       const d = Math.hypot(g.x - this.x, g.z - this.z);
-      if (d > 90 || d >= best) continue;
+      if (d > 240 || d >= best) continue;
       // the boat's heading: `along` > 0 means it has already passed the middle of the span
       const fx = Math.sin(b.group.rotation.y), fz = Math.cos(b.group.rotation.y);
       const along = (g.x - this.x) * fx + (g.z - this.z) * fz;
@@ -987,22 +1057,27 @@ class OrleansBusEgg {
     if (!pick) return;
     this.boat = pick;
     this.state = 'run';
-    this.t = 0;
+    this.s = 0;
     this.dropped = false;
     this.bus.visible = true;
-    this.bus.position.set(this.x + this.dx * this.from, 0.02, this.z + this.dz * this.from);
+    this.path.sample(0, _run);
+    this.bus.position.set(_run.x, 0.02, _run.z);
+    this.bus.rotation.y = Math.atan2(_run.dx, _run.dz);
   }
 
   run(dt) {
-    this.t += dt;
-    const s = Math.min(this.to, this.from + COACH_SPEED * this.t);
-    this.bus.position.set(this.x + this.dx * s, 0.02, this.z + this.dz * s);
-    if (!this.dropped && s >= 0) {
+    this.s = Math.min(this.path.length, this.s + COACH_SPEED * dt);
+    const p = this.path.sample(this.s, _run);
+    this.bus.position.set(p.x - p.dz * COACH_LANE, 0.02, p.z + p.dx * COACH_LANE); // the kerb lane, right of the way it drives
+    this.bus.rotation.y = Math.atan2(p.dx, p.dz);
+    if (!this.dropped && this.s >= this.midS) {
       this.dropped = true; // over the middle of the span: let it go
       const b = this.boat?.group.position;
       this.drop(b ? b.x : this.bus.position.x, b ? b.z : this.bus.position.z);
     }
-    if (s >= this.to) {
+    if (this.s >= this.path.length) {
+      // the end of its run: only vanish once it is out of shot
+      if (this.ctx.sight?.sees(this.bus.position.x, this.bus.position.z, { h: 3.6, r: 2.8, far: 420 })) return;
       this.bus.visible = false;
       this.state = 'idle';
       this.boat = null;
@@ -1022,11 +1097,11 @@ class OrleansBusEgg {
     this.splashAge = 0;
   }
 
-  /** Fall, splat, spread and fade; the whole thing lives under a second and a half. */
+  /** Fall, splat, hold and fade: the mess stays on the boat for about five seconds, then clears. */
   splashStep(dt) {
     if (this.splashAge < 0) return;
     this.splashAge += dt;
-    const FALL = 0.32;
+    const FALL = 0.32, HOLD = 4.2, FADE = 0.7;
     if (this.splashAge < FALL) {
       const k = this.splashAge / FALL;
       this.splash.position.y = this.splashFrom + (this.splashFloor - this.splashFrom) * k * k;
@@ -1034,12 +1109,13 @@ class OrleansBusEgg {
       this.splash.scale.set(stretch, 1 + k * 0.6, stretch);
       return;
     }
-    const k = Math.min(1, (this.splashAge - FALL) / 1.7);
+    const t = this.splashAge - FALL;
     this.splash.position.y = this.splashFloor;
-    const spread = 1.1 + k * 0.85;
-    this.splash.scale.set(spread, Math.max(0.2, 0.66 * (1 - k)), spread);
-    this.splashMat.opacity = 1 - k * k * k;
-    if (k >= 1) {
+    const spread = 1.1 + Math.min(1, t / 0.6) * 0.85; // it spreads out at once …
+    const flat = 0.66 * (1 - Math.min(1, t / 0.9) * 0.7); // … and settles into a flat splat
+    this.splash.scale.set(spread, Math.max(0.2, flat), spread);
+    this.splashMat.opacity = t < HOLD ? 1 : Math.max(0, 1 - (t - HOLD) / FADE); // ~5 s on the boat
+    if (t >= HOLD + FADE) {
       this.splash.visible = false;
       this.splashAge = -1;
       this.splashMat.opacity = 1;
@@ -1050,6 +1126,9 @@ class OrleansBusEgg {
 // --- the system ----------------------------------------------------------------------------------------
 // proximity music (src/audio/music.js): full volume inside the first radius, silent beyond the second
 const SOUND_RANGE = { singers: [18, 110], parade: [40, 170], bucketBoys: [16, 120] }; // each carries about a block: follow your ears
+/** Is the in-game hour `h` inside [a, b)? */
+const hourIn = (h, [a, b]) => h >= a && h < b;
+
 /** The loudest of a list of zones at (x, z), squared for a gentle fade (0…1). */
 function zoneLevel(zones, x, z) {
   let best = 0;
@@ -1070,6 +1149,7 @@ export class EasterEggs {
     this.pops = []; // pop-up eggs (and the singers, which never leave)
     this.claims = []; // { x, z, r }: ground other nods stand on, kept clear of the singers
     this.clock = 1;
+    this.hour = 12; // the Chicago clock (main.js hands it in each frame)
     this.stats = {};
     const tryBuild = (name, fn) => { try { this.stats[name] = fn.call(this) ?? true; } catch (err) { console.warn(`easter egg "${name}" skipped:`, err); this.stats[name] = false; } };
     tryBuild('travellers', this.placeTravellers);
@@ -1090,7 +1170,7 @@ export class EasterEggs {
     const force = params.get('eggs');
     for (const p of this.pops) {
       if (p.fixed) continue;
-      p.cool = force === 'all' || force?.split(',').includes(p.id) ? 0 : 8 + this.rng() * 50;
+      p.cool = force === 'all' || force?.split(',').includes(p.id) ? 0 : (p.first ?? 8) + this.rng() * (p.first ? 150 : 50);
       if (p.cool === 0) this.spawn(p, p.spots[0]);
     }
   }
@@ -1239,6 +1319,11 @@ export class EasterEggs {
       s.mesh = mesh(build(s), s.x, s.z, s.rot, s.y ?? SLAB_H, `egg-${id}`);
       s.mesh.visible = false;
       this.group.add(s.mesh);
+      for (const x of s.extras ?? []) { // pieces that move on their own (the parade's marching column)
+        x.mesh = mesh(x.build(), s.x, s.z, s.rot, s.y ?? SLAB_H, `egg-${id}-${x.name}`);
+        x.mesh.visible = false;
+        this.group.add(x.mesh);
+      }
       for (const c of s.colliders ?? []) {
         const it = c.ring ? this.ctx.world.addPolygon(c.ring) : this.ctx.world.addCircle(c.x, c.z, c.r);
         if (it) { it.off = true; s.cols.push(it); }
@@ -1279,7 +1364,19 @@ export class EasterEggs {
     this.claims.push({ x: m.x, z: m.z, r: L / 2 + 15 });
     const rng = mulberry32(1986);
     const floatAt = (fl.x - m.x) * sn + (fl.z - m.z) * c; // opposite the open plaza by the Flamingo
-    return this.addPop('parade', () => streetParade(L, w, onWalk, rng, floatAt), [{ x: m.x, z: m.z, rot, y: 0, colliders: cols, edges: [e] }]);
+    const parade = streetParade(L, w, onWalk, rng, floatAt);
+    // the column marches south (the block's local +z) and on through the sawhorses at the south end
+    const drift = { speed: 0.4, limit: Math.max(6, L / 2 - parade.front + 9), dir: [Math.sin(rot), Math.cos(rot)] };
+    const spot = { x: m.x, z: m.z, rot, y: 0, colliders: cols, edges: [e], extras: [{ name: 'column', build: () => parade.column, drift }] };
+    this.addPop('parade', () => parade.still, [spot]);
+    // the Federal Plaza block and the closed street: mission targets keep out of it while the parade is out
+    this.paradeZone = { x: m.x, z: m.z, r: Math.max(75, L / 2 + 40) };
+    const pop = this.pops[this.pops.length - 1];
+    pop.hours = [9, 20]; // 9:00 AM – 8:00 PM, in-game time
+    pop.gap = [240, 540]; // s between parades (4–9 minutes)
+    pop.first = 120; // … and a slow first cool-off
+    pop.chance = 0.12; // at each 2.5 s check, well down from the other pop-ups' 30%
+    return pop.spots.length;
   }
 
   /**
@@ -1409,6 +1506,7 @@ export class EasterEggs {
     pop.active = spot;
     pop.alive = 0;
     spot.mesh.visible = true;
+    for (const x of spot.extras ?? []) { x.moved = 0; x.mesh.position.set(spot.x, x.mesh.position.y, spot.z); x.mesh.updateMatrix(); x.mesh.visible = true; }
     for (const c of spot.cols) c.off = false;
     if (spot.edges) { // close the street: no cars routed in, any already there recycled elsewhere
       for (const e of spot.edges) e.closed = true;
@@ -1420,10 +1518,12 @@ export class EasterEggs {
     const s = pop.active;
     if (!s) return;
     s.mesh.visible = false;
+    for (const x of s.extras ?? []) x.mesh.visible = false;
     for (const c of s.cols) c.off = true;
     for (const e of s.edges ?? []) e.closed = false;
     pop.active = null;
-    pop.cool = 60 + this.rng() * 150;
+    const [lo, hi] = pop.gap ?? [60, 150];
+    pop.cool = lo + this.rng() * (hi - lo);
   }
 
   /** How loud each pop-up's music is for a listener at (x, z): 0…1, fading in as you approach. */
@@ -1448,10 +1548,28 @@ export class EasterEggs {
     return !!this.sight?.sees(s.x, s.z, { h: 14, r: 16, far: 1300 });
   }
 
+  /** Is (x, z) in the parade's zone while it is out? Missions and objectives keep out of it. */
+  spawnBlocked(x, z) {
+    const pop = this.pops.find((p) => p.id === 'parade');
+    return !!pop?.active && !!this.paradeZone && Math.hypot(x - this.paradeZone.x, z - this.paradeZone.z) < this.paradeZone.r;
+  }
+
   /** Every couple of seconds: spawn pop-ups out of sight, retire them once the player is far away (the singers stay put). */
-  update(dt, player) {
+  update(dt, player, hour = this.hour) {
+    this.hour = hour;
     crowdTime.value = (crowdTime.value + dt) % 3600; // the parade crowd's dance (vertex shader)
     this.orleans?.update(dt, player); // the bridge egg keeps its own frame clock
+    // a pop-up's extra pieces: the parade column marches slowly south, through the blockade
+    for (const p of this.pops) {
+      const s = p.active;
+      for (const x of s?.extras ?? []) {
+        if (!x.drift || x.moved >= x.drift.limit) continue;
+        x.moved = Math.min(x.drift.limit, x.moved + x.drift.speed * dt);
+        const [dx, dz] = x.drift.dir;
+        x.mesh.position.set(s.x + dx * x.moved, x.mesh.position.y, s.z + dz * x.moved);
+        x.mesh.updateMatrix(); // mesh() turns auto-update off
+      }
+    }
     if ((this.clock -= dt) > 0) return;
     const step = 2.5;
     this.clock = step;
@@ -1460,12 +1578,14 @@ export class EasterEggs {
       if (p.fixed) continue;
       if (p.active) {
         p.alive += step;
-        if (p.alive > 25 && Math.hypot(p.active.x - px, p.active.z - pz) > 650 && !this.seen(p.active)) this.despawn(p);
+        if (p.hours && !hourIn(this.hour, p.hours)) this.despawn(p); // outside its hours it packs up
+        else if (p.alive > 25 && Math.hypot(p.active.x - px, p.active.z - pz) > 650 && !this.seen(p.active)) this.despawn(p);
         continue;
       }
+      if (p.hours && !hourIn(this.hour, p.hours)) continue; // 9 am – 8 pm for the parade
       if ((p.cool -= step) > 0) continue;
       const spots = p.spots.filter((s) => { const d = Math.hypot(s.x - px, s.z - pz); return d > 180 && d < 900 && !this.seen(s); });
-      if (!spots.length || this.rng() > 0.3) continue;
+      if (!spots.length || this.rng() > (p.chance ?? 0.3)) continue;
       this.spawn(p, spots[Math.floor(this.rng() * spots.length)]);
     }
   }
