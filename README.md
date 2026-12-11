@@ -89,7 +89,7 @@ The **railways** are real OSM tracks, drawn as ballast, ties and rails:
 The other main lines climb to cross Roosevelt on a steel span, then curve onto the freight line's track at the edge,
 so they join the freight railway round the model. Yard tracks end at buffer stops.
 
-In Taxi Driver and Open Top Bus — Hop On, Hop Off all three museums are destinations. The South Side 'L' leaves the Loop at Wabash and
+In Taxi Driver all three museums are destinations, and the Open Top Bus — Hop On, Hop Off tour calls at the Field Museum and the Shedd Aquarium. The South Side 'L' leaves the Loop at Wabash and
 Van Buren and runs down the alley between State and Wabash, with a station at Roosevelt. The Green Line now runs
 through from the South Side to Lake St, one way, then back the other way on its next trip. Hand-made grade
 separations and lots like these live in the `SURFACE` / `DIVES` / `HOLD` / `LIDS` / `DIPS` / `JOINS` / `LOTS` tables in
@@ -212,16 +212,17 @@ visits and shown on the Car Selection Screen and on the end-of-shift card.
 
 **Open Top Bus — Hop On, Hop Off:** a maroon open-top double-decker with a cream stripe that starts at the Wrigley Building's gold curb zone on Michigan Avenue.
 The bus waits there, locked, while a group of sightseers climbs aboard, filling the top-deck seats one by one,
-and then a 2:30 clock starts. Eleven landmarks show at once as flashing minimap markers and glowing magenta curb rings:
+and then a 2:30 clock starts. Ten landmarks show at once as flashing minimap markers and glowing magenta curb rings:
 Millennium Park, the Water Tower, the Art Institute, Willis Tower, Daley Plaza, the Merchandise Mart, Navy Pier,
-Buckingham Fountain, the Field Museum, the Shedd Aquarium and the Adler Planetarium. They're on the minimap (on its rim when out of range), the big map (Tab) and the street all the
+Buckingham Fountain, the Field Museum and the Shedd Aquarium. They're on the minimap (on its rim when out of range), the big map (Tab) and the street all the
 time, even before you board: magenta still to see, green once photographed. Pick your own route and order; the arrow
 only points you back to the Wrigley Building when it's time. The double-decker is slow to pull away, heavy in the corners and
-shrugs off bumps with other cars. Stop in a ring for a Photo Op (camera flashes on the top deck) and that sight is ticked off, and the clock gets a boost.
-The HUD says "Get back to the drop-off before time runs out" at the start and again on the final leg. While you drive, it shows the countdown and a line of the tips earned and the landmarks visited (3/11).
+shrugs off bumps with other cars. Stop in a ring for a Photo Op (camera flashes on the top deck) and that sight is ticked off, and the clock gets 30 more seconds.
+The HUD says "Get back to the drop-off before time runs out" at the start and again on the final leg. While you drive, it shows the countdown and a line of the tips earned and the landmarks visited (3/10).
 Each stop pays a tip based on how calm the drive was since the last stop: a Major hit at 15 mph or more cuts it most, a Minor one under 15 mph about a third as much, and a Bump against street furniture a fifth.
 Get back to the Wrigley zone before 0:00 for the tour summary (sights seen, the tip at each stop, and the return tip for the
-time left). Everyone gets off and the next group boards. A late return loses the return tip.
+time left). Everyone gets off and the next group boards. A late return loses the return tip, and the tips drop by $5 for
+every second the tour runs past 0:00, shown live on the HUD.
 
 **Medevac:** a shift is a fixed **five call-outs**, and the calls come in for medical emergencies all over the city:
 someone down on the sidewalk, a patient by a building entrance, or a crash with the driver beside the smoking car,
