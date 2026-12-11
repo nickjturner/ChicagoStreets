@@ -2,7 +2,7 @@
 //   • River City (Bertrand Goldberg) on the South Branch: the serpentine concrete block with a scalloped balcony
 //     lip at every floor, stepping back in terraces near the top, and its marina along the river
 //   • Dearborn Station at the foot of Printer's Row: red-brick Romanesque hall under its clock tower at Polk
-//   • the Union Station power plant across the river: brick turbine hall, two stacks and a fenced transformer yard
+//   • the Union Station power plant across the river, just north of Roosevelt: brick turbine hall and two stacks
 //   • the Hilton Chicago on Michigan at Balbo: the great buff-brick E-plan block, mansard roofline and pavilions
 //   • Grant Park's skate plaza and Abakanowicz's "Agora" (106 headless walking iron figures) by Michigan & Roosevelt
 // Plus Printer's Row itself: the lofts along Dearborn (brick, from the bake) get striped awnings, blade signs and a
@@ -113,8 +113,9 @@ export const SOUTH_LOOP_BUILDERS = {
     occluders.push({ minX: bb.x0, maxX: bb.x1, minY: 0, maxY: TH + 10, minZ: Math.min(bb.z0, tz - W / 2), maxZ: bb.z1 });
   },
 
-  // The Union Station power plant: brick turbine hall with tall arched windows, two stacks, a transformer yard.
-  powerplant({ B, world, occluders, map, insideBuilding }, lm) {
+  // The Union Station power plant (the 1931 boiler house): brick turbine hall with tall arched windows, two stacks.
+  // The power station by the rail corridor (user: the classic one, not the modern switchyard there).
+  powerplant({ B, world, occluders }, lm) {
     const ring = lm.outlines?.[0];
     if (!ring) return;
     const bb = bbox(ring), H = 24;
@@ -137,35 +138,6 @@ export const SOUTH_LOOP_BUILDERS = {
     }
     world.addPolygon(ring);
     occluders.push({ minX: bb.x0, maxX: bb.x1, minY: 0, maxY: 61, minZ: bb.z0, maxZ: bb.z1 });
-    // the transformer yard: the first free patch beside the hall (dry, clear of tracks, streets and buildings)
-    const wet = (x, z) => map.water.some((w) => inPoly(x, z, w));
-    const nearRail = (x, z) => (map.rails ?? []).some((r) => r.pts.some(([px, pz]) => Math.abs(px - x) < 14 && Math.abs(pz - z) < 14));
-    const nearRoad = (x, z) => map.edges.some((e) => !e.minor && e.pts.some(([px, pz]) => Math.hypot(px - x, pz - z) < e.w / 2 + 12));
-    const W = 26, D = 18;
-    const cands = [[bb.x1 + 4 + W / 2, cz], [cx, bb.z0 - 4 - D / 2], [cx, bb.z1 + 4 + D / 2], [bb.x0 - 4 - W / 2, cz]];
-    const spot = cands.find(([x, z]) => [[-1, -1], [1, -1], [1, 1], [-1, 1], [0, 0]].every(([a, c]) => {
-      const px = x + (a * W) / 2, pz = z + (c * D) / 2;
-      return !wet(px, pz) && !nearRail(px, pz) && !insideBuilding(px, pz, 1) && !nearRoad(px, pz);
-    }));
-    if (spot) {
-      const [x, z] = spot;
-      B.box(x - W / 2, 0.25, z - D / 2, x + W / 2, 0.32, z + D / 2, '#b9b2a6', { cast: false }); // the gravel
-      for (let k = 0; k < 3; k++) { // transformers: grey boxes with radiator fins and bushings
-        const tx = x - W / 2 + 5 + k * 8, tz = z;
-        B.box(tx - 1.8, 0.3, tz - 1.4, tx + 1.8, 3.2, tz + 1.4, '#8d93a0');
-        for (const f of [-1.2, -0.4, 0.4, 1.2]) B.box(tx + f - 0.12, 0.6, tz - 1.9, tx + f + 0.12, 2.8, tz + 1.9, '#7c8290');
-        for (const f of [-1, 0, 1]) B.box(tx + f - 0.1, 3.2, tz - 0.1, tx + f + 0.1, 4.6, tz + 0.1, '#c9a76f');
-      }
-      for (const sx of [-1, 1]) for (const k of [0, 1]) B.box(x + sx * (W / 2 - 1) - 0.15, 0.3, z - D / 2 + 2 + k * (D - 4) - 0.15, x + sx * (W / 2 - 1) + 0.15, 9, z - D / 2 + 2 + k * (D - 4) + 0.15, '#6c7280'); // gantry posts
-      for (const k of [0, 1]) B.box(x - W / 2 + 1, 8.7, z - D / 2 + 2 + k * (D - 4) - 0.15, x + W / 2 - 1, 9, z - D / 2 + 2 + k * (D - 4) + 0.15, '#6c7280');
-      // the chain-link fence round it
-      for (const [ax, az, bx, bz] of [[-1, -1, 1, -1], [1, -1, 1, 1], [1, 1, -1, 1], [-1, 1, -1, -1]]) {
-        B.beam(x + (ax * W) / 2, 2.2, z + (az * D) / 2, x + (bx * W) / 2, 2.2, z + (bz * D) / 2, 0.06, '#8b8899', { cast: false });
-        const L = Math.hypot(((bx - ax) * W) / 2, ((bz - az) * D) / 2);
-        for (let s = 0; s <= L; s += 3) { const t = s / L, px = x + ((ax + (bx - ax) * t) * W) / 2, pz = z + ((az + (bz - az) * t) * D) / 2; B.box(px - 0.05, 0.25, pz - 0.05, px + 0.05, 2.3, pz + 0.05, '#8b8899', { cast: false }); }
-      }
-      world.addBox(x - W / 2, z - D / 2, x + W / 2, z + D / 2);
-    }
   },
 
   // The Hilton Chicago: a buff-brick E-plan block on Michigan, mansard roofline, two little rooftop pavilions.
@@ -447,70 +419,4 @@ export function buildDearbornParkWall(ctx) {
     }
   }
   return { runs: runs.length, length: Math.round(length), piers };
-}
-
-// --- the ComEd Taylor St substation: the power station on the rail corridor, between the Amtrak yard and the
-// river, from Polk St down toward Taylor and Roosevelt (OSM way 95357393, power=substation, 138–345 kV) ----------
-// An outdoor switchyard on a gravel pad inside a security fence: rows of galvanized steel gantries carrying the
-// busbars, transformers with their radiator fins and bushings, insulator stacks, round its real control
-// buildings (they come from the bake). Static geometry, the fence collides.
-const TAYLOR_SUB = [[-938, 1543.3], [-798.6, 1537.6], [-792.9, 1592.2], [-792.5, 1603.4], [-786.4, 1667], [-774.5, 1748.8], [-781, 1750.1], [-791, 1752.5], [-816.3, 1758.4], [-897.8, 1760.8], [-925.2, 1723.7], [-933.6, 1649.7], [-941.5, 1587.4], [-940.1, 1564.2]];
-
-export function buildTaylorSubstation(ctx) {
-  const { map, B, world, keepClear } = ctx;
-  const ring = TAYLOR_SUB;
-  // only where the model has it: on dry land, clear of the yard's tracks
-  if (!ring.every(([x, z]) => x > map.bounds.minX && z < map.bounds.maxZ)) return null;
-  const STEEL = '#a9aebb', STEEL_DK = '#8b91a0', XF = '#6f7484', FIN = '#5f6474', PORC = '#d9cfbd', GRAVEL = '#948ea3', FENCE = '#7d7a8c';
-  B.extrude({ outer: ring, holes: [] }, 0.2, 0.32, GRAVEL, GRAVEL, { cast: false }, { cast: false });
-  const bld = map.buildings.filter((b) => b.o.some(([x, z]) => inRing(x, z, ring)) || inRing(...centroid(b.o), ring)).map((b) => b.o);
-  const nearRail = (x, z) => (map.rails ?? []).some((r) => r.pts.some(([px, pz], i) => i && segDist(x, z, r.pts[i - 1][0], r.pts[i - 1][1], px, pz) < 6));
-  const free = (x, z, r) => inRing(x, z, ring) && [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]].every(([dx, dz]) => inRing(x + dx, z + dz, ring) && !bld.some((o) => inRing(x + dx, z + dz, o))) &&
-    !bld.some((o) => o.some(([px, pz]) => Math.hypot(px - x, pz - z) < r + 3)) && !nearRail(x, z);
-  // the bays: a gantry (two lattice posts and a beam) across each, insulators and a transformer under every other
-  let bays = 0, xfs = 0;
-  const BAY_X = 16, BAY_Z = 24;
-  for (let z = 1556; z < 1752; z += BAY_Z) {
-    const rowPosts = [];
-    for (let x = -930; x < -785; x += BAY_X) {
-      const cx = x + BAY_X / 2;
-      if (!free(cx, z, 9)) continue;
-      bays++;
-      for (const sd of [-1, 1]) {
-        const px = cx + sd * 6;
-        B.box(px - 0.3, 0.32, z - 0.3, px + 0.3, 13, z + 0.3, STEEL); // the lattice post (as a slim column)
-        for (let y = 2; y < 12.5; y += 2.6) B.beam(px - 0.3, y, z, px + 0.3, y + 1.3, z, 0.08, STEEL_DK, { cast: false }); // a hint of lacing
-      }
-      B.box(cx - 6.4, 12.4, z - 0.35, cx + 6.4, 13.2, z + 0.35, STEEL); // the beam
-      for (const k of [-1, 0, 1]) { // the three phases: insulator strings hanging off the beam, post insulators below
-        B.box(cx + k * 3.4 - 0.12, 10.6, z - 0.12, cx + k * 3.4 + 0.12, 12.4, z + 0.12, PORC, { cast: false });
-        B.box(cx + k * 3.4 - 0.18, 0.32, z + 5 - 0.18, cx + k * 3.4 + 0.18, 3.6, z + 5 + 0.18, PORC, { cast: false });
-      }
-      if ((bays & 1) && free(cx, z + 11, 4)) { // a transformer: tank, radiator fins, bushings on top
-        const tz = z + 11;
-        B.box(cx - 3, 0.32, tz - 2.2, cx + 3, 4.4, tz + 2.2, XF);
-        for (const f of [-2.2, -1.1, 0, 1.1, 2.2]) B.box(cx + f - 0.15, 0.8, tz - 2.9, cx + f + 0.15, 3.9, tz + 2.9, FIN, { cast: false });
-        for (const f of [-1.6, 0, 1.6]) B.box(cx + f - 0.18, 4.4, tz - 0.18, cx + f + 0.18, 6.6, tz + 0.18, PORC, { cast: false });
-        world.addBox(cx - 3, tz - 2.9, cx + 3, tz + 2.9);
-        xfs++;
-      }
-      rowPosts.push(cx);
-    }
-    // the busbars: the bay beams in a row strung together at the beam height
-    for (let i = 1; i < rowPosts.length; i++) if (rowPosts[i] - rowPosts[i - 1] < BAY_X + 1) B.beam(rowPosts[i - 1] + 6.4, 12.8, z, rowPosts[i] - 6.4, 12.8, z, 0.12, STEEL_DK, { cast: false });
-  }
-  // the security fence, with a barbed top strand
-  let fence = 0;
-  for (let i = 0; i < ring.length; i++) {
-    const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length], L = Math.hypot(bx - ax, bz - az);
-    if (L < 0.5) continue;
-    const n = Math.max(1, Math.round(L / 3.5));
-    for (let k = 0; k <= n; k++) { const t = k / n, px = ax + (bx - ax) * t, pz = az + (bz - az) * t; B.box(px - 0.06, 0.2, pz - 0.06, px + 0.06, 3.0, pz + 0.06, FENCE, { cast: false }); }
-    for (const y of [1.5, 2.85, 3.1]) B.beam(ax, y, az, bx, y, bz, 0.05, FENCE, { cast: false });
-    const nx = (-(bz - az) / L) * 0.15, nz = ((bx - ax) / L) * 0.15;
-    world.addPolygon([[ax - nx, az - nz], [bx - nx, bz - nz], [bx + nx, bz + nz], [ax + nx, az + nz]], 'tall');
-    fence += L;
-  }
-  keepClear.push({ poly: ring });
-  return { bays, transformers: xfs, fence: Math.round(fence) };
 }

@@ -268,8 +268,8 @@ export class HUD {
     for (const p of this.map.blocks) poly(p, '#a9a4d0');
     for (const p of this.map.parks) poly(p, '#8fbf4a');
     for (const p of this.map.plazas ?? []) poly(p, '#cdc6e2');
-    const me = this.map.metra; // the Metra Electric's sunk channel, the streets crossing it on their decks
-    if (me?.open?.length) {
+    for (const me of [this.map.metra, this.map.unionCut]) { // the sunk rail cuts (Metra Electric, Union Station), the streets crossing them on their decks
+      if (!me?.open?.length) continue;
       g.strokeStyle = '#8e869c';
       g.lineWidth = me.hw * 2;
       g.lineCap = 'butt';

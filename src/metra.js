@@ -1,12 +1,15 @@
-// metra.js — Metra commuter rail in the South Loop (user spec):
+// metra.js — commuter rail in the South Loop (user spec):
 //   • the Metra Electric, sunk in a three-track channel down the east side of Michigan Ave from Monroe St to
 //     the freight line (the bake carves the channel out of the ground: map.metra): concrete retaining walls
 //     under a coping and an iron fence, ballast and three tracks, catenary portals, a tunnel mouth under Monroe
 //     St into the underground Millennium Station, a portal under the freight embankment at the south edge, side
 //     platforms at Van Buren St and Museum Campus / 11th St, and a bridge deck wherever a street crosses;
+//   • Union Station's south side, sunk the same way in a four-track cut from a tunnel mouth under Polk St to another
+//     under Roosevelt Rd (map.unionCut; no tracks north of Polk, no yards);
 //   • the trains: Highliner-style bi-level electric sets on the Metra Electric (out of the tunnel from
 //     Millennium Station and off the south edge, and back), and a diesel push-pull set — locomotive, gallery
-//     cars and a cab car — on the Rock Island line out of LaSalle Street Station (rails.js lays its track).
+//     cars and a cab car — on the Rock Island line out of LaSalle Street Station (rails.js lays its track) and
+//     through the Union Station cut, where an Amtrak train runs too.
 // Static geometry goes through the shared builder (the sunk pieces ride the ground relief); the trains are a
 // handful of moving meshes, hidden whenever they are in a tunnel or off the model.
 import * as THREE from 'three';
@@ -23,6 +26,8 @@ const C = {
 };
 // track centres, metres to the right of southbound travel: the southbound track (west), the middle, the northbound (east)
 export const ME_TRACKS = { south: 4.4, mid: 0, north: -4.4 };
+// Union Station's four south-side tracks, west to east
+const UNION_TRACKS = { w1: 6.6, w2: 2.2, e2: -2.2, e1: -6.6 };
 const SW = 2.8; // sidewalk on a bridge deck, each side of the roadway
 const RAIL_UP = 0.5; // rail top above the channel floor
 // the stations in the cut (OSM): Van Buren Street, Museum Campus / 11th Street
@@ -67,15 +72,22 @@ function segX(ax, az, bx, bz, cx, cz, dx, dz) {
   return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? [t, u] : null;
 }
 
-export function buildMetraElectric(ctx) {
+/**
+ * A line sunk in an open cut (the bake carves it out of the ground: map.metra, map.unionCut): concrete retaining
+ * walls with pilasters, a coping and an iron fence along the top (they collide), a ballast floor and its tracks
+ * (`tracks`: centres, metres right of southbound), a bridge deck wherever a street crosses, a tunnel mouth at the
+ * north end (`band`: a coloured band over it) and, at the south end, a portal under the freight embankment
+ * (`south: 'portal'`) or another tunnel mouth (`'mouth'`). Returns the open line and its helpers, for the line's
+ * own furniture and trains.
+ */
+function buildCut(ctx, M, { tracks, south = 'portal', mouthW = 14.2, band = null }) {
   const { map, B, world, keepClear, surface } = ctx;
-  const M = map.metra, fr = map.freight;
-  if (!M?.pts?.length || !fr) return null;
+  const fr = map.freight;
   const D = M.depth, HW = M.hw, SUNK = { sunk: true }, FLAT = { sunk: true, cast: false };
-  // the open channel: the tunnel mouth (s = 0) to the freight embankment's inner face
+  // the open channel: the tunnel mouth (s = 0) to the freight embankment's inner face, or to the far mouth
   const full = new Polyline(M.pts.flat()), q = {};
   let sEnd = full.length;
-  for (let s = 0; s < full.length; s += 0.25) { full.sample(s, q); if (q.z >= fr.Z1) { sEnd = s; break; } }
+  if (south === 'portal') for (let s = 0; s < full.length; s += 0.25) { full.sample(s, q); if (q.z >= fr.Z1) { sEnd = s; break; } }
   const pts = [];
   for (let s = 0; s < sEnd - 0.5; s += 4) { full.sample(s, q); pts.push([q.x, q.z]); }
   full.sample(sEnd, q);
@@ -86,11 +98,12 @@ export function buildMetraElectric(ctx) {
 
   // --- streets crossing the channel: a deck for each, the fence / coping / colliders broken under it ---------
   const crossings = [];
+  const xs = pts.map((p) => p[0]), x0 = Math.min(...xs) - 40, x1 = Math.max(...xs) + 40, z0 = pts[0][1] - 20, z1 = pts[pts.length - 1][1] + 20;
   for (const e of map.edges) {
     if (!(e.w >= 3)) continue;
     for (let i = 1; i < e.pts.length; i++) {
       const [ax, az] = e.pts[i - 1], [bx, bz] = e.pts[i];
-      if (Math.max(ax, bx) < 150 || Math.min(az, bz) > fr.Z1 || Math.max(az, bz) < pts[0][1] - 20) continue;
+      if (Math.max(ax, bx) < x0 || Math.min(ax, bx) > x1 || Math.min(az, bz) > z1 || Math.max(az, bz) < z0) continue;
       for (let k = 1; k < pts.length; k++) {
         const hit = segX(ax, az, bx, bz, pts[k - 1][0], pts[k - 1][1], pts[k][0], pts[k][1]);
         if (!hit) continue;
@@ -213,9 +226,53 @@ export function buildMetraElectric(ctx) {
     flush();
   }
 
-  // --- three tracks, the catenary portals over them ------------------------------------------------------------
+  // --- the tracks ------------------------------------------------------------------------------------------------
   let ties = 0;
-  for (const l of Object.values(ME_TRACKS)) ties += layTrack(B, offsetPolyline(pts, l), -D + 0.3, FLAT);
+  for (const l of Object.values(tracks)) ties += layTrack(B, offsetPolyline(pts, l), -D + 0.3, FLAT);
+
+  // --- a tunnel mouth: k = +1 at the north end (the cut runs on south of it), −1 at the south end ----------------
+  const mouth = (s, k) => {
+    const f = frame(s), rot = Math.atan2(f.dx, f.dz), ox = f.dx * k, oz = f.dz * k;
+    B.obox(f.x - ox * 0.3, -D / 2 + 0.15, f.z - oz * 0.3, HW * 2 + 0.2, D + 0.3, 0.6, rot, C.wall, SUNK); // the headwall
+    B.obox(f.x + ox * 0.02, -D + 2.9, f.z + oz * 0.02, mouthW, 5.8, 0.06, rot, C.void, FLAT); // the dark mouth
+    if (band) B.obox(f.x + ox * 0.06, -D + 6.05, f.z + oz * 0.06, mouthW + 0.8, 0.45, 0.1, rot, band, FLAT); // a band over it
+    B.obox(f.x + ox * 0.3, 0.27, f.z + oz * 0.3, HW * 2 + 1.4, 0.3, 1.4, rot, C.coping, { sunk: true, cast: false }); // the parapet cap
+    // a railing along the headwall's top, and its collider: nobody drives off the street into the cut
+    const e0 = [f.x - f.mx * (HW + 0.4), f.z - f.mz * (HW + 0.4)], e1 = [f.x + f.mx * (HW + 0.4), f.z + f.mz * (HW + 0.4)];
+    for (const y of [0.95, 1.45]) B.beam(e0[0] + ox * 0.35, y, e0[1] + oz * 0.35, e1[0] + ox * 0.35, y, e1[1] + oz * 0.35, 0.07, C.fence, { cast: false });
+    for (let k2 = 0; k2 <= 6; k2++) { const t = k2 / 6, x = e0[0] + (e1[0] - e0[0]) * t + ox * 0.35, z = e0[1] + (e1[1] - e0[1]) * t + oz * 0.35; B.box(x - 0.05, 0.42, z - 0.05, x + 0.05, 1.55, z + 0.05, C.fence, { cast: false }); }
+    const wall = world.addPolygon([[e0[0] - ox * 0.2, e0[1] - oz * 0.2], [e1[0] - ox * 0.2, e1[1] - oz * 0.2], [e1[0] + ox * 0.9, e1[1] + oz * 0.9], [e0[0] + ox * 0.9, e0[1] + oz * 0.9]], 'tall');
+    if (wall) wall.wall = true;
+  };
+  mouth(0, 1);
+  // --- the south end: a portal under the freight embankment at the edge, or another tunnel mouth ---------------
+  if (south !== 'portal') mouth(L, -1);
+  else {
+    const f = frame(L);
+    const at = (l) => { // the channel's side at lateral l, on the embankment face z = Z1
+      const k = (fr.Z1 - f.z - f.mz * l) / (f.dz || 1e-6);
+      return [f.x + f.mx * l + f.dx * k, fr.Z1];
+    };
+    const [xa] = at(-HW + 0.6), [xb] = at(HW - 0.6), x0 = Math.min(xa, xb), x1 = Math.max(xa, xb);
+    B.box(x0, -D, fr.Z1 - 0.06, x1, -0.6, fr.Z1 + 1, C.void, FLAT);
+    B.box(x0 - 0.8, -0.7, fr.Z1 - 0.5, x1 + 0.8, 0.2, fr.Z1 + 0.05, '#4d5468', SUNK); // the lintel girder
+  }
+
+  keepClear.push({ poly: [...offsetPolyline(pts, -HW - 1.5), ...offsetPolyline(pts, HW + 1.5).reverse()] });
+  M.decks = decks; // (the HUD's maps draw the streets across the cut)
+  M.open = pts;
+  return { pts, L, sEnd, frame, nearestS, bridged, D, HW, ties, fencePosts, crossings: crossings.length };
+}
+
+export function buildMetraElectric(ctx) {
+  const { map, B } = ctx;
+  const M = map.metra;
+  if (!M?.pts?.length || !map.freight) return null;
+  const cut = buildCut(ctx, M, { tracks: ME_TRACKS, south: 'portal', band: C.metraBlue });
+  const { L, sEnd, frame, nearestS, bridged, D, HW } = cut;
+  const SUNK = { sunk: true }, FLAT = { sunk: true, cast: false };
+
+  // --- the catenary portals over the three tracks --------------------------------------------------------------
   for (let s = 30; s < L - 10; s += 48) {
     const f = frame(s);
     if (bridged[-1].some(([a, b]) => s > a - 6 && s < b + 6) || bridged[1].some(([a, b]) => s > a - 6 && s < b + 6)) continue;
@@ -252,36 +309,6 @@ export function buildMetraElectric(ctx) {
     }
   }
 
-  // --- the tunnel mouth under Monroe St: the underground Millennium Station lies beyond ---------------------
-  {
-    const f = frame(0), rot = Math.atan2(f.dx, f.dz);
-    B.obox(f.x - f.dx * 0.3, -D / 2 + 0.15, f.z - f.dz * 0.3, HW * 2 + 0.2, D + 0.3, 0.6, rot, C.wall, SUNK); // the headwall
-    B.obox(f.x + f.dx * 0.02, -D + 2.9, f.z + f.dz * 0.02, 14.2, 5.8, 0.06, rot, C.void, FLAT); // the dark mouth
-    B.obox(f.x + f.dx * 0.06, -D + 6.05, f.z + f.dz * 0.06, 15, 0.45, 0.1, rot, C.metraBlue, FLAT); // a Metra-blue band over it
-    B.obox(f.x + f.dx * 0.3, 0.27, f.z + f.dz * 0.3, HW * 2 + 1.4, 0.3, 1.4, rot, C.coping, { sunk: true, cast: false }); // the parapet cap
-    // a railing along the headwall's top, and its collider: nobody drives off Monroe St into the cut
-    const e0 = [f.x - f.mx * (HW + 0.4), f.z - f.mz * (HW + 0.4)], e1 = [f.x + f.mx * (HW + 0.4), f.z + f.mz * (HW + 0.4)];
-    for (const y of [0.95, 1.45]) B.beam(e0[0] + f.dx * 0.35, y, e0[1] + f.dz * 0.35, e1[0] + f.dx * 0.35, y, e1[1] + f.dz * 0.35, 0.07, C.fence, { cast: false });
-    for (let k = 0; k <= 6; k++) { const t = k / 6, x = e0[0] + (e1[0] - e0[0]) * t + f.dx * 0.35, z = e0[1] + (e1[1] - e0[1]) * t + f.dz * 0.35; B.box(x - 0.05, 0.42, z - 0.05, x + 0.05, 1.55, z + 0.05, C.fence, { cast: false }); }
-    const wall = world.addPolygon([[e0[0] - f.dx * 0.2, e0[1] - f.dz * 0.2], [e1[0] - f.dx * 0.2, e1[1] - f.dz * 0.2], [e1[0] + f.dx * 0.9, e1[1] + f.dz * 0.9], [e0[0] + f.dx * 0.9, e0[1] + f.dz * 0.9]], 'tall');
-    if (wall) wall.wall = true;
-  }
-  // --- the portal under the freight embankment at the south edge ---------------------------------------------
-  {
-    const f = frame(L);
-    const at = (l) => { // the channel's side at lateral l, on the embankment face z = Z1
-      const k = (fr.Z1 - f.z - f.mz * l) / (f.dz || 1e-6);
-      return [f.x + f.mx * l + f.dx * k, fr.Z1];
-    };
-    const [xa] = at(-HW + 0.6), [xb] = at(HW - 0.6), x0 = Math.min(xa, xb), x1 = Math.max(xa, xb);
-    B.box(x0, -D, fr.Z1 - 0.06, x1, -0.6, fr.Z1 + 1, C.void, FLAT);
-    B.box(x0 - 0.8, -0.7, fr.Z1 - 0.5, x1 + 0.8, 0.2, fr.Z1 + 0.05, '#4d5468', SUNK); // the lintel girder
-  }
-
-  keepClear.push({ poly: [...offsetPolyline(pts, -HW - 1.5), ...offsetPolyline(pts, HW + 1.5).reverse()] });
-  map.metra.decks = decks; // (the HUD's maps draw the streets across the cut)
-  map.metra.open = pts;
-
   // --- the trains: two Highliner sets, each running a trip south (on the west track) then north (on the east) --
   const tracks = {}, rail = (x, z) => groundAt(x, z) - D + 0.3 + 0.2;
   for (const [k, l] of Object.entries(ME_TRACKS)) tracks[k] = new Polyline(offsetPolyline(M.pts, l).flat());
@@ -306,7 +333,35 @@ export function buildMetraElectric(ctx) {
   (ctx.dynamic ??= []).push(group);
   (ctx.animated ??= []).push({ update: (dt) => { for (const t of trains) t.update(dt); } });
   ctx.metraTrains = trains;
-  return { length: Math.round(L), crossings: crossings.length, stops: stops.map((s) => s.name), ties, fencePosts };
+  return { length: Math.round(L), crossings: cut.crossings, stops: stops.map((s) => s.name), ties: cut.ties, fencePosts: cut.fencePosts };
+}
+
+/**
+ * Union Station's south side (user spec): four tracks sunk in a cut from a tunnel mouth under Polk St (the station
+ * lies beyond, under the post office: no tracks north of it) to another under Roosevelt Rd, no yards. Diesel
+ * territory, so no catenary. A Metra diesel set (the BNSF line's: locomotive, gallery cars, cab car) and an Amtrak
+ * train (a locomotive at each end of three bi-level coaches) run through it, each out of one tunnel, along the cut
+ * and into the other, and back a while later on the opposite track.
+ */
+export function buildUnionCut(ctx) {
+  const M = ctx.map.unionCut;
+  if (!M?.pts?.length || !ctx.map.freight) return null;
+  const cut = buildCut(ctx, M, { tracks: UNION_TRACKS, south: 'mouth', mouthW: M.hw * 2 - 2 });
+  const { sEnd, D } = cut;
+  const tracks = {}, rail = (x, z) => groundAt(x, z) - D + 0.3 + 0.2;
+  for (const [k, l] of Object.entries(UNION_TRACKS)) tracks[k] = new Polyline(offsetPolyline(M.pts, l).flat());
+  const shown = (s) => s > -14 && s < sEnd + 14; // (in either tunnel: the headwall hides the rest)
+  const group = new THREE.Group();
+  group.name = 'union-station-south';
+  const trains = [
+    new CommuterTrain({ name: 'metra-bnsf', cars: rockIslandConsist(), routes: { 1: { path: tracks.w2, stops: [] }, [-1]: { path: tracks.e2, stops: [] } }, rail, shown, first: 1, wait: 4, vmax: 13, ends: [-60, sEnd + 60], pause: [25, 70] }),
+    new CommuterTrain({ name: 'amtrak', cars: amtrakConsist(), routes: { 1: { path: tracks.w1, stops: [] }, [-1]: { path: tracks.e1, stops: [] } }, rail, shown, first: -1, wait: 35, vmax: 12, ends: [-60, sEnd + 60], pause: [40, 100] }),
+  ];
+  for (const t of trains) group.add(t.group);
+  (ctx.dynamic ??= []).push(group);
+  (ctx.animated ??= []).push({ update: (dt) => { for (const t of trains) t.update(dt); } });
+  ctx.unionTrains = trains;
+  return { length: Math.round(cut.L), tracks: Object.keys(UNION_TRACKS).length, crossings: cut.crossings, ties: cut.ties, fencePosts: cut.fencePosts };
 }
 
 // --- rolling stock ---------------------------------------------------------------------------------------------
@@ -400,6 +455,47 @@ function locomotive() {
 /** The Rock Island set: the locomotive at the south (outbound) end, three gallery cars, the cab car north. */
 export function rockIslandConsist() {
   return [locomotive(), galleryCar(false), galleryCar(false), galleryCar(false), galleryCar(true, true)];
+}
+
+const AMTRAK_SILVER = '#cdd1d9', AMTRAK_BLUE = '#24508f', AMTRAK_RED = '#c8323c';
+
+/** An Amtrak-style diesel (21 m): a silver carbody, the cab behind a nose raked back to the roof, blue band, red line. */
+function amtrakLoco(rear = false) {
+  const pb = new PartBuilder(), L = 21, W = 3.05, y0 = 1.35, y1 = 4.55, zc = L / 2 - 2.6;
+  bogies(pb, L, W);
+  pb.box(0, 1.0, 0, 2.6, 0.9, 5.5, '#26252e'); // the fuel tank
+  pb.box(0, (y0 + y1) / 2, (zc - L / 2) / 2, W, y1 - y0, zc + L / 2, AMTRAK_SILVER); // the carbody, back to the cab
+  pb.taper(y0, y1, { x: W / 2, z0: zc - 0.01, z1: L / 2 }, { x: W / 2 - 0.1, z0: zc - 0.01, z1: zc + 0.7 }, AMTRAK_SILVER); // the raked nose
+  // the windscreen on the rake, a little proud of it
+  const zAt = (y) => L / 2 - ((y - y0) / (y1 - y0)) * (L / 2 - zc - 0.7) + 0.04;
+  pb.taper(3.45, 4.2, { x: W / 2 - 0.3, z0: zAt(3.45) - 0.1, z1: zAt(3.45) }, { x: W / 2 - 0.35, z0: zAt(4.2) - 0.1, z1: zAt(4.2) }, GLASS);
+  pb.box(0, 2.35, 0, W + 0.04, 0.42, L - 1.2, AMTRAK_BLUE); // the blue band
+  pb.box(0, 2.66, 0, W + 0.05, 0.08, L - 1.6, AMTRAK_RED); // the red line over it
+  pb.box(0, y1 + 0.08, -2, 1.5, 0.16, 9, '#8f95a2'); // the roof hatches
+  for (const z of [-6.5, -4, -1.5]) pb.box(0, y1 + 0.2, z, 1.1, 0.1, 1.1, '#3a3946'); // the radiator fans
+  for (const s of [-1, 1]) pb.box(s * 0.9, 1.75, zAt(1.75), 0.36, 0.22, 0.1, '#fff1bf', LAMP.head);
+  pb.box(0, 4.0, -L / 2 - 0.02, 0.8, 0.2, 0.08, '#ff5a50', LAMP.tail);
+  return { geo: pb.build().geometry, L, flip: rear };
+}
+
+/** An Amtrak bi-level coach (25.9 m): tall silver body, the upper deck's big windows over a blue band, small ones below. */
+function amtrakCoach() {
+  const pb = new PartBuilder(), L = 25.9, W = 3.1;
+  bogies(pb, L, W);
+  pb.box(0, 3.05, 0, W, 3.4, L - 0.3, AMTRAK_SILVER);
+  pb.box(0, 4.0, 0, W + 0.05, 0.85, L - 2.6, GLASS); // the upper deck's windows
+  pb.box(0, 2.25, 0, W + 0.05, 0.45, L - 9, GLASS); // the lower deck's
+  pb.box(0, 3.3, 0, W + 0.06, 0.34, L - 0.6, AMTRAK_BLUE);
+  pb.box(0, 3.1, 0, W + 0.06, 0.07, L - 0.6, AMTRAK_RED);
+  for (const z of [-0.9, 0.9]) pb.box(0, 2.25, z, W + 0.08, 1.8, 1.2, '#b3b8c3'); // the centre doors (lower deck)
+  pb.taper(4.75, 5.0, { x: W / 2, z0: -L / 2 + 0.2, z1: L / 2 - 0.2 }, { x: W / 2 - 0.55, z0: -L / 2 + 0.6, z1: L / 2 - 0.6 }, ROOF);
+  pb.box(0, 3.0, L / 2 - 0.05, W - 0.5, 3.0, 0.2, '#8a909c'); // the diaphragm
+  return { geo: pb.build().geometry, L, flip: false };
+}
+
+/** An Amtrak train: a locomotive at the south end, three bi-level coaches, a second locomotive at the north end. */
+export function amtrakConsist() {
+  return [amtrakLoco(), amtrakCoach(), amtrakCoach(), amtrakCoach(), amtrakLoco(true)];
 }
 
 const _f = {}, _r = {};

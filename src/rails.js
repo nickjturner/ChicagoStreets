@@ -1,15 +1,14 @@
-// rails.js — the railways of the South Loop and the West Loop (scripts/fetch-chicago.js → map.rails, real OSM
-// tracks; never the ones underground or under a roof):
-//   • the Union Station / Amtrak / Metra yards on the west bank and the Metra Electric down the Grant Park cut:
-//     ballast beds, ties and rails at grade, rails laid flush where a street crosses them;
+// rails.js — the railways of the South Loop (scripts/fetch-chicago.js → map.rails, real OSM tracks; never the
+// ones underground or under a roof; Union Station's south side and the Metra Electric are redrawn as sunk cuts by
+// metra.js instead):
+//   • ballast beds, ties and rails at grade, rails laid flush where a street crosses them;
 //   • the Rock Island line out of LaSalle Street Station on its embankment (concrete walls and a ballast top,
 //     about 6 m up), crossing the streets on steel girder spans;
 //   • where a main line reaches the south edge it climbs onto the freight line's embankment and curves into its
 //     track, so every line joins the freight railway looping round the model; yard tracks end at buffer stops.
 //     The Rock Island is the exception: it runs straight on south over the freight line and off the model;
-//   • the tracks come straight out of the buildings over them (user spec): the Rock Island out of LaSalle Street
-//     Station's train shed, already up at embankment height, and the Union Station lines out from under the post
-//     office south of Harrison, across Polk St — each through a dark opening in the building's face.
+//   • the tracks come straight out of the building over them (user spec): the Rock Island out of LaSalle Street
+//     Station's train shed, already up at embankment height, through a dark opening in the building's face.
 // A diesel push-pull set (metra.js) runs the Rock Island: out of the station, south and off the edge, and back.
 // All static geometry through the shared builder (a few colour buckets); embankment walls collide.
 import { PALETTE } from './materials.js';
@@ -25,7 +24,6 @@ const STEP = 4, TIE = 1.6;
 // where tracks come out from under a building: north ends inside these boxes run on north to the building's face
 const EMERGE = [
   { name: 'LaSalle Street Station', x0: -540, x1: -455, z0: 1150, z1: 1200 }, // the train shed over Ida B. Wells Dr
-  { name: 'Union Station', x0: -1010, x1: -940, z0: 1515, z1: 1545 }, // the post office over the south approach
 ];
 export const isRockIsland = (r) => r.main && r.pts.every(([x]) => x > -620 && x < -320) && r.pts.some(([, z]) => z > 1150);
 

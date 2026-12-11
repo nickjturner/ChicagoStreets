@@ -63,18 +63,19 @@ The South Loop itself:
   Clark St from Polk, along Roosevelt to State, up State to Polk with its one opening at 9th St, and back along Polk,
   where the only ways in are Plymouth Ct and the drive north of S Park Terrace, either side of the station. Inside,
   Roosevelt Park has its tennis and pickleball courts.
-- Across the river stands the **Union Station power plant**: brick turbine hall, twin stacks and a fenced transformer yard.
-  North of it, between the Amtrak yard and the river, the **ComEd Taylor St substation** fills its real site: an
-  outdoor switchyard of steel gantries, busbars, transformers and insulators round its control buildings, behind a
-  security fence.
+- Across the river, just north of Roosevelt, stands the **Union Station power plant**: the 1931 brick boiler house
+  with its tall windows and twin stacks, the one power station on the rail corridor (the modern ComEd switchyard
+  that filled the land north of it is gone).
 - The **Hilton Chicago** fills its block on Michigan at Balbo: buff brick, an E-shaped tower, a mansard roofline and
   rooftop pavilions.
 - By Michigan and Roosevelt are Grant Park's **skate plaza** (quarter pipes, a funbox, ledges, a rail and a bowl) and
   **"Agora"**: 106 headless iron figures striding every which way across their gravel field.
 
 The **railways** are real OSM tracks, drawn as ballast, ties and rails:
-- the Union Station / Amtrak / Metra yards on the west bank. The lines come out from under the post office south of
-  Harrison, through a dark opening in its face, cross Polk St and fan out into the yard;
+- **Union Station's south side**, sunk in a four-track cut like the Metra Electric's: the tracks come out of a tunnel
+  mouth under Polk St (Union Station lies beyond; no tracks north of it, and no yards) and run down the west bank to
+  another under Roosevelt Rd, between concrete walls under an iron fence. A **diesel Metra set** and an **Amtrak
+  train** (a locomotive at each end of three bi-level coaches) run through it, out of one tunnel and into the other;
 - the Rock Island line out of LaSalle Street Station: the tracks come straight out of the station's train shed over
   Ida B. Wells Dr, already up on their embankment, with girder spans over the cross streets. The line carries on south
   over the freight line and off the model, and a **diesel Metra set** (locomotive at the south end, three gallery

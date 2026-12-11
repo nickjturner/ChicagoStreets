@@ -7,8 +7,8 @@ import { StaticBuilder, GEO, place } from './builder.js';
 import { buildLandmarks } from './landmarks.js';
 import { buildGrantParkSouth, GRANT_PARK_SOUTH, COURTS } from './museum-campus.js';
 import { buildRails } from './rails.js';
-import { buildMetraElectric } from './metra.js';
-import { buildPrintersRow, buildDearbornParkWall, buildTaylorSubstation } from './south-loop.js';
+import { buildMetraElectric, buildUnionCut } from './metra.js';
+import { buildPrintersRow, buildDearbornParkWall } from './south-loop.js';
 import { buildBridges, markOpenBridges, liftableBridges, L_DECK } from './bridges.js';
 import { initTerrain, drapeGeometry, liftBox, groundAt } from './terrain.js';
 import { Decks } from './roads.js';
@@ -174,9 +174,9 @@ export function buildCity(map) {
   buildGrantParkSouth(ctx, [...(map.landmarks?.some((l) => l.kind === 'field') ? GRANT_PARK_SOUTH : []), ...COURTS]); // ballfields down by Roosevelt; tennis / pickleball where they really are
   ctx.railStats = buildRails(ctx); // the yards, the Rock Island embankment out of LaSalle Street Station and its diesel train
   ctx.metraStats = buildMetraElectric(ctx); // the Metra Electric in its sunk channel, bridges over it, its electric trains
+  ctx.unionStats = buildUnionCut(ctx); // Union Station's four tracks sunk from Polk to Roosevelt, a Metra diesel and an Amtrak train
   ctx.printersRow = buildPrintersRow(ctx); // awnings, signs and café tables along Dearborn
   ctx.dearbornPark = buildDearbornParkWall(ctx); // the brick wall round the community behind Dearborn Station
-  ctx.substation = buildTaylorSubstation(ctx); // the ComEd Taylor St switchyard on the rail corridor
   buildRiverwalk(ctx);
   buildGardens(ctx);
   buildBuildings(ctx);
@@ -245,10 +245,10 @@ export function buildCity(map) {
     streetParking,
     railStats: ctx.railStats,
     metraStats: ctx.metraStats,
-    commuterTrains: [...(ctx.metraTrains ?? []), ...(ctx.rockIsland ? [ctx.rockIsland.train] : [])], // (Metra Electric sets, the Rock Island diesel)
+    unionStats: ctx.unionStats,
+    commuterTrains: [...(ctx.metraTrains ?? []), ...(ctx.rockIsland ? [ctx.rockIsland.train] : []), ...(ctx.unionTrains ?? [])], // (Metra Electric sets, the Rock Island diesel, Union Station's diesels)
     printersRow: ctx.printersRow,
     dearbornPark: ctx.dearbornPark,
-    substation: ctx.substation,
     postOffice: ctx.postOffice,
     shops: ctx.shops,
     stats: B.stats,

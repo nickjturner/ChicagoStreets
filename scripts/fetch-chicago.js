@@ -792,6 +792,11 @@ DIVES.forEach((dv, k) => {
 const rails = [];
 const metraPieces = []; // the Metra Electric down the Grant Park cut: redrawn as one sunk three-track line (below)
 const isMetraElectric = (pts) => pts.every(([x, z]) => x > 150 && z > 500); // (everything east of Michigan, south of Monroe)
+// Union Station's south side (user spec): no tracks north of Polk St, and south of it no yards — just a sunk
+// four-track line (below). Every OSM track west of the South Branch and south of Jackson goes: the approach, the
+// Amtrak / Metra / BNSF yards, the stub under the post office and the platforms' open ends by Van Buren.
+const unionPieces = [];
+const isUnionSouth = (pts) => pts.every(([x, z]) => x < -700 && z > 800);
 for (const w of raw.rail?.elements ?? []) {
   const t = w.tags ?? {};
   if (w.type !== 'way' || !w.geometry || t.tunnel || t.covered === 'yes' || Number(t.layer) < 0) continue;
@@ -800,10 +805,11 @@ for (const w of raw.rail?.elements ?? []) {
     const [mx, mz] = plSample(piece.pts, plLength(piece.pts) / 2);
     if (mx > 1000 && mz < 0) continue; // (an old spur along Navy Pier)
     if (isMetraElectric(piece.pts)) { if (t.usage === 'main') metraPieces.push(piece.pts); continue; }
+    if (isUnionSouth(piece.pts)) { if (t.usage === 'main') unionPieces.push(piece.pts); continue; }
     rails.push({ pts: rp(simplify(piece.pts, 0.3)), ...(t.usage === 'main' ? { main: 1 } : {}), ...(t.bridge && t.bridge !== 'no' ? { br: 1 } : {}), name: t.name ?? t.operator ?? '' });
   }
 }
-console.log(`• railways: ${rails.length} track pieces (${rails.filter((r) => r.main).length} on main lines); the Metra Electric from ${metraPieces.length} main-line pieces`);
+console.log(`• railways: ${rails.length} track pieces (${rails.filter((r) => r.main).length} on main lines); the Metra Electric from ${metraPieces.length} main-line pieces, Union Station's south side from ${unionPieces.length}`);
 const joinedIds = new Set(); // old dead ends of JOINS streets: their portals stay open
 for (const j of JOINS) {
   const near = ([x, z], [qx, qz]) => Math.hypot(x - qx, z - qz) < 2;
@@ -1267,18 +1273,19 @@ if (cuts.length) land = boolOp(ClipType.ctDifference, pathsOf(land), normPaths(c
 // lays three tracks in it, a tunnel mouth under Monroe St (into the underground Millennium Station) at its north
 // end and a portal under the freight embankment at its south end. Streets cross it on bridge decks.
 const METRA = { hw: 8.5, depth: 6.6, z0: 563 }; // half-width (3 tracks + side walkways / platforms), depth, start (Monroe's south curb)
-let metra = null, metraChannel = [];
-if (metraPieces.length) {
-  const xAt = (pts, z) => {
-    for (let i = 1; i < pts.length; i++) {
-      const [ax, az] = pts[i - 1], [bx, bz] = pts[i];
-      if ((az - z) * (bz - z) <= 0 && az !== bz) return ax + ((bx - ax) * (z - az)) / (bz - az);
-    }
-    return null;
-  };
+/** x where a north–south polyline crosses z (null if it doesn't). */
+const xAtZ = (pts, z) => {
+  for (let i = 1; i < pts.length; i++) {
+    const [ax, az] = pts[i - 1], [bx, bz] = pts[i];
+    if ((az - z) * (bz - z) <= 0 && az !== bz) return ax + ((bx - ax) * (z - az)) / (bz - az);
+  }
+  return null;
+};
+/** A fan of north–south tracks averaged into one smooth centreline (x a function of z), sampled from za to zb. */
+function meanLine(pieces, za, zb) {
   const raw = [];
-  for (let z = METRA.z0 - 8; z <= maxZ + 8; z += 8) {
-    const xs = metraPieces.map((p) => xAt(p, z)).filter((v) => v != null);
+  for (let z = za; z <= zb; z += 8) {
+    const xs = pieces.map((p) => xAtZ(p, z)).filter((v) => v != null);
     if (xs.length) raw.push([z, xs.reduce((a, b) => a + b, 0) / xs.length]);
   }
   const smooth = raw.map(([z], i) => {
@@ -1286,7 +1293,12 @@ if (metraPieces.length) {
     for (let k = -6; k <= 6; k++) if (raw[i + k]) { s += raw[i + k][1]; n++; }
     return [s / n, z];
   });
-  const line = simplify(smooth, 0.25);
+  return simplify(smooth, 0.25);
+}
+let metra = null, metraChannel = [];
+if (metraPieces.length) {
+  const xAt = xAtZ;
+  const line = meanLine(metraPieces, METRA.z0 - 8, maxZ + 8);
   // from Monroe's curb to the south edge (the freight embankment covers the last 16 m), straight on past the
   // last sample if the tracks stopped short of it
   const [pa, pb] = line.slice(-2), xEnd = xAt(line, maxZ) ?? pb[0] + ((pb[0] - pa[0]) * (maxZ - pb[1])) / (pb[1] - pa[1] || 1);
@@ -1296,7 +1308,25 @@ if (metraPieces.length) {
   land = boolOp(ClipType.ctDifference, pathsOf(land), normPaths(metraChannel)).filter(bigEnough(50));
   console.log(`• Metra Electric: sunk channel ${Math.round(plLength(pts))} m long (${pts.length} pts, x ${r1(pts[0][0])} → ${r1(pts[pts.length - 1][0])}), ${METRA.hw * 2} m wide, ${METRA.depth} m deep`);
 }
-const inMetraChannel = (x, z) => metraChannel.some((p) => inPoly(x, z, p));
+// --- Union Station's south side: a sunk four-track line from Polk St to Roosevelt Rd (user spec) ------------------
+// The real approach fans out into a dozen tracks and the Amtrak / Metra yards; the model keeps four main tracks in
+// a cut like the Metra Electric's, out of a tunnel mouth under Polk St (Union Station lies beyond: no tracks north
+// of it) and into another under Roosevelt Rd. OSM's main lines south of Polk are averaged into one centreline,
+// its two ends squared up to the streets (the headwalls stand along their curbs); the channel is carved out of
+// the ground.
+const UNION = { hw: 10.5, depth: 6.6, z0: 1527, z1: 2041, square: 16 }; // half-width (4 tracks + walkways), depth, Polk's south curb → Roosevelt's north curb
+let unionCut = null, unionChannel = [];
+if (unionPieces.length) {
+  const line = meanLine(unionPieces, UNION.z0 - 8, UNION.z1 + 8);
+  const { z0, z1, square: q } = UNION;
+  const xa = xAtZ(line, z0 + q) ?? line[0][0], xb = xAtZ(line, z1 - q) ?? line[line.length - 1][0];
+  const pts = [[xa, z0], [xa, z0 + q], ...line.filter(([, z]) => z > z0 + q + 8 && z < z1 - q - 8), [xb, z1 - q], [xb, z1]];
+  unionCut = { pts: rp(pts), hw: UNION.hw, depth: UNION.depth };
+  unionChannel = bufferLines([{ pts, half: UNION.hw }], EndType.etOpenButt);
+  land = boolOp(ClipType.ctDifference, pathsOf(land), normPaths(unionChannel)).filter(bigEnough(50));
+  console.log(`• Union Station south: sunk channel ${Math.round(plLength(pts))} m long (${pts.length} pts, x ${r1(xa)} → ${r1(xb)}), ${UNION.hw * 2} m wide, ${UNION.depth} m deep, tunnel mouths under Polk and Roosevelt`);
+}
+const inRailCut = (x, z) => metraChannel.some((p) => inPoly(x, z, p)) || unionChannel.some((p) => inPoly(x, z, p));
 const shortfall = gradeX.filter((c) => c.upper && c.lower && profAt(up2.get(c.upper), edgeLen.get(c.upper), c.sU) + dipAt(c) < CLEAR - 0.3).length;
 const sunkJunctions = sunkNodes.length;
 console.log(`• levels: ${gradeX.length} grade-separated crossings → ${raisedEdges} raised deck segments + ${dippedEdges} underpass dips, ${sunkNodes.length} sunk junctions (max grade ${(maxGrade * 100).toFixed(1)} %, ${steepRamps} segments over ${Math.round(MAX_GRADE * 100)} %, ${shortfall} crossings short of full clearance); ${lowerWays.length} lower-level ways kept as hidden level −1`);
@@ -1863,12 +1893,22 @@ function clearOfL(poly) {
 }
 console.log(`• 'L': Loop corners ${lCorners.map((c) => `(${c.join(', ')})`).join(' ')} · grid skew ${r1((Math.atan(lLines.w.b) * 180) / Math.PI)}° · legs: ${[wellsLeg && 'Wells', lakeLeg && 'Lake', southLeg && 'South Side'].filter(Boolean).join(' + ') || 'none'} (each carried ${PAST_EDGE} m past the edge)`);
 
+// Union Station's yards and the ComEd switchyard beside them are gone (user: the classic power plant by Roosevelt is
+// the power station there, not the modern switchyard), and with them the buildings that only served them: the
+// Metra car wash and Amtrak's inspection shed (both astride yard tracks), the four ComEd transfer-yard buildings
+// and the little sheds among the tracks
+const YARD_GONE = new Set([
+  56393216, // Metra Car Washing Facility
+  8710180, // Amtrak's Inspection Building (relation)
+  210541833, 210541834, 210541835, 210541836, // ComEd Transfer Yard Buildings
+  210542752, 210542796, 1043321748, 1168380784, // sheds in the yard
+]);
 const buildings = [];
 const footprints = []; // ground-level footprints → colliders
 let inParkDropped = 0, clipped = 0, estimated = 0, withParts = 0, spans = 0;
 for (const o of [...outlines, ...orphanParts]) {
   if (!inBounds(o.cx, o.cz) || nearHero(o.cx, o.cz)) continue;
-  if (inMetraChannel(o.cx, o.cz)) continue; // (signal huts down in the Metra Electric's cut)
+  if (inRailCut(o.cx, o.cz)) continue; // (signal huts down in the Metra Electric's cut)
   if (claimedByLandmark(o)) {
     if (o.landmark) footprints.push(...clipToMap({ outer: o.outer, holes: [] })); // landmark bodies still collide
     continue;
@@ -1906,6 +1946,7 @@ for (const o of [...outlines, ...orphanParts]) {
   const est = !(H > 0);
   if (est) estimated++;
   const height = est ? estimateH(o.A) : H;
+  if (YARD_GONE.has(o.id)) continue; // (the yards' and the switchyard's sheds: gone, after their draw on the height dice, so no other building's height moves)
   const base = { id: o.id, H: r1(height) };
   if (est) base.est = 1;
   if (o.colour) base.c = o.colour;
@@ -2335,6 +2376,7 @@ const kerbParking = [];
   }
   for (const rl of rails) addLine(rl.pts, 3.5, '#rail');
   if (metra) addLine(metra.pts, metra.hw + 8, '#rail');
+  if (unionCut) addLine(unionCut.pts, unionCut.hw + 8, '#rail');
   const nearOther = (x, z, name) => (segG.get(key(Math.floor(x / CELL), Math.floor(z / CELL))) ?? []).some((s) => s.name !== name && segDist(x, z, [[s.ax, s.az], [s.bx, s.bz]]) < s.half + 2.5);
   const offEdge = (x, z) => x - minX < 45 || maxX - x < 45 || z - minZ < 45 || maxZ - z < 45;
   const nearThings = (x, z) =>
@@ -2759,6 +2801,7 @@ const out = {
   subway,
   rails,
   ...(metra ? { metra } : {}), // the Metra Electric's sunk channel: centreline (north → south), half-width, depth
+  ...(unionCut ? { unionCut } : {}), // Union Station's south side, sunk from Polk to Roosevelt: centreline (north → south), half-width, depth
   trees: [], // no OSM street trees: park trees are scattered procedurally inside park lawns
   landmarks,
   streets,
