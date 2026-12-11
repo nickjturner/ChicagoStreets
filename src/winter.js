@@ -170,7 +170,7 @@ export function buildDibs(ctx) {
       pl.sample(s, t);
       for (const side of [-1, 1]) {
         if (rng() > odds) continue;
-        const off = side * (e.w / 2 - 1.15), x = t.x - t.dz * off, z = t.z + t.dx * off;
+        const off = side * ((map.curbAt?.(e, side, t.x, t.z) ?? e.w / 2) - 1.15), x = t.x - t.dz * off, z = t.z + t.dx * off; // (in a parking bay where there is one)
         if (spots.some((p) => Math.hypot(p[0] - x, p[1] - z) < 18) || world.hits(x, z, 1.4)) continue;
         spots.push([x, z]);
         const rot = Math.atan2(t.dx, t.dz), y = drapeY(x, 0, z);
@@ -186,5 +186,6 @@ export function buildDibs(ctx) {
     }
   }
   kit.build(ctx);
+  ctx.dibsSpots = spots; // the parked cars leave these spaces empty
   return { spots: spots.length };
 }

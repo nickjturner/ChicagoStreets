@@ -235,7 +235,7 @@ const darker = (hex, k = 0.72) => {
 
 const beamGeos = new Map();
 /** Flat headlight fan on the road: a wide dim outer step and a brighter inner step (vertex colours). */
-function beamGeometry(length, width) {
+export function beamGeometry(length, width) {
   const key = `${length}|${width}`;
   if (beamGeos.has(key)) return beamGeos.get(key);
   const pos = [], col = [];
@@ -254,6 +254,31 @@ function beamGeometry(length, width) {
   g.computeBoundingSphere();
   beamGeos.set(key, g);
   return g;
+}
+
+/**
+ * A parked car as seen from down the street (street-parking.js swaps it in past ~120 m): the sedan's or van's
+ * silhouette in six boxes — body, glass, roof, bumpers and a dark band for the wheels — about 70 triangles
+ * against the full model's ~470. Lights off. Same car space as buildCarModel (+z forward, y = 0 the road).
+ */
+export function buildParkedLod(kind, color) {
+  const pb = new PartBuilder();
+  if (kind === 'van') {
+    pb.box(0, 0.32, -0.1, 2.2, 0.62, 4.6, TYRE); // wheels + underbody
+    pb.box(0, 0.85, 1.95, 2.3, 0.9, 1.6, color); // cab
+    pb.taper(1.3, 2.15, { x: 1.12, z0: 1.15, z1: 2.55 }, { x: 1.05, z0: 1.15, z1: 2.1 }, GLASS);
+    pb.box(0, 1.65, -0.85, 2.46, 2.5, 3.9, '#f4f1f6'); // cargo box
+    pb.box(0, 1.35, -0.85, 2.5, 0.5, 3.92, color); // livery stripe
+    pb.box(0, 0.62, 0, 2.4, 0.3, 5.86, TRIM); // bumpers
+  } else {
+    const width = 2.3, length = 4.8;
+    pb.box(0, 0.3, 0, width - 0.1, 0.6, length - 0.9, TYRE); // wheels + sill
+    pb.box(0, 0.85, 0, width, 0.7, length - 0.1, color);
+    pb.taper(1.2, 1.92, { x: width / 2 - 0.08, z0: -1.45, z1: 1.05 }, { x: width / 2 - 0.26, z0: -1.05, z1: 0.45 }, GLASS);
+    pb.box(0, 1.97, -0.3, width - 0.5, 0.12, 1.55, color); // roof
+    pb.box(0, 0.66, 0, width + 0.12, 0.36, length + 0.42, BUMPER); // bumpers (one box, poking out both ends)
+  }
+  return pb.build().geometry; // (no lamp tags: lights off)
 }
 
 /**

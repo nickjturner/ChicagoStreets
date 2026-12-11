@@ -63,6 +63,8 @@ const QUERIES = {
   lake: `[out:json][timeout:120];relation["natural"="water"]["name"="Lake Michigan"](${bb})->.lake;way(r.lake)(${crop});out geom;`,
   // railway tracks (Metra, Amtrak, freight) with inline geometry: the yards and lines the model draws
   rail: `[out:json][timeout:120];way["railway"="rail"](${bb});out geom tags;`,
+  // curbside parking OSM maps as its own strips beside the carriageway (amenity=parking + parking=street_side …)
+  parking: `[out:json][timeout:120];(way["amenity"="parking"]["parking"~"^(street_side|lane|on_kerb|half_on_kerb|layby)$"](${bb});node["amenity"="parking"]["parking"~"^(street_side|lane|on_kerb|half_on_kerb|layby)$"](${bb}););out tags geom;`,
 };
 const ENDPOINTS = [
   'https://overpass-api.de/api/interpreter',
@@ -2240,6 +2242,251 @@ const subway = [];
 }
 console.log(`• barricades: ${barricades.length} (${barricades.filter((b) => b.kind === 'lower-wacker').length} at ${portals} below-grade portals, ${barricades.filter((b) => b.kind === 'boundary').length} at map exits)`);
 
+// --- street parking: bays for parked cars down the sides of the streets that really have them -----------------
+// OSM's `lanes` counts travel lanes only, so the bake's carriageway has no parking lane and that width went to the
+// sidewalk (Dearborn's west walk is ~9 m wide where the real street has its parked cars and two-way bike lane).
+// Where the real street parks along a side — OSM parking:* tags, OSM's separately mapped street-parking strips, or
+// what we know of the street (KERB_PARKING) — and the walk can give PARK_D back and still leave PARK_WALK, the curb
+// steps out into a bay wholly outside the travel lanes (traffic, stops and closures all keep to `w`). Bays stop
+// short of crosswalks, alleys, driveways, bridge approaches, portals, the rail cuts and the map edge; the app parks
+// the cars in them (street-parking.js).
+const PARK_D = 2.5; // bay depth: a 2.3 m car with a little room either side
+const PARK_T = 2.5; // the curb's 45° return at each end of a bay
+const PARK_WALK = 3.0; // sidewalk left between a bay and the building line
+const PARK_CORNER = 9.5; // the car zone starts this far past a junction's clearance (the crosswalk + 20 ft, as the city rule)
+const PARK_MIN = 6.5; // shortest car zone worth a bay (one car)
+// what we know of the real streets: curb parking on these sides (compass side of the curb), box = [x0, x1, z0, z1]
+const KERB_PARKING = [
+  { re: /\bDearborn St$/, box: [-420, -140, -2200, 1118], sides: 'W' }, // parked cars buffer the two-way bike lane (OSM: left=separate, right=no)
+  { re: /\bDearborn St$/, box: [-420, -140, 1118, 2200], sides: 'NSEW' }, // Printer's Row
+  { re: /\bWabash Ave$/, sides: 'NSEW' }, // under the L in the Loop too
+  { re: /\b(Clark|State|Wells) St$/, box: [-700, 0, -2200, -70], sides: 'NSEW' }, // north of the river
+  { re: /\b(Rush|Hubbard|Erie|Huron|Superior) St$|\bChicago Ave$/, sides: 'NSEW' },
+  { re: /\bIllinois St$|\bGrand Ave$/, box: [-1200, 150, -800, -400], sides: 'NSEW' }, // River North, west of Michigan
+  { re: /\b(Pearson|Chestnut|Walton|Oak|Elm|Maple|Cedar|Locust|Hill|Division|Wendell) St$|\b(Delaware|Bellevue|Walton|Institute) Pl$|\bAstor St$|\bState Pkwy$|\bDewitt Pl$/, sides: 'NSEW' }, // the Gold Coast
+  { re: /\b(Saint Clair St|McClurg Ct|Fairbanks Ct)$/, sides: 'NSEW' }, // Streeterville
+  { re: /\bLake St$/, box: [-880, 175, -60, 60], sides: 'NSEW' }, // under the L
+  { re: /\bVan Buren St$/, box: [-880, 175, 930, 1050], sides: 'NSEW' }, // under the L
+  { re: /\b(Federal St|Plymouth Ct)$/, sides: 'NSEW' },
+  { re: /\b(Harrison|Polk|8th|9th|11th) St$|\bBalbo Ave$|\bIndiana Ave$/, sides: 'NSEW' }, // the South Loop
+];
+// never, unless OSM maps parking there: the avenues and drives, the Loop's bus streets, the private and hand-made drives
+const NO_KERB_PARKING = [
+  { re: /Michigan Ave$|Lake Shore Dr$|Wacker (Dr|Pl)$|LaSalle (Dr|St)$|Ida B\. Wells|Congress|Roosevelt Rd$|\b(Washington|Madison) St$|Columbus Dr$|Streeter Dr$|Solidarity Dr$|Dock St$|\b(Balbo|Monroe|Jackson|Randolph) Dr$|Field Blvd$|Upper |Lower / },
+  { re: /Cityfront|North Water|Wolf Point|Merchandise Mart|Harbor Dr|\bNew St$|Park Dr$|Waterside|River Dr$|Westshore|Peshtigo|Benton Pl|South Water|Stetson|Beaubien|Tower Ct|Garage|Entrance|Taxi Lane|Drop Off|Bus Lane|Breakwater/ },
+  { re: /\bState St$/, box: [-300, 0, -70, 1118] }, // the State Street mall: buses and wide walks
+  { re: /\b(Grand Ave|Illinois St)$/, box: [150, 3000, -800, -400] }, // out to Navy Pier
+];
+const DEARBORN_PARK = [[-362, 1499], [-114, 1494], [-110, 2036], [-354, 2040]]; // walled (south-loop.js): no bays into it
+const kerbParking = [];
+{
+  const D = PARK_D, T = PARK_T;
+  const inBoxOf = (b, x, z) => !b || (x >= b[0] && x <= b[1] && z >= b[2] && z <= b[3]);
+  // OSM's parking:* tags, per side of the way (its left / right = our −1 / +1: edges keep the way's direction)
+  const YES = /^(lane|street_side|yes|parallel|diagonal|perpendicular|on_street|half_on_kerb|on_kerb|marked|layby|inline|painted_area_only)$/;
+  const NO = /^(no|no_parking|no_stopping|no_standing|fire_lane)$/;
+  const tagSides = (t) => {
+    const out = { [-1]: null, [1]: null };
+    const put = (sides, v) => {
+      if (v == null) return;
+      const y = YES.test(v) ? 'yes' : NO.test(v) ? 'no' : null;
+      if (y) for (const s of sides) out[s] ??= y;
+    };
+    for (const [sides, k] of [[[-1], 'left'], [[1], 'right'], [[-1, 1], 'both']]) {
+      put(sides, t[`parking:${k}`]);
+      put(sides, t[`parking:lane:${k}`]);
+      for (const o of ['parallel', 'diagonal', 'perpendicular']) {
+        const v = t[`parking:lane:${k}:${o}`];
+        if (v != null) put(sides, /on_street|street_side|on_kerb|half_on_kerb|painted_area_only/.test(v) ? 'yes' : v);
+      }
+    }
+    if (t.parking === 'lane' || t.parking === 'street_side') put([-1, 1], 'yes');
+    if (t.parking === 'no') put([-1, 1], 'no');
+    return out;
+  };
+  // polygon layers on a 50 m grid
+  const CELL = 50, key = (i, j) => i * 4096 + j;
+  const grid = (polys) => {
+    const g = new Map();
+    for (const p of polys) {
+      const b = bboxOf(p.outer);
+      for (let i = Math.floor(b.x0 / CELL); i <= Math.floor(b.x1 / CELL); i++) for (let j = Math.floor(b.z0 / CELL); j <= Math.floor(b.z1 / CELL); j++) (g.get(key(i, j)) ?? g.set(key(i, j), []).get(key(i, j))).push(p);
+    }
+    return g;
+  };
+  const hit = (g, x, z) => (g.get(key(Math.floor(x / CELL), Math.floor(z / CELL))) ?? []).some((p) => inPoly(x, z, p));
+  const walkG = grid(blocks);
+  const solidG = grid([...footprints, ...landmarkOutlines.map((l) => ({ outer: l.outer, holes: [] }))]);
+  const lawnG = grid(parks);
+  const softG = grid([...parks, ...plazas, ...railings, ...cuts, ...bridgeClear, ...ramps.map((r) => r.poly), ...greenFeatures.filter((f) => f.tags.leisure === 'garden')]); // (gardens: the curbside planting beds stay)
+  // every other street, alley and driveway, as segments on the grid (for the gaps at their mouths), plus the rail lines
+  const segG = new Map();
+  const addSeg = (ax, az, bx, bz, half, name) => {
+    const s = { ax, az, bx, bz, half, name };
+    for (let i = Math.floor((Math.min(ax, bx) - half - 6) / CELL); i <= Math.floor((Math.max(ax, bx) + half + 6) / CELL); i++)
+      for (let j = Math.floor((Math.min(az, bz) - half - 6) / CELL); j <= Math.floor((Math.max(az, bz) + half + 6) / CELL); j++) (segG.get(key(i, j)) ?? segG.set(key(i, j), []).get(key(i, j))).push(s);
+  };
+  const addLine = (pts, half, name) => { for (let i = 1; i < pts.length; i++) addSeg(pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], half, name); };
+  for (const r of roads) addLine(r.pts, r.w / 2, r.name ?? '');
+  for (const w of ways.values()) {
+    const t = w.tags;
+    if (t.highway !== 'service' || !/driveway|parking_aisle|drive-through/.test(t.service ?? '') || underground(t)) continue;
+    addLine(wayPts(w), 2.5, '');
+  }
+  for (const rl of rails) addLine(rl.pts, 3.5, '#rail');
+  if (metra) addLine(metra.pts, metra.hw + 8, '#rail');
+  const nearOther = (x, z, name) => (segG.get(key(Math.floor(x / CELL), Math.floor(z / CELL))) ?? []).some((s) => s.name !== name && segDist(x, z, [[s.ax, s.az], [s.bx, s.bz]]) < s.half + 2.5);
+  const offEdge = (x, z) => x - minX < 45 || maxX - x < 45 || z - minZ < 45 || maxZ - z < 45;
+  const nearThings = (x, z) =>
+    barricades.some((b) => Math.abs(b.x - x) < 25 && Math.abs(b.z - z) < 25) ||
+    subway.some((q) => Math.hypot(q.x - x, q.z - z) < 7) ||
+    lots.some((l) => l.drives.some(([dx, dz]) => Math.hypot(dx - x, dz - z) < 9)) ||
+    inRing(x, z, DEARBORN_PARK) || (CAMPUS && inCampusLand(x, z));
+
+  // OSM's own street-parking strips → yes / no stretches along an edge side
+  const segAll = [];
+  for (const e of edges) {
+    if (e.road.cls === 'service') continue;
+    let acc = 0;
+    for (let i = 1; i < e.pts.length; i++) {
+      const [ax, az] = e.pts[i - 1], [bx, bz] = e.pts[i], L = Math.hypot(bx - ax, bz - az);
+      segAll.push({ e, ax, az, bx, bz, L, s: acc });
+      acc += L;
+    }
+  }
+  const onEdge = (x, z) => {
+    let best = null;
+    for (const g of segAll) {
+      if (Math.min(g.ax, g.bx) - 30 > x || Math.max(g.ax, g.bx) + 30 < x || Math.min(g.az, g.bz) - 30 > z || Math.max(g.az, g.bz) + 30 < z) continue;
+      const dx = g.bx - g.ax, dz = g.bz - g.az, t = Math.max(0, Math.min(1, ((x - g.ax) * dx + (z - g.az) * dz) / (g.L * g.L || 1)));
+      const d = Math.hypot(x - g.ax - dx * t, z - g.az - dz * t);
+      if (!best || d < best.d) best = { d, e: g.e, s: g.s + t * g.L, sd: -dz * (x - g.ax) + dx * (z - g.az) >= 0 ? 1 : -1 };
+    }
+    return best;
+  };
+  const strips = new Map(); // edge → { [sd]: [{ s0, s1, yes, priv }] }
+  let mapped = 0;
+  for (const el of raw.parking?.elements ?? []) {
+    const pts = el.geometry ? el.geometry.map((g) => proj(g.lon, g.lat)) : el.lat != null ? [proj(el.lon, el.lat)] : [];
+    if (!pts.length) continue;
+    const [cx, cz] = pts.length > 1 ? centroid(pts) : pts[0];
+    const at = onEdge(cx, cz);
+    if (!at || at.d > at.e.road.w / 2 + 9) continue;
+    let s0 = Infinity, s1 = -Infinity;
+    for (const [x, z] of pts) { const p = onEdge(x, z); if (p?.e === at.e) { s0 = Math.min(s0, p.s); s1 = Math.max(s1, p.s); } }
+    if (!(s1 > s0 + 1)) { s0 = at.s - 3; s1 = at.s + 3; }
+    const t = el.tags ?? {};
+    const yes = !/no_parking|no_stopping|no_standing/.test(t.restriction ?? '') && t.access !== 'no';
+    const sides = strips.get(at.e) ?? strips.set(at.e, { [-1]: [], [1]: [] }).get(at.e);
+    sides[at.sd].push({ s0: s0 - 2, s1: s1 + 2, yes, priv: t.access === 'private' });
+    mapped++;
+  }
+
+  // junction clearances (as the app derives them) and how far a bay keeps back from each end of an edge
+  const atNode = gNodes.map(() => []);
+  for (const e of edges) { atNode[e.a].push(e); atNode[e.b].push(e); }
+  const awayDir = (e, n) => {
+    const [p, q] = e.a === n ? [e.pts[0], e.pts[1]] : [e.pts[e.pts.length - 1], e.pts[e.pts.length - 2]];
+    const L = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
+    return [(q[0] - p[0]) / L, (q[1] - p[1]) / L];
+  };
+  const endMargin = (e, n) => {
+    const major = atNode[n].filter((o) => o.road.cls !== 'service');
+    if (major.length >= 3 || (gNodes[n].signal && major.length >= 2)) return Math.max(...major.map((o) => o.road.w)) / 2 + 1.5 + PARK_CORNER - T;
+    if (gNodes[n].boundary || atNode[n].length === 1) return 12;
+    const other = major.find((o) => o !== e);
+    if (!other) return 0;
+    const [ux, uz] = awayDir(e, n), [vx, vz] = awayDir(other, n);
+    return other.road.name !== e.road.name || ux * vx + uz * vz > -0.87 ? 8 : 0; // a bend or a change of street
+  };
+
+  const bays = [];
+  const why = { tag: 0, osm: 0, known: 0, residential: 0 };
+  const byStreet = new Map();
+  for (const e of edges) {
+    const r = e.road, name = r.name ?? '';
+    if (!name || !/^(primary|secondary|tertiary|unclassified|residential)$/.test(r.cls) || r.bridge || r.layer || e.prof || r.surfaced) continue;
+    const L = edgeLen.get(e) ?? plLength(e.pts);
+    if (L < 2 * T + PARK_MIN + 4) continue;
+    const ts = tagSides(ways.get(r.id)?.tags ?? {});
+    const [ax, az] = e.pts[0], [bx, bz] = e.pts[e.pts.length - 1], dl = Math.hypot(bx - ax, bz - az) || 1, ex = (bx - ax) / dl, ez = (bz - az) / dl;
+    const mx = (ax + bx) / 2, mz = (az + bz) / 2;
+    const lo = endMargin(e, e.a), hi = L - endMargin(e, e.b);
+    if (hi - lo < 2 * T + PARK_MIN) continue;
+    const hw = r.w / 2;
+    for (const sd of [-1, 1]) {
+      const nx = -ez * sd, nz = ex * sd, compass = Math.abs(nx) > Math.abs(nz) ? (nx > 0 ? 'E' : 'W') : nz > 0 ? 'S' : 'N';
+      const ivs = strips.get(e)?.[sd] ?? [];
+      const never = NO_KERB_PARKING.some((q) => q.re.test(name) && inBoxOf(q.box, mx, mz));
+      const tag = ts[sd];
+      // the whole side, or only OSM's mapped stretches?
+      let all = false, src = null;
+      if (tag === 'no') continue;
+      if (tag === 'yes') { all = true; src = 'tag'; }
+      else if (!never && KERB_PARKING.some((q) => q.re.test(name) && inBoxOf(q.box, mx, mz) && q.sides.includes(compass))) { all = true; src = 'known'; }
+      else if (!never && r.cls === 'residential') { all = true; src = 'residential'; }
+      const yesIv = ivs.filter((q) => q.yes && !(never && q.priv)), noIv = ivs.filter((q) => !q.yes);
+      if (!all && !yesIv.length) continue;
+      src ??= 'osm';
+      const wanted = (s) => !noIv.some((q) => s >= q.s0 && s <= q.s1) && (all || yesIv.some((q) => s >= q.s0 && s <= q.s1));
+      // walk the side a metre at a time: is there room for the bay here?
+      const ok = (s) => {
+        if (!wanted(s)) return false;
+        const [px, pz] = plSample(e.pts, s), [qx, qz] = plSample(e.pts, Math.max(0, s - 0.5)), [wx, wz] = plSample(e.pts, Math.min(L, s + 0.5));
+        const ul = Math.hypot(wx - qx, wz - qz) || 1, ux = (wx - qx) / ul, uz = (wz - qz) / ul, ox = -uz * sd, oz = ux * sd;
+        const at = (l) => [px + ox * (hw + l), pz + oz * (hw + l)];
+        for (const l of [0.4, 1.3, 2.2, D + 0.3]) {
+          const [x, z] = at(l);
+          if (!hit(walkG, x, z) || hit(solidG, x, z) || hit(softG, x, z) || nearOther(x, z, name)) return false;
+        }
+        for (const l of [D + 1.0, D + 2.0, D + PARK_WALK]) {
+          const [x, z] = at(l);
+          if (!hit(walkG, x, z) || hit(solidG, x, z) || (l < D + PARK_WALK && hit(lawnG, x, z))) return false;
+        }
+        const [cx, cz] = at(D / 2);
+        return !offEdge(cx, cz) && !nearThings(cx, cz);
+      };
+      let a = null, prev = null;
+      const flush = (b) => {
+        if (a == null || b - a < 2 * T + PARK_MIN) { a = null; return; }
+        bays.push({ e, sd, a, b, hw });
+        const k = byStreet.get(name) ?? byStreet.set(name, { m: 0, src: new Set() }).get(name);
+        k.m += b - a - 2 * T;
+        k.src.add(src);
+        why[src] += b - a - 2 * T;
+        a = null;
+      };
+      for (let s = Math.max(lo, 0.5); s <= hi; s += 1) {
+        if (ok(s)) { a ??= s; prev = s; } else if (a != null) flush(prev);
+      }
+      if (a != null) flush(prev);
+    }
+  }
+  // carve the bays out of the sidewalk blocks: the curb returns at 45° at each end
+  const polys = [];
+  for (const { e, sd, a, b, hw } of bays) {
+    const ss = [a, a + T];
+    for (let s = a + T + 3; s < b - T - 1; s += 3) ss.push(s);
+    ss.push(b - T, b);
+    const outer = [], inner = [], line = [];
+    for (const s of ss) {
+      const [px, pz] = plSample(e.pts, s), [qx, qz] = plSample(e.pts, Math.max(0, s - 0.5)), [wx, wz] = plSample(e.pts, Math.min(edgeLen.get(e) ?? plLength(e.pts), s + 0.5));
+      const ul = Math.hypot(wx - qx, wz - qz) || 1, ux = (wx - qx) / ul, uz = (wz - qz) / ul, ox = -uz * sd, oz = ux * sd;
+      const dep = D * Math.max(0, Math.min(1, (s - a) / T, (b - s) / T));
+      outer.push([px + ox * (hw + dep), pz + oz * (hw + dep)]);
+      inner.push([px + ox * (hw - 0.5), pz + oz * (hw - 0.5)]);
+      line.push([px + ox * hw, pz + oz * hw]);
+    }
+    polys.push({ outer: [...outer, ...inner.reverse()], holes: [] });
+    // the curb line the bay hangs off (from the start of its return to the end of the other), in the edge's direction
+    kerbParking.push({ e, sd, line: rp(simplify(line, 0.05)) });
+  }
+  if (polys.length) blocks = boolOp(ClipType.ctDifference, normPaths(blocks), normPaths(polys)).filter(bigEnough(25));
+  const metres = bays.reduce((m, q) => m + q.b - q.a - 2 * T, 0);
+  console.log(`• street parking: ${bays.length} bays, ${(metres / 1000).toFixed(1)} km of curb (OSM tags ${(why.tag / 1000).toFixed(1)} km, OSM strips ${(why.osm / 1000).toFixed(1)} km [${mapped} mapped], known streets ${(why.known / 1000).toFixed(1)} km, residential ${(why.residential / 1000).toFixed(1)} km)`);
+  console.log(`  ${[...byStreet].sort((p, q) => q[1].m - p[1].m).slice(0, 40).map(([n, k]) => `${n} ${Math.round(k.m)} m`).join(' · ')}`);
+}
+
 // --- trees -----------------------------------------------------------------------------------
 const trees = [];
 for (const n of nodes.values()) {
@@ -2505,6 +2752,8 @@ const out = {
   barricades,
   ramps,
   lots,
+  // street parking bays: the curb line each hangs off (edge direction), its side of the edge (+1 = right), depth + end returns
+  parking: { d: PARK_D, t: PARK_T, bays: kerbParking.map((p) => ({ e: edges.indexOf(p.e), sd: p.sd, line: p.line })) },
   cuts: cuts.map(roundPoly),
   sunk: sunkNodes,
   subway,

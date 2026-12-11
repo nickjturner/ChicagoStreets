@@ -185,8 +185,11 @@ export class CraneDrop {
       if (s1 - s0 < 22) continue;
       const pl = new Polyline(e.pts.flat());
       const m = {};
+      // (not beside a street-parking bay: the pipes are cut kerb to kerb of the carriageway, and the truck needs the walk)
+      const bay = (x, z) => [-1, 1].some((sd) => (this.map.curbAt?.(e, sd, x, z) ?? 0) > e.w / 2 + 0.05);
       for (let s = s0 + 17; s <= s1 + 0.01; s += SPOT_EVERY) { // a few sites per block, so a turn of luck is rare
         pl.sample(s, m);
+        if ([-7, 0, 7].some((a) => bay(m.x + m.dx * a, m.z + m.dz * a))) continue;
         out.push({ edge: e, x: m.x, z: m.z, dx: m.dx, dz: m.dz });
       }
     }

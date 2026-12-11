@@ -180,6 +180,8 @@ export function prepFreight(map) {
     const d = shift.get(br.edge);
     return { ...br, edge: remap.get(br.edge), s0: br.s0 != null ? br.s0 - d : br.s0, s1: br.s1 != null ? br.s1 - d : br.s1 };
   }).filter((br) => br.s0 == null || (br.s0 >= 0 && br.s1 <= edges[br.edge].len + 0.5));
+  // street-parking bays hang off their edge by index (their curb lines are world coordinates: no shift)
+  if (map.parking?.bays) map.parking = { ...map.parking, bays: map.parking.bays.filter((b) => remap.has(b.e)).map((b) => ({ ...b, e: remap.get(b.e) })) };
 
   // buildings: clipped flush to the wall (dropped if they'd reach into a rounded corner, or end up tiny)
   const m = 0.4;

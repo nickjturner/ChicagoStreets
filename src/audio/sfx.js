@@ -99,7 +99,67 @@ export class Sfx {
     this.sDepth.connect(this.sOsc.frequency);
     this.sDepth.connect(this.sOsc2.frequency);
     for (const o of [this.sOsc, this.sOsc2, this.sLfo]) o.start();
+
+    // --- car alarm (a knocked parked car, street-parking.js): a little siren speaker cycling its tones — rising
+    // whoops, a fast yelp, horn honks, a slow wail. One voice: the loudest alarm in earshot, panned to it.
+    this.aGain = ctx.createGain();
+    this.aGain.gain.value = 0;
+    this.aPan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+    this.aBand = ctx.createBiquadFilter();
+    this.aBand.type = 'bandpass'; this.aBand.frequency.value = 1500; this.aBand.Q.value = 0.8;
+    const aGrit = ctx.createWaveShaper();
+    aGrit.curve = eng.curve(3); // a small, hard-driven speaker
+    this.aGate = ctx.createGain(); // on / off for the honks and chirps
+    this.aGate.gain.value = 1;
+    this.aGate.connect(aGrit).connect(this.aBand).connect(this.aGain);
+    if (this.aPan) this.aGain.connect(this.aPan).connect(out);
+    else this.aGain.connect(out);
+    this.aOsc = ctx.createOscillator();
+    this.aOsc.type = 'square';
+    this.aOsc2 = ctx.createOscillator();
+    this.aOsc2.type = 'sawtooth';
+    const a2g = ctx.createGain();
+    a2g.gain.value = 0.6;
+    this.aOsc.connect(this.aGate);
+    this.aOsc2.connect(a2g).connect(this.aGate);
+    this.aLfo = ctx.createOscillator(); // pitch sweep
+    this.aDepth = ctx.createGain();
+    this.aLfo.connect(this.aDepth);
+    this.aDepth.connect(this.aOsc.frequency);
+    this.aDepth.connect(this.aOsc2.frequency);
+    this.aGateLfo = ctx.createOscillator(); // amplitude gate
+    this.aGateLfo.type = 'square';
+    this.aGateDepth = ctx.createGain();
+    this.aGateDepth.gain.value = 0;
+    this.aGateLfo.connect(this.aGateDepth).connect(this.aGate.gain);
+    for (const o of [this.aOsc, this.aOsc2, this.aLfo, this.aGateLfo]) o.start();
+    this.aSection = -1;
+    this.aLevel = 0;
     this.setVehicle(this.kind, true);
+  }
+
+  /**
+   * The alarm's tone for the stretch it's in (it cycles through them every 3.2 s, as real ones do):
+   * [base Hz, second osc ratio, sweep LFO wave, sweep Hz, sweep depth Hz, gate Hz (0 = steady), speaker band Hz].
+   */
+  alarmSection(i) {
+    const SECTIONS = [
+      [820, 1.004, 'sawtooth', 2.4, 560, 0, 1500], // whoop … whoop … whoop (rising)
+      [1250, 1.004, 'square', 7.5, 260, 0, 1600], // a fast two-tone yelp
+      [415, 1.26, 'sine', 0.5, 0, 1.7, 700], // the horn, honking (a major third)
+      [1000, 1.004, 'sine', 0.85, 430, 0, 1400], // a slow wail
+      [2300, 1.002, 'sine', 0.5, 0, 6.5, 2300], // rapid chirps
+    ];
+    const [f, r, wave, rate, depth, gate, band] = SECTIONS[i % SECTIONS.length], now = this.eng.now;
+    this.aOsc.frequency.setValueAtTime(f, now);
+    this.aOsc2.frequency.setValueAtTime(f * r, now);
+    this.aLfo.type = wave;
+    this.aLfo.frequency.setValueAtTime(rate, now);
+    this.aDepth.gain.setValueAtTime(depth, now);
+    this.aGateLfo.frequency.setValueAtTime(gate || 1, now);
+    this.aGate.gain.setValueAtTime(gate ? 0.5 : 1, now);
+    this.aGateDepth.gain.setValueAtTime(gate ? 0.5 : 0, now);
+    this.aBand.frequency.setValueAtTime(band, now);
   }
 
   /** The player's car changed (Car Selection Screen). */
@@ -124,7 +184,7 @@ export class Sfx {
   }
 
   /** Per frame. */
-  update(dt, { speed, throttle, skidding, slip, impact, siren, spraying, paused, radioOn }) {
+  update(dt, { speed, throttle, skidding, slip, impact, siren, spraying, paused, radioOn, alarm }) {
     if (!this.eOsc) return;
     const now = this.eng.now, v = VOICE[this.kind] ?? VOICE.sport, sp = Math.abs(speed);
     // engine: rpm climbs through each gear, drops at the shift
@@ -162,6 +222,16 @@ export class Sfx {
 
     // water
     this.wGain.gain.setTargetAtTime(spraying && !paused ? 0.16 : 0, now, 0.15);
+
+    // a parked car's alarm nearby
+    const al = paused ? 0 : (alarm?.level ?? 0);
+    if (al > 0.002) {
+      const sec = Math.floor(now / 3.2);
+      if (sec !== this.aSection) { this.aSection = sec; this.alarmSection(sec); }
+      if (this.aPan) this.aPan.pan.setTargetAtTime(alarm.pan ?? 0, now, 0.1);
+    }
+    if (Math.abs(al - this.aLevel) > 0.002) this.aGain.gain.setTargetAtTime(al * 0.06, now, al > this.aLevel ? 0.04 : 0.15);
+    this.aLevel = al;
 
     // siren
     const on = !!siren && !this.sirenMuted && !paused && !!v.siren;

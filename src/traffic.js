@@ -570,7 +570,8 @@ export class TrafficSystem {
    */
   impulse(car, ivx, ivz, px, pz) {
     const mag = Math.hypot(ivx, ivz);
-    if (!car.knock && mag < 2.2) { this.bump(car, ivx * 0.8, ivz * 0.8); return; }
+    car.onHit?.(mag); // (a parked car's alarm)
+    if (!car.knock && mag < 2.2) { if (!car.parked) this.bump(car, ivx * 0.8, ivz * 0.8); return; } // (a parked car just takes a tap)
     if (!car.knock) {
       const r = car.model.root;
       car.knock = { x: r.position.x, z: r.position.z, yaw: car.yaw ?? Math.atan2(car.pos.dx, car.pos.dz), vx: car.pos.dx * car.speed, vz: car.pos.dz * car.speed, w: 0, t: 0, still: 0, roll: 0 };
@@ -622,10 +623,10 @@ export class TrafficSystem {
       if (world) hitWorld(world, filter);
       if (this.decks && elev > 0.5) hitWorld(this.decks.world, this.decks.atLevel(elev));
     }
-    // chain reactions: a sliding car shunts the traffic it slides into
+    // chain reactions: a sliding car shunts the traffic it slides into (and the parked cars and wrecks)
     const va = this._va ?? (this._va = {}), vb = this._vb ?? (this._vb = {});
     for (const o of this.cars) {
-      if (o === car || !o.path || Math.abs((o.elev ?? 0) - elev) > 2) continue;
+      if (o === car || !(o.path || o.parked) || Math.abs((o.elev ?? 0) - elev) > 2) continue;
       const ddx = o.pos.x - k.x, ddz = o.pos.z - k.z;
       if (ddx * ddx + ddz * ddz > 196) continue;
       for (let i = 0; i < car.offsets.length; i++) {

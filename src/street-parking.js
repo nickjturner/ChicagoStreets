@@ -1,0 +1,501 @@
+// street-parking.js — cars parked down the sides of the streets that really have curb parking (Dearborn's west
+// curb, Wabash under the L, the Gold Coast's side streets …), in the bays the bake steps back out of the sidewalk
+// (fetch-chicago.js → map.parking): wholly outside the travel lanes, so traffic, stops and closures never meet
+// them. Like the lots' cars they are static: solid, lights off, one more thing to crash into.
+//
+// Every parked car in the city (the lots' too, parking.js) is drawn by one ParkedCars set: a BatchedMesh per
+// 400 m square, each car culled on its own, painted from its batch colour (parkedCarMaterial), and only close
+// up as the full model — past LOD_FAR it is a six-box stand-in (~70 triangles against ~470).
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { buildCarModel, buildParkedLod, PartBuilder, LAMP, beamGeometry } from './car.js';
+import { vehicleMaterial, parkedCarMaterial, parkedHazard, parkedHead, lampLevels, parkedBeamMaterial } from './materials.js';
+import { groundAt } from './terrain.js';
+import { mulberry32, SLAB_H } from './mapData.js';
+import { Polyline } from './path.js';
+
+/** Parked paints: the street fleet's toy colours plus the everyday ones (charcoal, silver, white, black). */
+export const PARKED = [
+  ['sedan', '#21b864'], ['sedan', '#3a74ff'], ['sedan', '#f7f4fb'], ['sedan', '#9c4dff'], ['sedan', '#ff3f7f'],
+  ['sedan', '#14c4e8'], ['sedan', '#3b3f52'], ['sedan', '#c9ccd8'], ['sedan', '#b8323f'], ['van', '#ff8414'],
+  ['van', '#f4f1f6'], ['van', '#3a68ff'],
+];
+const STREET_SEDANS = ['#3b3f52', '#c9ccd8', '#f7f4fb', '#2b2d38', '#3a74ff', '#b8323f', '#21b864', '#14c4e8', '#9c4dff', '#ff3f7f', '#7d8496', '#c9ccd8', '#3b3f52'];
+const STREET_VANS = ['#f4f1f6', '#ff8414', '#3a68ff'];
+const DIMS = { sedan: { length: 4.8, width: 2.3 }, van: { length: 5.6, width: 2.4 } };
+const CELL = 400; // m: one BatchedMesh per square
+const LOD_NEAR = 115, LOD_FAR = 135; // m: back to the full model inside NEAR, the stand-in past FAR
+
+// --- the bays ----------------------------------------------------------------------------------------------
+/**
+ * The bake's parking bays → strips on their edges (run after prepFreight, which renumbers the edges), and
+ * map.curbAt(e, side, x, z): the curb's offset from edge e's centreline on `side` (±1, right of its points' order
+ * = +1) beside the centreline point (x, z) — w / 2, or out at the back of a bay (with its 45° returns).
+ * Street furniture set "at the curb" uses it so it stands on the sidewalk behind the bay, not in it.
+ */
+export function prepKerbs(map) {
+  const P = map.parking, strips = [], byEdge = new Map();
+  for (const b of P?.bays ?? []) {
+    const e = map.edges[b.e];
+    if (!e || b.line.length < 2) continue;
+    const line = new Polyline(b.line.flat());
+    if (line.length < 2 * P.t + 4) continue;
+    const st = { edge: e, sd: b.sd, line, d: P.d, t: P.t };
+    strips.push(st);
+    (byEdge.get(e) ?? byEdge.set(e, []).get(e)).push(st);
+  }
+  map.kerbStrips = strips;
+  const proj = { s: 0, d: 0 };
+  map.curbAt = (e, side, x, z) => {
+    let extra = 0;
+    for (const st of byEdge.get(e) ?? []) {
+      if (st.sd !== side || !project(st.line, x, z, proj) || proj.d > e.w / 2 + 1.5) continue;
+      const k = Math.min(1, proj.s / st.t, (st.line.length - proj.s) / st.t);
+      if (k > 0) extra = Math.max(extra, st.d * k);
+    }
+    return e.w / 2 + extra;
+  };
+  return strips.length;
+}
+
+/** Nearest point of a polyline to (x, z): arc length s and distance d (false past either end). */
+function project(pl, x, z, out) {
+  const p = pl.p;
+  let best = Infinity, bs = 0;
+  for (let i = 0; i < pl.segs; i++) {
+    const ax = p[i * 2], az = p[i * 2 + 1], bx = p[i * 2 + 2], bz = p[i * 2 + 3];
+    const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1e-9;
+    const u = ((x - ax) * dx + (z - az) * dz) / l2;
+    if ((i === 0 && u < 0) || (i === pl.segs - 1 && u > 1)) continue;
+    const t = Math.max(0, Math.min(1, u)), d = Math.hypot(x - ax - dx * t, z - az - dz * t);
+    if (d < best) { best = d; bs = pl.cum[i] + t * Math.sqrt(l2); }
+  }
+  if (best === Infinity) return false;
+  out.s = bs;
+  out.d = best;
+  return true;
+}
+
+/**
+ * Park the bays: nose to tail along the curb, facing the traffic beside them (both curbs of a one-way face its
+ * flow), each curb 60–90 % full. Spaces stay empty at bus stops, the winter's dibs chairs, the road works and
+ * anything the easter eggs keep clear; a car only goes where all of it is on the asphalt and clear of the L's
+ * columns, poles and whatever else is solid.
+ */
+export function buildStreetParking(ctx) {
+  const { map, world, surface } = ctx;
+  const strips = map.kerbStrips ?? [];
+  const rng = mulberry32(5150);
+  const works = new Set((ctx.roadWorks?.sites ?? []).map((s) => s.edge));
+  const stops = ctx.busStops ?? [], dibs = ctx.dibsSpots ?? [];
+  const t = {};
+  let cars = 0, bays = 0;
+  for (const st of strips) {
+    const e = st.edge;
+    if (e.closed || works.has(e)) continue;
+    bays++;
+    const L = st.line.length, T = st.t, D = st.d;
+    const face = e.one ? e.one : st.sd;
+    const busy = 0.6 + rng() * 0.3;
+    const myStops = stops.filter((b) => b.edge === e.id && (b.dir ?? 1) === st.sd);
+    // does a car of this size fit with its front bumper `s` along the bay? (all on the asphalt, clear of the L's
+    // columns, poles and anything else solid, the egg acts, the bus zone and the dibs chairs)
+    const fits = (s, len, wid) => {
+      st.line.sample(s + len / 2, t);
+      const ox = -t.dz * st.sd, oz = t.dx * st.sd; // across the bay, out from the road
+      const lat = D - 0.12 - wid / 2; // tucked in at the curb
+      const x = t.x + ox * lat, z = t.z + oz * lat;
+      if (myStops.some((b) => Math.hypot(b.x - x, b.z - z) < 15) || dibs.some(([dx, dz]) => Math.hypot(dx - x, dz - z) < 4)) return null;
+      for (const a of [-len / 2 + 0.35, 0, len / 2 - 0.35]) {
+        const ax = x + t.dx * a, az = z + t.dz * a;
+        if (world.hits(ax, az, wid / 2 - 0.1) || ctx.cleared?.(ax, az)) return null;
+        for (const l of [-wid / 2 + 0.15, wid / 2 - 0.15]) if (surface.heightAt(ax + ox * l, az + oz * l) > SLAB_H - 0.06) return null;
+      }
+      return { x, z, ox, oz, dx: t.dx, dz: t.dz };
+    };
+    for (let s = T + 0.3 + rng() * 2.5; ;) {
+      const kind = rng() < 0.1 ? 'van' : 'sedan', { length: len, width: wid } = DIMS[kind];
+      if (s + len > L - T - 0.3) break;
+      if (rng() > busy) { s += len + 0.8 + rng() * 1.5; continue; } // a free space
+      // nudge forward (up to 4 m) to fit between whatever stands in the way: under the L, between its columns
+      let at = null;
+      for (let k = 0; k <= 8 && s + len <= L - T - 0.3 && !(at = fits(s, len, wid)); k++) s += 0.5;
+      if (at) {
+        const j = (rng() - 0.5) * 0.08, pick = kind === 'van' ? STREET_VANS : STREET_SEDANS;
+        ctx.parked.add(ctx, kind, pick[Math.floor(rng() * pick.length)], at.x + at.ox * j, at.z + at.oz * j, Math.atan2(at.dx * face, at.dz * face) + (rng() - 0.5) * 0.03);
+        cars++;
+      }
+      s += len + 0.8 + rng() * 1.5; // bumper to bumper, with room to pull out
+    }
+  }
+  return { bays, cars };
+}
+
+// --- drawing every parked car ------------------------------------------------------------------------------
+/** The full model of a kind, built white, body + wheels in car space, lamps off. */
+function fullGeometry(kind) {
+  const m = buildCarModel(kind, '#ffffff');
+  m.root.updateMatrixWorld(true);
+  const parts = [];
+  m.root.traverse((o) => {
+    if (!o.isMesh || o.material !== vehicleMaterial()) return; // body shell + wheels (not the contact shadow, beams, brake lights)
+    const g = o.geometry.clone().applyMatrix4(o.matrixWorld);
+    const lamp = g.getAttribute('lamp')?.array;
+    if (lamp) for (let i = 0; i < lamp.length; i++) if (lamp[i] !== LAMP.head) lamp[i] = 0; // (headlights kept: they flash with an alarm after dark)
+    parts.push(g);
+  });
+  return mergeGeometries(parts);
+}
+/** Tag the paintwork: the body panels are the pure greys (white, shaded) — everything else keeps its colour. */
+function paintable(geo) {
+  const c = geo.getAttribute('color'), paint = new Float32Array(c.count);
+  for (let i = 0; i < c.count; i++) {
+    const r = c.getX(i), g = c.getY(i), b = c.getZ(i);
+    paint[i] = Math.abs(r - g) < 1e-4 && Math.abs(g - b) < 1e-4 ? 1 : 0;
+  }
+  geo.setAttribute('paint', new THREE.BufferAttribute(paint, 1));
+  return geo;
+}
+
+/** The soft dark patch under a parked car, as part of its model (it moves with the car when the car is shoved). */
+function withPatch(geo, kind) {
+  const { length, width } = DIMS[kind] ?? DIMS.sedan, hl = length * 0.53, hw = width * 0.56, y = 0.06;
+  const quad = new THREE.BufferGeometry(), c = new THREE.Color('#5f5d82');
+  quad.setAttribute('position', new THREE.Float32BufferAttribute([-hw, y, hl, hw, y, hl, hw, y, -hl, -hw, y, hl, hw, y, -hl, -hw, y, -hl], 3));
+  quad.setAttribute('normal', new THREE.Float32BufferAttribute(Array.from({ length: 6 }, () => [0, 1, 0]).flat(), 3));
+  quad.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: 6 }, () => [c.r, c.g, c.b]).flat(), 3));
+  quad.setAttribute('lamp', new THREE.Float32BufferAttribute(new Array(6).fill(0), 1));
+  const out = mergeGeometries([geo, quad]);
+  geo.dispose();
+  quad.dispose();
+  return out;
+}
+
+/**
+ * Four amber hazard lenses on the corners (lamp-tagged: dark until the car's alarm switches them on), and for the
+ * stand-in its headlights too (the full model has its own), so an alarm's flashing reads down the street at night.
+ */
+function withHazards(geo, kind, standIn = false) {
+  const pb = new PartBuilder(), AMBER = '#e89a2c', HEAD = '#fffbe6';
+  if (kind === 'van') {
+    for (const s of [-1, 1]) {
+      pb.box(s * 1.06, 1.0, 2.8, 0.24, 0.22, 0.06, AMBER, LAMP.amber);
+      pb.box(s * 1.15, 1.25, -2.84, 0.18, 0.26, 0.06, AMBER, LAMP.amber);
+      if (standIn) pb.box(s * 0.75, 1.0, 2.79, 0.5, 0.26, 0.06, HEAD, LAMP.head);
+    }
+  } else {
+    const { length: L, width: W } = DIMS.sedan;
+    for (const s of [-1, 1]) {
+      pb.box(s * (W / 2 - 0.1), 1.0, L / 2 + 0.04, 0.24, 0.22, 0.14, AMBER, LAMP.amber); // over the indicators
+      pb.box(s * (W / 2 - 0.1), 1.0, -L / 2 - 0.04, 0.24, 0.22, 0.14, AMBER, LAMP.amber); // outboard of the tail lights
+      if (standIn) pb.box(s * (W / 2 - 0.42), 0.98, L / 2 - 0.02, 0.5, 0.26, 0.12, HEAD, LAMP.head);
+    }
+  }
+  const lenses = pb.build().geometry, out = mergeGeometries([geo, lenses]);
+  geo.dispose();
+  lenses.dispose();
+  return out;
+}
+
+// --- knocked about ------------------------------------------------------------------------------------------
+// A parked car is static until something is about to reach it: the player (or a car sliding loose after a hit)
+// coming within WAKE_R (+ a stretch for its speed) wakes it — its collider goes off and it joins the traffic as a
+// `parked` car, so it takes hits exactly like the ambient crash wrecks (traffic.impulse / updateKnocked: shoved,
+// spun, bouncing off walls and other cars, stopping where the hit leaves it). Once it has settled and nothing is
+// near, it freezes again where it came to rest, solid. One left standing in a traffic lane stays in the traffic
+// list as a still obstacle, so the traffic brakes and swerves round it rather than driving through it.
+const WAKE = { sedan: { offsets: [1.45, 0, -1.45], r: 1.12, mass: 1 }, van: { offsets: [1.6, -0.2, -1.9], r: 1.2, mass: 1.6 } };
+const WAKE_R = 8, WAKE_LEAD = 0.35; // m, + s of travel at the mover's speed
+const GRID = 20, gkey = (i, j) => (i + 2048) * 4096 + (j + 2048);
+const _m4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _one = new THREE.Vector3(1, 1, 1), _Y = new THREE.Vector3(0, 1, 0);
+// Car alarms: most parked cars have one. Any knock (a tap included: the shock sensor) sets it off for ALARM_S —
+// hazards blinking (BLINK s on / off, every alarm in step; the headlights flash with them after dark) and the siren cycling its tones, heard out to EARSHOT m
+// (audio/sfx.js plays the loudest one, panned to where it is). Another knock starts it over.
+const ALARM_S = 25, ALARM_SHARE = 0.85, ALARM_TAP = 0.6, BLINK = [0.42, 0.38], EARSHOT = 170;
+const BEAMS = 24; // most alarms flashing their headlights' beams on the road at once (per kind)
+const _v4 = new THREE.Vector4(), _col = new THREE.Color();
+
+export class ParkedCars {
+  constructor() {
+    this.cars = [];
+    this.cells = [];
+    this.grid = new Map(); // 20 m squares → the frozen cars in them (who to wake)
+    this.awake = []; // cars currently in the traffic list
+    this.traffic = null;
+    this._src = [];
+    this.alarms = []; // cars with their alarm going
+    this.blink = 0;
+    this.sound = { level: 0, pan: 0 };
+  }
+
+  /** A parked car at (x, z) facing yaw: drawn later (build), solid now. */
+  add(ctx, kind, color, x, z, yaw) {
+    const n = this.cars.length, armed = ((Math.imul(n + 1, 2654435761) >>> 0) % 1000) / 1000 < ALARM_SHARE;
+    const c = { kind, color, x, z, yaw, id: -1, lod: true, cell: null, col: null, live: null, gk: 0, armed, alarm: 0 };
+    this.world = ctx.world;
+    c.col = ctx.world.addPolygon(this.ring(c.kind, x, z, yaw));
+    this.cars.push(c);
+    this.bin(c);
+    return c;
+  }
+
+  ring(kind, x, z, yaw) {
+    const { length, width } = DIMS[kind] ?? DIMS.sedan, hl = length / 2, hw = width / 2;
+    const fx = Math.sin(yaw), fz = Math.cos(yaw), p = (a, b) => [x + fx * a + fz * b, z + fz * a - fx * b];
+    return [p(hl, hw), p(hl, -hw), p(-hl, -hw), p(-hl, hw)];
+  }
+  bin(c) {
+    c.gk = gkey(Math.floor(c.x / GRID), Math.floor(c.z / GRID));
+    (this.grid.get(c.gk) ?? this.grid.set(c.gk, []).get(c.gk)).push(c);
+  }
+  unbin(c) {
+    const a = this.grid.get(c.gk), i = a ? a.indexOf(c) : -1;
+    if (i >= 0) a.splice(i, 1);
+  }
+  place(c, x, y, z, rotation = null) {
+    if (rotation) _q.setFromEuler(rotation);
+    else _q.setFromAxisAngle(_Y, c.yaw);
+    c.cell.bm.setMatrixAt(c.id, _m4.compose(_p.set(x, y, z), _q, _one));
+  }
+
+  /** One BatchedMesh per CELL square (into ctx.dynamic), every car starting as the stand-in. */
+  build(ctx) {
+    if (!this.cars.length) return this;
+    const kinds = [...new Set(this.cars.map((c) => c.kind))];
+    const geos = Object.fromEntries(kinds.map((k) => [k, { full: paintable(withHazards(withPatch(fullGeometry(k), k), k)), lod: paintable(withHazards(withPatch(buildParkedLod(k, '#ffffff'), k), k, true)) }]));
+    let verts = 0;
+    for (const k of kinds) verts += geos[k].full.getAttribute('position').count + geos[k].lod.getAttribute('position').count;
+    const squares = new Map();
+    for (const c of this.cars) {
+      const k = `${Math.floor(c.x / CELL)},${Math.floor(c.z / CELL)}`;
+      (squares.get(k) ?? squares.set(k, []).get(k)).push(c);
+    }
+    const mat = parkedCarMaterial(), col = new THREE.Color();
+    for (const cars of squares.values()) {
+      const bm = new THREE.BatchedMesh(cars.length, verts, 0, mat);
+      const ids = Object.fromEntries(kinds.map((k) => [k, { full: bm.addGeometry(geos[k].full), lod: bm.addGeometry(geos[k].lod) }]));
+      const cell = { bm, ids, cars, cx: 0, cz: 0, r: 0, far: true };
+      for (const c of cars) {
+        c.id = bm.addInstance(ids[c.kind].lod);
+        c.cell = cell;
+        this.place(c, c.x, groundAt(c.x, c.z), c.z);
+        col.set(c.color);
+        bm.setColorAt(c.id, _v4.set(col.r, col.g, col.b, 0)); // (alpha: lamps off)
+        cell.cx += c.x / cars.length;
+        cell.cz += c.z / cars.length;
+      }
+      // (room in the bounds for a car shoved out of its square)
+      cell.r = Math.max(...cars.map((c) => Math.hypot(c.x - cell.cx, c.z - cell.cz))) + 24;
+      bm.sortObjects = false; // opaque: no need to sort thousands of cars every frame
+      bm.perObjectFrustumCulled = true;
+      bm.castShadow = true;
+      bm.receiveShadow = true;
+      bm.name = 'parked-cars';
+      bm.computeBoundingBox();
+      bm.computeBoundingSphere();
+      bm.boundingSphere.radius += 20;
+      (ctx.dynamic ??= []).push(bm);
+      this.cells.push(cell);
+    }
+    for (const g of Object.values(geos)) { g.full.dispose(); g.lod.dispose(); }
+    // the headlights' beams on the road ahead, for the cars whose alarm is flashing them after dark (the traffic's
+    // own stepped fans, on a material that flashes with the alarms): only drawn while one is lit
+    this.beams = Object.fromEntries(kinds.map((k) => {
+      const { length, width } = DIMS[k] ?? DIMS.sedan, m = new THREE.InstancedMesh(beamGeometry(length, width), parkedBeamMaterial(), BEAMS);
+      m.count = 0;
+      m.visible = false;
+      m.frustumCulled = false; // (a handful at most, moving with the cars)
+      m.renderOrder = 2;
+      m.name = 'parked-beams';
+      (ctx.dynamic ??= []).push(m);
+      return [k, m];
+    }));
+    return this;
+  }
+
+  /** Every frame: the full model for the cars near the camera, the stand-in for the rest (only when it has moved). */
+  update(camera) {
+    const e = camera.matrixWorld.elements, x = e[12], y = e[13], z = e[14];
+    if (this._x != null && Math.abs(x - this._x) + Math.abs(y - this._y) + Math.abs(z - this._z) < 3) return;
+    this._x = x; this._y = y; this._z = z;
+    for (const cell of this.cells) {
+      const far = Math.hypot(cell.cx - x, cell.cz - z) - cell.r > LOD_FAR;
+      if (far && cell.far) continue;
+      cell.far = far;
+      for (const c of cell.cars) {
+        const d = Math.hypot(c.x - x, y, c.z - z);
+        const lod = far || (c.lod ? d > LOD_NEAR : d > LOD_FAR);
+        if (lod === c.lod) continue;
+        cell.bm.setGeometryIdAt(c.id, lod ? cell.ids[c.kind].lod : cell.ids[c.kind].full);
+        c.lod = lod;
+      }
+    }
+  }
+
+  /** Hook up to the traffic (after traffic.init): the lanes a shoved car may come to rest in. */
+  attach(traffic, map) {
+    this.traffic = traffic;
+    this.lanes = new Map();
+    const C = 40;
+    for (const e of map.edges) {
+      if (!e.ai || e.minor || e.prof || e.layer || e.lvl) continue;
+      for (let i = 1; i < e.pts.length; i++) {
+        const [ax, az] = e.pts[i - 1], [bx, bz] = e.pts[i], s = { ax, az, bx, bz, hw: e.w / 2 };
+        for (let gi = Math.floor((Math.min(ax, bx) - s.hw) / C); gi <= Math.floor((Math.max(ax, bx) + s.hw) / C); gi++)
+          for (let gj = Math.floor((Math.min(az, bz) - s.hw) / C); gj <= Math.floor((Math.max(az, bz) + s.hw) / C); gj++) {
+            const k = gkey(gi, gj);
+            (this.lanes.get(k) ?? this.lanes.set(k, []).get(k)).push(s);
+          }
+      }
+    }
+    this.laneCell = C;
+  }
+
+  /** Is any of a car at (x, z, yaw) out in a street's carriageway (not its bay, the lot or the sidewalk)? */
+  inLane(kind, x, z, yaw) {
+    const { length, width } = DIMS[kind] ?? DIMS.sedan, hl = length / 2 - 0.3, hw = width / 2 - 0.2, fx = Math.sin(yaw), fz = Math.cos(yaw);
+    for (const [a, b] of [[0, 0], [hl, hw], [hl, -hw], [-hl, hw], [-hl, -hw]]) {
+      const px = x + fx * a + fz * b, pz = z + fz * a - fx * b;
+      for (const s of this.lanes.get(gkey(Math.floor(px / this.laneCell), Math.floor(pz / this.laneCell))) ?? []) {
+        const dx = s.bx - s.ax, dz = s.bz - s.az, t = Math.max(0, Math.min(1, ((px - s.ax) * dx + (pz - s.az) * dz) / (dx * dx + dz * dz || 1)));
+        if (Math.hypot(px - s.ax - dx * t, pz - s.az - dz * t) < s.hw - 0.3) return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Every frame, after the traffic has moved: draw the awake cars where the physics has them, freeze the ones
+   * that have settled with nothing near, and wake the ones the player (or a sliding car) is about to reach.
+   */
+  step(dt, player) {
+    const T = this.traffic;
+    if (!T || !this.cars.length) return;
+    const src = this._src;
+    let n = 0;
+    const push = (x, z, r) => { const s = src[n] ?? (src[n] = {}); s.x = x; s.z = z; s.r = r; n++; };
+    if (Math.abs(player.elev ?? 0) < 2) push(player.pos.x, player.pos.z, WAKE_R + Math.abs(player.speed ?? 0) * WAKE_LEAD);
+    for (const o of T.cars) {
+      const k = o.knock;
+      if (!k || Math.abs(o.elev ?? 0) > 2) continue;
+      const v = Math.hypot(k.vx, k.vz);
+      if (v > 0.5) push(k.x, k.z, WAKE_R - 2 + v * WAKE_LEAD);
+    }
+    const near = (x, z, pad) => { for (let i = 0; i < n; i++) if (Math.hypot(src[i].x - x, src[i].z - z) < src[i].r + pad) return true; return false; };
+    for (let i = this.awake.length - 1; i >= 0; i--) {
+      const c = this.awake[i], car = c.live, k = car.knock;
+      if (k && !(c.blocking && k.still > c.blockStill)) {
+        const r = car.model.root;
+        this.place(c, r.position.x, r.position.y, r.position.z, r.rotation);
+        c.x = r.position.x;
+        c.z = r.position.z;
+      }
+      if (k && k.still < 1.6) { c.blocking = false; continue; } // still sliding / just stopped
+      if (c.blocking && k.still > c.blockStill) continue; // standing in a lane: an obstacle for the traffic
+      if (near(car.pos.x, car.pos.z, 6)) continue;
+      this.freeze(c, i);
+    }
+    for (let i = 0; i < n; i++) this.wakeAround(src[i].x, src[i].z, src[i].r);
+    // the alarms: run down, blink the hazards, and find the loudest one for the sound
+    let level = 0, lx = 0, lz = 0;
+    for (let i = this.alarms.length - 1; i >= 0; i--) {
+      const c = this.alarms[i];
+      c.alarm -= dt;
+      if (c.alarm <= 0) { this.lamps(c, false); this.alarms.splice(i, 1); continue; }
+      const v = Math.max(0, 1 - Math.hypot(c.x - player.pos.x, c.z - player.pos.z) / EARSHOT) ** 1.6 * Math.min(1, c.alarm / 1.5); // (a quick fade as it gives up)
+      if (v > level) { level = v; lx = c.x; lz = c.z; }
+    }
+    this.blink = this.alarms.length ? (this.blink + dt) % (BLINK[0] + BLINK[1]) : 0;
+    parkedHazard.value = this.alarms.length && this.blink < BLINK[0] ? 1 : 0;
+    parkedHead.value = parkedHazard.value * lampLevels.head.value; // the headlights flash with them once it's dark
+    const lit = parkedHead.value > 0.01;
+    for (const k in this.beams ?? {}) { this.beams[k].count = 0; this.beams[k].visible = lit; }
+    if (lit) {
+      for (const c of this.alarms) {
+        const m = this.beams[c.kind];
+        if (!m || m.count >= BEAMS) continue;
+        const r = c.live?.model.root;
+        if (r) _q.setFromEuler(r.rotation);
+        else _q.setFromAxisAngle(_Y, c.yaw);
+        m.setMatrixAt(m.count++, _m4.compose(r ? _p.copy(r.position) : _p.set(c.x, groundAt(c.x, c.z), c.z), _q, _one));
+      }
+      for (const k in this.beams) this.beams[k].instanceMatrix.needsUpdate = true;
+    }
+    this.sound.level = level;
+    this.sound.x = lx;
+    this.sound.z = lz;
+  }
+
+  /** The loudest alarm in earshot, for the sound: level 0…1 and pan −1 (left) … 1 (right) from the camera. */
+  alarmSound(camera) {
+    const S = this.sound;
+    if (!S.level) { S.pan = 0; return S; }
+    const e = camera.matrixWorld.elements, dx = S.x - e[12], dz = S.z - e[14], d = Math.hypot(dx, dz) || 1;
+    const rx = e[0], rz = e[2], rl = Math.hypot(rx, rz) || 1; // the camera's right, on the ground
+    S.pan = Math.max(-1, Math.min(1, ((dx * rx + dz * rz) / (d * rl)) * 0.8));
+    return S;
+  }
+
+  /** Set a car's alarm off (or start it over): hazards blinking, the siren going. */
+  trigger(c) {
+    if (!c.armed || !c.cell) return;
+    if (c.alarm <= 0) { this.alarms.push(c); this.lamps(c, true); }
+    c.alarm = ALARM_S;
+  }
+
+  /** Switch a car's lamps (its hazard lenses) on / off: the alpha of its batch colour. */
+  lamps(c, on) {
+    _col.set(c.color);
+    c.cell.bm.setColorAt(c.id, _v4.set(_col.r, _col.g, _col.b, on ? 1 : 0));
+  }
+
+  wakeAround(x, z, r) {
+    for (let gi = Math.floor((x - r) / GRID); gi <= Math.floor((x + r) / GRID); gi++)
+      for (let gj = Math.floor((z - r) / GRID); gj <= Math.floor((z + r) / GRID); gj++)
+        for (const c of this.grid.get(gkey(gi, gj)) ?? []) if (!c.live && Math.hypot(c.x - x, c.z - z) < r + 3) this.wake(c);
+  }
+
+  wake(c) {
+    const W = WAKE[c.kind] ?? WAKE.sedan, { length, width } = DIMS[c.kind] ?? DIMS.sedan;
+    c.col.off = true;
+    const root = new THREE.Object3D(); // (never in the scene: the batch draws it, from this pose)
+    root.position.set(c.x, groundAt(c.x, c.z), c.z);
+    root.rotation.order = 'YXZ';
+    root.rotation.y = c.yaw;
+    const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
+    c.live = {
+      id: `kerb-${c.kind}`, kind: c.kind, parked: true, kerb: true, model: { root, brake: { visible: false }, length, width },
+      half: length / 2, offsets: W.offsets, mass: W.mass, elev: 0, caught: false, path: null, speed: 0, yaw: c.yaw,
+      knock: null, soft: 0, pull: 0, dwell: 0, served: null, bump: { x: 0, z: 0, vx: 0, vz: 0 },
+      pos: { x: c.x, z: c.z, dx: fx, dz: fz }, circles: W.offsets.map((o) => ({ x: c.x + fx * o, z: c.z + fz * o, r: W.r })),
+    };
+    c.live.onHit = (mag) => { if (mag > ALARM_TAP) this.trigger(c); }; // the shock sensor
+    c.wx = c.x; c.wz = c.z; c.blocking = false;
+    this.awake.push(c);
+    this.traffic.cars.push(c.live);
+  }
+
+  freeze(c, i) {
+    const car = c.live, k = car.knock;
+    const x = k ? k.x : c.wx, z = k ? k.z : c.wz, yaw = k ? k.yaw : c.yaw;
+    const moved = Math.hypot(x - c.wx, z - c.wz) > 0.25 || Math.abs(Math.atan2(Math.sin(yaw - c.yaw), Math.cos(yaw - c.yaw))) > 0.05;
+    if (moved && this.inLane(c.kind, x, z, yaw)) { c.blocking = true; c.blockStill = k.still; return; } // stays in the traffic list
+    const at = this.traffic.cars.indexOf(car);
+    if (at >= 0) this.traffic.cars.splice(at, 1);
+    this.awake.splice(i, 1);
+    c.live = null;
+    c.blocking = false;
+    if (moved) { // solid again where it came to rest (the pose the batch already shows)
+      this.unbin(c);
+      c.x = x; c.z = z; c.yaw = yaw;
+      this.bin(c);
+      c.col = this.world.addPolygon(this.ring(c.kind, x, z, yaw));
+    } else { // barely touched: back exactly where it was parked
+      c.x = c.wx; c.z = c.wz;
+      this.place(c, c.x, groundAt(c.x, c.z), c.z);
+      c.col.off = false;
+    }
+  }
+
+  get count() { return this.cars.length; }
+}

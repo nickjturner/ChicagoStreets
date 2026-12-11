@@ -169,6 +169,43 @@ export function dancerMaterial() {
   }));
 }
 
+let parkedMat = null;
+/** The parked cars' hazard blink (0 / 1) and their headlights flashing with it after dark (0 … the night's
+ *  headlight level), both driven by street-parking.js while any alarm is going. */
+export const parkedHazard = { value: 0 };
+export const parkedHead = { value: 0 };
+/**
+ * Parked cars (street-parking.js draws them all as BatchedMeshes): the vehicle toon, with each car's paint taken
+ * from its batch colour — but only on the `paint` vertices (the body panels, modelled white and shaded grey), so
+ * glass, tyres, bumpers and lamps keep their own colours. One model per kind serves every colour. The batch
+ * colour's alpha switches a car's lamps on (an alarm): its amber hazard lenses blink with `parkedHazard`, and
+ * after dark its headlights flash with them (`parkedHead`).
+ */
+export function parkedCarMaterial() {
+  return (parkedMat ??= lampToonMaterial('cjs2-parked-cars-v3', (sh) => {
+    sh.uniforms.uAmber = parkedHazard;
+    sh.uniforms.uHead = parkedHead;
+    sh.vertexShader = sh.vertexShader
+      .replace('vLamp = lamp;', `
+        #ifdef USE_BATCHING_COLOR
+          vLamp = lamp * step( 0.5, getBatchingColor( getIndirectIndex( gl_DrawID ) ).a );
+        #else
+          vLamp = lamp;
+        #endif`)
+      .replace('#include <common>', '#include <common>\nattribute float paint;')
+      .replace('#include <color_vertex>', `
+        #if defined( USE_COLOR ) || defined( USE_BATCHING_COLOR )
+          vColor = vec4( 1.0 );
+        #endif
+        #ifdef USE_COLOR
+          vColor.rgb *= color;
+        #endif
+        #ifdef USE_BATCHING_COLOR
+          vColor.rgb *= mix( vec3( 1.0 ), getBatchingColor( getIndirectIndex( gl_DrawID ) ).rgb, paint );
+        #endif`);
+  }));
+}
+
 function lampToonMaterial(key, extra = null) {
   const mat = new THREE.MeshToonMaterial({ color: '#ffffff', gradientMap: getGradientMap(), vertexColors: true });
   mat.onBeforeCompile = (sh) => {
@@ -238,6 +275,24 @@ export function headlightBeamMaterial() {
   beamMat.visible = false;
   nightOnly.add(beamMat);
   return beamMat;
+}
+
+let parkedBeamMat = null;
+/** A parked car's headlight beam (an alarm flashing its headlights after dark): the traffic's beam, at parkedHead. */
+export function parkedBeamMaterial() {
+  if (parkedBeamMat) return parkedBeamMat;
+  parkedBeamMat = new THREE.MeshBasicMaterial({
+    color: '#fff0c2', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+    polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5, vertexColors: true,
+  });
+  parkedBeamMat.onBeforeCompile = (sh) => {
+    sh.uniforms.uNight = parkedHead;
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uNight;')
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= uNight;');
+  };
+  parkedBeamMat.customProgramCacheKey = () => 'cjs2-parked-beam';
+  return parkedBeamMat;
 }
 
 // ---------------------------------------------------------------------------

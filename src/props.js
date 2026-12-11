@@ -361,7 +361,8 @@ export function buildProps(ctx) {
       const t = {};
       pl.sample(s, t);
       const ux = -t.dz * side, uz = t.dx * side; // inward, away from the street
-      const rx = t.x + ux * (e.w / 2 + 0.55), rz = t.z + uz * (e.w / 2 + 0.55);
+      const kerb = map.curbAt?.(e, side, t.x, t.z) ?? e.w / 2; // (behind a parking bay where there is one)
+      const rx = t.x + ux * (kerb + 0.55), rz = t.z + uz * (kerb + 0.55);
       if (bikeRows.some((r) => Math.hypot(r.x - rx, r.z - rz) < 95)) continue; // occasional rows
       if ((ctx.busStops ?? []).some((b) => Math.hypot(b.x - rx, b.z - rz) < 9)) continue;
       if (!ctx.onSidewalk(rx, rz, 0.4) || !ctx.onSidewalk(rx + ux * 2, rz + uz * 2, 0.4)) continue;
@@ -396,7 +397,7 @@ export function buildProps(ctx) {
     const pl = new Polyline(e.pts.flat());
     for (const side of [-1, 1]) {
       const curb = (extra) => {
-        const off = side * (e.w / 2 + extra);
+        const off = side * ((map.curbAt?.(e, side, t.x, t.z) ?? e.w / 2) + extra); // (behind a parking bay where there is one)
         return [t.x - t.dz * off, t.z + t.dx * off, Math.atan2(t.dz * side, -t.dx * side)]; // faces the street
       };
       // controlled density: one "corner" slot per block side (the far-side corner of a real junction),

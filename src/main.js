@@ -144,6 +144,7 @@ async function start() {
   traffic.city = city; // collisions + surface heights for cars knocked loose
   traffic.setBusStops(city.busStops);
   traffic.init(player);
+  city.parked.attach(traffic, map); // parked cars wake into the traffic when something's about to hit them
   traffic.player = player;
   traffic.clearEdges(city.roadWorks.edges); // this session's road works: no car left sitting on a closed block
   city.eggs.traffic = traffic; // pop-ups that close a street (the parade) recycle traffic off it
@@ -335,6 +336,7 @@ async function start() {
     surfaceTime.value = clock;
     sky.position.copy(camera.position);
     traffic.update(dt, player);
+    city.parked.step(dt, player); // parked cars: shoved ones drawn where they are, settled ones frozen, near ones woken
     touch.update(dt);
     modes.update(dt);
     ambient.update(dt);
@@ -374,6 +376,7 @@ async function start() {
     rig.update(dt, player);
     camera.updateMatrixWorld();
     drawDistance.update(camera, renderer.domElement.height);
+    city.parked.update(camera); // parked cars: the full model close up, the six-box stand-in down the street
     sight.update();
     updateSun();
     player.xray.visible = carHidden();
@@ -405,6 +408,7 @@ async function start() {
       spraying: !!modes.mission?.spraying,
       paused: input.paused || paused,
       radioOn: audio.music.index >= 0,
+      alarm: city.parked.alarmSound(camera), // the loudest parked car's alarm in earshot
     }, soundLevels(player.pos.x, player.pos.z));
     renderer.render(scene, camera);
   }

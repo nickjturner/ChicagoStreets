@@ -28,6 +28,7 @@ import { EasterEggs, SEASON, KELLY_GREEN } from './easter-eggs.js';
 import { prepMillennium, buildMillennium } from './millennium.js';
 import { prepFreight, buildFreight, FRINGE } from './freight.js';
 import { buildParking } from './parking.js';
+import { prepKerbs, buildStreetParking, ParkedCars } from './street-parking.js';
 import { prepBuckingham, buildBuckingham } from './buckingham.js';
 import { buildStreetDining } from './street-dining.js';
 import { planRoadWorks, buildRoadWorks } from './road-works.js';
@@ -123,6 +124,7 @@ function paletteFor(b, rng) {
 export function buildCity(map) {
   applyWinterLook(FAMILIES); // January–February: snow on the ground and the roofs, slush on the streets
   prepFreight(map); // the freight corridor round the edge: streets and buildings trimmed back from it
+  prepKerbs(map); // the street-parking bays the bake stepped back into the sidewalks (map.curbAt for curb furniture)
   const terrain = initTerrain(map); // must exist before anything is draped
   const B = new StaticBuilder();
   const ctx = {
@@ -141,6 +143,8 @@ export function buildCity(map) {
   ctx.decks = new Decks(map); // raised streets (grade separations) — geometry built after the colliders
   ctx.poles = new Poles(ctx.world); // lamp posts and signal poles the fire engine can mow down (poles.js)
   const cleared = (x, z) => inKeepClear(ctx.keepClear, x, z);
+  ctx.cleared = cleared;
+  ctx.parked = new ParkedCars(); // every parked car (the lots', the streets'): drawn together, culled per car
   ctx.onSidewalk = (x, z, r = 0.45) => ctx.surface.heightAt(x, z) >= SLAB_H - 0.01 && !cleared(x, z) && !ctx.world.hits(x, z, r);
   // building footprints are only turned into colliders later, so query the data directly
   const bBoxes = map.buildings.map((b) => {
@@ -197,6 +201,8 @@ export function buildCity(map) {
   buildBounds(ctx);
   const props = buildProps(ctx); // subway entrances, shelters, manholes (static) + smashables (instanced)
   const roadWorks = Object.assign(ctx.roadWorks, { stats: buildRoadWorks(ctx) }); // barriers, cones, signage, the crew and the dug-up road on each closed block
+  const streetParking = buildStreetParking(ctx); // cars down the curbs that really have parking, in the bays (last: it keeps clear of all the above)
+  ctx.parked.build(ctx);
 
   const group = B.build();
   group.add(props.group, eggs.group, popcorn.group);
@@ -235,6 +241,8 @@ export function buildCity(map) {
     popcorn,
     parkEvents,
     dibs,
+    parked: ctx.parked,
+    streetParking,
     railStats: ctx.railStats,
     metraStats: ctx.metraStats,
     commuterTrains: [...(ctx.metraTrains ?? []), ...(ctx.rockIsland ? [ctx.rockIsland.train] : [])], // (Metra Electric sets, the Rock Island diesel)
@@ -1011,7 +1019,7 @@ function buildFurniture(ctx) {
       for (let s = A.clear + 6; s < e.len - N.clear - 6; s += TWIN_GAP) {
         pl.sample(s, t);
         for (const side of [-1, 1]) {
-          const off = side * (e.w / 2 + 0.75);
+          const off = side * (map.curbAt(e, side, t.x, t.z) + 0.75); // (behind a parking bay where there is one)
           const x = t.x - t.dz * off, z = t.z + t.dx * off;
           if (nearL(x, z) || placed.some(([px, pz]) => Math.abs(px - x) < 9 && Math.abs(pz - z) < 9)) continue;
           if (!ctx.onSidewalk(x, z, 0.5) || ctx.decks?.query(x, z).length) continue;
@@ -1026,7 +1034,7 @@ function buildFurniture(ctx) {
     for (let s = A.clear + 9; s < e.len - N.clear - 9; s += 32) {
       pl.sample(s, t);
       for (const side of [-1, 1]) {
-        const off = side * (e.w / 2 + 0.8);
+        const off = side * (map.curbAt(e, side, t.x, t.z) + 0.8); // (behind a parking bay where there is one)
         const x = t.x - t.dz * off, z = t.z + t.dx * off;
         if (nearL(x, z) || placed.some(([px, pz]) => Math.abs(px - x) < 7 && Math.abs(pz - z) < 7)) continue;
         if (!ctx.onSidewalk(x, z, 0.5)) continue;
@@ -1266,7 +1274,7 @@ function buildStreetDetails(ctx) {
       const t = {};
       const sStop = Math.max(8, pl.length - far.clear - 10);
       pl.sample(sStop, t);
-      const off = e.w / 2 + 0.75; // right-hand curb
+      const off = map.curbAt(e, dir, t.x, t.z) + 0.75; // right-hand curb (behind a parking bay: the bus zone stays clear of cars)
       const x = t.x - t.dz * off, z = t.z + t.dx * off;
       if (stops.some(([sx, sz]) => Math.hypot(sx - x, sz - z) < 70)) continue;
       if (!ctx.onSidewalk(x, z, 0.6) || distToL(map.elevated, x, z) < 4) continue;

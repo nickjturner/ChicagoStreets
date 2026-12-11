@@ -292,7 +292,7 @@ function financialCafes(ctx, kit) {
       if (!inFD(t.x, t.z)) continue;
       for (const side of [-1, 1]) {
         const nx = -t.dz * side, nz = t.dx * side; // out from the street towards the buildings
-        const curb = e.w / 2;
+        const curb = map.curbAt?.(e, side, t.x, t.z) ?? e.w / 2; // (behind a parking bay where there is one)
         let d = curb + 0.6;
         while (d < curb + 14 && walk(t.x + nx * d, t.z + nz * d)) d += 0.25;
         if (d - curb < 4.6 || d >= curb + 14) continue; // narrow sidewalk (or no building line): leave it to the walkers

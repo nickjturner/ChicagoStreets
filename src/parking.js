@@ -1,49 +1,23 @@
 // parking.js — street-level surface parking lots (the bake carves them out of a block, inside a sidewalk
 // ring, joined to the driveways that reach it): painted stalls in back-to-back rows with aisles between,
 // concrete wheel stops, a few lot lights, an attendant's booth and a blue "P" sign by the way in, and
-// about a quarter of the stalls taken by parked cars. The parked cars are one merged, static mesh (a
-// single draw call) with solid colliders; their lamps are dark.
-import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { buildCarModel } from './car.js';
-import { vehicleMaterial, PALETTE } from './materials.js';
-import { groundAt } from './terrain.js';
+// about a quarter of the stalls taken by parked cars. The parked cars are static and solid with their lamps
+// dark; they are drawn with the streets' parked cars (street-parking.js ParkedCars).
+import { PALETTE } from './materials.js';
 import { mulberry32, inRing } from './mapData.js';
+import { PARKED } from './street-parking.js';
 
 const STALL_W = 2.7, STALL_D = 5.4, AISLE = 6.8; // m
 const FILL = 0.25; // share of stalls with a car in them
 const UP = [0, 1, 0];
-// parked-car paints: the street fleet's toy colours plus a few everyday ones
-const PARKED = [
-  ['sedan', '#21b864'], ['sedan', '#3a74ff'], ['sedan', '#f7f4fb'], ['sedan', '#9c4dff'], ['sedan', '#ff3f7f'],
-  ['sedan', '#14c4e8'], ['sedan', '#3b3f52'], ['sedan', '#c9ccd8'], ['sedan', '#b8323f'], ['van', '#ff8414'],
-  ['van', '#f4f1f6'], ['van', '#3a68ff'],
-];
+const LEN = { sedan: 4.8, van: 5.6 };
 
 export function buildParking(ctx) {
   const { map, B, world, keepClear } = ctx;
   const lots = map.lots ?? [];
   if (!lots.length) return;
   const rng = mulberry32(4242);
-  const models = new Map(); // `${kind}|${color}` → merged body + wheel geometry in car space
-  const carGeo = (kind, color) => {
-    const key = `${kind}|${color}`;
-    if (!models.has(key)) {
-      const m = buildCarModel(kind, color);
-      m.root.updateMatrixWorld(true);
-      const parts = [];
-      m.root.traverse((o) => {
-        if (!o.isMesh || o.material !== vehicleMaterial()) return; // body shell + wheels (not shadows, beams, brake lights)
-        const g = o.geometry.clone().applyMatrix4(o.matrixWorld);
-        const lamp = g.getAttribute('lamp');
-        if (lamp) lamp.array.fill(0); // parked: lights off
-        parts.push(g);
-      });
-      models.set(key, { geo: mergeGeometries(parts), length: m.length, width: m.width });
-    }
-    return models.get(key);
-  };
-  const cars = [];
+  let cars = 0;
   for (const lot of lots) {
     const ring = lot.outer;
     keepClear.push({ poly: ring }); // no street lamps, trees or props inside the lot
@@ -153,32 +127,13 @@ export function buildParking(ctx) {
     pool.sort((a, b) => b.w - a.w);
     for (const { s } of pool.slice(0, target)) {
       const [kind, color] = PARKED[Math.floor(rng() * PARKED.length)];
-      const m = carGeo(kind, color);
       const fwd = s.r.head; // nose toward the stall's head
       const jitterU = (rng() - 0.5) * 0.3, jitterV = (rng() - 0.5) * 0.4;
-      const [cx, cz] = toW(s.u + STALL_W / 2 + jitterU, s.r.v + STALL_D / 2 + jitterV + fwd * Math.max(0, (STALL_D - m.length) / 2 - 0.3));
+      const [cx, cz] = toW(s.u + STALL_W / 2 + jitterU, s.r.v + STALL_D / 2 + jitterV + fwd * Math.max(0, (STALL_D - LEN[kind]) / 2 - 0.3));
       const yaw = Math.atan2(vx * fwd, vz * fwd) + (rng() - 0.5) * 0.06;
-      cars.push({ m, x: cx, z: cz, yaw });
+      ctx.parked.add(ctx, kind, color, cx, cz, yaw);
+      cars++;
     }
   }
-  if (!cars.length) return;
-  // one static mesh for every parked car, a soft dark patch under each, and a solid footprint
-  const mat = new THREE.Matrix4(), q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0);
-  const geos = cars.map(({ m, x, z, yaw }) => {
-    q.setFromAxisAngle(Y, yaw);
-    mat.compose(new THREE.Vector3(x, groundAt(x, z), z), q, new THREE.Vector3(1, 1, 1));
-    const fx = Math.sin(yaw), fz = Math.cos(yaw), hl = m.length / 2, hw = m.width / 2;
-    const c = (a, b) => [x + fx * a + fz * b, z + fz * a - fx * b];
-    const ring = [c(hl, hw), c(hl, -hw), c(-hl, -hw), c(-hl, hw)];
-    world.addPolygon(ring);
-    const s = (a, b) => { const [px, pz] = c(a * 1.06, b * 1.12); return [px, 0.03, pz]; };
-    B.face(s(hl, hw), s(hl, -hw), s(-hl, -hw), s(-hl, hw), UP, '#5f5d82', { cast: false, offset: -3 });
-    return m.geo.clone().applyMatrix4(mat);
-  });
-  const mesh = new THREE.Mesh(mergeGeometries(geos), vehicleMaterial());
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  mesh.name = 'parked-cars';
-  (ctx.dynamic ??= []).push(mesh);
-  ctx.parking = { cars: cars.length };
+  ctx.parking = { cars };
 }

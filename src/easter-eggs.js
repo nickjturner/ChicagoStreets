@@ -1307,7 +1307,7 @@ export class EasterEggs {
         if (L < 40) continue;
         const ux = (bx - ax) / L, uz = (bz - az) / L;
         for (let s = 18; s < L - 18; s += 12) for (const side of [-1, 1]) {
-          const off = side * (e.w / 2 + 2.0);
+          const off = side * ((this.ctx.map.curbAt?.(e, side, ax + ux * s, az + uz * s) ?? e.w / 2) + 2.0); // (behind a parking bay where there is one)
           const cx = ax + ux * s - uz * off, cz = az + uz * s + ux * off;
           if (!inRing(cx, cz, loop) || ringDist(cx, cz) < 18) continue; // inside the loop, out from under the L
           if (this.claims.some((c) => Math.hypot(c.x - cx, c.z - cz) < c.r)) continue;
