@@ -93,9 +93,11 @@ export class PartBuilder {
 
 /**
  * The Star of Life (the EMS emblem): a blue six-armed star with a white border and the white Rod of Asclepius
- * (a staff with a snake winding up it), on a red disc — optionally inside a white rim. Built as thin plates
- * stacked out from a plane: `at` = the centre, `u` / `v` = unit vectors across / up the emblem and `n` its
- * face (u × v); `r` = the red disc's radius. `colors` override the paint (an unlit beacon wants brighter).
+ * (a staff with a snake winding up it), inside a red ring — optionally inside a white rim. The ring is an
+ * outline, not a filled disc, so the body colour shows through it. Built as thin plates stacked out from a
+ * plane: `at` = the centre, `u` / `v` = unit vectors across / up the emblem and `n` its face (u × v);
+ * `r` = the emblem's radius (the circle sits just outside the star's arms). `colors` override the paint
+ * (an unlit beacon wants brighter).
  */
 export function starOfLife(pb, at, u, v, n, r, { rim = false, step = r * 0.018, colors = {} } = {}) {
   const C = { white: '#f4f4f0', red: '#d42a30', blue: '#1f5bc4', ...colors };
@@ -114,14 +116,18 @@ export function starOfLife(pb, at, u, v, n, r, { rim = false, step = r * 0.018, 
     const p = (i) => [Math.cos((i * Math.PI) / 8) * R, Math.sin((i * Math.PI) / 8) * R];
     for (let k = 0; k < 16; k += 2) quad([[0, 0], p(k), p(k + 1), p(k + 2)], layer, color);
   };
+  const ring = (R0, R1, layer, color) => { // a flat annulus, 16-gon: the red circle is an outline, not a disc
+    const p = (i, R) => [Math.cos((i * Math.PI) / 8) * R, Math.sin((i * Math.PI) / 8) * R];
+    for (let k = 0; k < 16; k += 2) quad([p(k, R0), p(k, R1), p(k + 2, R1), p(k + 2, R0)], layer, color);
+  };
   const bar = (ang, L, W, layer, color) => { // a bar through the centre, square ends
     const dx = Math.cos(ang), dy = Math.sin(ang), ex = -dy, ey = dx;
     quad([[-L * dx - W * ex, -L * dy - W * ey], [L * dx - W * ex, L * dy - W * ey], [L * dx + W * ex, L * dy + W * ey], [-L * dx + W * ex, -L * dy + W * ey]], layer, color);
   };
   const rect = (x, y, hw, hh, layer, color) => quad([[x - hw, y - hh], [x + hw, y - hh], [x + hw, y + hh], [x - hw, y + hh]], layer, color);
   let L = 0;
-  if (rim) disc(1.1, L++, C.white);
-  disc(1, L++, C.red);
+  if (rim) disc(1.2, L++, C.white);
+  ring(1.02, 1.16, L++, C.red); // (clear of the star's arms: the circle never crosses them)
   const arms = [Math.PI / 2, Math.PI / 6, (5 * Math.PI) / 6]; // three bars: six arms, one pointing straight up
   for (const a of arms) bar(a, 0.92, 0.25, L, C.white); // the border
   L++;

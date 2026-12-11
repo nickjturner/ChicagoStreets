@@ -352,8 +352,10 @@ body,
 }
 .cs-stats {
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 1px;
   min-height: 34px;
   margin-top: 8px;
   padding: 4px 8px;
@@ -662,7 +664,7 @@ body,
   z-index: 26;
   display: none;
   place-items: center;
-  padding-top: 120px; /* the countdown banner has the top */
+  padding: 146px 10px 16px; /* the countdown banner has the top */
   background: rgba(36, 26, 72, 0.72);
   pointer-events: none;
 }
@@ -679,6 +681,8 @@ body,
   flex-direction: column;
   align-items: center;
   gap: 10px;
+  max-width: 100%;
+  max-height: 100%;
 }
 .hud-routemap-title {
   font-size: 24px;
@@ -687,6 +691,7 @@ body,
 }
 .hud-routemap canvas {
   display: block;
+  max-width: 100%;
   border: 5px solid #fff;
   border-radius: 14px;
   box-shadow: 0 0 0 4px var(--purple), 0 8px 0 4px var(--purple);
@@ -696,6 +701,11 @@ body,
   letter-spacing: 0.08em;
   text-align: center;
   opacity: 0.92;
+}
+@media (max-height: 520px) {
+  .hud-routemap { padding: 84px 8px 8px; }
+  .hud-routemap-title { font-size: 17px; }
+  .hud-routemap-legend { font-size: 11px; }
 }
 /* the course's legend takes the bottom of the screen: the driving hints step aside while it's up */
 #hud:has(.hud-routemap.show) .hud-help {

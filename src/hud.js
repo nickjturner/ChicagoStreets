@@ -5,6 +5,7 @@ import { distToL } from './mapData.js';
 const RADAR_PX = 190; // CSS px
 const RADAR_RANGE = 170; // world units from centre to edge
 const RADAR_RES = 0.5; // px per metre in the pre-rendered map
+const ROUTE_PAD = 380; // m of map kept round the street race's course: three Loop blocks out from its checkpoints
 const STATION_BLUE = '#2f6cf0'; // the fire engine's firehouses on the maps
 const COP_RED = '#ff2f38', COP_BLUE = '#3a6dff'; // a street race's squad cars, flashing on the maps
 /** The mission target's blip colour (pulsing between two): suspect red / blue · fire orange / yellow · station white / red … */
@@ -588,12 +589,16 @@ export class HUD {
     const { minX, maxX, minZ, maxZ } = this.map.bounds;
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
     for (const [x, z] of r.line) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
-    const pad = 95; // m, room for the circles and labels round the course
+    const pad = ROUTE_PAD; // m: three city blocks of streets and rooftops outside the course
     x0 = Math.max(minX, x0 - pad); x1 = Math.min(maxX, x1 + pad);
     z0 = Math.max(minZ, z0 - pad); z1 = Math.min(maxZ, z1 + pad);
     const W = x1 - x0 || 1, H = z1 - z0 || 1;
-    const maxH = Math.max(160, Math.min(window.innerHeight * 0.62, window.innerHeight - 190)); // (clear of the countdown)
-    const k = Math.min((window.innerWidth * 0.88 - 10) / W, maxH / H);
+    // the title and the legend stay on screen: the canvas takes the width and height that are left
+    const cs = getComputedStyle(this.el.routemap);
+    const chrome = this.el.routeTitle.offsetHeight + this.el.routeLegend.offsetHeight + 20 + 18; // title + legend + gaps + canvas border
+    const availW = window.innerWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 18;
+    const availH = window.innerHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - chrome;
+    const k = Math.max(0.02, Math.min(availW / W, Math.max(120, availH) / H));
     c.style.width = `${Math.round(W * k)}px`;
     c.style.height = `${Math.round(H * k)}px`;
     c.width = Math.round(W * k * d);

@@ -212,9 +212,12 @@ export class CarSelect {
       const id = this.list[v % n].id;
       b.classList.toggle('focus', v === this.vpos);
       b.classList.toggle('active', id === this.modes.id);
-      const line = this.modes.stats?.(id) ?? ''; // the mode's saved best score / stat
+      const line = this.modes.stats?.(id) ?? ''; // the mode's saved best score / stat (a \n starts a second line)
       const stats = b.querySelector('.cs-stats');
-      if (stats.textContent !== line) stats.textContent = line;
+      if (stats.dataset.line !== line) {
+        stats.dataset.line = line;
+        stats.replaceChildren(...line.split('\n').map((t) => Object.assign(document.createElement('span'), { textContent: t })));
+      }
     });
     this.layout(animate);
   }
