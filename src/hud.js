@@ -6,6 +6,7 @@ const RADAR_PX = 190; // CSS px
 const RADAR_RANGE = 170; // world units from centre to edge
 const RADAR_RES = 0.5; // px per metre in the pre-rendered map
 const STATION_BLUE = '#2f6cf0'; // the fire engine's firehouses on the maps
+const COP_RED = '#ff2f38', COP_BLUE = '#3a6dff'; // a street race's squad cars, flashing on the maps
 /** The mission target's blip colour (pulsing between two): suspect red / blue · fire orange / yellow · station white / red … */
 function targetColor(kind, pulse) {
   const on = pulse > 0.5;
@@ -444,6 +445,16 @@ export class HUD {
     // mission extras (waiting fares, unvisited sights)
     for (const p of s.blips ?? []) {
       const done = p.kind === 'sightDone', station = p.kind === 'station';
+      if (p.kind === 'police') { // a squad car: red / blue, flashing once it's after you
+        g.beginPath();
+        g.arc(X(p.x), Z(p.z), (p.hunting ? 7 : 6) * d, 0, Math.PI * 2);
+        g.fillStyle = p.hunting ? (pulse > 0.5 ? COP_RED : COP_BLUE) : COP_BLUE;
+        g.strokeStyle = '#ffffff';
+        g.lineWidth = 2 * d;
+        g.fill();
+        g.stroke();
+        continue;
+      }
       g.beginPath();
       g.arc(X(p.x), Z(p.z), (p.kind === 'sight' ? 6 + pulse * 2 : done || station ? 6 : 4.5) * d, 0, Math.PI * 2);
       g.fillStyle = station ? (p.flash && pulse > 0.5 ? '#ffffff' : STATION_BLUE) : done ? '#3ddc84' : p.kind === 'sight' ? (pulse > 0.5 ? '#ff4fd8' : '#ffffff') : '#ffd23f';
@@ -481,9 +492,9 @@ export class HUD {
       g.stroke();
       g.setLineDash([]);
     }
-    // the street race's rivals, in their own car colours
+    // the street race's rivals, in their own car colours (its squad cars are blips)
     for (const c of s.traffic ?? []) {
-      if (!c.racer || !c.path) continue;
+      if (!c.racer || c.cop || !c.path) continue;
       g.beginPath();
       g.arc(X(c.pos.x), Z(c.pos.z), 5.5 * d, 0, Math.PI * 2);
       g.fillStyle = c.color ?? '#ffffff';
@@ -688,9 +699,9 @@ export class HUD {
       g.arc(p.x - s.x, p.z - s.z, 5, 0, Math.PI * 2);
       g.fill();
     }
-    // the street race's rivals: bigger dots in their own car colours, on top of the traffic
+    // the street race's rivals: bigger dots in their own car colours, on top of the traffic (squad cars: blips)
     for (const c of s.traffic) {
-      if (!c.racer || !c.path) continue;
+      if (!c.racer || c.cop || !c.path) continue;
       g.beginPath();
       g.arc(c.pos.x - s.x, c.pos.z - s.z, 7, 0, Math.PI * 2);
       g.fillStyle = c.color ?? '#ffffff';
@@ -705,6 +716,16 @@ export class HUD {
     const flash = Math.sin(performance.now() / 140) > 0;
     for (const p of s.blips ?? []) {
       const bx = p.x - s.x, bz = p.z - s.z, r = 9;
+      if (p.kind === 'police') { // a street race's squad car: blue waiting, flashing red / blue once it's after you
+        g.beginPath();
+        g.arc(bx, bz, p.hunting ? r : r * 0.85, 0, Math.PI * 2);
+        g.fillStyle = p.hunting ? (flash ? COP_RED : COP_BLUE) : COP_BLUE;
+        g.strokeStyle = '#ffffff';
+        g.lineWidth = 3;
+        g.fill();
+        g.stroke();
+        continue;
+      }
       if (p.kind === 'station') {
         const lit = p.flash && flash;
         g.beginPath();
@@ -764,9 +785,10 @@ export class HUD {
       };
       for (const p of s.blips ?? []) {
         if (p.kind === 'sightDone' || (p.kind === 'station' && !p.flash)) continue; // (firehouses: only when they're calling you in)
-        edge(p.x, p.z, p.kind === 'station' ? (flash ? '#ffffff' : STATION_BLUE) : p.kind === 'sight' ? (flash ? '#ff4fd8' : '#ffffff') : '#ffd23f');
+        if (p.kind === 'police' && !p.hunting) continue; // (a squad car on the rim only once it's after you)
+        edge(p.x, p.z, p.kind === 'police' ? (flash ? COP_RED : COP_BLUE) : p.kind === 'station' ? (flash ? '#ffffff' : STATION_BLUE) : p.kind === 'sight' ? (flash ? '#ff4fd8' : '#ffffff') : '#ffd23f');
       }
-      for (const c of s.traffic) if (c.racer && c.path) edge(c.pos.x, c.pos.z, c.color ?? '#ffffff');
+      for (const c of s.traffic) if (c.racer && !c.cop && c.path) edge(c.pos.x, c.pos.z, c.color ?? '#ffffff');
       if (s.preview) edge(s.preview.x, s.preview.z, 'rgba(170,200,215,0.85)'); // the race's next-next checkpoint
     }
 

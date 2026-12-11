@@ -1,8 +1,9 @@
 // race.js — Street Race: the player's orange import tuner lines up with three rival tuners at a Loop
 // intersection, a 3-2-1-GO countdown holds the throttle, then it's a run round the Loop to a checkered
 // finish circle at a landmark. The course has two checkpoints on the way (B and C), each one 60–90 s
-// of racing after the one before, and at least one leg over the river, so every race takes in the north
-// side; passing B or C tops up the NOS bottle. Rivals follow the quickest route on the real road graph —
+// of racing after the one before; about half the courses cross the river to the north side (at the first
+// checkpoint, the second or the finish) and the rest stay in the Loop, never more than two in a row either
+// way. Passing B or C tops up the NOS bottle. Rivals follow the quickest route on the real road graph —
 // a shortest-path tree grown back from the next checkpoint, one-way streets taken either way (they're
 // street racers) — weave through traffic and crash like the stolen cars do, with smooth rubber-banding
 // that keeps it close. Your position on the HUD, the rivals as dots in their own colours on the minimap;
@@ -13,10 +14,16 @@
 // to it. Rivals over the line roll on through the box and pull up past it (at Buckingham: at the back of
 // it), leaving the way in clear. The next race sets itself up a few seconds after the line, never
 // starting or finishing where the last one did.
-//   • Rivals are quick, but they never go faster than your own car's top speed: the rubber-banding only
-//     eases them off when they're well ahead and lets them run at the cap when they fall behind, so no
-//     unfair breakaways and no hopeless gaps. In Race 1 they launch off the grid a touch softer than your
-//     own car can for the first few seconds, so a clean start gets you away in front.
+//   • Strong rubber-banding keeps the pack together. A rival that falls behind gets help that grows with the
+//     gap — a harder pull, quicker corners, the best line every time — and while it's out of shot and well
+//     back it may run past your own top speed to close in; in plain view it never goes quicker than your car
+//     can. A rival that gets well ahead eases right off (harder still out of shot), so a mistake never leaves
+//     you a hopeless gap. Each win trims the easing. In Race 1 they launch off the grid a touch softer than
+//     your own car can for the first few seconds, so a clean start gets you away in front.
+//   • The police (race-police.js): win Race 2 and the word goes out that street racers are about. From Race 3
+//     squad cars are stationed along the course (where is for you to find out); drive by one and it comes
+//     after you, a touch slower than you flat out. Two hits bust you in Races 3 and 4, one from Race 5: you spin out, the
+//     bonnet smokes, and the race and the streak are over.
 //   • Hold a drift and you come out of it accelerating extra hard; tuck in behind another car and the
 //     slipstream gives you stronger acceleration and a little more top speed. Nothing on screen — you feel it.
 //   • One NOS shot per race (Shift / N, or the touch NOS button): a blue flame out of the exhausts and a
@@ -30,6 +37,7 @@ import { PartBuilder, LAMP, setUnderglowNight, PHYS } from '../car.js';
 import { vehicleMaterial, lampLevels } from '../materials.js';
 import { groundAt } from '../terrain.js';
 import { Polyline } from '../path.js';
+import { RacePolice, policeFor } from './race-police.js';
 
 // curated race points: intersections (start or checkpoint) and landmarks (finish, at the nearest junction)
 const CROSSINGS = [
@@ -51,8 +59,8 @@ const RIVALS = [
   { variant: 1, color: '#e5283a', cruise: 41, accel: 25, turnV: 22.5, wander: 0.1, name: 'RED' }, // red fastback, shard graphics
   { variant: 2, color: '#34cf6a', cruise: 42, accel: 26, turnV: 23, wander: 0.22, name: 'GREEN' }, // green winged coupe, purple graphics
 ];
-const RIVAL_MAX = PHYS.maxSpeed; // m/s — no rival ever goes quicker than the hero car's own top speed
-// the districts over the river: a checkpoint up here puts the north side on the course
+const RIVAL_MAX = PHYS.maxSpeed; // m/s — no rival in shot ever goes quicker than the hero car's own top speed
+// the districts over the river: a checkpoint or finish up here puts the north side on the course
 const NORTH = new Set(['RIVER NORTH', 'STREETERVILLE', 'NEAR NORTH SIDE', 'GOLD COAST']);
 const STREAK_KEY = 'cs-race-streak'; // the best winning streak
 const CURRENT_KEY = 'cs-race-current'; // the streak in play (kept between visits)
@@ -65,11 +73,15 @@ const level = (n) => ({
   cruise: Math.min(2.5, n * 0.4), // m/s on the rivals' cruise (capped at your own top speed)
   accel: Math.min(6, n * 0.9),
   turn: Math.min(5.5, n * 0.8), // m/s through corners: the real difficulty once they're at the cap
-  push: Math.min(5, 3 + n * 0.3), // the most a trailing rival is helped (m/s, never past the cap)
-  ease: Math.max(1.5, 4.5 - n * 0.4), // the most a leading rival eases off for you
+  push: Math.min(8, 5 + n * 0.4), // the most a trailing rival is helped (m/s on its cruise and its corners)
+  ease: Math.max(3, 9 - n * 0.8), // the most a leading rival eases off for you (half as much again out of shot)
   wander: Math.max(0.35, 1 - n * 0.12), // rivals take the best line more often
   launch: n ? 0 : 0.85, // Race 1: off the grid the rivals accelerate at this share of what your car can (0 = their own full pace)
 });
+// the rubber band: no help or easing inside BAND_IN m of you, the full amount from BAND_FULL m
+const BAND_IN = 15, BAND_FULL = 150;
+const CATCH_UP = 8; // m/s past your top speed a rival far back may run, out of shot only
+const ALERT_T = 3.5; // s the police alert holds the grid before the course map and the countdown
 const KEEP_CLEAR = 180; // m kept clear around a gate: about two Loop blocks, so no drop on the run in
 const LAUNCH_T = 5, LAUNCH_FADE = 2; // s after GO the softer launch holds, then s it takes to come up to full pace
 const NOS_T = 3.9; // s of NOS
@@ -106,6 +118,9 @@ export class StreetRace {
     this.siren = false;
     this.state = 'idle';
     this.rivals = [];
+    this.police = new RacePolice({ traffic, player, hud, rig, input, distancesTo: (id) => this.distancesTo(id) });
+    const prior = traffic.onPlayerHit; // (Police Pursuit's takedowns)
+    traffic.onPlayerHit = (car, speed, closing) => (car.cop ? this.police.hit(car, closing ?? 0) : prior?.(car, speed, closing) ?? false);
     this.checks = [];
     this.gate = null;
     this.spots = this.resolveSpots();
@@ -195,9 +210,9 @@ export class StreetRace {
     return d;
   }
 
-  /** The road from `fromNode` to `toNode` as a point list, with the junction each step reaches. */
+  /** The road from `fromNode` to `toNode` as a point list, with the junction each step reaches and the street it takes. */
   routeLine(fromNode, toNode, dist) {
-    const pts = [[fromNode.x, fromNode.z]], nodes = [fromNode], cum = [0];
+    const pts = [[fromNode.x, fromNode.z]], nodes = [fromNode], cum = [0], steps = [];
     let n = fromNode, L = 0;
     const seen = new Set([fromNode.id]);
     while (n.id !== toNode.id && pts.length < 4000) {
@@ -209,6 +224,7 @@ export class StreetRace {
       }
       if (!best || seen.has(best.to)) break;
       seen.add(best.to);
+      steps.push({ d: best, s0: L });
       const e = best.edge, p = best.dir > 0 ? e.pts : e.pts.slice().reverse();
       for (const q of p) { const last = pts[pts.length - 1]; if (Math.hypot(q[0] - last[0], q[1] - last[1]) > 1) pts.push(q); }
       L += e.len;
@@ -217,14 +233,16 @@ export class StreetRace {
     }
     const end = pts[pts.length - 1];
     if (Math.hypot(end[0] - toNode.x, end[1] - toNode.z) > 1) pts.push([toNode.x, toNode.z]);
-    return { pts, nodes, cum };
+    return { pts, nodes, cum, steps, len: L };
   }
 
   // --- the course ---------------------------------------------------------------------------------------
   /**
    * The next course: a start A, checkpoints B and C, and the checkered finish at a landmark. Every leg is
-   * the quickest route on the real street grid and comes out 60–90 s apart at PACE, and B is always over
-   * the river, so each race takes in the north side. (`force` picks a start / finish by label, for testing.)
+   * the quickest route on the real street grid and comes out 60–90 s apart at PACE. About half the courses
+   * cross the river — the north side at the first checkpoint, the second or the finish — and the rest stay
+   * in the Loop; never more than two in a row of either (this.northRuns). (`force` picks a start / finish by
+   * label, for testing.)
    */
   pickCourse(force = null) {
     if (force?.start && force?.finish) {
@@ -232,29 +250,45 @@ export class StreetRace {
       if (a && f) return this.courseByThirds(a, f);
     }
     const open = (s) => !this.city?.eggs?.spawnBlocked?.(s.node.x, s.node.z); // not the parade's block
-    const starts = shuffle(this.spots.filter((s) => !s.landmark && !this.isNorth(s.node) && open(s)));
-    const norths = shuffle(this.spots.filter((s) => this.isNorth(s.node) && open(s)));
-    const mids = shuffle(this.spots.filter(open));
-    const fins = shuffle(this.spots.filter((s) => s.landmark && open(s)));
+    const north = (s) => this.isNorth(s.node);
+    const starts = shuffle(this.spots.filter((s) => !s.landmark && !north(s) && open(s)));
+    const mids = shuffle(this.spots.filter(open)), fins = shuffle(this.spots.filter((s) => s.landmark && open(s)));
     const fresh = (s) => !(this.lastRace ?? []).some((p) => [s.node, s.at].some((q) => q && Math.hypot(q.x - p.x, q.z - p.z) < FRESH));
+    // over the river this time? Two in a row either way and it switches; otherwise a coin toss. Going north,
+    // the slot that crosses (B, C or the finish) is drawn too, and the others may be anywhere.
+    const last2 = (this.northRuns ?? []).slice(-2);
+    const wantNorth = last2.length === 2 && last2[0] === last2[1] ? !last2[0] : Math.random() < 0.5;
+    const pools = (slot) => {
+      const only = (list, n) => list.filter((s) => north(s) === n);
+      return wantNorth
+        ? { b: slot === 'b' ? only(mids, true) : mids, c: slot === 'c' ? only(mids, true) : mids, f: slot === 'f' ? only(fins, true) : fins }
+        : { b: only(mids, false), c: only(mids, false), f: only(fins, false) };
+    };
+    const slots = wantNorth ? shuffle(['b', 'c', 'f']) : [null];
     let pick = null;
     for (const [lo, hi] of [[LEG_MIN, LEG_MAX], [LEG_MIN * 0.6, LEG_MAX * 1.5]]) {
       const inLeg = (v) => v != null && v >= lo && v <= hi;
-      for (let t = 0; t < 240 && !pick; t++) {
+      for (const slot of slots) {
+      const P = pools(slot), any = (list) => list[(Math.random() * list.length) | 0];
+      if (!P.b.length || !P.c.length || !P.f.length) continue;
+      for (let t = 0; t < (wantNorth ? 160 : 480) && !pick; t++) { // (the Loop is compact: more tries to fill the window)
         const a = starts[t % starts.length];
-        const b = norths[(Math.random() * norths.length) | 0];
+        const b = any(P.b);
+        if (b.node === a.node) continue;
         const dAB = this.goalDist(b.node)[a.node.id];
         if (!inLeg(dAB)) continue;
-        const c = mids[(Math.random() * mids.length) | 0];
+        const c = any(P.c);
         if (c.node === a.node || c.node === b.node) continue;
         const dBC = this.goalDist(c.node)[b.node.id];
         if (!inLeg(dBC)) continue;
-        const f = fins[(Math.random() * fins.length) | 0];
+        const f = any(P.f);
         if (f.node === a.node || f.node === b.node || f.node === c.node) continue;
         const dCD = this.goalDist(f.node)[c.node.id];
         if (!inLeg(dCD)) continue;
         if (!fresh(a) || !fresh(f)) continue;
         pick = this.makeCourse(a, b, c, f, [dAB, dBC, dCD]);
+      }
+      if (pick) break;
       }
       if (pick) break;
     }
@@ -293,14 +327,16 @@ export class StreetRace {
       { node: c.node, dist: this.goalDist(c.node) },
       { node: f.node, dist: this.goalDist(f.node) },
     ];
-    const line = [];
-    let from = a.node;
+    const line = [], steps = []; // (steps: the quickest route street by street, for the police to stand along)
+    let from = a.node, routeLen = 0;
     for (let i = 0; i < goals.length; i++) {
-      const { pts } = this.routeLine(from, goals[i].node, goals[i].dist);
-      for (const q of pts) {
+      const r = this.routeLine(from, goals[i].node, goals[i].dist);
+      for (const q of r.pts) {
         const last = line[line.length - 1];
         if (!last || Math.hypot(q[0] - last[0], q[1] - last[1]) > 1) line.push(q);
       }
+      for (const st of r.steps) steps.push({ d: st.d, s0: routeLen + st.s0 });
+      routeLen += r.len;
       from = goals[i].node;
     }
     return {
@@ -316,6 +352,9 @@ export class StreetRace {
       fin: f,
       goals,
       line,
+      steps,
+      routeLen,
+      legs,
       total: legs.reduce((s, v) => s + v, 0),
       title: `${a.label.toUpperCase()}  →  ${f.label.toUpperCase()}`,
       legend: `START • A, B CHECKPOINTS (NOS TOP-UP) • CHECKER AT ${f.label.toUpperCase()}`,
@@ -334,6 +373,7 @@ export class StreetRace {
     this.active = true;
     this.streak = this.stored(CURRENT_KEY); // the streak in play carries over between visits
     this.recordBefore = this.best();
+    this.alertDue = policeFor(this.streak + 1).stations > 0; // back on a streak with the police out: say so first
     this.setupRace();
   }
 
@@ -363,6 +403,7 @@ export class StreetRace {
   clearRace() {
     for (const r of this.rivals) this.traffic.removeSuspect(r);
     this.rivals = [];
+    this.police.clear();
     if (this.gate) { this.scene.remove(this.gate); this.gate.geometry.dispose(); this.gate = null; }
     for (const c of this.checks) {
       if (!c.mesh) continue;
@@ -378,6 +419,7 @@ export class StreetRace {
     this._dist = new Map();
     const course = this.pickCourse(force);
     this.course = course;
+    this.northRuns = [...(this.northRuns ?? []), [...course.checks.map((c) => c.node), course.fin.node].some((n) => this.isNorth(n))].slice(-4);
     const { start, fin } = course;
     const at = fin.at ?? fin.node; // where the finish line really is
     const dist = course.goals[0].dist; // (the grid faces the first checkpoint)
@@ -422,7 +464,7 @@ export class StreetRace {
       car.leg = 0;
       return car;
     });
-    for (const r of this.rivals) r.fullAccel = r.accel; // (Race 1's soft launch eases them up to it)
+    for (const r of this.rivals) { r.fullAccel = r.accel; r.baseWander = r.wander; } // (Race 1's soft launch eases them up to it)
     this.launching = L.launch > 0;
     // clear ordinary traffic off the grid
     for (const c of T.cars) if (!c.agile && c.path && Math.hypot(c.pos.x - _p.x, c.pos.z - _p.z) < 70) T.spawnNear(c, _p.x, _p.z, 120, 220);
@@ -430,14 +472,23 @@ export class StreetRace {
     this.buildGate(fin.at ? this.plazaBox(fin.at) : this.junctionBox(fin.node));
     this.label = `${start.label} to ${fin.label}`;
     const n = (this.streak ?? 0) + 1;
+    // the police: stationed along the course from Race 3 (where, is for the player to find out)
+    this.police.setup(course, n);
     this.hud.toast(`RACE ${n}${n > 1 ? ` · STREAK ${n - 1}` : ''}: ${this.label}`, 3600, 'dispatch');
     // a full NOS bottle (held keys don't fire it on the grid)
     this.extras = { drift: 0, exit: 0, draft: false, nos: 0, nosUsed: false, nosHeld: true, clock: 0 };
     this.calm();
     this.hud.showNos(true);
-    this.hud.showRouteMap(course); // the whole course, up through 3-2-1-GO
+    // after the second win (or back on a streak that has them out): the police alert first, holding the grid
+    this.alertT = this.alertDue && this.police.cops.length ? ALERT_T : 0;
+    this.alertDue = false;
+    if (this.alertT) {
+      this.hud.hideRouteMap();
+      this.hud.card('POLICE ALERT', ['The police have been informed street racers are out'], ALERT_T * 1000);
+      this.hud.cue('dispatch');
+    } else this.hud.showRouteMap(course); // the whole course, up through 3-2-1-GO
     this.state = 'grid';
-    this.timer = 4.2; // banner, then 3 · 2 · 1 · GO!
+    this.timer = 4.2 + this.alertT; // (the alert), banner, then 3 · 2 · 1 · GO!
     this.lastCount = null;
     this.input.throttleLock = true;
     this.finishers = [];
@@ -580,6 +631,7 @@ export class StreetRace {
     const P = this.player;
     if (this.state === 'grid') {
       this.timer -= dt;
+      if (this.alertT > 0 && (this.alertT -= dt) <= 0) this.hud.showRouteMap(this.course); // the alert's read: the course
       P.vel.multiplyScalar(Math.max(0, 1 - dt * 6)); // stay on the line
       const count = this.timer > 3 ? null : this.timer > 2 ? '3' : this.timer > 1 ? '2' : this.timer > 0 ? '1' : 'GO!';
       if (count && count !== this.lastCount) { this.hud.toast(count, count === 'GO!' ? 900 : 800, 'caught'); this.lastCount = count; }
@@ -611,6 +663,13 @@ export class StreetRace {
         this.finishers.push(r);
       }
       if (this.state === 'race') this.raceExtras(dt);
+      this.police.update(dt, this.state === 'race');
+      if (this.state === 'race' && this.police.busted) { // spun out, smoking: the race and the streak are over
+        this.state = 'done';
+        this.next = 7;
+        this.playerPlace = 0;
+        this.endRace('busted');
+      }
       const through = this.checks.every((c) => c.passed); // the checker only counts once B and C are done
       if (this.state === 'race' && through && this.inBox(P.pos.x, P.pos.z)) {
         this.finishers.push('player');
@@ -625,7 +684,7 @@ export class StreetRace {
         this.lateFor = (this.lateFor ?? 0) + dt;
         if (this.lateFor > 40) { this.hud.cue('fail'); this.state = 'done'; this.next = 5; this.playerPlace = 4; this.endRace(4); }
       } else this.lateFor = 0;
-      // positions and a little rubber-banding
+      // positions and the rubber band
       if ((this.rankClock -= dt) <= 0) {
         this.rankClock = 0.25;
         // road distance from a point to the goal of one distance map (the car's nearest junction, plus its distance)
@@ -643,22 +702,35 @@ export class StreetRace {
         const legDist = (leg) => this.goals[Math.min(leg, this.goals.length - 1)].dist;
         const cleared = this.checks.reduce((n, c) => n + (c.passed ? 1 : 0), 0); // checkpoints the player has cleared
         const field = [
-          { who: 'player', done: cleared, next: rem(P.pos.x, P.pos.z, legDist(cleared)), rem: rem(P.pos.x, P.pos.z, this.goal.dist) },
+          { who: 'player', done: cleared, next: rem(P.pos.x, P.pos.z, legDist(cleared)) },
           ...this.rivals.map((r) => ({
             who: r,
             done: Math.min(r.leg ?? 0, 2),
             next: r.path ? rem(r.pos.x, r.pos.z, legDist(r.leg ?? 0)) : Infinity,
-            rem: r.path ? rem(r.pos.x, r.pos.z, this.goal.dist) : Infinity,
           })),
         ];
-        const playerRem = field[0].rem;
+        // the rubber band: help for a rival that has fallen behind and easing for one well ahead, both growing
+        // with the gap. In shot a rival never runs quicker than your own top speed; out of shot and far back it
+        // may (and one far ahead out of shot eases off harder), so nobody breaks away and no gap is hopeless.
+        // (measured as progress along the course — legs done, and how far into the one under way — not road
+        // distance to the finish, which a course doubling back over the river would get backwards)
+        const legs = this.course.legs, progress = (f) => {
+          let p = 0;
+          for (let i = 0; i < f.done; i++) p += legs[i];
+          return p + Math.max(0, (legs[f.done] ?? 0) - Math.min(f.next, 1e5));
+        };
+        const youAt = progress(field[0]), lv = this.lv;
         for (const f of field) if (f.who !== 'player' && !f.who.finished) {
-          const lead = playerRem - f.rem; // >0: the rival is ahead
-          const band = Math.max(-(this.lv?.ease ?? 4.5), Math.min(this.lv?.push ?? 5, -lead * 0.03)); // smooth, small: ease off when well ahead, help when behind
-          const w = f.who;
+          const lead = progress(f) - youAt; // >0: the rival is ahead
+          const w = f.who, seen = this.traffic.sight?.sees(w.pos.x, w.pos.z, { r: 3 }) ?? true;
+          const k = smoothstep(BAND_IN, BAND_FULL, Math.abs(lead));
+          const band = lead < 0 ? lv.push * k : -lv.ease * k * (seen ? 1 : 1.5);
           w.band = (w.band ?? 0) + (band - (w.band ?? 0)) * 0.45; // eased in, so the pace never jumps
-          w.cruise = Math.min(RIVAL_MAX, w.base + w.band); // never quicker than the hero's own top speed
-          w.turnV = (w.baseTurn ?? 20) + Math.max(0, w.band) * 0.25;
+          const cap = RIVAL_MAX + (seen ? 0 : CATCH_UP * smoothstep(60, 220, -lead));
+          w.cruise = Math.max(12, Math.min(cap, w.base + w.band));
+          w.turnV = (w.baseTurn ?? 20) + w.band * 0.6; // quicker through the corners behind, gentler ahead
+          if (!this.launching) w.accel = w.fullAccel + Math.max(0, w.band) * 1.5;
+          w.wander = w.band > 1 ? 0 : w.baseWander ?? w.wander; // behind, it takes the best line every time
         }
         // over the line first, then more checkpoints cleared, then the closer to the next checkpoint
         field.sort((a, b) => {
@@ -905,6 +977,7 @@ export class StreetRace {
     if (place === 1) {
       const cur = was + 1, best = Math.max(best0, cur);
       this.saveStreak(cur);
+      if (policeFor(cur + 1).stations && !policeFor(cur).stations) this.alertDue = true; // the word's out: police from the next race
       this.hud.card(`WIN · STREAK ${cur}`, [
         `Current streak: ${cur}`,
         `Best streak: ${best}`,
@@ -912,13 +985,24 @@ export class StreetRace {
       ], 6000);
     } else {
       this.saveStreak(0);
-      this.hud.card(`${ORD(place).toUpperCase()} PLACE`, [
+      const busted = place === 'busted';
+      this.hud.card(busted ? 'BUSTED' : `${ORD(place).toUpperCase()} PLACE`, [
         ...(was ? [`Streak lost at ${was}`] : []), // (no streak to lose on Race 1)
         'Current streak: 0',
         `Best streak: ${best0}`,
         'Win a race to start a new streak',
       ], 6000);
     }
+  }
+
+  /** Minimap extras: the squad cars, stationed or after you. */
+  blips() {
+    return this.active ? this.police.blips() : null;
+  }
+
+  /** Squad cars running their sirens (ambient.js mixes them in with its own). */
+  sirenCars() {
+    return this.active ? this.police.sirenCars() : [];
   }
 
   /** Minimap objective: the next checkpoint, then the finish line. */

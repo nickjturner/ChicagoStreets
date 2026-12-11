@@ -157,6 +157,7 @@ export class CameraRig {
   }
 
   desiredYaw(car) {
+    if (car.spin) return car.spin.yaw; // spun out (busted): hold the view the way it was going, and watch it spin
     let yaw = car.heading;
     const v = Math.hypot(car.vel.x, car.vel.y);
     if (car.speed > 4 && v > 4) {

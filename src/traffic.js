@@ -264,6 +264,14 @@ export class TrafficSystem {
     // a pursuer on its quarry's tail takes the very street the quarry took (it never loses the scent)
     const step = car?.follow && opts.length ? this.followStep(car, edge, dir, node) : null;
     if (step) return this.laneOnto(step, edge, dir, curLane, fromPath, car);
+    // a race's squad car after the player: the quickest way to where the player's headed (race-police.js keeps
+    // that map fresh), either way down a one-way; once it's there, the street that ends nearest them
+    if (car?.cop && car.goal && opts.length) {
+      const P = this.player?.pos, g = car.goal.dist, at = node === car.goal.node;
+      const score = (o) => (at || g[o.to] == null) && P ? Math.hypot(this.nodes[o.to].x - P.x, this.nodes[o.to].z - P.z) : o.edge.len + g[o.to];
+      const pick = opts.reduce((p, o) => (score(o) < score(p) ? o : p));
+      return this.laneOnto(pick, edge, dir, curLane, fromPath, car);
+    }
     if (car?.racer && car.goal && opts.length && (car.finished || node === car.goal.node)) { // over the line: straight on through it
       const a = this._a, b = this._b;
       this.lanePath(edge, dir, 0).sample(Infinity, a);
@@ -835,7 +843,7 @@ export class TrafficSystem {
     // A fleeing suspect keeps its escape plan live: as it nears the junction it looks again at where the
     // cruiser is and which way it points, so a stale plan never turns it back into the cruiser. A pursuer
     // bound for a moving quarry looks again the same way.
-    if ((car.suspect || car.chase) && car.mode === 'edge' && !car.nextFresh && car.next && car.path.length - car.s < 35) {
+    if ((car.suspect || car.chase || (car.cop && car.goal)) && car.mode === 'edge' && !car.nextFresh && car.next && car.path.length - car.s < 35) {
       car.nextFresh = true;
       const endNode = car.dir > 0 ? car.edge.b : car.edge.a;
       const next = this.chooseNext(car.edge, car.dir, endNode, car.lane, car.path, car);
@@ -1022,9 +1030,11 @@ export class TrafficSystem {
       if (Math.abs(lat) < 14) obs.push({ ahead, lat, along: vx * fx + vz * fz, vlat: vx * rx + vz * rz, half, cop, quarry });
     };
     for (const o of this.cars) if (o !== car && (o.path || o.parked)) { this.velocityOf(o, v); add(o.pos.x, o.pos.z, v.x, v.z, o.half, o.elev ?? 0, false, o === car.follow || o === car.pace); }
-    // the player: to the Police Pursuit suspect, the cruiser it dodges and shoves past; to everyone else
-    // (an ambient chase, an ambulance, a racer) just another car in the way
-    add(player.pos.x, player.pos.z, player.vel.x, player.vel.y, player.half, player.elev ?? 0, car.suspect && !car.ambient);
+    // the player: to the Police Pursuit suspect, the cruiser it dodges and shoves past; to a race's squad car
+    // hunting them, not in the way at all but what it's after; to everyone else (an ambient chase, an
+    // ambulance, a racer) just another car in the way
+    const hunting = car.cop && car.hunting;
+    if (!hunting) add(player.pos.x, player.pos.z, player.vel.x, player.vel.y, player.half, player.elev ?? 0, car.suspect && !car.ambient);
     // would heading `rel` metres sideways run into something in the next second and a half? Judged where the
     // other car will be by the time we get there: one crossing our path that will be clear of it by then is
     // no reason to stamp on the brakes (that read as the chase stopping dead at every junction)
@@ -1047,6 +1057,14 @@ export class TrafficSystem {
     const halfW = onEdge ? car.edge.w / 2 - 1.3 : Infinity;
     const lo = -halfW - laneOff, hi = halfW - laneOff; // weave limits: stay on the carriageway
     car.weaveT = Math.max(lo, Math.min(hi, car.weaveT));
+    // a squad car closing on the player lines up on them, to ram
+    if (hunting && Math.abs((player.elev ?? 0) - (car.elev ?? 0)) < 2.5) {
+      const dx = player.pos.x - car.pos.x, dz = player.pos.z - car.pos.z, ahead = dx * fx + dz * fz, lat = dx * rx + dz * rz;
+      if (ahead > 0 && ahead < 45 && Math.abs(lat) < 9) {
+        const aim = Math.max(lo, Math.min(hi, car.weave + lat));
+        if (!nearest(aim - car.weave)) { car.weaveT = aim; car.swerveHold = 0.3; } // (traffic in that line: round it first)
+      }
+    }
     let block = nearest(car.weaveT - car.weave);
     // an erratic driver (the ambient chase's stolen car) lurches from lane to lane even on a clear road,
     // now and then out across the centre line, holding each swerve a second or two

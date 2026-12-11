@@ -203,6 +203,7 @@ async function start() {
   // atmospheric, none of them scored or tied to a mission
   const ambient = new AmbientEvents({ scene, map, city, traffic, player, effects, modes });
   ambient.sight = sight; // (sites and pack-ups out of shot only: round a corner, never in plain view)
+  modes.race.police.lightbar = (model, kind) => ambient.lightbar(model, kind); // a street race's squad cars flash like the city's
   const freeStats = new FreeDriveStats({ map }); // Free Drive's lifetime stats (the garage's trophy panel)
   bridgeLift.stats = freeStats; // a jump off the leaves counts as a bridge jump there
   const carSelect = new CarSelect({ modes, input, renderer, freeStats }); // the garage: pick a car, play its mode

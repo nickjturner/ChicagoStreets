@@ -868,9 +868,20 @@ export class PlayerCar {
     this.speed = 0;
     this.slip = 0;
     this.drifting = false;
+    this.spin = null;
     this.trails = [null, null];
     this.updateContact(0);
     this.syncModel();
+  }
+
+  /**
+   * Spin out (busted by the police in a street race): the tyres let go and the car spins round `dir` (±1)
+   * as it slides to a stop over `len` seconds, whatever the controls say.
+   */
+  spinOut(dir = 1, len = 2.4) {
+    const v = Math.hypot(this.vel.x, this.vel.y);
+    // (yaw: the way it was going — the camera holds that view while it spins, cameraRig.js)
+    this.spin = { t: len, len, w: dir * (4.4 + Math.random() * 0.8), yaw: v > 2 ? Math.atan2(this.vel.x, this.vel.y) : this.heading };
   }
 
   /** Snap onto the nearest real street, facing the legal (one-way aware) direction closest to `heading`. */
@@ -1006,7 +1017,10 @@ export class PlayerCar {
     // scraping a wall: tyres let go a little so the car slides along it instead of grinding to a halt
     const scraping = this.wallTouch > 0;
     if (scraping) this.wallTouch -= dt;
-    const grip = (hb ? P.gripHandbrake : this.drifting ? P.gripDrift : P.grip) * (scraping ? 0.3 : 1);
+    // spinning out: next to no grip, and the slide scrubs the speed off
+    const spin = this.spin?.t > 0 ? this.spin : null;
+    if (spin) { spin.t -= dt; const f = Math.exp(-1.1 * dt); vF *= f; vL *= f; }
+    const grip = spin ? P.gripHandbrake * 0.35 : (hb ? P.gripHandbrake : this.drifting ? P.gripDrift : P.grip) * (scraping ? 0.3 : 1);
     const keep = Math.exp(-grip * dt);
     const lost = vL * (1 - keep);
     vL *= keep;
@@ -1019,6 +1033,7 @@ export class PlayerCar {
     let yawTarget = this.steer * P.maxYaw * turn * transfer * (vF >= 0 ? 1 : -1);
     if (hb) yawTarget *= 1.5;
     else if (this.drifting) yawTarget *= 1.25;
+    if (spin) yawTarget = spin.w * Math.min(1, (spin.t / spin.len) * 1.6) * Math.min(1, 0.35 + Math.abs(vF) / 10); // (winding down as it stops)
     this.angVel += (yawTarget - this.angVel) * Math.min(1, dt * (this.drifting ? 7.5 : 14));
     this.heading += this.angVel * dt;
     if (scraping && speedAbs > 2) {
@@ -1116,7 +1131,7 @@ export class PlayerCar {
       this.angVel += Math.max(-1.4, Math.min(1.4, 0.028 * (oz * nx - ox * nz) * -rel * Math.min(1, MA) * Math.min(1, (0.4 * MA) / MP)));
     }
     this.impact = Math.max(this.impact, -rel);
-    if (traffic.onPlayerHit?.(car, hitSpeed)) return; // a takedown stops the suspect dead instead
+    if (traffic.onPlayerHit?.(car, hitSpeed, -rel)) return; // a takedown stops the suspect dead instead (a race's squad car rides it out)
     traffic.impulse(car, (-J / MA) * nx, (-J / MA) * nz, px, pz);
   }
 

@@ -504,13 +504,15 @@ export class AmbientEvents {
 
   /**
    * The sirens in earshot, for the two ambient siren voices (sfx.js): [voice 0, voice 1], each null or
-   * { pattern, level 0…1, pan −1…1, pitch } — the nearest two emergency vehicles with their sirens going.
+   * { pattern, level 0…1, pan −1…1, pitch } — the nearest two emergency vehicles with their sirens going (the
+   * ambient ones, and a mode's own: a street race's squad cars).
    * A car keeps its voice while it's heard (no swapping mid-wail); the pitch is a Doppler bend from how
    * fast it's closing on the player.
    */
   sirenSound(camera, dt) {
     const p = this.player.pos, heard = [];
-    for (const ev of this.events) {
+    const own = this.modes.mission?.sirenCars?.(); // (a street race's squad cars after the player)
+    for (const ev of own?.length ? [...this.events, { cars: own }] : this.events) {
       for (const car of ev.cars ?? []) {
         const r = car.model.root;
         if (!car.siren || !car.sirenOn || !r.parent) { car.sirenD = null; continue; }
