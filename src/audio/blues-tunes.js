@@ -13,6 +13,7 @@
 // are built up from. `theme` holds `[step, midi, lengthInSteps]`: step 0 is the first of the chorus on
 // an 8th-note grid (8 steps to the bar), and the note lengths are in the same steps.
 // These are arrangements, not transcriptions: a handful of bars of each tune, enough to be recognised.
+// The themes are written in the singers' band's register; the radio plays them an octave lower.
 
 export const TUNES = [
   {
@@ -165,6 +166,21 @@ export const bluesScale = (tune) => [0, 3, 5, 6, 7, 10, 12].map((s) => tune.toni
 
 /** The blue notes (flat 3rd, flat 5th, flat 7th) slide into from a semitone or a whole tone below. */
 export const isBlueNote = (n) => [3, 6, 10].includes(((n % 12) + 12) % 12);
+
+// Answering licks for the radio's call-and-response choruses: two bars each, `[step, semitones above the
+// tonic, lengthInSteps]` on the same 8th-note grid as the themes. RESPONSES sit over the I (bars 3–4 and
+// 7–8); TURNAROUNDS run bars 11–12, over the I and then the V, and land on the V.
+export const RESPONSES = [
+  [[0, 7, 1], [1, 10, 1], [2, 12, 2], [4, 10, 1], [5, 7, 1], [6, 3, 1], [7, 4, 1], [8, 0, 4]],
+  [[1, 10, 3], [4, 7, 1], [5, 10, 1], [6, 7, 1], [7, 5, 1], [8, 3, 1], [9, 4, 1], [10, 0, 3]],
+  [[0, 12, 1], [1, 10, 1], [2, 12, 1], [3, 10, 1], [4, 7, 2], [6, 5, 1], [7, 3, 1], [8, 4, 1], [9, 0, 3]],
+  [[0, 0, 1], [1, 3, 1], [2, 4, 1], [3, 7, 1], [4, 9, 1], [5, 7, 1], [6, 4, 1], [7, 3, 1], [8, 0, 3]],
+  [[0, 7, 1], [1, 9, 1], [2, 12, 4], [8, 10, 1], [9, 7, 1], [10, 0, 4]],
+];
+export const TURNAROUNDS = [
+  [[0, 12, 1], [1, 11, 1], [2, 10, 1], [3, 9, 1], [4, 7, 2], [6, 4, 1], [7, 3, 1], [8, 7, 4]],
+  [[0, 0, 1], [1, 4, 1], [2, 7, 1], [3, 9, 1], [4, 10, 1], [5, 9, 1], [6, 7, 1], [7, 6, 1], [8, 7, 3], [12, 11, 1], [13, 14, 2]],
+];
 
 /**
  * Lay the tunes end to end, `choruses` times each, as a flat list of bars (`{ tune, deg }`) with the

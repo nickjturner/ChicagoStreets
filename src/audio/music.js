@@ -6,9 +6,12 @@
 // overdrive into a 3.2 kHz "cabinet" low-pass, which takes the digital fizz off.
 //
 //   MAXWELL STREET BLUES FM  — 90 BPM heavy shuffle Chicago blues: five public-domain tunes in a medley
-//                              (blues-tunes.js), a walking bass, snare hard on 2 and 4, boogie rhythm
-//                              guitar, an overdriven electric lead slid into the blue notes (call-and-response,
-//                              with space between licks), vinyl crackle, ~5 kHz low-pass
+//                              (blues-tunes.js). The rhythm section carries the 12-bar form — a plucked
+//                              electric bass walking the boogie line, a Jimmy Reed shuffle on the rhythm
+//                              guitar, piano comping, snare on 2 and 4 — under a warm front line an octave
+//                              below the themes: each tune's head on guitar, amplified harp or piano, then a
+//                              call-and-response chorus with answering licks and a turnaround. Vinyl crackle,
+//                              ~5 kHz low-pass.
 //   WAREHOUSE JAMS FM        — 122 BPM Chicago house: four-on-the-floor, off-beat hats, claps, a squelchy
 //                              resonant acid bassline and filtered minor-7th stabs
 //   WICKER PARK BEATS        — 130 BPM indie rock: palm-muted 8th-note power-chord chugs against open,
@@ -25,13 +28,13 @@
 import { hz } from './engine.js';
 import { Track } from './track.js';
 import { carolStation, crowdBabbleCue } from './christmas.js';
-import { TUNES, makeMedley, chordRoot, chordVoicing, bluesScale, isBlueNote } from './blues-tunes.js';
+import { TUNES, RESPONSES, TURNAROUNDS, makeMedley, chordRoot, chordVoicing, bluesScale, isBlueNote } from './blues-tunes.js';
 import { MONTH } from '../calendar.js';
 
 const HOLIDAYS = MONTH === 12;
 // The dial: three stations all year, plus the Christmas station in December.
 const STATIONS = [
-  { name: 'MAXWELL STREET BLUES FM', build: bluesStation, level: 0.72 },
+  { name: 'MAXWELL STREET BLUES FM', build: bluesStation, level: 0.95 },
   { name: 'WAREHOUSE JAMS FM', build: houseStation, level: 0.85 },
   { name: 'WICKER PARK BEATS', build: indieStation, level: 0.55 },
 ];
@@ -245,7 +248,47 @@ class PluckGuitar {
   }
 }
 
+/**
+ * A barrelhouse upright: each key is a handful of slightly stretched sine partials (two strings a few cents
+ * apart on the fundamental, so it shimmers), the upper partials dying first, low notes ringing longer, a felt
+ * hammer knock, and the damper falling when the key comes up. A gentle band-pass keeps it out of the bass.
+ */
+class Piano {
+  constructor(eng, out, { level = 1 } = {}) {
+    const ctx = eng.ctx;
+    this.eng = eng;
+    this.input = ctx.createGain();
+    this.input.gain.value = level;
+    const hp = ctx.createBiquadFilter(), lp = ctx.createBiquadFilter();
+    hp.type = 'highpass'; hp.frequency.value = 120;
+    lp.type = 'lowpass'; lp.frequency.value = 3600; lp.Q.value = 0.5;
+    this.input.connect(hp).connect(lp).connect(out);
+  }
+  note(t, n, dur, gain = 0.05) {
+    const ctx = this.eng.ctx, f = hz(n), ring = 1.6 * 2 ** (-(n - 60) / 18), end = t + Math.max(0.08, dur);
+    for (const [k, a, cents] of [[1, 0.6, -2.5], [1, 0.6, 2.5], [2, 0.5, 0], [3, 0.28, 0], [4, 0.16, 0]]) {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.value = f * k * (1 + 0.0005 * k * k);
+      o.detune.value = cents;
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(gain * a, t + 0.003);
+      g.gain.setTargetAtTime(0, t + 0.003, (ring * 0.35) / k ** 0.8);
+      g.gain.setTargetAtTime(0, end, 0.06); // the damper
+      o.connect(g).connect(this.input);
+      o.start(t);
+      o.stop(end + 0.4);
+    }
+    this.eng.hit(this.input, t, { gain: gain * 0.2, decay: 0.03, freq: 1600, q: 0.9 });
+  }
+  chord(t, notes, dur, gain = 0.03) { notes.forEach((n, i) => this.note(t + i * 0.004, n, dur, gain)); }
+}
+
 // --- stations --------------------------------------------------------------------------------------------
+// Who fronts each tune on Maxwell Street Blues FM: [plays the head in the first chorus and answers in the
+// second, takes the calls in the second chorus].
+const BLUES_FRONT = { pinetop: ['piano', 'harp'], royalGarden: ['guitar', 'harp'], stLouis: ['harp', 'guitar'], beale: ['guitar', 'piano'], memphis: ['harp', 'guitar'] };
+const CALL_BARS = new Set([0, 1, 4, 5, 8, 9]); // the second chorus: the call in bars 1–2, 5–6 and 9–10, answered in between
+
 function bluesStation(eng, out) {
   const ctx = eng.ctx;
   const chain = ctx.createBiquadFilter();
@@ -253,22 +296,36 @@ function bluesStation(eng, out) {
   chain.frequency.value = 5200;
   chain.Q.value = 0.6;
   chain.connect(out);
-  const kit = new Kit(eng, chain, 0.78); // the kit sits back: the tune is the point
-  // Chicago amps: the overdrive (WaveShaper) runs into a midrange band of 1.2–2.2 kHz before the speaker
-  // takes the top off — a pushed tube amp, with the same chain standing in for a cupped harmonica
-  const rhythm = new Amp(eng, chain, { drive: 3.4, level: 0.9, cab: 3400, honk: 1300, honkGain: 4.5, honkQ: 0.9 });
-  const lead = new Amp(eng, chain, { drive: 4.5, level: 1.15, cab: 4600, honk: 1800, honkGain: 7, honkQ: 1.15 });
+  const kit = new Kit(eng, chain, 0.8);
+  // The rhythm section carries the form: a plucked electric bass walking the boogie line (Karplus–Strong for
+  // the growl small speakers can play, with a sine under it for the weight), and a lightly driven rhythm
+  // guitar playing the Jimmy Reed shuffle — root + 5th, root + 6th (+ flat 7th) — so every change is heard.
+  const bass = new PluckGuitar(eng, chain, { drive: 1.8, level: 1.25, cab: 1100, low: 35 });
+  const sub = ctx.createGain();
+  sub.connect(chain);
+  const rhythm = new PluckGuitar(eng, chain, { drive: 2.6, level: 0.8, cab: 2300, low: 85 });
+  // The front line, an octave below the themes as written (the singer's register): a warm neck-pickup guitar
+  // into a pushed amp, a harmonica cupped round a bullet mic (square reed, a fat low-mid honk) and the piano.
+  const guitar = new Amp(eng, chain, { drive: 3, level: 0.85, cab: 2700, honk: 1000, honkGain: 3, honkQ: 0.8 });
+  const harp = new Amp(eng, chain, { drive: 5.5, level: 0.7, cab: 2300, honk: 800, honkGain: 5, honkQ: 0.7 });
+  const piano = new Piano(eng, chain);
+  const play = {
+    guitar: (t, n, len, dur, g = 1) => guitar.note(t, hz(n), dur * Math.max(0.5, len) * 0.95, {
+      gain: 0.085 * g, bright: 2400, slide: isBlueNote(n) ? 1 : 0, glide: 0.1, vibrato: len >= 3 ? 16 : 0,
+    }),
+    harp: (t, n, len, dur, g = 1) => harp.note(t, hz(n), dur * Math.max(0.6, len) * 0.98, {
+      gain: 0.05 * g, type: 'square', bright: 1900, slide: isBlueNote(n) ? 2 : len >= 3 ? 1 : 0, glide: 0.14, vibrato: len >= 2 ? 22 : 0,
+    }),
+    piano: (t, n, len, dur, g = 1) => { piano.note(t, n, dur * Math.max(1, len), 0.07 * g); piano.note(t, n + 12, dur * Math.max(1, len), 0.025 * g); }, // right-hand octaves
+  };
   const medley = makeMedley(TUNES, 2); // two choruses of each tune, then round again
-  const room = (s, n) => { for (let k = 0; k < n; k++) if (medley.notes.has(s + k)) return false; return true; };
-  // one electric lead note: the blue notes are slid up into, long notes get the finger vibrato
-  const lick = (t, n, len, dur, gain = 0.17) => lead.note(t, hz(n), dur * Math.max(0.5, len) * 0.98, {
-    gain, bright: 3600,
-    slide: isBlueNote(n) ? (n % 3 === 0 ? 2 : 1) : 0, glide: 0.12,
-    vibrato: len >= 3 ? 18 : 0,
-  });
+  const same = (a, b) => chordRoot(a.tune, a.deg) === chordRoot(b.tune, b.deg);
+  // how many bars the chord has already been held: the boogie line climbs in the first bar, comes down in the next
+  const held = (at) => { let k = 0; while (k < 3 && same(medley.bars[(at + medley.len - k - 1) % medley.len], medley.bars[at])) k++; return k; };
+  let answer = null; // the response lick being played: { lick, from, tonic }
   let hiss = null;
   return {
-    name: 'MAXWELL STREET BLUES FM', out: chain,
+    name: 'MAXWELL STREET BLUES FM', out: chain, parts: { kit, bass, sub: { input: sub }, rhythm, guitar, harp, piano }, // (parts: for level checks)
     track: new Track(eng, {
       bpm: 90, perBeat: 2, swing: 0.33, randomStart: 120, // a heavy shuffle: long-short 8ths
       onStart() { // the record's surface noise
@@ -278,41 +335,67 @@ function bluesStation(eng, out) {
         g.gain.value = 0.006;
         hiss.connect(f).connect(g).connect(chain);
         hiss.start();
+        answer = null;
       },
       onStop() { hiss?.stop(eng.now + 0.2); hiss = null; },
       step(t, i, bar, dur) {
-        const { tune, deg } = medley.bars[bar % medley.len];
-        const root = chordRoot(tune, deg), beat = i >> 1, off = i & 1;
-        const abs = (bar % medley.len) * 8 + i;
-        // drums: kick on 1 & 3, snare hard on 2 & 4, ride on the beat, hat on the swung off-beat
-        if (beat === 1 || beat === 3) kit.snare(t, 0.6);
+        const at = bar % medley.len, here = medley.bars[at], { tune, deg } = here;
+        const next = medley.bars[(at + 1) % medley.len];
+        const root = chordRoot(tune, deg), beat = i >> 1, off = i & 1, abs = at * 8 + i;
+        const inBar = at % 12, second = Math.floor(at / 12) % 2 === 1, turn = held(at) % 2;
+        // drums: a Chicago shuffle — kick on 1 and 3, the snare on 2 and 4, ride on the beat, hat on the swung
+        // off-beat; a crash at the top of each tune and a snare pickup into each chorus
         if (!off) {
-          if (beat === 0 || beat === 2) kit.kick(t, 0.9);
+          if (beat === 1 || beat === 3) kit.snare(t, 0.75);
+          else kit.kick(t, 0.9);
           kit.ride(t, 0.1);
         } else {
           kit.hat(t, 0.07);
-          if (beat === 3 && Math.random() < 0.12) kit.snare(t, 0.1); // a ghost note into the turnaround
+          if (beat === 3 && Math.random() < 0.15) kit.snare(t, 0.12); // a ghost note
         }
-        // walking bass: root, 3rd, 5th, then a half-step into the next bar's root
+        if (inBar === 11 && i >= (second ? 4 : 6)) kit.snare(t, 0.22 + 0.07 * (i - 4)); // the pickup back to the top
+        if (i === 0 && at % 24 === 0) kit.crash(t, 0.26);
+        // bass: the boogie walk in quarter notes, every bar starting on the root (accented, so each change lands)
+        // — root, 3rd, 5th, 6th going up, then the octave, flat 7th, 6th, 5th coming back down — with the last
+        // beat before a change a half-step into the next chord, and a muted ghost on the swung off-beat of 2 and 4.
+        // A one-bar chord that drops a 4th or 5th to the next (IV → I in bar 10, the V → I turnaround) walks down to it.
+        const to = chordRoot(next.tune, next.deg), change = !same(here, next);
+        const line = turn ? [12, 10, 9, 7] : change && to < root - 2 ? [0, -2, -3, -5] : [0, 4, 7, 9];
+        let b = root + line[beat];
+        if (beat === 3 && change) {
+          const from = root + line[2];
+          b = Math.abs(to - 1 - from) <= Math.abs(to + 1 - from) ? to - 1 : to + 1;
+        }
         if (!off) {
-          const next = medley.bars[(bar + 1) % medley.len];
-          const f = beat === 3 ? chordRoot(next.tune, next.deg) - 1 : root + [0, 4, 7][beat];
-          eng.tone(chain, t, hz(f), dur * 1.7, { type: 'triangle', gain: 0.19, release: 0.06 });
-        } else if (beat === 1) eng.tone(chain, t, hz(root + 12), dur, { type: 'triangle', gain: 0.05 });
-        // the rhythm guitar's boogie: root + 5th on the beat, root + 6th on the swung off-beat (under the lead)
-        rhythm.strum(t, [root + 12, root + (off ? 21 : 19)], dur * (off ? 0.85 : 1.75), { gain: off ? 0.018 : 0.026, bright: off ? 2100 : 2500 }, { stagger: 0.011, up: !!off });
-        // electric piano in the gaps, pushing the changes with a 9th chord
-        if ((beat === 1 || beat === 3) && !off && Math.random() < 0.2) for (const n of chordVoicing(tune, deg)) eng.ep(chain, t, hz(n), 0.28, 0.008);
-        // the tune — the call…
-        for (const ev of medley.notes.get(abs) ?? []) lick(t, ev.n, ev.len, dur);
-        // …and a short answering lick wherever the call leaves room, at the end of every fourth bar
-        if (bar % 4 === 3 && i === 4 && room(abs, 4)) {
-          const sc = bluesScale(tune);
-          let at = t, idx = sc.length - 2;
-          for (let k = 0, n = 2 + Math.floor(Math.random() * 2); k < n; k++, idx--) {
-            lick(at, sc[Math.max(0, Math.min(sc.length - 1, idx))], 2, dur, 0.12);
-            at += dur * 2 * (0.9 + Math.random() * 0.2);
+          bass.pluck(t, hz(b), dur * 1.8, { gain: beat === 0 ? 0.72 : 0.56, ring: 0.9, damp: 1500 });
+          eng.tone(sub, t, hz(b), dur * 1.5, { type: 'sine', gain: 0.11, release: 0.08 });
+        } else if (beat === 1 || beat === 3) bass.pluck(t, hz(b), dur * 0.5, { gain: 0.3, muted: true });
+        // rhythm guitar: the shuffle on both 8ths of every beat, 5th · 6th · 5th · 6th (· flat 7th · 6th in the
+        // second bar of a chord), down on the beat and up on the swung off-beat, in the bottom octave of the neck
+        let g = root + 12;
+        while (g > 52) g -= 12;
+        while (g < 40) g += 12;
+        const iv = (turn ? [7, 9, 10, 9] : [7, 9, 7, 9])[beat];
+        rhythm.strum(t, [g, g + iv], dur * (off ? 0.6 : 1.2), { gain: off ? 0.3 : 0.42, ring: 0.6, damp: 2600 }, { stagger: 0.006, up: !!off });
+        const [head, caller] = BLUES_FRONT[tune.id];
+        // piano comping (when it isn't fronting): a 3rd · 5th · flat-7th stab on the swung off-beat of 2 and 4
+        if (head !== 'piano' && !(second && caller === 'piano') && off && (beat === 1 || beat === 3) && Math.random() < 0.45) {
+          let v = root + 16;
+          while (v > 66) v -= 12;
+          while (v < 54) v += 12;
+          piano.chord(t, [v, v + 3, v + 6], dur * 0.7, 0.022);
+        }
+        // the tune, an octave down: the whole theme by the head instrument in the first chorus; in the second,
+        // the caller takes the call bars and the head answers in between (a turnaround lick in bars 11–12)
+        if (!second) for (const ev of medley.notes.get(abs) ?? []) play[head](t, ev.n - 12, ev.len, dur);
+        else {
+          if (CALL_BARS.has(inBar)) for (const ev of medley.notes.get(abs) ?? []) play[caller](t, ev.n - 12, ev.len, dur);
+          if (i === 0 && (inBar === 2 || inBar === 6 || inBar === 10)) {
+            const set = inBar === 10 ? TURNAROUNDS : RESPONSES;
+            answer = { lick: set[Math.floor(Math.random() * set.length)], from: abs, tonic: tune.tonic - 12 };
           }
+          if (answer) for (const [s, n, len] of answer.lick) if (answer.from + s === abs) play[head](t, answer.tonic + n, len, dur, 0.85);
+          if (answer && abs - answer.from >= 16) answer = null;
         }
         if (Math.random() < 0.3) eng.hit(chain, t + Math.random() * dur, { gain: 0.03 + Math.random() * 0.04, decay: 0.006, freq: 3500, q: 0.4 }); // crackle
       },
