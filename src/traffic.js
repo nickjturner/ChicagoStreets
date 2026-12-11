@@ -658,6 +658,7 @@ export class TrafficSystem {
     const k = car.knock;
     k.vx += ivx;
     k.vz += ivz;
+    if (k.drive && mag > 6) k.stun = Math.min(1.2, mag / 12); // a free driver hit hard: a moment out of control
     // spin from an off-centre hit (yaw: +z turning towards +x); long, heavy bodies spin less
     const rx = px - k.x, rz = pz - k.z, Lc = car.half * 2;
     k.w += Math.max(-4, Math.min(4, (6 / (Lc * Lc)) * (rz * ivx - rx * ivz)));
@@ -667,15 +668,20 @@ export class TrafficSystem {
   updateKnocked(car, dt, player) {
     const k = car.knock;
     k.t += dt;
-    if (car.agile && k.t > 6) { this.recoverAgile(car, k.x, k.z); return; } // pinned / still sliding: back in it
-    // sliding tyres scrub ~0.75 g off the motion; the spin decays as the car digs in
-    const sp = Math.hypot(k.vx, k.vz);
-    if (sp > 1e-4) {
-      const dec = Math.min(sp, (car.bus ? 5.5 : 7.4) * dt);
-      k.vx -= (k.vx / sp) * dec;
-      k.vz -= (k.vz / sp) * dec;
+    if (k.drive) { // a car with its own driver (ai-pilot.js): throttle, brakes, steering and grip, not a slide
+      car.ai.pilot.drive(car, k, dt);
+      if (car.knock !== k) return; // (it went onto the rails)
+    } else {
+      if (car.agile && k.t > 6) { this.recoverAgile(car, k.x, k.z); return; } // pinned / still sliding: back in it
+      // sliding tyres scrub ~0.75 g off the motion; the spin decays as the car digs in
+      const sp = Math.hypot(k.vx, k.vz);
+      if (sp > 1e-4) {
+        const dec = Math.min(sp, (car.bus ? 5.5 : 7.4) * dt);
+        k.vx -= (k.vx / sp) * dec;
+        k.vz -= (k.vz / sp) * dec;
+      }
+      k.w *= Math.exp(-(sp > 2 ? 1.6 : 4) * dt);
     }
-    k.w *= Math.exp(-(sp > 2 ? 1.6 : 4) * dt);
     k.x += k.vx * dt;
     k.z += k.vz * dt;
     k.yaw += k.w * dt;
@@ -753,6 +759,7 @@ export class TrafficSystem {
       car.circles[i].x = k.x + fx * car.offsets[i];
       car.circles[i].z = k.z + fz * car.offsets[i];
     }
+    if (k.drive) return; // (its driver sorts itself out)
     // come to rest → pull back into a lane, or get recycled once the player has moved on
     if (Math.hypot(k.vx, k.vz) < 0.4 && Math.abs(k.w) < 0.25) k.still += dt;
     else k.still = 0;
@@ -838,8 +845,10 @@ export class TrafficSystem {
   }
 
   updateCar(car, dt, player) {
+    if (car.knock?.drive) { this.updateKnocked(car, dt, player); return; } // driving free (ai-pilot.js): its own driver
     if (car.caught || car.hold || (car.finished && car.mode !== 'finale' && !(car.rollOn > 0))) { car.speed = 0; car.model.brake.visible = true; return; } // pulled over / on the grid / parked past the line (an off-road finish rolls on to its spot)
     if (car.knock) { this.updateKnocked(car, dt, player); return; }
+    if (car.ai?.pilot.onRails(car, dt)) { this.updateKnocked(car, dt, player); return; } // off the rails, free again
     // A fleeing suspect keeps its escape plan live: as it nears the junction it looks again at where the
     // cruiser is and which way it points, so a stale plan never turns it back into the cruiser. A pursuer
     // bound for a moving quarry looks again the same way.

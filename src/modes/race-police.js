@@ -2,15 +2,16 @@
 // street racers are out (race.js puts the word up), and from then on every course has squad cars stationed at
 // the curb at points along it, facing the way the race runs, lights going: two in Race 3, three in Race 4,
 // four from Race 5 — where, isn't shown: a squad car only comes up on the maps once it's after you, and the
-// only words on screen are SHOOK OFF THE POLICE and BUSTED. Drive by one and its siren starts
-// and it comes after you, a touch slower than your own top speed — a clean run shakes it, but a corner taken
-// slow, a crash or a jam of traffic lets it catch you. It heads for where you're going on the real streets
-// (either way down a one-way), lines up on you and rams. In Races 3 and 4 the second hit busts you, from
-// Race 5 the first: the car spins out, smoke pours from under the bonnet, and the race (and the streak) is
-// over. Crash and stop (up on a sidewalk, against a wall) and a squad car close by leaves the road and slides
-// into you. A squad car that falls well back and out of sight gives up and drives off.
+// only words on screen are SHOOK OFF THE POLICE and BUSTED. Drive by one and its siren starts and it comes
+// after you, a touch slower than your own top speed — a clean run shakes it, but a corner taken slow, a crash
+// or a jam of traffic lets it catch you. It drives with purpose (ai-pilot.js): no lanes, no rules — straight at
+// where you'll be whenever it has a clear run, across sidewalks and plazas and the wrong way down one-ways,
+// otherwise the quickest way round the block, steering round the buildings, the poles and the traffic and
+// ramming you. In Races 3 and 4 the second hit busts you, from Race 5 the first: the car spins out, smoke
+// pours from under the bonnet, and the race (and the streak) is over. A squad car that falls well back and out
+// of sight gives up and drives off.
 const TRIGGER = 42; // m: drive by a stationed squad car this close and it comes after you
-const PACE = 0.92; // a pursuer's top speed, as a share of your car's own
+const PACE = 0.97; // a pursuer's top speed, as a share of your car's own (a touch under it)
 const TURN = 21; // m/s it takes corners at
 const HIT_MIN = 2; // m/s of closing speed that counts as a hit (a scrape doesn't)
 const BACK_OFF = 1.6; // s a squad car drops back after landing a hit (one hit, not a string of them)
@@ -19,8 +20,6 @@ const LOST_T = 7; // s well back (LOST_D) and out of sight: it gives up
 const LOST_D = 140;
 const GAP = 150; // m at least between two stations
 const LEAD = 1.2; // s: a pursuer heads for the junction you'll be at about this far ahead
-const LUNGE_D = 18; // m: this close to you crawling or stopped (off the road, against a wall), it leaves the lane and goes for you
-const LUNGE_SLOW = 6; // m/s: your speed under which it may
 // where along the course they stand (shares of its length), kept to the middles of the legs — the checkpoints
 // sit at about a third and two thirds, and the run into a gate stays clear
 const SPREAD = { 2: [0.47, 0.82], 3: [0.17, 0.5, 0.83], 4: [0.15, 0.43, 0.6, 0.86] };
@@ -29,8 +28,8 @@ const SPREAD = { 2: [0.47, 0.82], 3: [0.17, 0.5, 0.83], 4: [0.15, 0.43, 0.6, 0.8
 export const policeFor = (n) => ({ stations: n >= 5 ? 4 : n === 4 ? 3 : n === 3 ? 2 : 0, bust: n >= 5 ? 1 : 2 });
 
 export class RacePolice {
-  constructor({ traffic, player, hud, rig, input, distancesTo }) {
-    Object.assign(this, { traffic, player, hud, rig, input, distancesTo });
+  constructor({ traffic, player, hud, rig, input, distancesTo, pilot }) {
+    Object.assign(this, { traffic, player, hud, rig, input, distancesTo, pilot });
     this.cops = [];
     this.limit = 2;
     this.hits = 0;
@@ -58,7 +57,7 @@ export class RacePolice {
       const order = course.steps.slice().sort((p, q) => mid(p) - mid(q));
       for (const st of order.slice(0, 16)) {
         const { edge: e, dir } = st.d;
-        if (e.len < 55 || e.br || e.closed || T.decks?.byEdge?.get(e)) continue; // a proper block, not a bridge or a deck
+        if (e.len < 55 || e.closed || this.pilot.rails.has(e)) continue; // a proper block, not a bridge, a raised road or a trench
         const lanes = T.lanesFor(e), lane = lanes.length - 1, path = T.lanePath(e, dir, lane); // the curb lane
         if (path.length < 40) continue;
         const s = Math.max(16, Math.min(path.length - 22, want - st.s0));
@@ -84,6 +83,7 @@ export class RacePolice {
     });
     if (!car) return;
     this.lightbar?.(car.model, 'police');
+    this.pilot.attach(car, (c) => this.aim(c)); // (it drives free once it's after you)
     // in at the curb, clear of the traffic going by (its lane is where it pulls out to)
     const off = Math.max(0, p.edge.w / 2 - 1.15 - T.lanesFor(p.edge)[p.lane]);
     car.bump.x = -car.pos.dz * off;
@@ -150,13 +150,6 @@ export class RacePolice {
       // flat out a touch under your top speed; dropping back for a moment after landing a hit
       c.backOff = Math.max(0, (c.backOff ?? 0) - dt);
       c.cruise = c.backOff > 0 ? Math.max(6, Math.abs(P.speed) - 6) : top;
-      // you've stopped or crawled somewhere its lane can't reach (a sidewalk, a plaza, the far carriageway):
-      // close by and roughly ahead of it, it leaves the road and slides into you
-      c.lungeCool = Math.max(0, (c.lungeCool ?? 0) - dt);
-      if (!c.knock && !(c.backOff > 0) && !c.lungeCool && d < LUNGE_D && d > 2.5 && Math.abs(P.speed) < LUNGE_SLOW && Math.abs((P.elev ?? 0) - (c.elev ?? 0)) < 1.5) {
-        const dx = P.pos.x - c.pos.x, dz = P.pos.z - c.pos.z;
-        if ((dx * c.pos.dx + dz * c.pos.dz) / d > 0.45) this.lunge(c, dx, dz, d);
-      }
       // well back and out of sight for a while: it's lost you
       c.lost = d > LOST_D && !T.sight?.sees(c.pos.x, c.pos.z, { r: 4 }) ? (c.lost ?? 0) + dt : 0;
       if (d > GIVE_UP || c.lost > LOST_T) {
@@ -168,17 +161,13 @@ export class RacePolice {
   }
 
   /**
-   * Off the lane and straight at you: the slide a knocked car makes (traffic.js — walls, kerbs and other cars
-   * all count), aimed at you and swinging its nose round as it goes; it rejoins a lane once it comes to rest.
+   * Where a pursuer's driver heads (ai-pilot.js): where you'll be by the time it gets there (closer in, right
+   * at you), with the road distances to the junction ahead of you for when there's no clear run.
    */
-  lunge(c, dx, dz, d) {
-    const r = c.model.root, v = Math.max(9, Math.min(16, c.speed + 5));
-    const yaw = c.yaw ?? Math.atan2(c.pos.dx, c.pos.dz), turn = Math.atan2(Math.sin(Math.atan2(dx, dz) - yaw), Math.cos(Math.atan2(dx, dz) - yaw));
-    c.knock = { x: r.position.x, z: r.position.z, yaw, vx: (dx / d) * v, vz: (dz / d) * v, w: turn * 2.5, t: 0, still: 0, roll: 0 };
-    c.bump.x = c.bump.z = c.bump.vx = c.bump.vz = 0;
-    c.speed = 0;
-    c.weave = c.weaveV = c.weaveT = 0;
-    c.lungeCool = 3.5;
+  aim(c) {
+    const P = this.player, d = Math.hypot(P.pos.x - c.pos.x, P.pos.z - c.pos.z);
+    const v = c.knock ? Math.hypot(c.knock.vx, c.knock.vz) : c.speed, t = d < 14 ? 0.15 : Math.min(1.4, d / Math.max(12, v));
+    return { x: P.pos.x + P.vel.x * t, z: P.pos.z + P.vel.y * t, dist: this.goal?.dist };
   }
 
   /** Busted (it pulls up by you, lights and siren going) or the race is over (it pulls up, siren off). */
@@ -196,6 +185,8 @@ export class RacePolice {
     c.goal = null;
     c.sirenOn = false;
     c.cruise = 13;
+    c.ai = null; // back to the lanes, like any car
+    if (c.knock?.drive) this.traffic.recoverAgile(c, c.knock.x, c.knock.z);
   }
 
   remove(c) {

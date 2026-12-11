@@ -3,10 +3,11 @@
 // finish circle at a landmark. The course has two checkpoints on the way (B and C), each one 60–90 s
 // of racing after the one before; about half the courses cross the river to the north side (at the first
 // checkpoint, the second or the finish) and the rest stay in the Loop, never more than two in a row either
-// way. Passing B or C tops up the NOS bottle. Rivals follow the quickest route on the real road graph —
-// a shortest-path tree grown back from the next checkpoint, one-way streets taken either way (they're
-// street racers) — weave through traffic and crash like the stolen cars do, with smooth rubber-banding
-// that keeps it close. Your position on the HUD, the rivals as dots in their own colours on the minimap;
+// way. Passing B or C tops up the NOS bottle. Rivals drive like street racers (ai-pilot.js): off the lanes,
+// on the quickest route to the next checkpoint (a shortest-path tree grown back from it, one-way streets
+// taken either way) but cutting every corner they can — across sidewalks, plazas and parks, straight at the
+// checkpoint once it's in plain sight — threading through the traffic and shoving what they can't get round,
+// on the rails only over bridges and raised roads, with strong rubber-banding that keeps it close. Your position on the HUD, the rivals as dots in their own colours on the minimap;
 // during the countdown a full-screen route map shows the whole course, A → B → C → checker, then clears
 // at GO. The whole finish junction is a checkered box, the checks running right out to glowing checkered
 // posts on the sidewalk corners (you can arrive from any direction) — except at Buckingham Fountain,
@@ -38,6 +39,7 @@ import { vehicleMaterial, lampLevels } from '../materials.js';
 import { groundAt } from '../terrain.js';
 import { Polyline } from '../path.js';
 import { RacePolice, policeFor } from './race-police.js';
+import { Pilot } from '../ai-pilot.js';
 
 // curated race points: intersections (start or checkpoint) and landmarks (finish, at the nearest junction)
 const CROSSINGS = [
@@ -118,7 +120,8 @@ export class StreetRace {
     this.siren = false;
     this.state = 'idle';
     this.rivals = [];
-    this.police = new RacePolice({ traffic, player, hud, rig, input, distancesTo: (id) => this.distancesTo(id) });
+    this.pilot = new Pilot({ traffic, city, map }); // (the rivals' and the squad cars' driver: off the lanes)
+    this.police = new RacePolice({ traffic, player, hud, rig, input, distancesTo: (id) => this.distancesTo(id), pilot: this.pilot });
     const prior = traffic.onPlayerHit; // (Police Pursuit's takedowns)
     traffic.onPlayerHit = (car, speed, closing) => (car.cop ? this.police.hit(car, closing ?? 0) : prior?.(car, speed, closing) ?? false);
     this.checks = [];
@@ -464,7 +467,11 @@ export class StreetRace {
       car.leg = 0;
       return car;
     });
-    for (const r of this.rivals) { r.fullAccel = r.accel; r.baseWander = r.wander; } // (Race 1's soft launch eases them up to it)
+    for (const r of this.rivals) {
+      r.fullAccel = r.accel; // (Race 1's soft launch eases them up to it)
+      r.baseWander = r.wander;
+      this.pilot.attach(r, (c) => this.aim(c)); // off the grid and off the lanes at GO
+    }
     this.launching = L.launch > 0;
     // clear ordinary traffic off the grid
     for (const c of T.cars) if (!c.agile && c.path && Math.hypot(c.pos.x - _p.x, c.pos.z - _p.z) < 70) T.spawnNear(c, _p.x, _p.z, 120, 220);
@@ -656,8 +663,8 @@ export class StreetRace {
         if (Math.hypot(r.pos.x - g.node.x, r.pos.z - g.node.z) < CP_R) { r.leg++; r.goal = this.goals[r.leg]; }
       }
       // finishers
-      for (const r of this.rivals) {
-        if (r.finished || !r.path || !this.inBox(r.pos.x, r.pos.z)) continue;
+      for (const r of this.rivals) { // (over the line only on the last leg: one passing the finish on its way to a checkpoint hasn't finished)
+        if (r.finished || !r.path || (r.leg ?? 0) < this.goals.length - 1 || !this.inBox(r.pos.x, r.pos.z)) continue;
         if (!this.goal.finale) r.rollOn = this.rollOn(r); // (up the walk to Buckingham, the finale path parks them)
         r.finished = true;
         this.finishers.push(r);
@@ -993,6 +1000,13 @@ export class StreetRace {
         'Win a race to start a new streak',
       ], 6000);
     }
+  }
+
+  /** Where a rival's driver heads (ai-pilot.js): its next checkpoint, or on the last leg the checkered box. */
+  aim(r) {
+    const last = this.goals.length - 1, leg = Math.min(r.leg ?? 0, last), g = this.goals[leg];
+    const at = leg === last ? this.goal.at : g.node;
+    return { x: at.x, z: at.z, dist: g.dist };
   }
 
   /** Minimap extras: the squad cars, stationed or after you. */
