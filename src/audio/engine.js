@@ -142,6 +142,7 @@ export class AudioEngine {
   /** Band-limited noise burst (snares, hats, claps, brushes, crackle). */
   hit(out, t, { gain = 0.2, decay = 0.1, type = 'bandpass', freq = 2000, q = 1, attack = 0.001 } = {}) {
     const ctx = this.ctx, s = this.noise(false), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    g.gain.value = 0; // (silent until its envelope starts: a fresh gain is 1, and would let a sample through)
     f.type = type;
     f.frequency.value = freq;
     f.Q.value = q;

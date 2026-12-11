@@ -1,20 +1,13 @@
-// sfx.js — procedural vehicle and world sounds: the engine (pitch follows road speed through simulated
-// gears), sirens (wail / yelp / hi-lo, per vehicle), tyre squeal, impact thuds, the fire hose's rushing
-// water, and short chimes for mission events. Continuous sounds are persistent nodes whose parameters are
-// nudged once a frame; LFOs run on the audio thread, so this costs next to nothing on the main thread.
+// sfx.js — procedural vehicle and world sounds: the engine (engine-voice.js: a combustion engine of its own per
+// vehicle, revs from a little automatic gearbox), sirens (wail / yelp / hi-lo, per vehicle), tyre squeal, impact
+// thuds, the fire hose's rushing water, and short chimes for mission events. Continuous sounds are persistent
+// nodes whose parameters are nudged once a frame; LFOs run on the audio thread, so this costs next to nothing on
+// the main thread.
 import { hz } from './engine.js';
+import { EngineVoice } from './engine-voice.js';
 
-// vehicle voices: engine base pitch (Hz at idle), how bright, and the siren pattern
-const VOICE = {
-  sport: { base: 34, bright: 1.0, sub: 0.55 }, // big lazy V8
-  import: { base: 46, bright: 1.25, sub: 0.3 }, // high-revving four
-  police: { base: 36, bright: 0.9, sub: 0.45, siren: 'wail' },
-  fire: { base: 26, bright: 0.7, sub: 0.7, siren: 'mech' },
-  ambulance: { base: 30, bright: 0.75, sub: 0.6, siren: 'yelp' },
-  taxi: { base: 31, bright: 0.85, sub: 0.5 }, // a tired six
-  tourbus: { base: 22, bright: 0.6, sub: 0.8 }, // big diesel
-};
-const GEARS = [0, 8, 15, 23, 31, 44]; // m/s at the top of each gear (the car tops out near 44)
+// the siren pattern each service's vehicle carries
+const SIREN_OF = { police: 'wail', fire: 'mech', ambulance: 'yelp' };
 // siren voicing per service — police wail, ambulance yelp, the fire truck's slow mechanical growl:
 // [tone Hz, sweep depth Hz, sweep Hz, sweep wave]. The player's own siren and the ambient ones share it.
 const SIRENS = { wail: [1050, 420, 0.23, 'triangle'], yelp: [1100, 380, 3.2, 'sawtooth'], mech: [760, 380, 0.16, 'sine'] };
@@ -32,28 +25,8 @@ export class Sfx {
 
   init() {
     const eng = this.eng, ctx = eng.ctx, out = eng.sfx;
-    // --- engine: a warm purr — triangle + a quiet sine an octave below → a low-pass (120–400 Hz) → gain
-    this.eLp = ctx.createBiquadFilter();
-    this.eLp.type = 'lowpass';
-    this.eLp.Q.value = 0.7; // no resonant buzz
-    this.eGain = ctx.createGain();
-    this.eGain.gain.value = 0;
-    this.eAm = ctx.createGain(); // the idle lump (amplitude-modulated before the master engine level)
-    this.eAm.gain.value = 1;
-    this.eLp.connect(this.eAm).connect(this.eGain).connect(out);
-    this.eOsc = ctx.createOscillator();
-    this.eOsc.type = 'triangle';
-    this.eSub = ctx.createOscillator();
-    this.eSub.type = 'sine';
-    this.eSubG = ctx.createGain();
-    this.eOsc.connect(this.eLp);
-    this.eSub.connect(this.eSubG).connect(this.eLp);
-    // a lumpy idle: the firing pulses modulate the level a little
-    this.eLfo = ctx.createOscillator();
-    this.eLfoG = ctx.createGain();
-    this.eLfoG.gain.value = 0.12; // a gentle lump at idle, not a rattle
-    this.eLfo.connect(this.eLfoG).connect(this.eAm.gain);
-    for (const o of [this.eOsc, this.eSub, this.eLfo]) o.start();
+    // --- engine (engine-voice.js)
+    this.engine = new EngineVoice(eng, out);
 
     // --- tyre squeal: looped noise through three parallel high-Q bandpasses (the rubber's resonances), so it
     // sings rather than hisses; level and a slight pitch bend follow the sideways slip, every frame
@@ -199,10 +172,9 @@ export class Sfx {
   setVehicle(kind, force = false) {
     if (kind === this.kind && !force) return;
     this.kind = kind;
-    if (!this.eOsc) return;
-    const v = VOICE[kind] ?? VOICE.sport, now = this.eng.now;
-    this.eSubG.gain.setValueAtTime(v.sub * 0.6, now); // the sub stays quiet
-    const S = SIRENS[v.siren] ?? SIREN_DEFAULT;
+    if (!this.engine) return;
+    this.engine.setVehicle(kind);
+    const S = SIRENS[SIREN_OF[kind]] ?? SIREN_DEFAULT, now = this.eng.now;
     this.sOsc.frequency.setValueAtTime(S[0], now);
     this.sOsc2.frequency.setValueAtTime(S[0] * 1.004, now);
     this.sDepth.gain.setValueAtTime(S[1], now);
@@ -215,24 +187,14 @@ export class Sfx {
     return !this.sirenMuted;
   }
 
-  /** Per frame. */
-  update(dt, { speed, throttle, skidding, slip, impact, siren, spraying, paused, radioOn, alarm, sirens }) {
-    if (!this.eOsc) return;
-    const now = this.eng.now, v = VOICE[this.kind] ?? VOICE.sport, sp = Math.abs(speed);
-    // engine: rpm climbs through each gear, drops at the shift
-    let g = 1;
-    while (g < GEARS.length - 1 && sp > GEARS[g]) g++;
-    const rpm = sp < 0.5 ? 0 : Math.max(0.22, Math.min(1, sp / GEARS[g])); // 0 = idle … 1 = redline; drops at each shift
-    const f = v.base * (1 + rpm * 2.6) * (throttle ? 1.03 : 1);
-    this.eOsc.frequency.setTargetAtTime(f, now, 0.06);
-    this.eSub.frequency.setTargetAtTime(f / 2, now, 0.06);
-    this.eLfo.frequency.setTargetAtTime(f / 2, now, 0.06);
-    // the filter opens from 120 Hz at idle to 400 Hz at top speed; the purr all but vanishes at a standstill,
-    // and sits further back while the radio's on
-    const sp01 = Math.min(1, sp / 40);
-    this.eLp.frequency.setTargetAtTime(Math.min(400, 120 + 280 * sp01 + (throttle ? 25 : 0)), now, 0.08);
-    const level = (0.006 + Math.min(1, sp / 6) * (0.05 + rpm * 0.05) + (throttle ? 0.02 : 0)) * (radioOn ? 0.55 : 1);
-    this.eGain.gain.setTargetAtTime(paused ? 0 : level, now, 0.12);
+  /**
+   * Per frame. `throttle` / `brake` are the pedals (0…1, analog on touch), `vmax` the car's top speed (m/s),
+   * `rev` the throttle held on a race start line (the engine's in neutral until GO), `nos` the race's NOS shot.
+   */
+  update(dt, { speed, throttle, brake, vmax, rev, nos, skidding, slip, impact, siren, spraying, paused, radioOn, alarm, sirens }) {
+    if (!this.engine) return;
+    const now = this.eng.now, sp = Math.abs(speed);
+    this.engine.update(dt, { speed, throttle: +throttle || 0, brake: +brake || 0, vmax, rev: rev || 0, nos: !!nos, slip, paused, radioOn });
 
     // tyres: the squeal follows the lateral slip velocity continuously (a drift sings the whole way round); locked
     // brakes / the handbrake scrub even with little sideways slip; nothing at walking pace
@@ -266,7 +228,7 @@ export class Sfx {
     this.aLevel = al;
 
     // siren
-    const on = !!siren && !this.sirenMuted && !paused && !!v.siren;
+    const on = !!siren && !this.sirenMuted && !paused && !!SIREN_OF[this.kind];
     if (on !== this.sirenOn) {
       this.sirenOn = on;
       this.sGain.gain.setTargetAtTime(on ? 0.04 : 0, now, on ? 0.08 : 0.2);

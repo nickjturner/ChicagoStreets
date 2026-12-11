@@ -403,7 +403,11 @@ async function start() {
     audio.update(dt, {
       vehicle: MODES[modes.id].car[0],
       speed: player.speed,
-      throttle: input.throttle,
+      throttle: input.throttleAxis, // analog (touch) or 0 / 1 (keys)
+      brake: input.brakeAxis, // (the reverse throttle, backing up)
+      vmax: player.phys.maxSpeed + (player.topBoost ?? 0), // (the engine eases off toward the top speed)
+      rev: input.revAxis, // the throttle held on a race start line: the engine revs in neutral
+      nos: !!player.nos,
       skidding: player.skidding,
       slip: player.slip,
       impact: player.impact,

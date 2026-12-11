@@ -49,6 +49,10 @@ export class Input {
   get throttleAxis() {
     return this.blocked || this.throttleLock ? 0 : Math.max(this.has('KeyW', 'ArrowUp') ? 1 : 0, this.touch.throttle);
   }
+  /** 0 … 1: the throttle held while it's locked (a race countdown) — the engine revs against the start line. */
+  get revAxis() {
+    return this.throttleLock && !this.blocked ? Math.max(this.has('KeyW', 'ArrowUp') ? 1 : 0, this.touch.throttle) : 0;
+  }
   /** 0 … 1 */
   get brakeAxis() {
     return this.blocked ? 0 : Math.max(this.has('KeyS', 'ArrowDown') ? 1 : 0, this.touch.brake);
