@@ -20,7 +20,7 @@ import { getGradientMap } from '../materials.js';
 import { OUTFITS, pickSkin } from '../easter-eggs.js';
 import { groundAt } from '../terrain.js';
 import { landmarkStop } from './taxi.js';
-import { IMPACT_MAJOR, IMPACT_BIG, MINOR_SHARE } from './collisions.js';
+import { hitTier, KNOCK } from './collisions.js';
 
 const TOUR_T = 150; // s: 2:30 on the clock at the off
 const TIME_BOOST = 8; // s: every landmark seen winds the clock on
@@ -37,7 +37,9 @@ const SIGHTS = [
 ];
 const AIM_MAX = 30; // m: the camera looks no higher up a tall landmark than this (Willis Tower is 442 m)
 const TIP_MAX = 60, TIP_TIME = 2; // best tip for a perfectly calm stop, and the return tip per second left
-const CALM_CRASH = 45, CALM_BUMP = 18, CALM_MINOR = Math.round(CALM_BUMP * MINOR_SHARE); // calm lost per knock
+// calm lost per knock: a Major hit (15 mph or more) costs the most, a Minor one under 15 mph KNOCK.minor of
+// it, and a Bump against street furniture KNOCK.bump — minimal, but never nothing
+const CALM_MAJOR = 18, CALM_MINOR = Math.round(CALM_MAJOR * KNOCK.minor), CALM_BUMP = Math.round(CALM_MAJOR * KNOCK.bump);
 const DROP_OFF = 'GET BACK TO THE DROP-OFF BEFORE TIME RUNS OUT';
 const mmss = (t) => `${Math.floor(Math.max(0, t) / 60)}:${String(Math.floor(Math.max(0, t) % 60)).padStart(2, '0')}`;
 const pts = (n) => n.toLocaleString('en-US');
@@ -222,14 +224,14 @@ export class OpenTour {
     this.setRiders(this.group.n);
     this.input.cutscene = false;
     this.state = 'touring';
-    this.run = { time: TOUR_T, left: false, seen: new Set(), order: [], tips: [], calm: 100, bumps: 0, crashes: 0, minors: 0, minorMark: this.player.minors ?? 0, late: false, finalLeg: false, promptAt: 0, lastHit: -9 };
+    this.run = { time: TOUR_T, left: false, seen: new Set(), order: [], tips: [], calm: 100, majors: 0, minors: 0, bumps: 0, bumpMark: this.player.bumps ?? 0, late: false, finalLeg: false, promptAt: 0, lastHit: -9 };
     this.hud.toast(DROP_OFF, 3600, 'caught');
   }
 
   /**
-   * Knocks since the last stop: each one makes the drive less calm, so the next tip is smaller. A major
-   * collision (a vehicle, building or solid obstacle) costs its full calm; a minor one against street
-   * furniture costs a quarter of a bump.
+   * Knocks since the last stop: each one makes the drive less calm, so the next tip is smaller. A Major hit
+   * (a vehicle, building or solid obstacle at 15 mph or more) costs the most calm, a Minor one under 15 mph
+   * about a third of it, and a Bump against street furniture a fifth.
    */
   trackKnocks(R) {
     const P = this.player;
@@ -238,17 +240,16 @@ export class OpenTour {
       R.lastHit = this.clock;
       R.calm = Math.max(0, R.calm - loss);
     };
-    if (P.impact > IMPACT_MAJOR) {
-      if (P.impact > IMPACT_BIG) { R.crashes++; hit(CALM_CRASH); } else { R.bumps++; hit(CALM_BUMP); }
-    }
-    const mn = P.minors ?? 0;
-    if (mn > R.minorMark) { R.minors += mn - R.minorMark; R.minorMark = mn; hit(CALM_MINOR); }
+    const tier = hitTier(P.impact);
+    if (tier) { R[tier === 'major' ? 'majors' : 'minors']++; hit(tier === 'major' ? CALM_MAJOR : CALM_MINOR); }
+    const bp = P.bumps ?? 0;
+    if (bp > R.bumpMark) { const n = bp - R.bumpMark; R.bumps += n; R.bumpMark = bp; hit(CALM_BUMP * n); }
   }
 
   takePhoto(s) {
     const R = this.run;
     const calm = Math.round(R.calm);
-    const tip = Math.round(TIP_MAX * (0.25 + 0.75 * (calm / 100))); // a calm drive since the last stop pays more
+    const tip = Math.round(TIP_MAX * (0.35 + 0.65 * (calm / 100))); // a calm drive since the last stop pays more
     R.tips.push({ label: s.label, tip, calm });
     R.seen.add(s);
     R.order.push(s.label);
@@ -273,7 +274,7 @@ export class OpenTour {
     this.hud.card(`${R.late ? 'BACK LATE' : 'TOUR COMPLETE'} · $${pts(total)}`, [
       `SIGHTS ${n}/${this.sights.length} · TIPS $${pts(tips)}`,
       ...stopLines,
-      `KNOCKS ${R.minors} MINOR · ${R.bumps} BUMPS · ${R.crashes} CRASHES`,
+      `KNOCKS ${R.majors} MAJOR · ${R.minors} MINOR · ${R.bumps} BUMP${R.bumps === 1 ? '' : 'S'}`,
       R.late ? 'LATE: NO RETURN TIP' : `RETURN TIP $${pts(returnTip)} · ${timeLeft}s LEFT`,
     ], 7500);
     this.hud.cue(R.late ? 'fail' : 'chime');

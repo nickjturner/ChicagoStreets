@@ -202,9 +202,9 @@ whistle. Pull up beside them under 5 mph and they climb in. The cab's TAXI toppe
 they're going (a landmark or a street corner), a glowing green ring waits there and a countdown shows the time left.
 Stop inside the ring under 5 mph to finish the trip. The shift runs on: every completed fare shortens the next
 deadline a little, and running past a deadline ends the shift with a summary card (a fresh shift starts by itself).
-Every ride is rated out of five stars: you lose one for each collision on the way (two for a big crash with a car or a
-building; a minor knock against street furniture counts a quarter) and one for erratic driving (sliding, the
-handbrake at speed, slamming the pedals), and you
+Every ride is rated out of five stars: knocks on the way cost stars by tier — a Major hit with a car or a
+building at 15 mph or more costs one, a Minor one under 15 mph about a third, and a Bump against street
+furniture a fifth — and erratic driving (sliding, the handbrake at speed, slamming the pedals) costs one, and you
 gain one for arriving early. The meter (flag fall plus a per-mile rate) is cut by the bumps and the rough driving and
 topped up with an early-arrival bonus, then the tip (scaled by the stars) is added, all shown on a rating card. Your
 **driver rating** (the rolling average of your last 20 rides) and your **best shift** earnings are saved between
@@ -219,7 +219,7 @@ time, even before you board: magenta still to see, green once photographed. Pick
 only points you back to the Wrigley Building when it's time. The double-decker is slow to pull away, heavy in the corners and
 shrugs off bumps with other cars. Stop in a ring for a Photo Op (camera flashes on the top deck) and that sight is ticked off, and the clock gets a boost.
 The HUD says "Get back to the drop-off before time runs out" at the start and again on the final leg. While you drive, it shows the countdown and a line of the tips earned and the landmarks visited (3/11).
-Each stop pays a tip based on how calm the drive was since the last stop: bumps and crashes cut it hard, and a minor knock against street furniture a quarter as much.
+Each stop pays a tip based on how calm the drive was since the last stop: a Major hit at 15 mph or more cuts it most, a Minor one under 15 mph about a third as much, and a Bump against street furniture a fifth.
 Get back to the Wrigley zone before 0:00 for the tour summary (sights seen, the tip at each stop, and the return tip for the
 time left). Everyone gets off and the next group boards. A late return loses the return tip.
 
@@ -230,8 +230,7 @@ patient and climb back in. Then get them to the nearest drop-off bay: Northweste
 South Loop Medical at Dearborn Station (Polk & Dearborn, under the clock tower). Calls are spread across
 town, so a shift uses more than one hospital. There's no clock. The HUD shows **CALL n/5** and the shift's score,
 with a beating heart and the **Patient Stability** bar while the patient is aboard. The bar ebbs slowly on its own and
-drops for rough driving: sliding the back out, slamming the pedals, the handbrake. Each crash shakes the bar and costs
-at most 10%. If it hits 0% the patient is lost and the shift score takes a heavy penalty. Stop in the bay and two of
+drops for rough driving: sliding the back out, slamming the pedals, the handbrake. A Major hit at 15 mph or more shakes the bar and costs at most 6%, a Minor one under 15 mph costs 1.5% and a Bump against street furniture 0.6%. If it hits 0% the patient is lost and the shift score takes a heavy penalty. Stop in the bay and two of
 the hospital's EMTs come out with a stretcher, take the patient from the back doors and wheel them inside. Each
 delivery scores the health you kept, a smooth-ride bonus and how quickly you beat par for the distance; the score
 belongs to the shift and resets with each new one. After the fifth call-out the shift summary shows the score,
@@ -300,7 +299,7 @@ pulling away.
 
 The shift gets harder as it runs: the suspect is quicker, its escape distance and its call window are shorter, and it
 gets less grace round corners. Each bust is scored: a quicker intercept pays more, multiplied
-by your arrest streak (×1, ×1.5, ×2 … up to ×4), less 150 for every collateral crash into traffic on the way. A suspect
+by your arrest streak (×1, ×1.5, ×2 … up to ×4), less 90 for every collateral hit into traffic at 15 mph or more, 30 for one under it, and 10 for each prop clipped on the way. A suspect
 that gets away costs 300 points and ends the streak. The HUD shows the shift clock and the shift score (and, on a live
 call, the time left in its window). At 0:00 no new call goes out, but a call already open can be finished in overtime;
 then the shift summary card shows your score, how many you arrested, how many got away and the collateral, and the next

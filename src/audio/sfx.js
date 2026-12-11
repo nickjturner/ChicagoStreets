@@ -212,11 +212,11 @@ export class Sfx {
     const bend = 1 + lat * 0.07 + Math.sin(now * 17) * 0.012 * squeal; // pitch rises a touch as it slides harder
     for (const { b, f } of this.tBands) b.frequency.setTargetAtTime(f * bend, now, 0.03);
 
-    // impacts: a low thud, plus crunch when hard
+    // impacts: a light knock for a Minor hit (under 15 mph), a low thud and a crunch for a hard one
     this.impactCool -= dt;
-    if (impact > 3.5 && this.impactCool <= 0) {
+    if (impact >= 0.8 && this.impactCool <= 0) {
       this.impactCool = 0.18;
-      const w = Math.min(1, impact / 18);
+      const w = Math.min(1, (impact - 0.8) / 17.2);
       this.thud(w);
     }
 
@@ -243,7 +243,7 @@ export class Sfx {
 
   thud(w) {
     const eng = this.eng, t = eng.now, out = eng.sfx;
-    eng.kick(out, t, { gain: 0.35 + 0.5 * w, from: 120, to: 38, decay: 0.22 + 0.2 * w });
+    eng.kick(out, t, { gain: 0.16 + 0.69 * w, from: 120, to: 38, decay: 0.22 + 0.2 * w });
     eng.hit(out, t, { gain: 0.12 + 0.25 * w, decay: 0.12 + 0.18 * w, type: 'lowpass', freq: 500 + 900 * w, q: 0.7 });
     if (w > 0.35) eng.hit(out, t + 0.01, { gain: 0.08 * w, decay: 0.25, freq: 2600, q: 1.5 }); // metal + glass
   }

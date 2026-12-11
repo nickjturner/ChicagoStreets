@@ -1,8 +1,8 @@
 // free-stats.js — Free Drive's lifetime stats, kept between visits in localStorage and shown by the
 // trophy button on the Car Selection Screen (car-select.js).
 //
-//   • Miles driven, and the longest crash-free drive (a Major collision starts it again; a minor one —
-//     a bike rack, a bus stop — does not).
+//   • Miles driven, and the longest crash-free drive (a Major hit at 15 mph or more starts it again; a
+//     Minor hit under 15 mph, or a Bump against a bike rack or a bus stop, does not).
 //   • The share of the city's road segments and of its landmarks the car has reached.
 //   • Bridge jumps (only a real jump off a lifting bridge counts, not a plain crossing), bike racks
 //     scattered and bus stops smashed.
@@ -172,8 +172,8 @@ export class FreeDriveStats {
     const d = speed * dt;
     this.dist += d;
     this.streak += d;
-    // a Major collision ends the crash-free drive; a minor knock (a bike rack, a bus stop) does not
-    if (P.impact > IMPACT_MAJOR) {
+    // a Major hit (15 mph or more) ends the crash-free drive; a Minor one under 15 mph, or a Bump, does not
+    if (P.impact >= IMPACT_MAJOR) {
       this.best = Math.max(this.best, this.streak);
       this.streak = 0;
     }

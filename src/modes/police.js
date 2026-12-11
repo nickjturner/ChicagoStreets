@@ -6,8 +6,8 @@
 //     in (callWindow).
 //   • Scoring: each bust pays by how quick the intercept was, multiplied by the arrest streak
 //     (×1, ×1.5, ×2 … ×4). An escape costs points and ends the streak; every collateral crash into
-//     traffic costs points too, and a minor one against street furniture a quarter as much. The shift
-//     score and the shift clock are on the HUD.
+//     traffic costs points too (a Major hit at 15 mph or more more than a Minor one under it), and a
+//     Bump against street furniture a little as well. The shift score and the shift clock are on the HUD.
 //   • At 0:00 no new call goes out, but a call already open can still be finished (overtime); the shift
 //     then ends with its summary card — arrests, escapes, collateral and the score — and a new shift starts.
 //   • The record streak, best bust and best shift score persist.
@@ -15,14 +15,15 @@ import * as THREE from 'three';
 import { BOUNDARY_CLEAR } from '../traffic.js';
 import { lampLevels } from '../materials.js';
 import { inRing } from '../mapData.js';
-import { MINOR_SHARE } from './collisions.js';
+import { hitTier } from './collisions.js';
 
 const TAKEDOWN = 15 / 2.237; // 15 mph in m/s
 const nextCallDelay = () => 5 + Math.random() * 10; // seconds from a catch / lost suspect to the next call
 const ESCAPE_AFTER = 60; // once a chase has run this long, losing sight of the suspect ends it (less on a streak)
 const STORE = 'cs-police';
-const CRASH = 150; // points off for each collateral crash into traffic (a major collision)
-const MINOR_CRASH = Math.round(CRASH * MINOR_SHARE); // … and for each minor one: street furniture clipped
+const CRASH = 90; // points off for each collateral Major hit into traffic (15 mph or more)
+const MINOR_CRASH = 30; // … and for each Minor one, under 15 mph
+const BUMP = 10; // … and for each Bump: street furniture clipped
 const SHIFT = 300; // s in one shift: 5 minutes
 const ESCAPE = 300; // points off when a suspect gets away
 const WARN = 30; // s left when the shift clock starts pulsing and the warning shows
@@ -91,10 +92,12 @@ export class PolicePursuit {
     this.arrests = 0; // arrests and escapes this shift, for the end-of-shift card
     this.escapes = 0;
     this.collateral = 0; // collateral crashes into traffic this shift
-    this.minorCollateral = 0; // … and minor ones (street furniture) this shift
+    this.minorCollateral = 0; // … and Minor ones this shift
+    this.bumpCollateral = 0; // … and Bumps (street furniture) this shift
     this.crashes = 0; // … and in the current chase
-    this.minorCrashes = 0; // minor collisions in the current chase
-    this.minorMark = this.player.minors ?? 0; // the player's running minor count, as last seen
+    this.minorCrashes = 0; // Minor collisions in the current chase
+    this.bumpCrashes = 0; // Bumps in the current chase
+    this.bumpMark = this.player.bumps ?? 0; // the player's running Bump count, as last seen
     this.shiftLeft = SHIFT;
     this.overTime = 0; // seconds of overtime run past the 5 minutes
     this.overtime = false; // the clock has run out: an open call may still be finished, no new ones
@@ -165,7 +168,8 @@ export class PolicePursuit {
       this.spotted = false; // the escape rules only start once it has seen the cruiser
       this.crashes = 0;
       this.minorCrashes = 0;
-      this.minorMark = this.player.minors ?? 0;
+      this.bumpCrashes = 0;
+      this.bumpMark = this.player.bumps ?? 0;
       this.warned = false;
       this.press = pressure(ramp, this.streak);
       this.limit = callWindow(dist, ramp); // the window to catch it in, tighter later in the shift
@@ -179,11 +183,12 @@ export class PolicePursuit {
   onHit(car, speed) {
     if (!this.active) return false;
     if (car !== this.suspect) {
-      // collateral: a real crash into other traffic during a live chase (not a nudge), once per car per moment
-      if (this.suspect && !this.suspect.caught && this.player.impact > 3 && this.clock - (car.lastCopHit ?? -9) > 1.5) {
+      // collateral: a real hit into other traffic during a live chase (not a scrape), once per car per moment
+      const tier = this.clock - (car.lastCopHit ?? -9) > 1.5 ? hitTier(this.player.impact) : null;
+      if (this.suspect && !this.suspect.caught && tier) {
         car.lastCopHit = this.clock;
-        this.crashes++;
-        this.hud.toast(`COLLATERAL  −${CRASH}`, 900, 'lost');
+        if (tier === 'major') { this.crashes++; this.hud.toast(`COLLATERAL  −${CRASH}`, 900, 'lost'); }
+        else { this.minorCrashes++; this.hud.toast(`COLLATERAL (MINOR)  −${MINOR_CRASH}`, 900, 'lost'); }
       }
       return false;
     }
@@ -202,11 +207,12 @@ export class PolicePursuit {
   bust() {
     const t = this.chaseTime, mult = Math.min(4, 1 + this.streak * 0.5);
     const base = Math.max(250, Math.round(1500 - t * 14)); // a minute and a half's chase still pays something
-    const score = Math.max(0, Math.round(base * mult) - this.crashes * CRASH - this.minorCrashes * MINOR_CRASH);
+    const score = Math.max(0, Math.round(base * mult) - this.crashes * CRASH - this.minorCrashes * MINOR_CRASH - this.bumpCrashes * BUMP);
     this.streak++;
     this.arrests++;
     this.collateral += this.crashes;
     this.minorCollateral += this.minorCrashes;
+    this.bumpCollateral += this.bumpCrashes;
     this.score += score;
     const st = this.stats, record = this.streak > st.record;
     st.record = Math.max(st.record, this.streak);
@@ -215,7 +221,7 @@ export class PolicePursuit {
     this.save();
     this.hud.toast('SUSPECT CAUGHT!', 2600, 'caught');
     this.hud.card(`BUSTED · ${score >= 0 ? '+' : '−'}${pts(Math.abs(score))}`, [
-      `Intercept ${fmtT(t)} · ${pts(base)}${mult > 1 ? ` × ${mult.toFixed(1)} streak` : ''}${this.crashes ? ` · ${this.crashes} collateral −${pts(this.crashes * CRASH)}` : ' · no collateral'}${this.minorCrashes ? ` · ${this.minorCrashes} minor −${pts(this.minorCrashes * MINOR_CRASH)}` : ''}`,
+      `Intercept ${fmtT(t)} · ${pts(base)}${mult > 1 ? ` × ${mult.toFixed(1)} streak` : ''}${this.crashes ? ` · ${this.crashes} collateral −${pts(this.crashes * CRASH)}` : ' · no collateral'}${this.minorCrashes ? ` · ${this.minorCrashes} minor −${pts(this.minorCrashes * MINOR_CRASH)}` : ''}${this.bumpCrashes ? ` · ${this.bumpCrashes} bump −${pts(this.bumpCrashes * BUMP)}` : ''}`,
       `Streak ${this.streak}${record ? ' · NEW RECORD' : ` · Record ${st.record}`} · Shift ${pts(this.score)}`,
       this.streak >= 2 ? 'Next suspect: faster, and quicker to slip away' : 'Keep the streak going: each bust multiplies the next',
     ], 5200);
@@ -231,6 +237,7 @@ export class PolicePursuit {
     this.escapes++;
     this.collateral += this.crashes;
     this.minorCollateral += this.minorCrashes;
+    this.bumpCollateral += this.bumpCrashes;
     this.score -= ESCAPE;
     this.hud.toast(`${why} · −${pts(ESCAPE)}`, 2600, 'lost');
     if (was >= 2) this.hud.card(`STREAK ENDED AT ${was}`, [`Record ${this.stats.record} · Shift ${pts(this.score)}`], 4200);
@@ -252,8 +259,8 @@ export class PolicePursuit {
     st.bestShift = Math.max(best0, this.score);
     this.save();
     this.hud.card(`SHIFT COMPLETE · ${pts(this.score)}`, [
-      `${this.arrests} arrested · ${this.escapes} got away · ${this.collateral} collateral${this.minorCollateral ? ` + ${this.minorCollateral} minor` : ''}`,
-      `${this.escapes ? `Escapes −${pts(this.escapes * ESCAPE)}` : 'No escapes'}${this.collateral ? ` · collateral −${pts(this.collateral * CRASH)} off busts` : ''}${this.minorCollateral ? ` · minor −${pts(this.minorCollateral * MINOR_CRASH)}` : ''}`,
+      `${this.arrests} arrested · ${this.escapes} got away · ${this.collateral} collateral${this.minorCollateral ? ` + ${this.minorCollateral} minor` : ''}${this.bumpCollateral ? ` + ${this.bumpCollateral} bump` : ''}`,
+      `${this.escapes ? `Escapes −${pts(this.escapes * ESCAPE)}` : 'No escapes'}${this.collateral ? ` · collateral −${pts(this.collateral * CRASH)} off busts` : ''}${this.minorCollateral ? ` · minor −${pts(this.minorCollateral * MINOR_CRASH)}` : ''}${this.bumpCollateral ? ` · bump −${pts(this.bumpCollateral * BUMP)}` : ''}`,
       record ? 'New best shift' : `Best shift ${pts(best0)} · Record streak ${st.record}`,
     ], END_CARD * 1000 - 500);
     this.hud.cue(this.score > 0 ? 'chime' : 'fail');
@@ -334,13 +341,13 @@ export class PolicePursuit {
         else if (this.chaseTime >= this.limit) this.escaped('CALL EXPIRED — SUSPECT GOT AWAY');
       }
     }
-    // minor collateral: street furniture clipped during a live chase costs a quarter of a real crash
-    const mn = this.player.minors ?? 0;
-    if (this.suspect && !this.suspect.caught && mn > this.minorMark) {
-      this.minorCrashes += mn - this.minorMark;
-      this.hud.toast(`COLLATERAL (MINOR)  −${pts(MINOR_CRASH)}`, 800, 'lost');
+    // bump collateral: street furniture clipped during a live chase costs a little
+    const bp = this.player.bumps ?? 0;
+    if (this.suspect && !this.suspect.caught && bp > this.bumpMark) {
+      this.bumpCrashes += bp - this.bumpMark;
+      this.hud.toast(`COLLATERAL (BUMP)  −${pts(BUMP)}`, 800, 'lost');
     }
-    this.minorMark = mn;
+    this.bumpMark = bp;
     this.hudUpdate();
     if (this.finished) { if ((this.timer -= dt) <= 0) this.newShift(); return; } // end card, then the next shift
     if (this.shiftLeft <= 0 && !this.suspect) { this.endShift(); return; } // the shift's 5 minutes are up

@@ -27,6 +27,7 @@ import { ModeManager } from './modes/mode-manager.js';
 import { CarSelect } from './car-select.js';
 import { FreeDriveStats } from './modes/free-stats.js';
 import { segmentHitsBox } from './collision.js';
+import { IMPACT_MAJOR, IMPACT_TOUCH } from './modes/collisions.js';
 import { GameAudio } from './audio/index.js';
 import { MODES } from './modes/mode-manager.js';
 
@@ -343,13 +344,15 @@ async function start() {
     if (rDown != null && !rDone && input.has('KeyR') && performance.now() - rDown > 420) { rDone = true; player.resetToRoad(map); }
     player.update(dt, input, traffic);
     bridgeLift.update(dt, player); // a lifting bridge: its leaves, the jump and the splash
-    if (player.impact > 6) rig.addShake(Math.min(1.2, player.impact * 0.06));
+    // hit feedback: a Major hit (15 mph or more) shakes the camera hard, a Minor one under 15 mph lightly
+    if (player.impact >= IMPACT_MAJOR) rig.addShake(Math.min(1.2, 0.3 + (player.impact - IMPACT_MAJOR) * 0.06));
+    else if (player.impact >= IMPACT_TOUCH) rig.addShake(0.1);
     const smashed = city.props.update(dt, player);
-    // smashed some street furniture: a minor collision (a taxi fare notices, but a quarter of a real crash)
-    if (smashed) { rig.addShake(0.18); audio.sfx.clatter(); player.smashes = (player.smashes ?? 0) + smashed; player.minors = (player.minors ?? 0) + smashed; }
+    // smashed some street furniture: a Bump (the lightest tier — never free, but never the price of a crash)
+    if (smashed) { rig.addShake(0.18); audio.sfx.clatter(); player.smashes = (player.smashes ?? 0) + smashed; player.bumps = (player.bumps ?? 0) + smashed; }
     const nb = city.props.bikeHits;
-    // a docked rental bike row scattered: a light knock, no speed lost, and one minor collision
-    if (nb !== bikeHits) { player.minors = (player.minors ?? 0) + (nb - bikeHits); bikeHits = nb; audio.sfx.clatter(); }
+    // a docked rental bike row scattered: a light knock, no speed lost, and one Bump
+    if (nb !== bikeHits) { player.bumps = (player.bumps ?? 0) + (nb - bikeHits); bikeHits = nb; audio.sfx.clatter(); }
     city.poles.update(dt, player); // lamp posts / signal poles the fire engine knocked flying
     // Free Drive stats (only in Free Drive): distance, the crash-free streak, roads, landmarks, bridges,
     // smashed street furniture and the radio station played the longest
