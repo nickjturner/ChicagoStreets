@@ -204,8 +204,11 @@ function withHazards(geo, kind, standIn = false) {
 // spun, bouncing off walls and other cars, stopping where the hit leaves it). Once it has settled and nothing is
 // near, it freezes again where it came to rest, solid. One left standing in a traffic lane stays in the traffic
 // list as a still obstacle, so the traffic brakes and swerves round it rather than driving through it.
+// Only the player's neighbourhood remembers the knocks: a shoved car goes back to its own bay (its own collider
+// on again, the rest pose's one gone) once the player is HOME_R m from both spots and neither is in shot.
 const WAKE = { sedan: { offsets: [1.45, 0, -1.45], r: 1.12, mass: 1 }, van: { offsets: [1.6, -0.2, -1.9], r: 1.2, mass: 1.6 } };
 const WAKE_R = 8, WAKE_LEAD = 0.35; // m, + s of travel at the mover's speed
+const HOME_R = 150, HOME_EVERY = 0.5; // m, s
 const GRID = 20, gkey = (i, j) => (i + 2048) * 4096 + (j + 2048);
 const _m4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _one = new THREE.Vector3(1, 1, 1), _Y = new THREE.Vector3(0, 1, 0);
 // Car alarms: most parked cars have one. Any knock (a tap included: the shock sensor) sets it off for ALARM_S —
@@ -221,6 +224,8 @@ export class ParkedCars {
     this.cells = [];
     this.grid = new Map(); // 20 m squares → the frozen cars in them (who to wake)
     this.awake = []; // cars currently in the traffic list
+    this.displaced = []; // cars shoved out of their bays (frozen or awake), until they go back to them
+    this.homeClock = 0;
     this.traffic = null;
     this._src = [];
     this.alarms = []; // cars with their alarm going
@@ -231,9 +236,9 @@ export class ParkedCars {
   /** A parked car at (x, z) facing yaw: drawn later (build), solid now. */
   add(ctx, kind, color, x, z, yaw) {
     const n = this.cars.length, armed = ((Math.imul(n + 1, 2654435761) >>> 0) % 1000) / 1000 < ALARM_SHARE;
-    const c = { kind, color, x, z, yaw, id: -1, lod: true, cell: null, col: null, live: null, gk: 0, armed, alarm: 0 };
+    const c = { kind, color, x, z, yaw, hx: x, hz: z, hyaw: yaw, id: -1, lod: true, cell: null, col: null, bay: null, live: null, gk: 0, armed, alarm: 0, away: false };
     this.world = ctx.world;
-    c.col = ctx.world.addPolygon(this.ring(c.kind, x, z, yaw));
+    c.bay = c.col = ctx.world.addPolygon(this.ring(c.kind, x, z, yaw)); // (its own, kept: back on when it's home)
     this.cars.push(c);
     this.bin(c);
     return c;
@@ -391,11 +396,12 @@ export class ParkedCars {
         c.z = r.position.z;
       }
       if (k && k.still < 1.6) { c.blocking = false; continue; } // still sliding / just stopped
-      if (c.blocking && k.still > c.blockStill) continue; // standing in a lane: an obstacle for the traffic
+      if (c.blocking && k && k.still > c.blockStill) continue; // standing in a lane: an obstacle for the traffic
       if (near(car.pos.x, car.pos.z, 6)) continue;
       this.freeze(c, i);
     }
     for (let i = 0; i < n; i++) this.wakeAround(src[i].x, src[i].z, src[i].r);
+    if (this.displaced.length && (this.homeClock -= dt) <= 0) { this.homeClock = HOME_EVERY; this.sendHome(player); }
     // the alarms: run down, blink the hazards, and find the loudest one for the sound
     let level = 0, lx = 0, lz = 0;
     for (let i = this.alarms.length - 1; i >= 0; i--) {
@@ -479,6 +485,7 @@ export class ParkedCars {
     const car = c.live, k = car.knock;
     const x = k ? k.x : c.wx, z = k ? k.z : c.wz, yaw = k ? k.yaw : c.yaw;
     const moved = Math.hypot(x - c.wx, z - c.wz) > 0.25 || Math.abs(Math.atan2(Math.sin(yaw - c.yaw), Math.cos(yaw - c.yaw))) > 0.05;
+    if (moved && !c.away) { c.away = true; this.displaced.push(c); }
     if (moved && this.inLane(c.kind, x, z, yaw)) { c.blocking = true; c.blockStill = k.still; return; } // stays in the traffic list
     const at = this.traffic.cars.indexOf(car);
     if (at >= 0) this.traffic.cars.splice(at, 1);
@@ -489,12 +496,70 @@ export class ParkedCars {
       this.unbin(c);
       c.x = x; c.z = z; c.yaw = yaw;
       this.bin(c);
+      if (c.col !== c.bay) this.world.remove(c.col); // (the last rest pose's: one collider per car, never a pile)
       c.col = this.world.addPolygon(this.ring(c.kind, x, z, yaw));
     } else { // barely touched: back exactly where it was parked
       c.x = c.wx; c.z = c.wz;
       this.place(c, c.x, groundAt(c.x, c.z), c.z);
       c.col.off = false;
     }
+  }
+
+  /**
+   * The shoved cars the player has left behind go back to their own bays: HOME_R m from both spots, neither in
+   * shot (no car vanishing or appearing in view), and nothing standing in the bay since.
+   */
+  sendHome(player) {
+    const px = player.pos.x, pz = player.pos.z, sight = this.traffic.sight;
+    for (let i = this.displaced.length - 1; i >= 0; i--) {
+      const c = this.displaced[i];
+      if (c.live && !c.blocking) continue; // still sliding, or about to freeze
+      if (Math.hypot(c.x - px, c.z - pz) < HOME_R || Math.hypot(c.hx - px, c.hz - pz) < HOME_R) continue;
+      if (sight?.sees(c.x, c.z) || sight?.sees(c.hx, c.hz)) continue;
+      if (this.bayTaken(c)) continue;
+      this.home(c);
+      this.displaced.splice(i, 1);
+    }
+  }
+
+  /** Is anything (another shoved parked car, a traffic car, an event's wreck) standing in c's bay? */
+  bayTaken(c) {
+    const W = WAKE[c.kind] ?? WAKE.sedan, fx = Math.sin(c.hyaw), fz = Math.cos(c.hyaw);
+    const hit = (x, z, r) => W.offsets.some((o) => Math.hypot(c.hx + fx * o - x, c.hz + fz * o - z) < W.r + r - 0.1);
+    for (const o of this.displaced) {
+      if (o === c || o.live) continue; // (an awake one is in the traffic list, below)
+      const V = WAKE[o.kind] ?? WAKE.sedan, ox = Math.sin(o.yaw), oz = Math.cos(o.yaw);
+      if (Math.hypot(o.x - c.hx, o.z - c.hz) < 9 && V.offsets.some((d) => hit(o.x + ox * d, o.z + oz * d, V.r))) return true;
+    }
+    for (const o of this.traffic.cars) {
+      if (o === c.live || Math.abs(o.pos.x - c.hx) > 12 || Math.abs(o.pos.z - c.hz) > 12) continue;
+      if (o.circles.some((q) => hit(q.x, q.z, q.r))) return true;
+    }
+    return false;
+  }
+
+  /** Back in its own bay, as parked: out of the traffic, its own collider on, the alarm off. */
+  home(c) {
+    if (c.live) {
+      const at = this.traffic.cars.indexOf(c.live), i = this.awake.indexOf(c);
+      if (at >= 0) this.traffic.cars.splice(at, 1);
+      if (i >= 0) this.awake.splice(i, 1);
+      c.live = null;
+      c.blocking = false;
+    }
+    if (c.col !== c.bay) { this.world.remove(c.col); c.col = c.bay; }
+    c.bay.off = false;
+    this.unbin(c);
+    c.x = c.hx; c.z = c.hz; c.yaw = c.hyaw;
+    this.bin(c);
+    this.place(c, c.x, groundAt(c.x, c.z), c.z);
+    if (c.alarm > 0) {
+      c.alarm = 0;
+      this.lamps(c, false);
+      const j = this.alarms.indexOf(c);
+      if (j >= 0) this.alarms.splice(j, 1);
+    }
+    c.away = false;
   }
 
   get count() { return this.cars.length; }

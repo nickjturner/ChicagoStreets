@@ -785,7 +785,9 @@ export class TrafficSystem {
       if (k.still > 0.5 && k.t > 2.5) this.recoverAgile(car, k.x, k.z);
       return;
     }
-    if (k.still > 1.6 && k.still - dt <= 1.6) this.tryRejoin(car);
+    // (never a parked car — a kerb car or an event's wreck: it has no driver, and put on a lane with no cruise
+    // speed it would drive off at NaN m/s, and the NaN spreads through every car it touches, the player's too)
+    if (!car.parked && k.still > 1.6 && k.still - dt <= 1.6) this.tryRejoin(car);
     if (car.knock && k.still > 1.6) {
       const far = Math.hypot(k.x - player.pos.x, k.z - player.pos.z);
       if (car.parked) { /* a parked wreck: it stops where the hit left it (its own event clears it) */ }

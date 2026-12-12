@@ -43,6 +43,16 @@ class SpatialHash {
       }
     return out;
   }
+  remove(item) {
+    const c = this.cell;
+    for (let ix = Math.floor(item.minX / c); ix <= Math.floor(item.maxX / c); ix++)
+      for (let iz = Math.floor(item.minZ / c); iz <= Math.floor(item.maxZ / c); iz++) {
+        const k = cellKey(ix, iz), list = this.map.get(k), i = list ? list.indexOf(item) : -1;
+        if (i < 0) continue;
+        list.splice(i, 1);
+        if (!list.length) this.map.delete(k);
+      }
+  }
 }
 
 const BOX = 0, CIRCLE = 1, POLY = 2;
@@ -86,6 +96,13 @@ export class CollisionWorld {
     this.hash.insert(it);
     this.count++;
     return it;
+  }
+
+  /** Take a collider out of the world for good (one made for a while: a shoved parked car's rest pose). */
+  remove(it) {
+    if (!it) return;
+    this.hash.remove(it);
+    this.count--;
   }
 
   /**
