@@ -7,7 +7,7 @@
 //   parks: lawns [… + name?]   parkAreas: named park outlines   paths: [{pts, w}] (footpaths in parks)
 //   buildings: [{id, o, h?, H, m?, est?, c?:'#hex', mat?, roof?:{shape,h}, parts?:[{o, h?, H, m?, roof?, c?}]}]
 //   colliders: {buildings:[ring…], water:[ring…]}  — cleaned, merged, deduplicated outer rings
-//   nodes: [{x,z,sig?,edge?,deg,osm?,h?}]   edges: [{a,b,pts,name,cls,w,lanes,one?,br?,ai?,way,layer?,lvl?,prof?}]
+//   nodes: [{x,z,sig?,edge?,deg,osm?,h?}]   edges: [{a,b,pts,name,cls,w,lanes,one?,br?,ai?,ut?,way,layer?,lvl?,prof?}]
 //   lower: [{way,name,cls,layer,lvl:-1,w,pts}]  (hidden level −1: Lower Wacker / tunnels)
 //   bridges: [{edge,pts,w,name}]   barricades: [{x,z,ax,az,len,kind}]   trees: [[x,z]…]
 //   landmarks: {willis:{x,z,size,rot}, marina:[{x,z,r}…], bean, picasso, flamingo}
@@ -71,7 +71,7 @@ function prepareMap(d) {
   const nodes = d.nodes.map((n, i) => ({ id: i, x: n.x, z: n.z, signal: !!n.sig, boundary: !!n.edge, degree: n.deg, clear: 0, major: 0, osm: n.osm, h: n.h ?? 0 }));
   const edges = d.edges.map((e, i) => ({
     id: i, a: e.a, b: e.b, pts: e.pts, name: e.name, cls: e.cls, w: e.w, lanes: e.lanes,
-    one: e.one ?? 0, bridge: !!e.br, ai: !!e.ai, minor: MINOR.has(e.cls), len: polyLength(e.pts),
+    one: e.one ?? 0, bridge: !!e.br, ai: !!e.ai, minor: MINOR.has(e.cls), len: polyLength(e.pts), uturn: !!e.ut, // (ut: a median crossover)
     way: e.way, layer: e.layer ?? 0, lvl: e.lvl ?? 0, prof: e.prof ?? null, // OSM way + vertical level + deck profile (cm)
   }));
   const adjacency = nodes.map(() => []);
@@ -79,11 +79,12 @@ function prepareMap(d) {
     adjacency[e.a].push({ edge: e, other: e.b, atStart: true });
     adjacency[e.b].push({ edge: e, other: e.a, atStart: false });
   }
-  // A "junction" is where 3+ real streets meet (alleys/driveways don't interrupt lane paint).
+  // A "junction" is where 3+ real streets meet (alleys/driveways don't interrupt lane paint, and nor does a
+  // U-turn opening through a median: no clearance there, so no zebras or stop bars across the through lanes).
   for (const n of nodes) {
     const major = adjacency[n.id].filter((x) => !x.edge.minor);
     n.major = major.length;
-    if (major.length >= 3 || (n.signal && major.length >= 2)) n.clear = Math.max(...major.map((x) => x.edge.w)) / 2 + 1.5;
+    if ((major.length >= 3 || (n.signal && major.length >= 2)) && !major.some((x) => x.edge.uturn)) n.clear = Math.max(...major.map((x) => x.edge.w)) / 2 + 1.5;
   }
 
   const elevated = prepareElevated(d);

@@ -170,7 +170,9 @@ corners so you can see a slide, then settles back behind you. It behaves the sam
 **The edge of the model:** a Chicago-style freight line runs round the west, north and south edges on a
 concrete embankment, with steel girder bridges over the river and tunnel portals at the lakefront. A freight
 train comes by now and then (it tends to turn up wherever you are). Streets stop at the embankment with a kerb
-and a barricade, and the big ones run into dark viaduct openings under the tracks. Past it, the city carries on
+and a barricade, and the big ones run into dark viaduct openings under the tracks. Lake Shore Drive's northbound
+lanes end there too, north of Oak St: just short of the wall, a 15 m (50 ft) gap in the median's hedge lets you
+U-turn into the southbound lanes. Past the embankment, the city carries on
 for about a block to the model's frame. The 'L' legs carry on too: each climbs over the freight line, runs out
 across the blocks beyond and stops at the frame like a cut-away. The trains run on past it, rolling off the model car
 by car, and come back in from out of sight. Near the edge the camera rises, and right beside the wall it looks almost straight down.

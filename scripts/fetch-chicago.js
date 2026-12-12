@@ -523,6 +523,15 @@ const DIPS = [{ name: 'E Grand Ave', box: [100, 192, -675, -655], depth: 4.92, g
 // lower level surfaces between them) is carried on to meet it at the vertex `to`; the portal at its old
 // end stays open (no barricade, no ramp pit).
 const JOINS = [{ name: 'E Illinois St', end: [465, -584], to: [454, -583] }]; // Illinois from Columbus → the Cityfront turnaround
+// UTURNS: an opening `len` m long through a divided road's median, with a one-way crossover from the carriageway
+// passing nearest `at` (one that runs on to a dead end at the freight line) square across to the one nearest `to`.
+// Blocks, lawns and garden beds are all cut from the road buffers, so the crossover (`len` m wide) takes the
+// median's kerb, lawn and hedge bed out of the way.
+const UTURNS = [
+  // North Lake Shore Drive: the northbound lanes end at the freight wall north of Oak St and the hedge bed down
+  // the median boxed cars in there — its last 15 m (50 ft) before the wall opened up to turn back south
+  { name: /Lake Shore Dr$/, cls: 'motorway', at: [141.4, -2091.5], to: [123, -2088], len: 15 },
+];
 const surfaced = (t, pts) => SURFACE.some((c) => shortName(t.name) === c.name && pts.every(([x, z]) => x >= c.box[0] && x <= c.box[1] && z >= c.box[2] && z <= c.box[3]));
 // OPEN BLOCKS: a block that a hand-placed parking lot (LOTS, below) fills whole. The service alleys and
 // driveways OSM draws across it are dropped, so the lot reads as one open field instead of roads through it.
@@ -850,6 +859,32 @@ for (const j of JOINS) {
   joinedIds.add(atStart ? r.ids[0] : r.ids[r.ids.length - 1]);
   if (atStart) { r.ids.unshift(id); r.pts.unshift(p); } else { r.ids.push(id); r.pts.push(p); }
 }
+UTURNS.forEach((u, k) => {
+  const ways = roads.filter((r) => u.name.test(r.name ?? '') && r.cls === u.cls);
+  const snap = (r, [x, z]) => { // the nearest point of r: { d, i (the segment ending at vertex i), p }
+    let best = null;
+    for (let i = 1; i < r.pts.length; i++) {
+      const [ax, az] = r.pts[i - 1], dx = r.pts[i][0] - ax, dz = r.pts[i][1] - az;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+      const p = [ax + dx * t, az + dz * t], d = Math.hypot(x - p[0], z - p[1]);
+      if (!best || d < best.d) best = { r, d, i, p };
+    }
+    return best;
+  };
+  const nearest = (q, skip) => ways.filter((r) => r !== skip).map((r) => snap(r, q)).sort((a, b) => a.d - b.d)[0];
+  const from = nearest(u.at), toWay = from && nearest(u.to, from.r), to = toWay && snap(toWay.r, from.p);
+  if (!from || !to || from.d > 4 || toWay.d > 4) { console.warn(`  ! u-turn ${k}: no carriageways at ${u.at} / ${u.to}`); return; }
+  const vertex = (s, id) => { // a vertex of s.r at s.p (an existing one within 1 m, or a new one)
+    const p = [r1(s.p[0]), r1(s.p[1])];
+    for (const j of [s.i - 1, s.i]) if (Math.hypot(s.r.pts[j][0] - p[0], s.r.pts[j][1] - p[1]) < 1) return { id: s.r.ids[j], p: s.r.pts[j] };
+    s.r.pts.splice(s.i, 0, p);
+    s.r.ids.splice(s.i, 0, id);
+    return { id, p };
+  };
+  const a = vertex(from, `uturn-${k}-a`), b = vertex(to, `uturn-${k}-b`);
+  roads.push({ id: -9200 - k, ids: [a.id, b.id], pts: [a.p, b.p], name: from.r.name, cls: from.r.cls, w: u.len, lanes: 1, one: 1, bridge: 0, layer: 0, ai: from.r.ai, uturn: 1 });
+  console.log(`• u-turn: ${from.r.name} — a ${u.len} m opening through the median at ${a.p} → ${b.p} (${r1(Math.hypot(b.p[0] - a.p[0], b.p[1] - a.p[1]))} m across)`);
+});
 const refs = new Map();
 for (const r of roads) r.ids.forEach((id, i) => refs.set(id, (refs.get(id) ?? 0) + (i === 0 || i === r.ids.length - 1 ? 2 : 1)));
 const isGraphNode = (id) => (refs.get(id) ?? 0) >= 2;
@@ -1375,8 +1410,11 @@ const deepZone = (() => {
 })();
 
 // --- blocks (raised sidewalks) = land − road buffers, curb corners rounded --------------------
-const roadBuf = bufferLines(roads.map((r) => ({ pts: r.pts, half: r.w / 2 })));
+const roadBuf = bufferLines(roads.filter((r) => !r.uturn).map((r) => ({ pts: r.pts, half: r.w / 2 })));
 let blocks = boolOp(ClipType.ctDifference, pathsOf(land), pathsOf(roadBuf));
+// (a U-turn crossover is wider than the carriageways it joins: square ends, so it opens the median and no more)
+const uturnBuf = bufferLines(roads.filter((r) => r.uturn).map((r) => ({ pts: r.pts, half: r.w / 2 })), EndType.etOpenButt);
+if (uturnBuf.length) blocks = boolOp(ClipType.ctDifference, pathsOf(blocks), pathsOf(uturnBuf));
 blocks = offsetPolys(offsetPolys(blocks, -1.5), 1.5).filter(bigEnough(25));
 
 // --- beaches (user, 2026-12-12): Oak Street Beach in the bend of the shore north of Oak St, Ohio Street Beach round
@@ -2990,7 +3028,7 @@ const out = {
   nodes: gNodes.map((n, i) => ({ x: r1(n.x), z: r1(n.z), ...(n.signal ? { sig: 1 } : {}), ...(n.boundary ? { edge: 1 } : {}), deg: degree[i], ...(osmOf[i] ? { osm: osmOf[i] } : {}), ...(nodeH[i] > 0.05 ? { h: r1(nodeH[i]) } : {}), ...(nodeD[i] > 0.05 ? { d: r1(nodeD[i]) } : {}) })),
   edges: edges.map((e) => ({
     a: e.a, b: e.b, pts: rp(e.pts), name: e.road.name, cls: e.road.cls, w: r1(e.road.w), lanes: e.road.lanes,
-    ...(e.road.one ? { one: e.road.one } : {}), ...(e.road.bridge ? { br: 1 } : {}), ...(e.road.ai ? { ai: 1 } : {}),
+    ...(e.road.one ? { one: e.road.one } : {}), ...(e.road.bridge ? { br: 1 } : {}), ...(e.road.ai ? { ai: 1 } : {}), ...(e.road.uturn ? { ut: 1 } : {}),
     way: e.road.id, ...(e.road.layer ? { layer: e.road.layer } : {}), ...(e.road.lvl ? { lvl: e.road.lvl } : {}), ...(e.prof ? { prof: e.prof } : {}),
   })),
   lower: lowerWays,

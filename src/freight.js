@@ -172,7 +172,7 @@ export function prepFreight(map) {
     const major = map.adjacency[n.id].filter((x) => !x.edge.minor);
     n.major = major.length;
     n.degree = map.adjacency[n.id].length;
-    n.clear = major.length >= 3 || (n.signal && major.length >= 2) ? Math.max(...major.map((x) => x.edge.w)) / 2 + 1.5 : 0;
+    n.clear = (major.length >= 3 || (n.signal && major.length >= 2)) && !major.some((x) => x.edge.uturn) ? Math.max(...major.map((x) => x.edge.w)) / 2 + 1.5 : 0;
     if (!n.degree) n.signal = false;
   }
   // river bridges are keyed by edge index + arc position
