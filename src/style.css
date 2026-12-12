@@ -261,6 +261,10 @@ body,
   from { opacity: 0; }
   to { opacity: 1; }
 }
+/* the Car Selection Screen has the whole view: the driving HUD's icons and readouts step aside */
+body:has(#car-select.show) #hud {
+  opacity: 0;
+}
 .cs-panel {
   width: min(980px, 94vw);
   display: flex;
