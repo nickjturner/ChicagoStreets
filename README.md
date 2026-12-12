@@ -285,12 +285,13 @@ Every mode's calls, starts and finishes stay at least a block (120 m) from the b
 suspects steer away from it.
 
 **Street Race:** the orange Import Tuner lines up beside three rival tuners (a blue coupe with racing stripes, a red
-fastback and a green winged coupe) at a Loop intersection, on the street that faces the first checkpoint. During the
-3-2-1 countdown a full-screen route map shows the whole course — a green start circle, then the blue checkpoints
-**A** and **B**, then a checkered finish circle at a major landmark (Daley Plaza, Millennium Park, Willis Tower …) —
-and it clears as the race starts. The map shows no route line, so the course is yours to find. Checkpoints are plain
-junctions (never a landmark), 60–90 s of racing apart, and every course takes in a leg over the river, north side
-included.
+fastback and a green winged coupe) at a Loop intersection, on the street that faces the checkpoint. During the
+3-2-1 countdown a full-screen route map shows the whole course — the route line, a green start dot, a blue checkpoint
+dot and a checkered finish dot at a major landmark (Daley Plaza, Millennium Park, Willis Tower …), with no words on
+the map — and it clears as the race starts. There is no route line while the race runs, so the course is yours to
+find, and the finish stays on the minimap as a faded checkered dot all the way. The checkpoint is a plain junction
+(never a landmark), 60–90 s of racing after the start and again on to the finish, and every course takes in a leg
+over the river, north side included. Crossing it turns the gate green and tops the NOS bottle up, with no banner.
 You can arrive at the finish from any direction. At Buckingham Fountain the finish is out on the plaza right beside the fountain: off Columbus Drive
 and up the walk. No race starts or finishes where the previous one did. Rivals take the quickest route on the real street grid — one-way streets
 included, either way. They're quick, with a little smooth rubber-banding to keep the pack tight.
@@ -300,8 +301,8 @@ There's nothing on screen to watch, you feel it in the car:
 - tuck in behind another car and the slipstream pulls you along faster.
 
 Once per race you get a **NOS** shot (Shift / N, or the NOS button on a phone): a blue flame out of the exhausts and a
-hard shove for a couple of seconds. Each checkpoint you pass tops the bottle up, so a race has up to three shots; the
-last of them doesn't come back until the next race.
+hard shove for a couple of seconds. The checkpoint tops the bottle up, so a race has up to two shots; the last of
+them doesn't come back until the next race.
 
 Rivals are quick but never quicker than your own car: their top speed is capped at the hero car's, and the
 rubber-banding only eases them off when they're well ahead and helps them catch up when they're behind, so a race

@@ -561,6 +561,25 @@ export class HUD {
       g.stroke();
       g.setLineDash([]);
     }
+    // the street race's finish: a faded checkered dot, on the map the whole race
+    if (s.finish) {
+      g.save();
+      g.globalAlpha = 0.45;
+      const R = 8 * d, sq = (R * 2) / 2;
+      g.beginPath();
+      g.arc(X(s.finish.x), Z(s.finish.z), R, 0, Math.PI * 2);
+      g.clip();
+      g.fillStyle = '#1d1d24';
+      g.fillRect(X(s.finish.x) - R, Z(s.finish.z) - R, R * 2, R * 2);
+      g.fillStyle = '#f4f4f0';
+      for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) if ((i + j) % 2) g.fillRect(X(s.finish.x) - R + i * sq, Z(s.finish.z) - R + j * sq, sq, sq);
+      g.restore();
+      g.beginPath();
+      g.arc(X(s.finish.x), Z(s.finish.z), 8 * d, 0, Math.PI * 2);
+      g.lineWidth = 2 * d;
+      g.strokeStyle = 'rgba(255,255,255,0.5)';
+      g.stroke();
+    }
     // the street race's rivals, in their own car colours (its squad cars are blips)
     for (const c of s.traffic ?? []) {
       if (!c.racer || c.cop || !c.path) continue;
@@ -628,9 +647,10 @@ export class HUD {
   }
 
   /**
-   * The street race's route map: the whole course full screen during the countdown — the start, the A and B
-   * checkpoints, then the checkered finish at its landmark — and gone the moment the race starts. `route`
-   * comes from race.js: { title, legend, line: [[x,z]…], marks: [{ x, z, label?, kind: 'start'|'check'|'finish' }] }.
+   * The street race's route map: the whole course full screen during the countdown — the route line and three
+   * dots, a green start, a blue checkpoint, a checkered finish, with no words on the map — and gone the moment
+   * the race starts. `route` comes from race.js:
+   * { title, legend, line: [[x,z]…], marks: [{ x, z, kind: 'start'|'check'|'finish' }] }.
    */
   showRouteMap(route) {
     if (!route) { this.hideRouteMap(); return; }
@@ -672,12 +692,20 @@ export class HUD {
     c.width = Math.round(W * k * d);
     c.height = Math.round(H * k * d);
     const X = (x) => (x - x0) * k * d, Z = (z) => (z - z0) * k * d;
-    const font = (px) => `bold ${Math.round(px * d)}px "Arial Rounded MT Bold", "Nunito", system-ui, sans-serif`;
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, c.width, c.height);
     g.imageSmoothingEnabled = true;
     g.drawImage(this.worldImage, (x0 - minX) * RADAR_RES, (z0 - minZ) * RADAR_RES, W * RADAR_RES, H * RADAR_RES, 0, 0, c.width, c.height);
-    // no route line: just the street map and the four marks (the course's corners stay hidden until the race)
+    // the course line, GPS style (on this map only: no route line while the race runs), then the three dots
+    if (r.line.length > 1) {
+      g.beginPath();
+      r.line.forEach(([x, z], i) => (i ? g.lineTo(X(x), Z(z)) : g.moveTo(X(x), Z(z))));
+      g.lineJoin = 'round';
+      g.lineCap = 'round';
+      g.lineWidth = 6 * d;
+      g.strokeStyle = 'rgba(75,225,255,0.85)';
+      g.stroke();
+    }
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     for (const m of r.marks) {
@@ -701,29 +729,13 @@ export class HUD {
       } else {
         g.beginPath();
         g.arc(px, pz, 13 * d, 0, Math.PI * 2);
-        g.fillStyle = m.kind === 'start' ? '#3ddc84' : '#39d6ff';
+        g.fillStyle = m.kind === 'start' ? '#3ddc84' : '#39d6ff'; // a green start, a blue checkpoint, no letters
         g.strokeStyle = '#1d1d24';
         g.lineWidth = 3 * d;
         g.fill();
         g.stroke();
-        // a checkpoint's letter sits dark, inside its circle; the start carries none
-        if (m.kind === 'check' && m.label) {
-          g.font = font(14);
-          g.fillStyle = '#0d2b3c';
-          g.fillText(m.label, px, pz + d);
-        }
         continue;
       }
-      if (!m.label) continue;
-      g.font = font(13);
-      g.lineWidth = 5 * d;
-      g.strokeStyle = '#3a2a68';
-      g.fillStyle = '#ffd84a';
-      const half = g.measureText(m.label).width / 2 + 4 * d;
-      const lx = Math.max(half, Math.min(c.width - half, px));
-      const ly = Math.max(20 * d, Math.min(c.height - 12 * d, pz < 44 * d ? pz + 26 * d : pz - 26 * d)); // (kept inside the frame)
-      g.strokeText(m.label, lx, ly);
-      g.fillText(m.label, lx, ly);
     }
   }
 
@@ -837,6 +849,25 @@ export class HUD {
       g.strokeStyle = '#1d1d24';
       g.lineWidth = 3;
       g.fill();
+      g.stroke();
+    }
+    // the street race's finish: a faded checkered dot in the world, always on the radar
+    if (s.finish) {
+      const fx = s.finish.x - s.x, fz = s.finish.z - s.z, R = 8, sq = R;
+      g.save();
+      g.globalAlpha = 0.5;
+      g.beginPath();
+      g.arc(fx, fz, R, 0, Math.PI * 2);
+      g.clip();
+      g.fillStyle = '#1d1d24';
+      g.fillRect(fx - R, fz - R, R * 2, R * 2);
+      g.fillStyle = '#f4f4f0';
+      for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) if ((i + j) % 2) g.fillRect(fx - R + i * sq, fz - R + j * sq, sq, sq);
+      g.restore();
+      g.beginPath();
+      g.arc(fx, fz, R, 0, Math.PI * 2);
+      g.lineWidth = 2.5;
+      g.strokeStyle = 'rgba(255,255,255,0.5)';
       g.stroke();
     }
     // the street race's ghosted next checkpoint: a dim dashed ring in the world, under the markers

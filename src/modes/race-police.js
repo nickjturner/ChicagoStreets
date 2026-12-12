@@ -20,8 +20,8 @@ const LOST_T = 7; // s well back (LOST_D) and out of sight: it gives up
 const LOST_D = 140;
 const GAP = 150; // m at least between two stations
 const LEAD = 1.2; // s: a pursuer heads for the junction you'll be at about this far ahead
-// where along the course they stand (shares of its length), kept to the middles of the legs — the checkpoints
-// sit at about a third and two thirds, and the run into a gate stays clear
+// where along the course they stand (shares of its length), kept to the middles of the legs — the checkpoint
+// sits at about halfway, and the run into a gate stays clear
 const SPREAD = { 2: [0.47, 0.82], 3: [0.17, 0.5, 0.83], 4: [0.15, 0.43, 0.6, 0.86] };
 
 /** Race n's police: how many squad cars are stationed on the course (none before Race 3), and the hits that bust you. */

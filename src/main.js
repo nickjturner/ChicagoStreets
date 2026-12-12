@@ -412,6 +412,7 @@ async function start() {
       route: modes.route, // the GPS route line (off for the police, the tour bus and the race)
       routeWidth: modes.routeWidth, // m: the narrowest street on the route
       preview: modes.mission?.preview?.(), // the race's ghosted next checkpoint
+      finish: modes.mission?.finishMark?.(), // the race's checkered finish: a faded dot on the maps all race
       blips: modes.mission?.blips?.(), // extra minimap markers (the taxi's waiting fares)
       events: cityEvents(), // the city's own events (crashes, fires, runs, road works …): small marks on the maps
     });
