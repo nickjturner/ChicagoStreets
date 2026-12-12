@@ -61,6 +61,11 @@ export function inRing(x, z, ring) {
   return inside;
 }
 export const inPoly = (x, z, p) => inRing(x, z, p.outer) && !p.holes.some((h) => inRing(x, z, h));
+/** Distance from (x, z) to the segment a → b ([x, z] each). */
+function distToSeg(x, z, [ax, az], [bx, bz]) {
+  const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+  return Math.hypot(x - ax - dx * t, z - az - dz * t);
+}
 
 function prepareMap(d) {
   const nodes = d.nodes.map((n, i) => ({ id: i, x: n.x, z: n.z, signal: !!n.sig, boundary: !!n.edge, degree: n.deg, clear: 0, major: 0, osm: n.osm, h: n.h ?? 0 }));
@@ -108,8 +113,14 @@ function prepareMap(d) {
   const michiganX = d.streets.Michigan?.x ?? Infinity;
   const chicagoZ = d.streets.Chicago?.z ?? -Infinity, oakZ = d.streets.Oak?.z ?? -Infinity, lasalleX = d.streets.LaSalle?.x ?? -Infinity;
   const congressZ = d.streets['Ida B. Wells']?.z ?? d.streets.Congress?.z ?? Infinity;
+  // the beaches: on the sand, or driving along their wall
+  const beachBoxes = boxed((d.beaches ?? []).map((b) => ({ outer: [...b.shore, ...b.back.slice().reverse()], holes: [], name: b.name, back: b.back })));
+  const nearBeach = (x, z) => beachBoxes.find((b) => x >= b.x0 - 12 && x <= b.x1 + 12 && z >= b.z0 - 12 && z <= b.z1 + 12 &&
+    (inPoly(x, z, b.p) || b.p.back.some((q, i) => i && distToSeg(x, z, b.p.back[i - 1], q) < 12)))?.p;
   /** Neighbourhood / park / water name for the HUD. */
   const regionAt = (x, z) => {
+    const beach = nearBeach(x, z);
+    if (beach) return beach.name.toUpperCase();
     const w = hit(waterBoxes, x, z);
     if (w) return w.kind === 'lake' ? 'LAKE MICHIGAN' : 'CHICAGO RIVER';
     const park = hit(parkBoxes, x, z);

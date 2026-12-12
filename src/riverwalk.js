@@ -1,5 +1,6 @@
 // riverwalk.js — the Chicago Riverwalk: a stone promenade at river level along the south bank of the
-// Main Branch (Lake St confluence → Lake Shore Drive), passing under every bascule bridge, with clad
+// Main Branch from Lake Shore Drive to the confluence, then round the corner and down the South Branch's
+// east bank (the Confluence) to the Lake St bridge, passing under every bascule bridge, with clad
 // retaining walls, an edge curb, benches / planters / lanterns, and its themed "rooms":
 //   River Theater (terraced seating) · Marina Plaza (café) · The Cove (kayak dock)
 //   Water Plaza (splash fountain + water-taxi stop) · The Jetty (finger piers) · the east (taxi stop)
@@ -134,10 +135,12 @@ function room(ctx, r, polys) {
     for (const dx of [-2.5, 0, 2.5]) B.geometry(GEO.cone6, place(x + dx, y + 1.1, zb - 6.5, 0.35, 1.4, 0.35), '#f4fdff', { cast: false });
     taxiDock(ctx, x + half - 6, zb - 13.5);
   } else if (r.theme === 'jetty') {
-    // The Jetty: wooden finger piers out over the water with bollards
+    // The Jetty: wooden finger piers out over the water from the promenade's edge, with bollards
     for (const dx of [-half + 6, 0, half - 6]) {
-      B.box(x + dx - 1, y - 0.25, zb - 21, x + dx + 1, y - 0.05, zb - 13, '#a97d52');
-      for (const dz of [-20.5, -13.5]) B.box(x + dx - 1.1, WATER_Y - 1, zb + dz - 0.2, x + dx - 0.7, y + 0.35, zb + dz + 0.2, '#6b5544');
+      let ze = zb - 13; // (the edge: the furthest the promenade reaches out from the bank — its edge is ragged here)
+      for (let z = zb; z > zb - 30; z -= 0.5) if (inRw(x + dx, z)) ze = z;
+      B.box(x + dx - 1, y - 0.25, ze - 8, x + dx + 1, y - 0.05, ze + 0.4, '#a97d52');
+      for (const dz of [-7.5, -0.6]) B.box(x + dx - 1.1, WATER_Y - 1, ze + dz - 0.2, x + dx - 0.7, y + 0.35, ze + dz + 0.2, '#6b5544');
     }
   } else if (r.theme === 'arcade') {
     taxiDock(ctx, x, zb - 13.5);

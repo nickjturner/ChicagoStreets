@@ -13,6 +13,8 @@ import { buildBridges, markOpenBridges, liftableBridges, L_DECK } from './bridge
 import { initTerrain, drapeGeometry, liftBox, groundAt } from './terrain.js';
 import { Decks } from './roads.js';
 import { buildRiverwalk, RW_Y } from './riverwalk.js';
+import { buildBeaches } from './beaches.js';
+import { prepWashingtonSquare, buildWashingtonSquare } from './washington-square.js';
 import { buildProps } from './props.js';
 import { PALETTE, signalMaterials, beaconMaterials, lightPool, vehicleMaterial } from './materials.js';
 import { Poles } from './poles.js';
@@ -161,9 +163,11 @@ export function buildCity(map) {
   prepShoppingStreets(map); // the Sullivan Center's rounded corner (its iron front comes with the shops)
   prepMillennium(map); // the park's generic lawns / beds / pools make way for the raised deck
   prepBuckingham(map); // ditto round Buckingham Fountain: the plaza, basin and gardens are built from reference
+  prepWashingtonSquare(map); // the bed round its fountain makes way for the walks and the plaza
   buildTerrain(ctx);
   buildFreight(ctx); // its embankment, tracks, bridges, portals, street ends, the plinth lip and the train
   buildBlocks(ctx);
+  ctx.beachCount = buildBeaches(ctx); // Oak Street, Ohio Street and 12th Street Beaches: the sand, its wall (before the campus: Northerly Island's path bends round it)
   buildMillennium(ctx); // Millennium Park: the 1.6 m deck, its stairs and ramps, and what stands on it
   buildParking(ctx); // surface parking lots: stalls, lot lights, the booth, parked cars
   buildBuckingham(ctx); // Buckingham Fountain: pink granite plaza, quatrefoil basin, the fountain and its gardens
@@ -179,6 +183,7 @@ export function buildCity(map) {
   ctx.dearbornPark = buildDearbornParkWall(ctx); // the brick wall round the community behind Dearborn Station
   buildRiverwalk(ctx);
   buildGardens(ctx);
+  ctx.washingtonSquare = buildWashingtonSquare(ctx); // diagonal walks, the fountain plaza, benches, lamps, rows of trees
   buildBuildings(ctx);
   ctx.postOffice = buildOldPostOffice(ctx); // the Eisenhower tunnels through it
   ctx.shops = buildShopfronts(ctx); // State St + the Magnificent Mile: shop units along the sidewalk

@@ -15,6 +15,10 @@
 //   • August — Movies in the Park at the Pritzker: a big outdoor screen on the stage (blank by day; in the
 //     evening it lights up and plays a few low-poly film scenes in turn, a faint projector beam after dark)
 //     and a crowd on picnic blankets across the Great Lawn. Near the park, a soft soundtrack.
+//   • May – September, by day — a day at the beach on Oak Street, Ohio Street and 12th Street Beaches (beaches.js): towels
+//     with sunbathers and people sitting looking out at the lake, striped parasols, coolers and beach balls,
+//     people paddling at the water's edge and swimmers out past them inside a line of buoys, lifeguards up in
+//     their chairs and, on Oak Street, beach volleyball on the dry sand by the wall. Near it, the crowd's chatter.
 // Crowds are instanced (blankets, bodies, heads; standing crowds bounce in the vertex shader with their
 // own timing per person); stages are merged vertex-coloured toon; screens are unlit vertex colour. No lights.
 // Crowded events are fenced with steel barriers (crowdBarrier) so a car cannot drive through the people.
@@ -26,12 +30,15 @@ import { MONTH, HAIR, OUTFITS, pickSkin, person, merge, dance, stall } from './e
 import { PartBuilder, LAMP } from './car.js';
 import { SUMMER } from './calendar.js';
 import { pavilionStage } from './museum-campus.js';
+import { sandY } from './beaches.js';
+import { pushGeo } from './street-dining.js';
 
 const BLANKETS = ['#e8505b', '#3fa7d6', '#f2c94c', '#3fae6b', '#f08a4b', '#9b6fd6', '#f4f2ec', '#e85a8a'];
 const MOVIE_HOURS = (h) => h >= 19 || h < 0.5; // the film runs from dusk to after midnight
 const FEST_HOURS = (h) => h >= 11 && h < 22.5; // festival gates open → curfew
 const TASTE_HOURS = (h) => h >= 11 && h < 21;
 const PAVILION_HOURS = (h) => h >= 11 && h < 23; // matinée → the encore
+const BEACH_HOURS = (h, night) => h >= 9 && h < 21 && night < 0.3; // the summer months' daylight: morning swimmers → sundown
 const near = (x, z, cx, cz, r0, r1) => { const d = Math.hypot(x - cx, z - cz); return d >= r1 ? 0 : Math.min(1, (r1 - d) / (r1 - r0)) ** 2; };
 
 export class ParkEvents {
@@ -59,6 +66,159 @@ export class ParkEvents {
     }
     const isle = ctx.map.landmarks?.find((l) => l.kind === 'northerly');
     if (SUMMER && isle) tryBuild('pavilion', () => this.buildPavilion(ctx, isle));
+    if (SUMMER) for (const F of ctx.beaches ?? []) tryBuild(F.name, () => this.buildBeachDay(ctx, F));
+  }
+
+  // --- May – September, by day: a day at the beach (Oak Street, Ohio Street and 12th Street Beaches) ------------------
+  buildBeachDay(ctx, F) {
+    const oak = /oak/i.test(F.name), rng = mulberry32([...F.name].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7171)), group = new THREE.Group();
+    group.name = `beach-day-${F.name}`;
+    const { rows, m } = F;
+    const at = (k, d) => { const [x, z] = F.at(k, d); return { x, z, y: drapeY(x, sandY(d), z) }; };
+    const row = (k) => rows[Math.max(0, Math.min(m, Math.round(k)))];
+    const inland = (k) => { const r = row(k); return Math.atan2(r.nx, r.nz); }; // local +z toward the wall
+    const seaward = (k) => inland(k) + Math.PI; // … toward the water
+    const taken = [], free = (p, r) => taken.every((q) => Math.hypot(q.x - p.x, q.z - p.z) > q.r + r);
+    const fixed = new PartBuilder(); // the lifeguard chairs, the volleyball courts (one merged mesh)
+    const lbox = (X, Y, Z, rot) => (lx, ly, lz, sx, sy, sz, color) => rotBox(fixed, X + lx * Math.cos(rot) + lz * Math.sin(rot), Y + ly, Z - lx * Math.sin(rot) + lz * Math.cos(rot), sx, sy, sz, rot, color);
+
+    // beach volleyball on Oak Street's dry sand along the wall: two courts (16 × 8 m) where the beach is widest
+    const players = [];
+    if (oak) {
+      const wide = rows.map((r, k) => k).filter((k) => rows[k].w >= 38 && k > 4 && k < m - 4).sort((a, b) => rows[b].w - rows[a].w);
+      const courts = [];
+      for (const k of wide) if (courts.length < 2 && courts.every((c) => Math.abs(c - k) > 8)) courts.push(k);
+      for (const k of courts) {
+        const r = row(k), c = at(k, r.w - 8.5), rot = inland(k); // (local x along the shore, z in toward the wall)
+        taken.push({ x: c.x, z: c.z, r: 10.5 });
+        const L = lbox(c.x, c.y, c.z, rot);
+        for (const sd of [-1, 1]) L(0, 1.25, sd * 4.6, 0.1, 2.5, 0.1, '#f2f0ea'); // net posts either side, at mid-court
+        L(0, 2.52, 0, 0.05, 0.08, 9.2, '#f2f0ea'); // the net: a white top band, a cord along the bottom, the mesh between
+        L(0, 1.6, 0, 0.03, 0.03, 9.2, '#3a3b44');
+        L(0, 2.06, 0, 0.02, 0.02, 9.2, '#3a3b44');
+        for (let lz = -4.4; lz <= 4.41; lz += 0.55) L(0, 2.05, lz, 0.02, 0.9, 0.02, '#3a3b44');
+        for (const sd of [-1, 1]) { L(sd * 8, 0.02, 0, 0.08, 0.03, 8, '#2f5fb8'); L(0, 0.02, sd * 4, 16, 0.03, 0.08, '#2f5fb8'); } // the boundary lines
+        for (const sx of [-1, 1]) for (const sz of [-1, 1]) { // two a side, facing the net
+          const lx = sx * (2.6 + rng() * 2.6), lz = sz * (1.2 + rng() * 1.6);
+          const x = c.x + lx * Math.cos(rot) + lz * Math.sin(rot), z = c.z - lx * Math.sin(rot) + lz * Math.cos(rot);
+          players.push({ x, y: c.y, z, rot: rot + (sx > 0 ? -Math.PI / 2 : Math.PI / 2) + (rng() - 0.5) * 0.4 });
+        }
+        const bx = c.x + 1.2 * Math.cos(rot), bz = c.z - 1.2 * Math.sin(rot); // the ball, mid-rally over the net
+        fixed.box(bx, c.y + 3.6, bz, 0.24, 0.24, 0.24, '#f7f3e8');
+      }
+    }
+    // lifeguards up in their white chairs near the water, under a red umbrella
+    for (const f of oak ? [0.3, 0.68] : [0.5]) {
+      const k = m * f, p = at(k, 6.5), rot = seaward(k), L = lbox(p.x, p.y, p.z, rot), skin = pickSkin(rng);
+      taken.push({ x: p.x, z: p.z, r: 3 });
+      for (const lx of [-0.55, 0.55]) for (const lz of [-0.45, 0.45]) L(lx, 1.0, lz, 0.12, 2.0, 0.12, '#f4f2ec');
+      L(0, 1.95, 0, 1.3, 0.1, 1.05, '#f4f2ec'); // seat
+      L(0, 2.4, -0.48, 1.3, 0.8, 0.08, '#f4f2ec'); // back
+      L(0, 1.25, 0.62, 1.2, 0.07, 0.3, '#f4f2ec'); // footrest
+      for (const y of [0.5, 1.0, 1.5]) L(0, y, -0.5, 1.1, 0.06, 0.06, '#f4f2ec'); // rungs up the back
+      L(0, 2.3, -0.08, 0.42, 0.5, 0.26, '#d8343c'); // the lifeguard: red top
+      L(0, 2.07, 0.2, 0.38, 0.14, 0.5, '#d8343c'); // red shorts
+      L(0, 1.75, 0.46, 0.3, 0.5, 0.12, skin); // legs down to the footrest
+      L(0, 2.72, -0.08, 0.26, 0.28, 0.25, skin);
+      L(0.5, 2.9, -0.4, 0.06, 2.2, 0.06, '#d9d6cf'); // the umbrella's pole
+      pushGeo(fixed, new THREE.ConeGeometry(1.3, 0.5, 8), new THREE.Matrix4().makeTranslation(p.x + 0.5 * Math.cos(rot) - 0.4 * Math.sin(rot), p.y + 4.1, p.z - 0.5 * Math.sin(rot) - 0.4 * Math.cos(rot)), '#d8343c');
+    }
+
+    // towels: a loose grid along the shore and up the sand, sunbathers, sitters, parasols, coolers, balls
+    const towels = [], lying = [], sitting = [], parasols = [], coolers = [], balls = [];
+    const turn = (p, rot, lx, lz) => ({ x: p.x + lx * Math.cos(rot) + lz * Math.sin(rot), z: p.z - lx * Math.sin(rot) + lz * Math.cos(rot) });
+    for (let k = 1.5; k < m - 1.5; k += 1.45) {
+      const w = F.wAt(k);
+      for (let d = 6.5; d < w - 2.5; d += 4.3) {
+        if (rng() > (oak ? 0.5 : 0.45)) continue;
+        const kk = k + (rng() - 0.5) * 0.6, dd = d + (rng() - 0.5) * 1.8;
+        if (dd > F.wAt(kk) - 2.2) continue;
+        const p = at(kk, dd);
+        if (!free(p, 1.4)) continue;
+        taken.push({ x: p.x, z: p.z, r: 1.4 });
+        const rot = inland(kk) + (rng() - 0.5) * 0.6, cs = Math.cos(rot), sn = Math.sin(rot);
+        towels.push({ ...p, rot });
+        const what = rng();
+        if (what < 0.5) lying.push({ ...p, rot }); // head up the beach, feet to the water
+        else if (what < 0.8) sitting.push({ x: p.x + sn * 0.35, y: p.y, z: p.z + cs * 0.35, rot: rot + Math.PI + (rng() - 0.5) * 0.5 });
+        else if (what < 0.9) for (const lx of [-0.27, 0.27]) sitting.push({ x: p.x + cs * lx + sn * 0.35, y: p.y, z: p.z - sn * lx + cs * 0.35, rot: rot + Math.PI + (rng() - 0.5) * 0.4 });
+        // (else: an empty towel — they're in the water)
+        if (rng() < 0.38) { const q = turn(p, rot, rng() < 0.5 ? -0.95 : 0.95, 0.55); parasols.push({ x: q.x, y: drapeY(q.x, sandY(dd + 0.5), q.z), z: q.z, rot: rng() * 6.28, tx: (rng() - 0.5) * 0.2, tz: (rng() - 0.5) * 0.2 }); }
+        if (rng() < 0.14) { const q = turn(p, rot, rng() < 0.5 ? -0.85 : 0.85, -0.5); coolers.push({ x: q.x, y: p.y, z: q.z, rot: rot + (rng() - 0.5) }); }
+        if (rng() < 0.05) { const q = turn(p, rot, (rng() - 0.5) * 3, -1.8); balls.push({ x: q.x, y: p.y, z: q.z, rot: 0 }); }
+      }
+    }
+    // at the water's edge: people paddling and standing about looking out; swimmers further out
+    const paddlers = [], swimmers = [];
+    for (let k = 1; k < m - 1; k += 0.9) {
+      if (rng() < 0.3) {
+        const n = 1 + Math.floor(rng() * 3), d0 = -2.4 + rng() * 5;
+        for (let i = 0; i < n; i++) { const p = at(k + (rng() - 0.5) * 0.5, d0 + (rng() - 0.5) * 1.2); if (free(p, 0.4)) paddlers.push({ ...p, rot: seaward(k) + (rng() - 0.5) * 1.6 }); }
+      }
+      if (rng() < 0.2) { const [x, z] = F.at(k + (rng() - 0.5) * 0.6, -5 - rng() * 11); swimmers.push({ x, y: -6.42, z, rot: rng() * 6.28 }); }
+    }
+    // the swimming area's line of buoys
+    const buoys = [];
+    for (let k = m * 0.08; k < m * 0.92; k += 2) { const [x, z] = F.at(k, -21); buoys.push({ x, y: -5.05, z, rot: 0 }); }
+    for (const list of [towels, lying, sitting, parasols]) while (list.length > (oak ? 170 : 110)) list.splice(Math.floor(rng() * list.length), 1); // (phones: a few hundred people a beach)
+
+    // --- the instanced pieces -----------------------------------------------------------------------------------
+    const mat = vehicleMaterial(), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1), p3 = new THREE.Vector3(), c = new THREE.Color(), e = new THREE.Euler();
+    const instanced = (geo, list, color, { shadow = false, tilt = false } = {}) => {
+      if (!list.length) return null;
+      const im = new THREE.InstancedMesh(geo, mat, list.length);
+      list.forEach((it, i) => {
+        if (tilt) q.setFromEuler(e.set(it.tx, it.rot, it.tz, 'YXZ')); else q.setFromAxisAngle(up, it.rot);
+        im.setMatrixAt(i, m4.compose(p3.set(it.x, it.y, it.z), q, one));
+        const col = typeof color === 'function' ? color(it, i) : color;
+        if (col) im.setColorAt(i, c.set(col));
+      });
+      finishInstanced(im, shadow);
+      group.add(im);
+      return im;
+    };
+    const TOWELS = ['#e8505b', '#3fa7d6', '#f2c94c', '#3fae6b', '#f08a4b', '#9b6fd6', '#f4f2ec', '#e85a8a', '#2ec4b6', '#ff9f1c'];
+    const SWIM = ['#e8505b', '#3fa7d6', '#f2c94c', '#2a2f3c', '#3fae6b', '#f08a4b', '#9b6fd6', '#e85a8a', '#1f3f6e', '#f4f2ec'];
+    const pickOf = (arr) => () => arr[Math.floor(rng() * arr.length)];
+    instanced(boxGeo([[0, 0.015, 0, 0.95, 0.03, 1.85]]), towels, pickOf(TOWELS));
+    // sunbathers on their backs (head up the beach): skin, and a swimsuit over the hips
+    instanced(boxGeo([[0, 0.1, -0.5, 0.34, 0.14, 0.8], [0, 0.12, 0.32, 0.42, 0.18, 0.56], [0.28, 0.09, 0.3, 0.11, 0.11, 0.6], [-0.28, 0.09, 0.3, 0.11, 0.11, 0.6], [0, 0.15, 0.78, 0.24, 0.22, 0.27]]), lying, () => pickSkin(rng));
+    instanced(boxGeo([[0, 0.12, -0.02, 0.4, 0.19, 0.32]]), lying, pickOf(SWIM));
+    // people sitting on their towels, looking out at the lake
+    instanced(boxGeo([[0, 0.38, 0, 0.42, 0.5, 0.26], [0, 0.1, 0.3, 0.38, 0.16, 0.56]]), sitting, pickOf(SWIM));
+    instanced(boxGeo([[0, 0.8, 0, 0.26, 0.28, 0.25]]), sitting, () => pickSkin(rng));
+    // striped parasols: a white pole, the canopy in two sets of wedges (coloured / white)
+    const wedges = (start) => { const pb = new PartBuilder(); for (let i = 0; i < 4; i++) pushGeo(pb, new THREE.ConeGeometry(1.3, 0.5, 2, 1, true, start + (i * Math.PI) / 2, Math.PI / 4), new THREE.Matrix4().makeTranslation(0, 2.35, 0), '#ffffff'); return pb.build().geometry; };
+    instanced(boxGeo([[0, 1.1, 0, 0.05, 2.3, 0.05]]), parasols, '#e9e6de', { tilt: true });
+    instanced(wedges(0), parasols, pickOf(['#e8505b', '#3fa7d6', '#f2c94c', '#3fae6b', '#f08a4b', '#1f3f6e']), { tilt: true, shadow: true });
+    instanced(wedges(Math.PI / 4), parasols, '#f7f4ec', { tilt: true, shadow: true });
+    instanced(boxGeo([[0, 0.2, 0, 0.55, 0.36, 0.36]]), coolers, pickOf(['#d8343c', '#2f6fd0', '#3fae6b', '#f2c94c']));
+    instanced(boxGeo([[0, 0.42, 0, 0.58, 0.07, 0.39]]), coolers, '#f4f2ec');
+    { const pb = new PartBuilder(); pushGeo(pb, new THREE.IcosahedronGeometry(0.22, 1), new THREE.Matrix4().makeTranslation(0, 0.22, 0), '#ffffff'); instanced(pb.build().geometry, balls, pickOf(['#e8505b', '#f2c94c', '#3fa7d6'])); }
+    { const pb = new PartBuilder(); pushGeo(pb, new THREE.IcosahedronGeometry(0.3, 0), new THREE.Matrix4(), '#ffffff'); instanced(pb.build().geometry, buoys, (it, i) => (i % 2 ? '#f4f2ec' : '#ff7a1a')); }
+    const fixedMesh = new THREE.Mesh(fixed.build().geometry, mat);
+    fixedMesh.castShadow = true;
+    fixedMesh.receiveShadow = true;
+    group.add(fixedMesh);
+    // the standing ones bob about a little (the dancer shader): paddlers, swimmers (only their heads and shoulders
+    // above the water), and the volleyball players on their toes
+    for (const [spots, o] of [[paddlers, { bounce: 0.025, sway: 0.05, freq: 0.45, armsUp: 0.08 }], [swimmers, { bounce: 0.07, sway: 0.05, freq: 0.4, armsUp: 0.3 }], [players, { bounce: 0.14, sway: 0.12, freq: 0.9, armsUp: 0.5 }]]) {
+      if (spots.length) group.add(...standingCrowd(spots, rng, o).meshes);
+    }
+    (ctx.dynamic ??= []).push(group);
+    const people = lying.length + sitting.length + paddlers.length + swimmers.length + players.length + (oak ? 2 : 1);
+    const ears = rows.filter((_, k) => k % 3 === 0); // (the chatter: the nearest of every third sample)
+    return {
+      hours: BEACH_HOURS,
+      stats: { towels: towels.length, parasols: parasols.length, people },
+      show(on) { group.visible = on; },
+      sound(x, z, out, on) {
+        if (!on) return;
+        let d = Infinity;
+        for (const r of ears) d = Math.min(d, Math.hypot(r.x - x, r.z - z));
+        if (d < 110) out.chatter = Math.max(out.chatter, 0.75 * Math.min(1, (110 - d) / 85) ** 2); // (full by 25 m off the sand)
+      },
+    };
   }
 
   // --- May – September: concerts at the Northerly Island pavilion -------------------------------------------------
@@ -443,7 +603,7 @@ export class ParkEvents {
   update(dt, { hour = 12, night = 0 } = {}) {
     this.clock += dt;
     for (const e of this.events) {
-      const on = e.hours(hour);
+      const on = e.hours(hour, night);
       e.on = on;
       e.show(on); // every frame: the crowd and its fences follow the clock, even after a pause or a hidden tab
       e.update?.(dt, night, on);

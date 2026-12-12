@@ -1353,6 +1353,71 @@ const roadBuf = bufferLines(roads.map((r) => ({ pts: r.pts, half: r.w / 2 })));
 let blocks = boolOp(ClipType.ctDifference, pathsOf(land), pathsOf(roadBuf));
 blocks = offsetPolys(offsetPolys(blocks, -1.5), 1.5).filter(bigEnough(25));
 
+// --- beaches (user, 2026-12-12): Oak Street Beach in the bend of the shore north of Oak St, Ohio Street Beach round
+// the cove between Lake Shore Drive and the Olive Park breakwater, and 12th Street Beach along Northerly Island's
+// open-lake side. Each is a crescent of sand between two points on the real shore: its
+// waterline is the lake's edge (`shore`), its back (`back`, paired point for point) a line up to `w` m inland —
+// swelling from nothing at the ends, never within BEACH_CLEAR m of a road's edge — where the app stands a low
+// concrete wall that keeps cars off the sand (beaches.js). The sand is cut out of the exported land, the sidewalk
+// blocks (so no lawn, plaza, tree or building lands on it) and the lakefront railing.
+const BEACH_SPECS = [
+  { name: 'Oak Street Beach', from: [452, -1782], to: [236, -2018], w: 44 },
+  { name: 'Ohio Street Beach', from: [1034, -846], to: [1214, -925], w: 32 },
+  ...(CAMPUS ? [{ name: '12th Street Beach', from: [1731, 1578], to: [1744, 1885], w: 30 }] : []),
+];
+const BEACH_CLEAR = 9, BEACH_STEP = 3;
+const beaches = [];
+{
+  const lakeRings = lake.flatMap((p) => [p.outer, ...p.holes]);
+  const densify = (ring) => {
+    const out = [];
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i], b = ring[(i + 1) % ring.length], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1])));
+      for (let k = 0; k < n; k++) out.push([a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]);
+    }
+    return out;
+  };
+  const surface = roads.filter((r) => r.lvl !== -1);
+  const roadClear = (x, z) => surface.every((r) => segDist(x, z, r.pts) > r.w / 2 + BEACH_CLEAR);
+  for (const spec of BEACH_SPECS) {
+    // the stretch of the lake's edge between the two ends (the shorter way round its ring)
+    let best = null;
+    for (const ring of lakeRings) {
+      const d = densify(ring);
+      const nearest = (p) => d.reduce((acc, q, i) => { const dd = Math.hypot(q[0] - p[0], q[1] - p[1]); return dd < acc[1] ? [i, dd] : acc; }, [0, Infinity]);
+      const [ia, da] = nearest(spec.from), [ib, db] = nearest(spec.to);
+      if (!best || da + db < best.dd) best = { d, ia, ib, dd: da + db };
+    }
+    if (!best || best.dd > 40) { console.warn(`  (beach "${spec.name}": no shore near its ends — skipped)`); continue; }
+    const { d, ia, ib } = best, n = d.length, fwd = (ib - ia + n) % n, bwd = (ia - ib + n) % n;
+    const chain = Array.from({ length: Math.min(fwd, bwd) + 1 }, (_, k) => d[fwd <= bwd ? (ia + k) % n : (ia - k + n) % n]);
+    const L = plLength(chain), m = Math.max(6, Math.round(L / BEACH_STEP));
+    const shore = Array.from({ length: m + 1 }, (_, k) => plSample(chain, (L * k) / m));
+    // inland normals from a smoothed tangent, turned to point away from the water
+    const normals = shore.map((_, k) => {
+      const a = shore[Math.max(0, k - 3)], b = shore[Math.min(m, k + 3)], tl = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      return [-(b[1] - a[1]) / tl, (b[0] - a[0]) / tl];
+    });
+    const [mx, mz] = shore[m >> 1], [nx, nz] = normals[m >> 1];
+    if (inWater(mx + nx * 4, mz + nz * 4)) for (const q of normals) { q[0] = -q[0]; q[1] = -q[1]; }
+    // the width: a smooth swell, cut back short of the roads and of any other water
+    let w = shore.map(([x, z], k) => {
+      const t = k / m, swell = Math.sin(Math.PI * t) ** 0.7 * spec.w;
+      let s = 0;
+      while (s < swell && roadClear(x + normals[k][0] * (s + 1), z + normals[k][1] * (s + 1)) && !inWater(x + normals[k][0] * (s + 1), z + normals[k][1] * (s + 1))) s += 1;
+      return k === 0 || k === m ? 0 : s;
+    });
+    for (let pass = 0; pass < 3; pass++) w = w.map((v, k) => (k === 0 || k === m ? 0 : Math.min(v, (w[k - 1] + 2 * v + w[k + 1]) / 4))); // (smoothed, never widened)
+    const back = shore.map(([x, z], k) => [x + normals[k][0] * w[k], z + normals[k][1] * w[k]]);
+    const poly = boolOp(ClipType.ctUnion, normPaths([{ outer: [...shore, ...back.slice().reverse()], holes: [] }]), null).filter(bigEnough(50));
+    if (!poly.length) continue;
+    beaches.push({ name: spec.name, shore: rp(shore), back: rp(back), poly });
+    console.log(`• beach: ${spec.name} — ${Math.round(L)} m of shore, up to ${Math.max(...w)} m deep, ${Math.round(poly.reduce((a, p) => a + Math.abs(area(p.outer)), 0))} m²`);
+  }
+}
+const beachPolys = beaches.flatMap((b) => b.poly);
+if (beachPolys.length) blocks = boolOp(ClipType.ctDifference, pathsOf(blocks), normPaths(beachPolys)).filter(bigEnough(25));
+
 
 // --- parks, lawns, plazas, park paths -------------------------------------------------------
 const rooftop = (t) => Number(t.layer) > 0 || Number(t.level) > 0 || /roof/i.test(`${t.location ?? ''} ${t['garden:type'] ?? ''} ${t.name ?? ''}`);
@@ -1445,6 +1510,8 @@ const bridgeCut = bufferLines(bridges.map((b) => ({ pts: plSub(b.e.pts, Math.max
 let railings = boolOp(ClipType.ctDifference, pathsOf(offsetPolys(water, 0.9)), pathsOf(water));
 railings = boolOp(ClipType.ctIntersection, pathsOf(railings), pathsOf(land));
 railings = boolOp(ClipType.ctDifference, pathsOf(railings), pathsOf(bridgeCut)).filter(bigEnough(1.5));
+// (the beaches run down to the water: no railing along their sand — their back wall keeps cars out instead)
+if (beachPolys.length) railings = boolOp(ClipType.ctDifference, pathsOf(railings), pathsOf(offsetPolys(beachPolys, 0.3))).filter(bigEnough(1.5));
 
 // --- bridge clearance: decks (+ walkways, trusses, the slot between twin decks) and ~60 m of every
 // approach road stay free of buildings (e.g. the Outer Drive Bridge's "Bridge Powerhouse" blocks)
@@ -2589,17 +2656,23 @@ console.log(`  (basins dropped: ${Object.entries(basinDrops).map(([k, v]) => `${
 console.log(`• parks: ${gardenBeds.length} garden beds, ${basins.length} fountains / basins`);
 
 // --- the Chicago Riverwalk: a promenade at river level along the south bank of the Main Branch -------
-// (Lake St confluence → Lake Shore Drive), widening into its themed "rooms" between the bridges.
-const RW_W = 8, RW_ROOM_W = 14, RW_X = [-760, 985];
+// (Lake Shore Drive → the confluence, then round the corner and down the South Branch's east bank to the Lake St
+// bridge), widening into its themed "rooms" between the bridges.
+const RW_W = 8, RW_ROOM_W = 14, RW_X = [-960, 985];
+// West of where the Main Branch's centreline starts (just past Wells) the bank turns: RW_WEST takes the promenade on
+// along the Jetty, under the Franklin–Orleans bridge and down the Confluence's diagonal bank to just short of the
+// Lake St bridge (user, 2026-12-12). Its north-west side keeps clear of Wolf Point across the water.
+const RW_WEST = { outer: [[-640, -205], [-790, -205], [-860, -132], [-940, -55], [-945, -6], [-640, -6]], holes: [] };
 let riverwalk = [];
 const rwRooms = [];
 if (main.length > 3) {
   const riverOnly = water.filter((p) => p.kind === 'river');
   const southOfMain = { outer: [...main, [main[main.length - 1][0], maxZ + 50], [main[0][0], maxZ + 50]], holes: [] };
   const span = { outer: [[RW_X[0], minZ - 50], [RW_X[1], minZ - 50], [RW_X[1], maxZ + 50], [RW_X[0], maxZ + 50]], holes: [] };
+  const reach = boolOp(ClipType.ctUnion, normPaths([southOfMain, RW_WEST]), null);
   const band = (w) => {
     let b = boolOp(ClipType.ctIntersection, pathsOf(offsetPolys(land, w)), pathsOf(riverOnly));
-    b = boolOp(ClipType.ctIntersection, pathsOf(b), normPaths([southOfMain]));
+    b = boolOp(ClipType.ctIntersection, pathsOf(b), pathsOf(reach));
     b = boolOp(ClipType.ctIntersection, pathsOf(b), normPaths([span]));
     // the harbour's water-level walk along Grant Park stops where the Shedd's peninsula begins: the lakefront
     // trail carries on up top (museum-campus.js)
@@ -2765,7 +2838,7 @@ const out = {
     license: 'ODbL 1.0 — https://www.openstreetmap.org/copyright',
   },
   bounds: { minX: r1(minX), maxX: r1(maxX), minZ: r1(minZ), maxZ: r1(maxZ) },
-  land: land.map(roundPoly),
+  land: (beachPolys.length ? boolOp(ClipType.ctDifference, pathsOf(land), normPaths(beachPolys)).filter(bigEnough(50)) : land).map(roundPoly), // (the beaches' sand slopes down below it)
   // the promenade is carved out of the rendered river (railings / colliders keep the real bank)
   water: (riverwalk.length
     ? water.flatMap((p) => p.kind !== 'river' ? [p] : boolOp(ClipType.ctDifference, normPaths([p]), pathsOf(riverwalk)).filter(bigEnough(20)).map((q) => ({ ...q, kind: 'river' })))
@@ -2777,6 +2850,7 @@ const out = {
   gardens: gardenBeds.map(roundPoly),
   basins,
   riverwalk: { polys: riverwalk.map(roundPoly), rooms: rwRooms },
+  beaches: beaches.map((b) => ({ name: b.name, shore: b.shore, back: b.back })), // waterline + back wall, paired point for point
   parkAreas: parkAreas.map((p) => ({ ...roundPoly(p), name: p.name })),
   plazas: plazas.map(roundPoly),
   paths: [], // OSM footways / paths / steps / cycleways / crossings / sidewalks are not rendered

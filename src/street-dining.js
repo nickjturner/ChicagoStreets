@@ -1,8 +1,9 @@
 // street-dining.js — eating out of doors, Chicago style, all instanced (one draw call per kind of piece
 // per ~260 m chunk, so off-screen chunks are culled):
 //   • Year-round: compact sidewalk cafés along the Financial District's LaSalle, Adams, Monroe and Jackson
-//     sidewalks — two or three little round bistro tables with chairs against the building, low planters
-//     at the ends, a stanchion rope along the walkway side.
+//     sidewalks — two or three little round bistro tables with chairs against the building under a canvas
+//     awning off its wall (muted, striped or plain), low planters at the ends, a stanchion rope along the
+//     walkway side.
 //   • May–September (Chicago calendar): summer patios all along the Riverwalk — tables under colourful
 //     umbrellas, planters, bar counters with stools, and strings of warm bulbs on poles over the patios.
 //   • May–September: the 400 block of N Clark St (Kinzie → Hubbard) is closed for street dining — barricades
@@ -240,6 +241,7 @@ export function buildStreetDining(ctx) {
   kit.rng = mulberry32(9191);
   kit.chatter = ctx.chatter ?? []; // { x, z, r0, r1 }: full volume inside r0, silent past r1 (shared: the park cafe, Printer's Row)
   const stats = { cafes: financialCafes(ctx, kit) };
+  stats.cafeAwnings = ctx.cafeAwnings; // (every café: wall-mounted, or on posts where there's no wall behind)
   if (SUMMER) {
     stats.riverwalkPatios = riverwalkPatios(ctx, kit);
     stats.clarkStreet = clarkStreet(ctx, kit);
@@ -278,11 +280,12 @@ function financialCafes(ctx, kit) {
   const { map, world, surface } = ctx;
   const loop = map.elevated?.corners;
   if (!loop) return 0;
-  const rng = mulberry32(6060);
+  const rng = mulberry32(6060), awnRng = mulberry32(6061); // (the awnings draw apart: the cafés stay where they were)
   const inFD = (x, z) => inRing(x, z, loop) && x < -250 && z > 380;
   const STREETS = /\b(LaSalle|Adams|Monroe|Jackson)\b/;
   const walk = (x, z) => surface.heightAt(x, z) >= SLAB_H - 0.01 && !world.hits(x, z, 0.3);
   const placed = [], t = {};
+  let awnings = 0;
   for (const e of map.edges) {
     if (e.minor || e.closed || !STREETS.test(e.name ?? '') || ctx.decks?.byEdge?.get(e)) continue;
     const A = map.nodes[e.a], N = map.nodes[e.b];
@@ -321,10 +324,48 @@ function financialCafes(ctx, kit) {
         }
         const a0 = at(-span / 2 - 2.2, line - 1.3), a1 = at(span / 2 + 2.2, line - 1.3), b1 = at(span / 2 + 2.2, line + 1.0), b0 = at(-span / 2 - 2.2, line + 1.0);
         ctx.keepClear.push({ poly: [a0, a1, b1, b0] }); // no hydrants, news boxes or lamps in the café
+        // an awning over the tables (user, 2026-12-12), clear of the kerb: off the building's wall, or on posts of its
+        // own where the café backs onto a plaza
+        const wall = d + 0.25, depth = Math.min(2.6, wall - curb - 1.5);
+        cafeAwning(ctx.B, at, Math.atan2(-nx, -nz), span + 3.4, wall, depth, awnRng, !ctx.insideBuilding(...at(0, wall + 0.7), 0));
+        awnings++;
       }
     }
   }
+  ctx.cafeAwnings = awnings;
   return placed.length;
+}
+
+// muted canvas (user: shop awnings too colourful), striped on cream or plain
+const CAFE_AWNINGS = [['#2f4a3a', '#e9e2cf'], ['#5b2f35', '#e9e2cf'], ['#1f3550', '#e9e2cf'], ['#3a3b44', '#d9cfb8'], ['#6b4a2e', '#efe6d2'], ['#2f4a3a'], ['#5b2f35'], ['#1f3550'], ['#33343b']];
+/**
+ * A café awning off a building wall into the merged city geometry: canvas stripes sloping out and down from a head
+ * rail, a valance along the front, two iron arms. `at(a, l)` = world [x, z] `a` along the street and `l` out from
+ * its centreline; the wall is at l = `wall`, the awning reaches `depth` toward the street; `rot` faces the street.
+ */
+function cafeAwning(B, at, rot, w, wall, depth, rng, posts = false) {
+  const y0 = SLAB_H, hi = 3.3, lo = 2.78, pitch = Math.atan2(hi - lo, depth);
+  const cols = CAFE_AWNINGS[Math.floor(rng() * CAFE_AWNINGS.length)];
+  const n = Math.max(4, Math.round(w / 0.5)), sw = w / n;
+  const m = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(pitch, rot, 0, 'YXZ'));
+  for (let k = 0; k < n; k++) {
+    const a = -w / 2 + sw * (k + 0.5), col = cols[k % cols.length];
+    const [x, z] = at(a, wall - depth / 2);
+    m.setPosition(x, y0 + (hi + lo) / 2, z);
+    B.mbox(m, sw + 0.002, 0.07, depth / Math.cos(pitch), col);
+    const [vx, vz] = at(a, wall - depth);
+    B.obox(vx, y0 + lo - 0.14, vz, sw + 0.002, 0.3, 0.05, rot, col, { cast: false }); // the valance
+  }
+  for (const a of [-w / 2 + 0.4, w / 2 - 0.4]) {
+    if (posts) { // freestanding: a slim post under each corner
+      for (const [l, h] of [[wall - 0.12, hi], [wall - depth + 0.1, lo]]) { const [px, pz] = at(a, l); B.box(px - 0.04, y0, pz - 0.04, px + 0.04, y0 + h, pz + 0.04, '#2b2f38'); }
+      continue;
+    }
+    const [x0, z0] = at(a, wall - 0.05), [x1, z1] = at(a, wall - depth + 0.12); // iron arms from the wall out to the front corners
+    B.beam(x0, y0 + 2.35, z0, x1, y0 + lo - 0.02, z1, 0.05, '#2b2f38');
+  }
+  const [hx, hz] = at(0, wall - 0.06);
+  B.obox(hx, y0 + hi + 0.05, hz, w + 0.1, 0.16, 0.12, rot, '#2b2f38', { cast: false }); // the head rail
 }
 
 /** Summer patios along the Riverwalk: tables under umbrellas, planters, bar counters, strings of lights. */

@@ -265,6 +265,7 @@ export class HUD {
     g.fillRect(0, 0, maxX - minX, maxZ - minZ);
     for (const p of this.map.water) poly(p, p.kind === 'lake' ? '#58c8e0' : '#5fd0e2');
     for (const p of this.map.land) poly(p, '#6e6a9c');
+    for (const b of this.map.beaches ?? []) poly({ outer: [...b.shore, ...b.back.slice().reverse()] }, '#e9d6a4'); // the sand (cut out of the land)
     for (const p of this.map.blocks) poly(p, '#a9a4d0');
     for (const p of this.map.parks) poly(p, '#8fbf4a');
     for (const p of this.map.plazas ?? []) poly(p, '#cdc6e2');

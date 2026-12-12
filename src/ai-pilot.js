@@ -96,7 +96,7 @@ export class Pilot {
   }
 
   // --- where the ground is blocked ------------------------------------------------------------------------
-  /** The river, the riverwalk below the street, and ramps too low to pass under, on a 3 m raster. */
+  /** The river, the riverwalk below the street, the beaches, and ramps too low to pass under, on a 3 m raster. */
   blocked() {
     if (this.raster) return this.raster;
     const { minX, maxX, minZ, maxZ } = this.map.bounds;
@@ -121,6 +121,7 @@ export class Pilot {
     };
     for (const p of this.map.water ?? []) fill([p.outer, ...(p.holes ?? [])]);
     for (const p of this.map.riverwalk?.polys ?? []) fill([p.outer, ...(p.holes ?? [])]);
+    for (const b of this.map.beaches ?? []) fill([[...b.shore, ...b.back.slice().reverse()]]); // the sand behind its wall
     const decks = this.city.decks;
     for (const d of decks?.list ?? []) { // a deck between knee and roof height is a ramp's solid body
       for (let s = 0; s <= d.len; s += 2) {

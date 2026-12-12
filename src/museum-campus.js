@@ -21,6 +21,7 @@ import { GEO, place } from './builder.js';
 import { PALETTE } from './materials.js';
 import { SLAB_H } from './mapData.js';
 import { Polyline } from './path.js';
+import { beachDepthNear } from './beaches.js';
 
 const MARBLE = '#f1ece2', MARBLE_SH = '#ddd6ca', MARBLE_DK = '#c9c1b4', ROOF = '#b9b3c4', SKY = '#c7dbe8', GLASS = '#9fc8dc';
 const GRANITE = '#c79c9a', GRANITE_DK = '#a77e80', COPPER = '#5f8f84', STEP = '#e3ddd2';
@@ -210,27 +211,26 @@ export const CAMPUS_BUILDERS = {
     lm.footH = 1.6 + H;
   },
 
-  // Northerly Island: the lakefront path loop, the beach and the summer amphitheater.
-  northerly({ B, world, occluders, keepClear, map }, lm) {
+  // Northerly Island: the lakefront path loop and the summer amphitheater (its beach is beaches.js's).
+  northerly({ B, world, occluders, keepClear, map, beaches }, lm) {
     const isle = largest((map.parkAreas ?? []).filter((p) => p.name === 'Northerly Island'));
     if (isle) {
-      // the path: the shoreline pulled in ~12 m toward the island's middle
-      const ring = isle.outer, n = ring.length;
+      // the path: the shoreline pulled in ~13 m toward the island's middle, and in behind 12th Street Beach's wall
+      // where the sand runs (the pull eased along the shore so the path bends round the beach, no kinks)
+      const ring = [], src = isle.outer;
+      for (let i = 0; i < src.length; i++) {
+        const [ax, az] = src[i], [bx, bz] = src[(i + 1) % src.length], n = Math.max(1, Math.round(Math.hypot(bx - ax, bz - az) / 6));
+        for (let k = 0; k < n; k++) ring.push([ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n]);
+      }
+      const n = ring.length;
       let mx = 0, mz = 0;
       for (const [x, z] of ring) { mx += x; mz += z; }
       mx /= n; mz /= n;
+      let pull = ring.map(([x, z]) => Math.max(13, beachDepthNear(beaches, x, z, 8) + 6));
+      for (let pass = 0; pass < 4; pass++) pull = pull.map((v, i) => Math.max(v, (pull[(i - 1 + n) % n] + pull[(i + 1) % n]) / 2 - 1.5));
       const path = [];
-      for (const [x, z] of ring) { const d = Math.hypot(x - mx, z - mz) || 1, k = Math.max(0, d - 13) / d; path.push(mx + (x - mx) * k, mz + (z - mz) * k); }
+      ring.forEach(([x, z], i) => { const d = Math.hypot(x - mx, z - mz) || 1, k = Math.max(0, d - pull[i]) / d; path.push(mx + (x - mx) * k, mz + (z - mz) * k); });
       B.sweep(path, true, -2.5, 2.5, 0.37, 0.37, PALETTE.path, { cast: false, sides: false }); // (just over the turf; the lakefront trail joins it)
-      // the beach along the open-lake (east) shore
-      const beach = [];
-      for (const [x, z] of ring) if (x > mx + 40) beach.push([x, z]);
-      beach.sort((a, b) => a[1] - b[1]);
-      if (beach.length > 2) {
-        const pts = [];
-        for (const [x, z] of beach) { const d = Math.hypot(x - mx, z - mz) || 1; pts.push(x - ((x - mx) / d) * 1, z - ((z - mz) / d) * 1); }
-        B.sweep(pts, false, 0, 9, 0.365, 0.365, '#efdcb0', { cast: false, sides: false });
-      }
     }
     // the amphitheater: stage on the west side facing east across a seating fan and a lawn
     const { x: sx, z: sz } = pavilionStage(lm);
