@@ -296,6 +296,11 @@ export class HUD {
       g.stroke();
     }
     for (const b of this.map.buildings) poly({ outer: b.o, holes: [] }, b.H > 100 ? '#c9c2dd' : '#f2d4c4');
+    for (const f of this.map.fuel ?? []) { // gas stations: the store, the canopy over the pumps
+      poly({ outer: f.store }, '#f2d4c4');
+      const c = f.canopy, hl = c.len / 2, hd = c.dep / 2;
+      poly({ outer: [[-hl, -hd], [hl, -hd], [hl, hd], [-hl, hd]].map(([a, b]) => [c.x + c.ux * a - c.uz * b, c.z + c.uz * a + c.ux * b]) }, '#f4f2f8');
+    }
     for (const lm of this.map.landmarks ?? []) {
       if (lm.kind === 'willis') {
         const h = lm.size / 2;

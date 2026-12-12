@@ -32,7 +32,7 @@ const signedArea = (r) => { let a = 0; for (let i = 0, j = r.length - 1; i < r.l
  * A local frame on the ground: (a, b) → world, a along (ux, uz), b along (vx, vz). Boxes keep their local x on a
  * (obox's rotation), so a box is given by its a / b / y extents.
  */
-function frame(x, z, ux, uz, vx, vz) {
+export function frame(x, z, ux, uz, vx, vz) {
   const F = {
     ux, uz, vx, vz,
     rot: Math.atan2(-uz, ux),
@@ -61,7 +61,7 @@ function frame(x, z, ux, uz, vx, vz) {
 const obbFrame = (o, s = 1) => frame(o.cx, o.cz, Math.cos(o.rot) * s, -Math.sin(o.rot) * s, Math.sin(o.rot) * s, Math.cos(o.rot) * s);
 
 /** Long edges of a ring with outward normals: [{x, z, nx, nz, tx, tz, half}]. */
-function outerEdges(ring, minLen) {
+export function outerEdges(ring, minLen) {
   const out = [];
   for (let i = 0; i < ring.length; i++) {
     const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length], L = Math.hypot(bx - ax, bz - az);
@@ -141,10 +141,13 @@ const FONT = {
   A: ['.##.', '#..#', '####', '#..#', '#..#'],
   B: ['###.', '#..#', '###.', '#..#', '###.'],
   C: ['.###', '#...', '#...', '#...', '.###'],
+  D: ['###.', '#..#', '#..#', '#..#', '###.'],
   E: ['####', '#...', '###.', '#...', '####'],
   F: ['####', '#...', '###.', '#...', '#...'],
   G: ['.###', '#...', '#.##', '#..#', '.###'],
   H: ['#..#', '#..#', '####', '#..#', '#..#'],
+  I: ['###', '.#.', '.#.', '.#.', '###'],
+  K: ['#..#', '#.#.', '##..', '#.#.', '#..#'],
   L: ['#...', '#...', '#...', '#...', '####'],
   M: ['#...#', '##.##', '#.#.#', '#...#', '#...#'],
   N: ['#..#', '##.#', '#.##', '#..#', '#..#'],
@@ -157,10 +160,22 @@ const FONT = {
   V: ['#...#', '#...#', '.#.#.', '.#.#.', '..#..'],
   Y: ['#...#', '.#.#.', '..#..', '..#..', '..#..'],
   ' ': ['..', '..', '..', '..', '..'],
+  // price-board digits (gas-stations.js)
+  0: ['###', '#.#', '#.#', '#.#', '###'],
+  1: ['.#.', '##.', '.#.', '.#.', '###'],
+  2: ['###', '..#', '###', '#..', '###'],
+  3: ['###', '..#', '.##', '..#', '###'],
+  4: ['#.#', '#.#', '###', '..#', '..#'],
+  5: ['###', '#..', '###', '..#', '###'],
+  6: ['###', '#..', '###', '#.#', '###'],
+  7: ['###', '..#', '..#', '.#.', '.#.'],
+  8: ['###', '#.#', '###', '#.#', '###'],
+  9: ['###', '#.#', '###', '..#', '###'],
+  '.': ['.', '.', '.', '.', '#'],
 };
-const wordWidth = (text, cell) => ([...text].reduce((s, ch) => s + (FONT[ch]?.[0].length ?? 3) + 1, -1)) * cell;
+export const wordWidth = (text, cell) => ([...text].reduce((s, ch) => s + (FONT[ch]?.[0].length ?? 3) + 1, -1)) * cell;
 /** A word centred on (x, y, z) on a vertical plane facing (nx, nz), `cell` m per dot; returns its width. */
-function word(B, text, x, y, z, nx, nz, cell, color, opts) {
+export function word(B, text, x, y, z, nx, nz, cell, color, opts) {
   const rx = nz, rz = -nx; // the viewer's right, facing the word
   const total = wordWidth(text, cell);
   let a = -total / 2;
@@ -181,7 +196,7 @@ function word(B, text, x, y, z, nx, nz, cell, color, opts) {
   return total;
 }
 /** Night bloom behind lit lettering: an additive pool the size of the word plus `pad`. */
-function halo(B, x, y, z, nx, nz, w, h, color) {
+export function halo(B, x, y, z, nx, nz, w, h, color) {
   const rx = nz, rz = -nx;
   B.face([x - rx * w / 2, y - h / 2, z - rz * w / 2], [x + rx * w / 2, y - h / 2, z + rz * w / 2], [x + rx * w / 2, y + h / 2, z + rz * w / 2], [x - rx * w / 2, y + h / 2, z - rz * w / 2], [nx, 0, nz], color, { pool: true });
 }

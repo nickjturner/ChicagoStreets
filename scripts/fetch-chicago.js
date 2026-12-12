@@ -529,6 +529,30 @@ const surfaced = (t, pts) => SURFACE.some((c) => shortName(t.name) === c.name &&
 const OPEN_BLOCKS = [
   { box: [-118, -45, 1258, 1410] }, // W Harrison St → W Balbo Dr, beside S State St
 ];
+// GAS STATIONS: the five real filling stations inside the map (OSM amenity=fuel, as of December 2026), each built as one
+// generic, unbranded station (src/gas-stations.js). `site` = the parcel [x0, x1, z0, z1]:
+// inside it, the block (inside its sidewalk ring, clear of the neighbours, a raised apron left in front of the store)
+// drops to a street-level concrete forecourt, joined to the streets by wide curb cuts at `entries`; the service lanes
+// OSM draws across it go (the forecourt is one paved field). `canopy` = the OSM building=roof outline over the pumps (by
+// way id), or { at, along, len, dep } where it can't stand where OSM has it; `store` = the shop's OSM footprint (claimed:
+// no generic building there) and/or `shop`, its ring drawn by hand; `sign` = the price sign's spot, at the corner.
+const FUEL_STATIONS = [
+  // 350 W Chicago Ave, the NW corner of Chicago & Orleans: the canopy along Chicago, the store against the storage block
+  { id: 'chicago-orleans', at: [-930, -1218], site: [-951, -905, -1244, -1198.5], canopy: 210679889, store: 210679905, entries: [[-944, -1212], [-913.8, -1226], [-913.8, -1240]], sign: [-918.5, -1216.8] },
+  // 750 N Wells St, the SW corner of Chicago & Wells: the store at the back, a small canopy toward Chicago Ave
+  { id: 'chicago-wells', at: [-672, -1185], site: [-704.4, -658, -1204.5, -1159], canopy: 210679102, store: 210679101, entries: [[-679.5, -1191.3], [-664.6, -1180]], sign: [-670.2, -1186.4] },
+  // 631 N LaSalle Dr, the NE corner of LaSalle & Ontario: a long canopy along Ontario, the store behind it
+  { id: 'lasalle-ontario', at: [-488, -845], site: [-523, -457, -881, -832], canopy: 210679089, store: 210679090, entries: [[-509, -835.6], [-466, -835.6], [-520.8, -870]], sign: [-515.6, -841.6] },
+  // 50 W Ida B. Wells Dr: the whole width of the narrow block between Federal and Dearborn, on the north side of Congress
+  // (OSM's shop is a 3 m sliver: the store is drawn 10 m deep behind it; the canopy turns to run between the two curb cuts)
+  { id: 'congress-dearborn', at: [-268, 1100], site: [-290, -245, 1086, 1120], canopy: { at: [-267.5, 1098.6], along: [0, 1], len: 16, dep: 12 }, shop: [[-279.4, 1077], [-261.3, 1077], [-261.3, 1087], [-279.4, 1087]], entries: [[-281.8, 1098.6], [-253.1, 1098.6]], sign: [-257.6, 1105.4] },
+  // 1221 S Wabash Ave, the SE corner of Roosevelt & Wabash: the freight line now runs right behind it, so the canopy turns
+  // to face Roosevelt (the way in and out, a curb cut onto each outer pump lane and one by the store), and the store's
+  // front half stands before the wall, facing Roosevelt across the forecourt
+  { id: 'roosevelt-wabash', at: [60, 2058], site: [38, 102, 2040, 2076.5], canopy: { at: [60.5, 2061.5], along: [1, 0], len: 25, dep: 10 }, store: 153273215, entries: [[50, 2041.8], [71, 2041.8], [93, 2041.8]], sign: [41.9, 2047.9] },
+];
+const inFuelSite = (x, z) => FUEL_STATIONS.some(({ site: [x0, x1, z0, z1] }) => x >= x0 && x <= x1 && z >= z0 && z <= z1);
+let fuelLanesDropped = 0;
 
 // --- roads ---------------------------------------------------------------------------------
 const roads = [];
@@ -564,6 +588,8 @@ for (const w of ways.values()) {
   if (ptsAll.length < 2) continue;
   // an open parking-lot block is one field: no alley or driveway runs across it
   if (t.highway === 'service' && OPEN_BLOCKS.some((b) => ptsAll.every(([, [x, z]]) => x >= b.box[0] && x <= b.box[1] && z >= b.box[2] && z <= b.box[3]))) continue;
+  // nor across a gas station's forecourt (its pump lanes)
+  if (t.highway === 'service' && ptsAll.every(([, [x, z]]) => inFuelSite(x, z))) { fuelLanesDropped++; continue; }
   // a street running along (or just outside) the map edge would only show as a sliver hugging the wall
   const edgeHugger = ptsAll.every(([, [x, z]]) => x - minX < 10 || maxX - x < 10 || z - minZ < 10 || maxZ - z < 10);
   if (edgeHugger) continue;
@@ -891,7 +917,7 @@ for (const n of nodes.values()) {
   });
   if (best >= 0 && !gNodes[best].signal) { gNodes[best].signal = 1; signalCount++; }
 }
-console.log(`• roads: ${roads.length} ways → ${edges.length} edges, ${gNodes.length} nodes, ${signalCount} signalised junctions`);
+console.log(`• roads: ${roads.length} ways → ${edges.length} edges, ${gNodes.length} nodes, ${signalCount} signalised junctions (${fuelLanesDropped} gas-station pump lanes dropped)`);
 
 // --- bridges (over-water spans of bridge=* roads) --------------------------------------------
 const bridges = [];
@@ -1794,6 +1820,18 @@ for (const m of marina) {
   const ring = Array.from({ length: 36 }, (_, i) => [m.x + Math.cos((i / 36) * Math.PI * 2) * (m.r + 1.2), m.z + Math.sin((i / 36) * Math.PI * 2) * (m.r + 1.2)]);
   landmarkOutlines.push({ outer: ring, holes: [], marina: true });
 }
+// the gas stations' stores: the shop's OSM footprint is the station's own (a one-storey store, src/gas-stations.js), so
+// no generic building stands there; it still takes its turn on the height dice (dice), so no other height moves
+const fuelStores = new Map(); // station id → { ring, drawn: hand-drawn (not an OSM footprint) }
+for (const S of FUEL_STATIONS) {
+  const o = S.store ? outlines.find((q) => q.id === S.store) : null;
+  if (S.store && !o) console.warn(`  ! gas station ${S.id}: store footprint ${S.store} not found`);
+  if (o) { o.landmark = `fuel-${S.id}`; o.dice = true; landmarkOutlines.push(o); }
+  const ring = S.shop ?? o?.outer;
+  if (!ring) continue;
+  if (!o) landmarkOutlines.push({ outer: ring, holes: [] });
+  fuelStores.set(S.id, { ring, drawn: !o });
+}
 /** Generic buildings never overlap a landmark: owned footprints, anything centred inside them, custom clear zones. */
 const claimedByLandmark = (o) =>
   !!o.landmark ||
@@ -2123,6 +2161,23 @@ const LOTS = [
   { at: [-492, -772], ring: 5.8, entry: [-475, -820], booth: false },
   { at: [-585, -760], ring: 2.8, entry: [-585, -749], booth: false, alleys: false },
 ];
+/** A driveway from the curb of the street nearest `entry`, square across the sidewalk, `depth` m in (half-width `half`). */
+function curbDrive(entry, depth, half) {
+  let best = null;
+  for (const r of roads) {
+    if (r.cls === 'service') continue;
+    for (let i = 1; i < r.pts.length; i++) {
+      const [ax, az] = r.pts[i - 1], [bx, bz] = r.pts[i], dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1;
+      const t = Math.max(0, Math.min(1, ((entry[0] - ax) * dx + (entry[1] - az) * dz) / l2));
+      const px = ax + dx * t, pz = az + dz * t, d = Math.hypot(px - entry[0], pz - entry[1]);
+      if (!best || d < best.d) best = { d, px, pz, r };
+    }
+  }
+  if (!best) return null;
+  const l = best.d || 1, dx = (entry[0] - best.px) / l, dz = (entry[1] - best.pz) / l;
+  const cx = best.px + dx * (best.r.w / 2), cz = best.pz + dz * (best.r.w / 2); // the curb
+  return { pts: [[cx - dx, cz - dz], [cx + dx * depth, cz + dz * depth]], half, at: [cx, cz, dx, dz], street: best.r.name };
+}
 const lots = [];
 for (const L of LOTS) {
   const blk = blocks.find((b) => inPoly(L.at[0], L.at[1], b));
@@ -2153,22 +2208,8 @@ for (const L of LOTS) {
     }
   }
   if (L.entry && !drives.length) {
-    // a driveway from the nearest street's curb, square across the sidewalk into the lot
-    let best = null;
-    for (const r of roads) {
-      if (r.cls === 'service') continue;
-      for (let i = 1; i < r.pts.length; i++) {
-        const [ax, az] = r.pts[i - 1], [bx, bz] = r.pts[i], dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1;
-        const t = Math.max(0, Math.min(1, ((L.entry[0] - ax) * dx + (L.entry[1] - az) * dz) / l2));
-        const px = ax + dx * t, pz = az + dz * t, d = Math.hypot(px - L.entry[0], pz - L.entry[1]);
-        if (!best || d < best.d) best = { d, px, pz, r };
-      }
-    }
-    if (best) {
-      const l = best.d || 1, dx = (L.entry[0] - best.px) / l, dz = (L.entry[1] - best.pz) / l;
-      const cx = best.px + dx * (best.r.w / 2), cz = best.pz + dz * (best.r.w / 2); // the curb
-      drives.push({ pts: [[cx - dx, cz - dz], [cx + dx * (L.ring + 4.5), cz + dz * (L.ring + 4.5)]], half: 3.4, at: [cx, cz, dx, dz] });
-    }
+    const d = curbDrive(L.entry, L.ring + 4.5, 3.4);
+    if (d) drives.push(d);
   }
   const conn = drives.length ? boolOp(ClipType.ctIntersection, normPaths(bufferLines(drives, EndType.etOpenButt)), normPaths([blk])) : [];
   const lot = boolOp(ClipType.ctUnion, normPaths([...inner, ...conn]), null).filter(bigEnough(200)).sort((a, b) => Math.abs(area(b.outer)) - Math.abs(area(a.outer)))[0];
@@ -2177,6 +2218,63 @@ for (const L of LOTS) {
   lots.push({ ...roundPoly(lot), drives: drives.map((d) => d.at.map((v) => +v.toFixed(3))), ...(L.booth === false ? { booth: false } : {}) });
 }
 console.log(`• parking lots: ${lots.length} (${lots.map((l) => `${Math.round(Math.abs(area(l.outer)))} m², ${l.drives.length} driveways`).join('; ')})`);
+
+// --- gas stations (FUEL_STATIONS): the parcel inside its sidewalk ring, clear of the neighbours (a raised apron left in
+// front of the store), drops to a street-level forecourt joined to the streets by wide curb cuts. Out: the forecourt,
+// its driveways, the canopy (centre, long axis, length × depth), the store's ring and the price sign's spot.
+const FUEL_RING = 2.8, FUEL_DRIVE = 4.2, CANOPY_MIN_DEP = 9;
+// the freight embankment's inner faces (freight.js RAIL.W 16 + PAD 1.6): a store is cut off short of the wall
+const FREIGHT_IN = { outer: [[minX + 17.6, minZ + 17.6], [maxX + 50, minZ + 17.6], [maxX + 50, maxZ - 17.6], [minX + 17.6, maxZ - 17.6]], holes: [] };
+const fuel = [];
+for (const S of FUEL_STATIONS) {
+  const blk = blocks.find((b) => inPoly(S.at[0], S.at[1], b));
+  const st = fuelStores.get(S.id);
+  if (!blk || !st) { console.warn(`  ! gas station ${S.id}: ${blk ? 'no store' : 'no block there'} — skipped`); continue; }
+  const [x0, x1, z0, z1] = S.site;
+  const siteP = { outer: [[x0, z0], [x1, z0], [x1, z1], [x0, z1]], holes: [] };
+  const store = boolOp(ClipType.ctIntersection, normPaths([{ outer: st.ring, holes: [] }]), normPaths([FREIGHT_IN])).filter(bigEnough(12))[0];
+  if (!store) { console.warn(`  ! gas station ${S.id}: the store is behind the freight wall — skipped`); continue; }
+  if (st.drawn) footprints.push({ outer: store.outer, holes: [] }); // (a hand-drawn store collides like any building)
+  const bb = ptsBox(blk.outer, 4), inBox = (p) => p.outer.some(([x, z]) => x > bb.x0 && x < bb.x1 && z > bb.z0 && z < bb.z1);
+  const own = (p) => inRing(...centroid(p.outer), store.outer);
+  const taken = [
+    ...offsetPolys(footprints.filter((f) => inBox(f) && !own(f)).map((f) => ({ outer: f.outer, holes: [] })), 2.2),
+    ...offsetPolys([store], 1.2), // the apron along the store's front
+    ...offsetPolys([...parks, ...plazas, ...landmarkOutlines.filter((l) => !own(l)).map((l) => ({ outer: l.outer, holes: [] })), ...lotKeepOut].filter(inBox), 1.0),
+  ];
+  let court = boolOp(ClipType.ctIntersection, normPaths(offsetPolys([blk], -FUEL_RING)), normPaths([siteP]));
+  court = boolOp(ClipType.ctDifference, normPaths(court), normPaths(taken));
+  court = offsetPolys(offsetPolys(court.filter(bigEnough(60)), -1), 1).filter(bigEnough(60)); // no slivers
+  court.sort((p, q) => (inPoly(S.at[0], S.at[1], q) - inPoly(S.at[0], S.at[1], p)) || Math.abs(area(q.outer)) - Math.abs(area(p.outer)));
+  const drives = S.entries.map((e) => curbDrive(e, FUEL_RING + 4.5, FUEL_DRIVE)).filter(Boolean);
+  const conn = drives.length ? boolOp(ClipType.ctIntersection, normPaths(bufferLines(drives, EndType.etOpenButt)), normPaths([blk])) : [];
+  const lot = boolOp(ClipType.ctUnion, normPaths([...court.slice(0, 1), ...conn]), null).filter(bigEnough(200)).sort((a, b) => Math.abs(area(b.outer)) - Math.abs(area(a.outer)))[0];
+  if (!lot) { console.warn(`  ! gas station ${S.id}: no room for a forecourt — skipped`); continue; }
+  blocks = boolOp(ClipType.ctDifference, normPaths(blocks), normPaths([lot])).filter(bigEnough(25));
+  // the canopy: OSM's roof outline (its long axis, at least CANOPY_MIN_DEP deep) or the spec's own
+  let cp;
+  if (typeof S.canopy === 'number') {
+    const w = ways.get(S.canopy);
+    const ring = w ? wayPts(w).slice(0, -1) : [];
+    if (ring.length < 3) { console.warn(`  ! gas station ${S.id}: canopy outline ${S.canopy} not found — skipped`); continue; }
+    const o = obbOf(ring), long = o.hw >= o.hd;
+    const ux = long ? Math.cos(o.rot) : Math.sin(o.rot), uz = long ? -Math.sin(o.rot) : Math.cos(o.rot);
+    cp = { at: [o.cx, o.cz], along: [ux, uz], len: 2 * Math.max(o.hw, o.hd), dep: 2 * Math.min(o.hw, o.hd) };
+  } else cp = S.canopy;
+  const L = Math.hypot(...cp.along), ux = cp.along[0] / L, uz = cp.along[1] / L, dep = Math.max(cp.dep, CANOPY_MIN_DEP);
+  const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [cp.at[0] + (ux * a * cp.len) / 2 - (uz * b * dep) / 2, cp.at[1] + (uz * a * cp.len) / 2 + (ux * b * dep) / 2]);
+  // (the canopy may overhang the sidewalk a little: its corners a metre in must be over the forecourt)
+  const outside = corners.filter(([x, z]) => !inPoly(x + Math.sign(cp.at[0] - x), z + Math.sign(cp.at[1] - z), lot)).length;
+  if (outside) console.warn(`  ! gas station ${S.id}: ${outside} canopy corner(s) off the forecourt`);
+  if (!inPoly(S.sign[0], S.sign[1], lot) || drives.some((d) => segDist(S.sign[0], S.sign[1], d.pts) < d.half + 1)) console.warn(`  ! gas station ${S.id}: the price sign isn't on the forecourt clear of the driveways`);
+  fuel.push({
+    id: S.id, ...roundPoly(lot), drives: drives.map((d) => d.at.map((v) => +v.toFixed(3))),
+    canopy: { x: r1(cp.at[0]), z: r1(cp.at[1]), ux: +ux.toFixed(4), uz: +uz.toFixed(4), len: r1(cp.len), dep: r1(dep) },
+    store: rp(store.outer), sign: S.sign,
+  });
+  console.log(`  ${S.id}: ${Math.round(Math.abs(area(lot.outer)))} m² forecourt, curb cuts on ${drives.map((d) => d.street ?? '?').join(', ')}; canopy ${r1(cp.len)} × ${r1(dep)} m; store ${Math.round(Math.abs(area(store.outer)))} m²`);
+}
+console.log(`• gas stations: ${fuel.length}`);
 
 // --- colliders: cleaned union of footprints + water edges -------------------------------------
 const cleanRings = (polys, minA, keepClear = null) => {
@@ -2481,6 +2579,7 @@ const kerbParking = [];
     barricades.some((b) => Math.abs(b.x - x) < 25 && Math.abs(b.z - z) < 25) ||
     subway.some((q) => Math.hypot(q.x - x, q.z - z) < 7) ||
     lots.some((l) => l.drives.some(([dx, dz]) => Math.hypot(dx - x, dz - z) < 9)) ||
+    fuel.some((f) => f.drives.some(([dx, dz]) => Math.hypot(dx - x, dz - z) < FUEL_DRIVE + 5)) ||
     inRing(x, z, DEARBORN_PARK) || (CAMPUS && inCampusLand(x, z));
 
   // OSM's own street-parking strips → yes / no stretches along an edge side
@@ -2899,6 +2998,7 @@ const out = {
   barricades,
   ramps,
   lots,
+  fuel, // gas stations: forecourt {outer, holes}, drives [x, z, dx, dz], canopy {x, z, ux, uz, len, dep}, store ring, sign [x, z]
   // street parking bays: the curb line each hangs off (edge direction), its side of the edge (+1 = right), depth + end returns
   parking: { d: PARK_D, t: PARK_T, bays: kerbParking.map((p) => ({ e: edges.indexOf(p.e), sd: p.sd, line: p.line })) },
   cuts: cuts.map(roundPoly),
