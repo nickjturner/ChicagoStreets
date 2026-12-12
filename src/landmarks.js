@@ -12,6 +12,7 @@ import { groundAt } from './terrain.js';
 import { HEIGHT_SCALE, SLAB_H } from './mapData.js';
 import { CAMPUS_BUILDERS } from './museum-campus.js';
 import { SOUTH_LOOP_BUILDERS } from './south-loop.js';
+import { RIVER_NORTH_BUILDERS } from './river-north.js';
 import { pritzkerBowl } from './millennium.js';
 
 const UP = [0, 1, 0];
@@ -1311,5 +1312,5 @@ function mergeGeos(list) {
 }
 
 export function buildLandmarks(ctx) {
-  for (const lm of ctx.map.landmarks ?? []) (BUILDERS[lm.kind] ?? CAMPUS_BUILDERS[lm.kind] ?? SOUTH_LOOP_BUILDERS[lm.kind])?.(ctx, lm);
+  for (const lm of ctx.map.landmarks ?? []) (BUILDERS[lm.kind] ?? CAMPUS_BUILDERS[lm.kind] ?? SOUTH_LOOP_BUILDERS[lm.kind] ?? RIVER_NORTH_BUILDERS[lm.kind])?.(ctx, lm);
 }

@@ -1424,9 +1424,13 @@ const rooftop = (t) => Number(t.layer) > 0 || Number(t.level) > 0 || /roof/i.tes
 // (the hand-made Museum Campus keeps its own layout: OSM's beds and lawns that land on it — the real campus's
 // gardens, displaced by the move up to Balbo — go; the big parks that merely overlap it stay)
 const onCampus = (f) => CAMPUS && Math.abs(area(f.outer)) < 20000 && (inCampusLand(...centroid(f.outer)) || f.outer.filter(([x, z]) => inCampusLand(x, z)).length >= f.outer.length * 0.3);
+// (the flagship burger pavilion's block, Ohio to Ontario and LaSalle to Clark, is the 1950s drive-in's now — see the
+// 'drive-in' landmark: the pavilion's beds and paved patches go with it, so the forecourt and the lot round it lie open)
+const DRIVE_IN_BLOCK = { x0: -519, x1: -413, z0: -827, z1: -745 };
+const inDriveInBlock = (f) => { const [x, z] = centroid(f.outer); return x > DRIVE_IN_BLOCK.x0 && x < DRIVE_IN_BLOCK.x1 && z > DRIVE_IN_BLOCK.z0 && z < DRIVE_IN_BLOCK.z1; };
 const greenFeatures = featurePolys(
   (t) => (/^(park|garden)$/.test(t.leisure ?? '') || /^(grass|recreation_ground|meadow)$/.test(t.landuse ?? '')) && !rooftop(t)
-).filter((f) => !onCampus(f));
+).filter((f) => !onCampus(f) && !inDriveInBlock(f));
 for (const p of CAMPUS_LAND) greenFeatures.push({ outer: p.outer, holes: [], tags: { leisure: 'park', name: p.name }, id: `campus-${p.name}` }); // the made land is parkland
 // OSM leaves the old railway corridor out of Grant Park: now the Metra runs in its narrow channel, the lawns run
 // right up to it from Jackson to Roosevelt (plazas left alone). Lawn only — it doesn't count as parkland for
@@ -1471,7 +1475,7 @@ const inParkland = (x, z) => parkland.some((p, i) => {
   const b = parklandBoxes[i];
   return x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1 && inPoly(x, z, p);
 });
-const plazaFeatures = featurePolys((t) => t.place === 'square' || (t.highway === 'pedestrian' && t.area === 'yes'));
+const plazaFeatures = featurePolys((t) => t.place === 'square' || (t.highway === 'pedestrian' && t.area === 'yes')).filter((f) => !inDriveInBlock(f));
 let plazas = boolOp(ClipType.ctIntersection, normPaths(plazaFeatures), pathsOf(blocks)).filter(bigEnough(30));
 // (nor OSM's paved paths: the campus walks are hand-laid — Grant Park's lakefront path stops at the forecourt,
 // where museum-campus.js carries the trail on)
@@ -1692,6 +1696,14 @@ const LANDMARK_SPECS = [
   { id: 'northerly', kind: 'northerly', xz: [1622, 1790], clear: 10, campus: true },
   // Soldier Field, south of the Field Museum at its real east–west position, between Solidarity Dr and the campus's south shore
   { id: 'soldier-field', kind: 'soldierfield', xz: [792, 1806], clear: 0, campus: true },
+  // River North's tourist strip along Ohio St (src/river-north.js): the jungle café on the NE corner of Clark (the giant
+  // frog on its roof), the 1960 motel on the NW corner of LaSalle with its coffee shop on the corner, and between them a
+  // 1950s drive-in on the Ontario & Clark corner of the flagship burger pavilion's block (the pavilion goes; `site` = the
+  // block's corner, a point along its Ontario St curb, and the forecourt's size in metres along / into the block).
+  // dice: footprints claimed after the heights were first rolled still take their turn on the height dice.
+  { id: 'jungle-cafe', kind: 'junglecafe', xz: [-375.5, -769], osm: true, name: /rainforest cafe/i, reach: 40 },
+  { id: 'motel', kind: 'motel', xz: [-570, -768], osm: true, name: /^(ohio house motel|schneider deli)$/i, reach: 50, dice: true },
+  { id: 'drive-in', kind: 'drivein', xz: [-466, -786], clear: 30, dice: true, site: { corner: [-415.2, -825.9], toward: [-511.3, -824.1], pad: [30, 38] } },
 ];
 /** Oriented bounding box (rot like obox: local z runs along the longest edge). */
 function obbOf(ring) {
@@ -1715,6 +1727,7 @@ function obbOf(ring) {
 const landmarks = [];
 const landmarkOutlines = []; // OSM footprints now owned by a landmark
 const clearZones = [];
+const lotKeepOut = []; // open ground a landmark keeps for itself (the drive-in's forecourt): no parking lot over it
 for (const spec of LANDMARK_SPECS) {
   const [x, z] = spec.xz ?? proj(...spec.at);
   if (!inBounds(x, z) || (spec.campus && !CAMPUS)) continue;
@@ -1741,7 +1754,7 @@ for (const spec of LANDMARK_SPECS) {
     if (atPoint && !chosenSet.size) chosenSet.add(atPoint); // fallback only: never annex a named landmark's neighbours
     let chosen = [...chosenSet];
     if (!chosen.length) { console.warn(`  ! landmark ${spec.id}: no OSM footprint at the coordinate — skipped`); continue; }
-    for (const o of chosen) { o.landmark = spec.id; landmarkOutlines.push(o); }
+    for (const o of chosen) { o.landmark = spec.id; if (spec.dice) o.dice = true; landmarkOutlines.push(o); }
     const H = Math.max(...chosen.map((o) => o.H ?? Math.max(0, ...(o.parts ?? []).map((p) => p.H ?? 0)) ?? 0));
     console.log(`  ${spec.id} ← ${chosen.map((o) => `"${o.name || 'unnamed'}" ${Math.round(o.A)} m² H=${o.H ?? '?'}`).join(', ')}`);
     rec.outlines = chosen.map((o) => rp(o.outer));
@@ -1751,7 +1764,16 @@ for (const spec of LANDMARK_SPECS) {
     // named building:parts the model wants (the Art Institute's Modern Wing)
     const named = chosen.flatMap((o) => (o.parts ?? []).filter((q) => q.name)).map((q) => ({ name: q.name, o: rp(q.outer), ...(q.H ? { H: r1(q.H) } : {}) }));
     if (spec.kind === 'artinst' && named.length) rec.parts = named;
-  } else clearZones.push({ x, z, r: spec.clear });
+  } else clearZones.push({ x, z, r: spec.clear, ...(spec.dice ? { dice: true } : {}) });
+  if (spec.site) {
+    // a corner site: u runs along the street front from the block's corner, v square into the block
+    const [ox, oz] = spec.site.corner, [tx, tz] = spec.site.toward, L = Math.hypot(tx - ox, tz - oz);
+    const ux = (tx - ox) / L, uz = (tz - oz) / L, vx = uz, vz = -ux;
+    const [pu, pv] = spec.site.pad, at = (u, v) => [r1(ox + ux * u + vx * v), r1(oz + uz * u + vz * v)];
+    rec.site = { x: ox, z: oz, ux: +ux.toFixed(5), uz: +uz.toFixed(5), pad: [pu, pv] };
+    [rec.x, rec.z] = at(pu / 2, pv / 2); // (the map's landmark dot)
+    lotKeepOut.push({ outer: [at(0, 0), at(pu, 0), at(pu, pv), at(0, pv)], holes: [] });
+  }
   landmarks.push(rec);
 }
 // Chicago Fire Department firehouses at their real addresses (OSM amenity=fire_station footprints)
@@ -1978,6 +2000,10 @@ for (const o of [...outlines, ...orphanParts]) {
   if (inRailCut(o.cx, o.cz)) continue; // (signal huts down in the Metra Electric's cut)
   if (claimedByLandmark(o)) {
     if (o.landmark) footprints.push(...clipToMap({ outer: o.outer, holes: [] })); // landmark bodies still collide
+    // (claimed after the heights were first rolled: an estimated one still takes its turn on the height dice, so no
+    // other building's height moves)
+    const dice = o.dice || clearZones.some((c) => c.dice && Math.hypot(o.cx - c.x, o.cz - c.z) < c.r);
+    if (dice && !(o.H > 0) && !(o.parts?.some((p) => p.H > 0))) estimateH(o.A);
     continue;
   }
   const partH = o.parts ? Math.max(0, ...o.parts.map((p) => p.H ?? 0)) : 0;
@@ -2091,6 +2117,11 @@ const LOTS = [
   { at: [-75, 1330], ring: 2.8, entry: [-92, 1330] }, // beside State St, Harrison to Balbo (way in off State)
   { at: [-15, 1225], ring: 2.8, entry: [-15, 1200] }, // Wabash & Harrison, west side (way in off Wabash)
   { at: [45, 1230], ring: 2.8, entry: [45, 1245] }, // Wabash & Harrison, east side (way in off Harrison)
+  // River North: the drive-in's lot west and south of its forecourt (way in off Ontario; a wide sidewalk ring so Clark St
+  // keeps its parking bays, which need PARK_D + PARK_WALK of walk), and the motel's courtyard between its rooms and Ohio
+  // St (way in off Ohio; the alleys behind aren't ways in) — no attendant's booth at either
+  { at: [-492, -772], ring: 5.8, entry: [-475, -820], booth: false },
+  { at: [-585, -760], ring: 2.8, entry: [-585, -749], booth: false, alleys: false },
 ];
 const lots = [];
 for (const L of LOTS) {
@@ -2099,7 +2130,7 @@ for (const L of LOTS) {
   const bb = ptsBox(blk.outer, 4), inBox = (p) => p.outer.some(([x, z]) => x > bb.x0 && x < bb.x1 && z > bb.z0 && z < bb.z1);
   const taken = [
     ...offsetPolys(footprints.filter(inBox).map((f) => ({ outer: f.outer, holes: [] })), 2.2),
-    ...offsetPolys([...parks, ...plazas, ...landmarkOutlines.map((l) => ({ outer: l.outer, holes: [] }))].filter(inBox), 1.0),
+    ...offsetPolys([...parks, ...plazas, ...landmarkOutlines.map((l) => ({ outer: l.outer, holes: [] })), ...lotKeepOut].filter(inBox), 1.0),
   ];
   let inner = offsetPolys([blk], -L.ring);
   if (taken.length) inner = boolOp(ClipType.ctDifference, normPaths(inner), normPaths(taken));
@@ -2112,7 +2143,7 @@ for (const L of LOTS) {
   // driveways: service roads ending at (or in) the block run on through the sidewalk ring into the lot
   const drives = [];
   const near = (x, z) => inPoly(x, z, blk) || segDist(x, z, blk.outer.concat([blk.outer[0]])) < 4;
-  for (const r of roads) {
+  for (const r of L.alleys === false ? [] : roads) {
     if (r.cls !== 'service') continue;
     for (const [i, j] of [[0, 1], [r.pts.length - 1, r.pts.length - 2]]) {
       const [x, z] = r.pts[i], [qx, qz] = r.pts[j];
@@ -2143,7 +2174,7 @@ for (const L of LOTS) {
   const lot = boolOp(ClipType.ctUnion, normPaths([...inner, ...conn]), null).filter(bigEnough(200)).sort((a, b) => Math.abs(area(b.outer)) - Math.abs(area(a.outer)))[0];
   if (!lot) continue;
   blocks = boolOp(ClipType.ctDifference, normPaths(blocks), normPaths([lot])).filter(bigEnough(25));
-  lots.push({ ...roundPoly(lot), drives: drives.map((d) => d.at.map((v) => +v.toFixed(3))) });
+  lots.push({ ...roundPoly(lot), drives: drives.map((d) => d.at.map((v) => +v.toFixed(3))), ...(L.booth === false ? { booth: false } : {}) });
 }
 console.log(`• parking lots: ${lots.length} (${lots.map((l) => `${Math.round(Math.abs(area(l.outer)))} m², ${l.drives.length} driveways`).join('; ')})`);
 

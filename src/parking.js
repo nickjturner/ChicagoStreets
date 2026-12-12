@@ -93,8 +93,9 @@ export function buildParking(ctx) {
         world.addCircle(px, pz, 0.35);
       }
     }
-    // the attendant's booth beside the first driveway, a blue "P" sign on a mast above its roof
-    if (lot.drives?.length) {
+    // the attendant's booth beside the first driveway, a blue "P" sign on a mast above its roof (not at a motel's or
+    // a drive-in's own lot)
+    if (lot.drives?.length && lot.booth !== false) {
       const [x, z, dx, dz] = lot.drives[0];
       const sx = -dz, sz = dx; // to the side of the drive
       const spot = (s, along) => [x + dx * along + sx * s, z + dz * along + sz * s];
