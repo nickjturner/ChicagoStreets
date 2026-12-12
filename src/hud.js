@@ -8,6 +8,42 @@ const RADAR_RES = 0.5; // px per metre in the pre-rendered map
 const ROUTE_PAD = 380; // m of map kept round the street race's course: three Loop blocks out from its checkpoints
 const STATION_BLUE = '#2f6cf0'; // the fire engine's firehouses on the maps
 const COP_RED = '#ff2f38', COP_BLUE = '#3a6dff'; // a street race's squad cars, flashing on the maps
+// the city's own events on the maps (main.js cityEvents): small, quiet marks under the mission's blips — a
+// triangle for something stood in the road (road works, a crash, a breakdown), a dot for an emergency vehicle
+// or a fire (flashing in its lights' colours), a square for a crane's pipe drop or a lifting bridge
+const EVENT_MARK = {
+  works: { shape: 'tri', fill: '#f07018' },
+  crash: { shape: 'tri', fill: '#ffb02e' },
+  breakdown: { shape: 'tri', fill: '#ffe066' },
+  fire: { shape: 'dot', fill: '#ff5a1f', alt: '#ffd23f' },
+  engine: { shape: 'dot', fill: '#d8262f', alt: '#ffffff' },
+  ambulance: { shape: 'dot', fill: '#ffffff', alt: '#ff2f38' },
+  medical: { shape: 'dot', fill: '#ffffff', alt: '#ff2f38' },
+  chase: { shape: 'dot', fill: COP_RED, alt: COP_BLUE },
+  stop: { shape: 'dot', fill: COP_BLUE, alt: COP_RED },
+  pipes: { shape: 'sq', fill: '#f0b52a' },
+  bridge: { shape: 'sq', fill: '#39d6ff' },
+};
+/** One event mark centred on (x, y), `r` across from its middle, outlined `lw` wide (upright on the canvas). */
+function eventMark(g, kind, x, y, r, lw, flash) {
+  const st = EVENT_MARK[kind];
+  if (!st) return;
+  g.beginPath();
+  if (st.shape === 'tri') {
+    g.moveTo(x, y - r);
+    g.lineTo(x + r * 0.95, y + r * 0.7);
+    g.lineTo(x - r * 0.95, y + r * 0.7);
+    g.closePath();
+  } else if (st.shape === 'sq') g.rect(x - r * 0.72, y - r * 0.72, r * 1.44, r * 1.44);
+  else g.arc(x, y, r * 0.8, 0, Math.PI * 2);
+  g.fillStyle = st.alt && flash ? st.alt : st.fill;
+  g.strokeStyle = '#2a1f4a';
+  g.lineWidth = lw;
+  g.globalAlpha = 0.92;
+  g.fill();
+  g.stroke();
+  g.globalAlpha = 1;
+}
 /** The mission target's blip colour (pulsing between two): suspect red / blue · fire orange / yellow · station white / red … */
 function targetColor(kind, pulse) {
   const on = pulse > 0.5;
@@ -449,6 +485,8 @@ export class HUD {
       g.fillText(text, lx, Z(z));
     }
     g.globalAlpha = 1;
+    // the city's own events (road works, crashes, fires, runs …), under the mission's marks
+    for (const m of s.events ?? []) eventMark(g, m.kind, X(m.x), Z(m.z), 5 * d, 1.5 * d, pulse > 0.5);
     // mission extras (waiting fares, unvisited sights)
     for (const p of s.blips ?? []) {
       const done = p.kind === 'sightDone', station = p.kind === 'station';
@@ -721,10 +759,20 @@ export class HUD {
       g.fill();
       g.stroke();
     }
+    const flash = Math.sin(performance.now() / 140) > 0;
+    // the city's own events in range: small marks, kept upright against the turning map
+    for (const m of s.events ?? []) {
+      const ex = m.x - s.x, ez = m.z - s.z;
+      if (ex * ex + ez * ez > RADAR_RANGE * RADAR_RANGE * 1.1) continue;
+      g.save();
+      g.translate(ex, ez);
+      g.rotate(-alpha);
+      eventMark(g, m.kind, 0, 0, 7, 2.4, flash);
+      g.restore();
+    }
     // mission extras: the taxi's waiting fares (small yellow diamonds with a dark rim), the tour bus's
     // unvisited sights (flashing magenta / white circles), the fire engine's firehouses (blue dots, flashing
     // blue / white when it's time to go for water)
-    const flash = Math.sin(performance.now() / 140) > 0;
     for (const p of s.blips ?? []) {
       const bx = p.x - s.x, bz = p.z - s.z, r = 9;
       if (p.kind === 'police') { // a street race's squad car: blue waiting, flashing red / blue once it's after you

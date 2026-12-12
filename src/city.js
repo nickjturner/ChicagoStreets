@@ -200,7 +200,7 @@ export function buildCity(map) {
   buildStreetDetails(ctx);
   const eggs = new EasterEggs(ctx); // before the props, so street furniture keeps clear of them
   const dining = buildStreetDining(ctx); // sidewalk cafés (all year), Riverwalk patios + the Clark St dining block (summer)
-  // this session's road works: 2–3 blocks shut for the visit (set before any mission picks a start or a stop)
+  // this session's road works: 8 blocks shut for the visit (set before any mission picks a start or a stop)
   ctx.roadWorks = planRoadWorks(map, ctx);
   const popcorn = buildPopcornStands(ctx); // two popcorn shops: striped awnings, signs and sidewalk queues (business hours)
   const parkEvents = new ParkEvents(ctx); // Millennium Park's summer (Movies in the Park in August …)

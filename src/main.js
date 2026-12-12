@@ -23,6 +23,7 @@ import { Winter } from './winter.js';
 import { CraneDrop } from './crane-drop.js';
 import { BridgeLift } from './bridge-lift.js';
 import { AmbientEvents } from './ambient.js';
+import { EventPanel } from './event-log.js';
 import { ModeManager } from './modes/mode-manager.js';
 import { CarSelect } from './car-select.js';
 import { FreeDriveStats } from './modes/free-stats.js';
@@ -199,11 +200,22 @@ async function start() {
   // a bridge lift fires on a live leg of a mission and in Free Drive, but never while a race is running
   bridgeLift.canFire = () => modes.onTask && modes.id !== 'race';
   bridgeLift.avoidOf = () => modes.keepClear;
-  // ambient emergency and traffic events: crashes, police chases, a building fire, an ambulance or fire engine on a run — all
-  // atmospheric, none of them scored or tied to a mission
+  // ambient emergency and traffic events: crashes, police chases, a building fire, an ambulance or fire engine on a run,
+  // a traffic stop, a medical call, a breakdown — all atmospheric, none of them scored or tied to a mission
   const ambient = new AmbientEvents({ scene, map, city, traffic, player, effects, modes });
   ambient.sight = sight; // (sites and pack-ups out of shot only: round a corner, never in plain view)
   modes.race.police.lightbar = (model, kind) => ambient.lightbar(model, kind); // a street race's squad cars flash like the city's
+  // every dynamic event out in the city right now — the ambient ones, this session's road works, a crane's pipe
+  // drop, a lifting bridge — as markers for the radar and the ?events panel (event-log.js)
+  const cityEvents = () => {
+    const out = ambient.markers();
+    for (const s of city.roadWorks?.sites ?? []) out.push({ kind: 'works', x: s.x, z: s.z, street: s.edge.name ?? 'alley' });
+    const drop = craneDrop.marker(), lift = bridgeLift.marker();
+    if (drop) out.push(drop);
+    if (lift) out.push(lift);
+    return out;
+  };
+  const eventPanel = new EventPanel(cityEvents);
   const freeStats = new FreeDriveStats({ map }); // Free Drive's lifetime stats (the garage's trophy panel)
   bridgeLift.stats = freeStats; // a jump off the leaves counts as a bridge jump there
   const carSelect = new CarSelect({ modes, input, renderer, freeStats }); // the garage: pick a car, play its mode
@@ -401,7 +413,9 @@ async function start() {
       routeWidth: modes.routeWidth, // m: the narrowest street on the route
       preview: modes.mission?.preview?.(), // the race's ghosted next checkpoint
       blips: modes.mission?.blips?.(), // extra minimap markers (the taxi's waiting fares)
+      events: cityEvents(), // the city's own events (crashes, fires, runs, road works …): small marks on the maps
     });
+    eventPanel.update(dt, player.pos.x, player.pos.z);
     audio.update(dt, {
       vehicle: MODES[modes.id].car[0],
       speed: player.speed,

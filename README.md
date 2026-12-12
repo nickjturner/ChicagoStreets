@@ -104,7 +104,7 @@ Campus stop on the Adler causeway (round the end of the harbour breakwaters). Th
 shown in the sky: they run from 7 am to 9 pm, then tie up at their stops for the night (any without a free berth
 slip away out of sight), so the water is quiet in the small hours.
 
-**Bridge lifts:** now and then a river bascule lifts for a boat, chosen from the bridges nearest you (never the
+**Bridge lifts:** every five minutes or so on average, a river bascule lifts for a boat: the bridge you're heading for, or one close by (never the
 Kinzie St bridge, which stands raised for good like the Ida B. Wells crossing, its gate arms down on both banks, and
 never the 'L'-carrying Wells and Lake spans). Its bell dings,
 the traffic brakes and queues at the bridge entrance with no gates or barriers, the two leaves swing up and stand
@@ -113,13 +113,29 @@ ramp: hit one fast and you fly the gap, Blues Brothers style, and it counts as a
 short, or drive into the open gap, and the car goes into the river with a splash and turns up again on the road on
 the bank it jumped from. Preview with `?bridge=1`; `?lift=10` sets the gap between lifts in seconds.
 
-**Ambient emergencies:** now and then the city has trouble of its own, always out of sight, so you come across
-it: two cars crashed across a street, now and then a T-bone with one driven into the side of the other, their
-hazards blinking and the one that hit smoking; a stolen car
-tearing away with a police cruiser or two on its lights; a building burning at street level while a fire
-engine works it from the kerb with its deck gun; and an ambulance weaving through the traffic. At most two
-are out at once, each packs up once you have driven well clear, and none of them touch a mission's targets,
-dispatch calls or score. Add `?ambient=8` to the address to make them come every few seconds.
+**Road works and pipe drops:** every visit, eight side-street blocks are shut for road works (barriers, cones,
+a ROAD CLOSED board, a crew round a dug-up trench), never on the arterials and never cutting a part of town off.
+Every five minutes or so on average, a crane truck parked on a narrow side street ahead of you drops a load of
+steel pipes across it just as you arrive, and the street is blocked until you've driven on. Preview with
+`?crane=1`; `?drop=30` sets the gap between drops in seconds.
+
+**Ambient emergencies:** the city has trouble of its own, always set up out of sight so you come across it: two
+cars crashed across a street, now and then a T-bone with one driven into the side of the other, their hazards
+blinking and the one that hit smoking; a stolen car tearing away with two squad cars on its tail; a building
+burning at street level while a fire engine parked in the kerb lane works it with its deck gun; a fire engine,
+or an ambulance, speeding through the traffic with lights and siren on its way past you; a traffic stop, the
+squad car's lights going behind a car pulled over and the officer at its window; a medical call, an ambulance at
+the kerb with its back doors open and two EMTs at a stretcher; and a breakdown, a car on its hazards with the
+hood up, steaming, a warning triangle behind it and the driver on the sidewalk. A CFD ambulance also drives
+round in the ordinary traffic between calls. Up to three are out at once, a new one every 10–20 seconds or so,
+each packs up once you have driven well clear, and none of them touch a mission's targets, dispatch calls or
+score. A siren is only heard when its vehicle is really there: in view, close by, or down an open street with
+nothing in between, so a chase hidden a few blocks away stays quiet. Each one is a small mark on the radar and
+the big map (triangles for crashes, breakdowns and road works, flashing dots for fires and emergency vehicles,
+squares for a pipe drop or a lifting bridge). Add `?ambient=8` to the address to make them come every few
+seconds (and `&ambientType=medical`, say, for only one kind), or `?events` for a panel listing every event out
+right now with its distance and street, plus how many of each have come out this session (the console logs
+each one as it comes and goes, and `window.cityEvents` holds the log).
 
 **Eating out:** all year, little sidewalk cafés (bistro tables, planters, a stanchion rope) line the Financial
 District's LaSalle, Adams, Monroe and Jackson sidewalks. From May to September the Riverwalk fills with summer patios

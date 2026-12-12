@@ -63,6 +63,8 @@ const FLEET = [
   { kind: 'van', color: '#ff8414' },
   { kind: 'van', color: '#3a68ff' },
   { kind: 'van', color: '#d0462f' },
+  // a CFD ambulance going about the city between calls (no lights): ambulances are regulars on the streets
+  { kind: 'ambulance', color: '#f4f4f0' },
   // CTA buses working the bus-stop avenues
   { kind: 'bus', color: '#f4f6fa' },
   { kind: 'bus', color: '#f4f6fa' },
@@ -117,8 +119,8 @@ export class TrafficSystem {
       const model = buildCarModel(spec.kind, spec.color);
       model.root.visible = false;
       scene.add(model.root);
-      const van = spec.kind === 'van', bus = spec.kind === 'bus', plow = spec.kind === 'plow';
-      const offsets = bus ? [4.5, 1.5, -1.5, -4.5] : plow ? [3.0, 1.0, -1.0, -3.0] : van ? [1.6, -0.2, -1.9] : [1.45, 0, -1.45];
+      const van = spec.kind === 'van', bus = spec.kind === 'bus', plow = spec.kind === 'plow', amb = spec.kind === 'ambulance';
+      const offsets = bus ? [4.5, 1.5, -1.5, -4.5] : plow ? [3.0, 1.0, -1.0, -3.0] : amb ? [2.0, 0.65, -0.65, -2.0] : van ? [1.6, -0.2, -1.9] : [1.45, 0, -1.45];
       return {
         id: i,
         kind: spec.kind,
@@ -127,9 +129,9 @@ export class TrafficSystem {
         model,
         half: model.length / 2,
         offsets,
-        cruise: bus ? 8.5 + this.rng() * 1.5 : plow ? 9 + this.rng() : (spec.kind === 'taxi' ? 14 : van ? 11 : 12.5) + this.rng() * 2.5,
+        cruise: bus ? 8.5 + this.rng() * 1.5 : plow ? 9 + this.rng() : (spec.kind === 'taxi' ? 14 : van || amb ? 11.5 : 12.5) + this.rng() * 2.5,
         accel: bus || plow ? 3.2 : 6.5,
-        mass: bus ? 5 : plow ? 4 : van ? 1.6 : 1,
+        mass: bus ? 5 : plow ? 4 : amb ? 2 : van ? 1.6 : 1,
         knock: null, // set while a hard hit has the car sliding free of its lane
         soft: 0,     // seconds of gentle spring while it eases back into its lane
         pull: 0,
@@ -137,7 +139,7 @@ export class TrafficSystem {
         served: null,
         pos: { x: 0, z: 0, dx: 0, dz: 1 },
         bump: { x: 0, z: 0, vx: 0, vz: 0 },
-        circles: offsets.map(() => ({ x: 0, z: 0, r: bus ? 1.38 : plow ? 1.3 : van ? 1.2 : 1.12 })),
+        circles: offsets.map(() => ({ x: 0, z: 0, r: bus ? 1.38 : plow ? 1.3 : van || amb ? 1.2 : 1.12 })),
         speed: 0,
         stuck: 0,
         ghost: 0,
@@ -271,6 +273,15 @@ export class TrafficSystem {
       const score = (o) => (at || g[o.to] == null) && P ? Math.hypot(this.nodes[o.to].x - P.x, this.nodes[o.to].z - P.z) : o.edge.len + g[o.to];
       const pick = opts.reduce((p, o) => (score(o) < score(p) ? o : p));
       return this.laneOnto(pick, edge, dir, curLane, fromPath, car);
+    }
+    // an ambient run (an ambulance or fire engine bound somewhere): the quickest way there, one-ways and all
+    if (car?.dest && opts.length) {
+      if (node === car.dest.node) car.dest = null; // there: whoever owns it says where next
+      else {
+        const g = car.dest.dist, score = (o) => o.edge.len + (g[o.to] ?? Infinity);
+        const pick = opts.reduce((p, o) => (score(o) < score(p) ? o : p));
+        if (Number.isFinite(score(pick))) return this.laneOnto(pick, edge, dir, curLane, fromPath, car);
+      }
     }
     if (car?.racer && car.goal && opts.length && (car.finished || node === car.goal.node)) { // over the line: straight on through it
       const a = this._a, b = this._b;
@@ -851,8 +862,8 @@ export class TrafficSystem {
     if (car.ai?.pilot.onRails(car, dt)) { this.updateKnocked(car, dt, player); return; } // off the rails, free again
     // A fleeing suspect keeps its escape plan live: as it nears the junction it looks again at where the
     // cruiser is and which way it points, so a stale plan never turns it back into the cruiser. A pursuer
-    // bound for a moving quarry looks again the same way.
-    if ((car.suspect || car.chase || (car.cop && car.goal)) && car.mode === 'edge' && !car.nextFresh && car.next && car.path.length - car.s < 35) {
+    // bound for a moving quarry looks again the same way, and so does a run whose destination has moved on.
+    if ((car.suspect || car.chase || car.dest || (car.cop && car.goal)) && car.mode === 'edge' && !car.nextFresh && car.next && car.path.length - car.s < 35) {
       car.nextFresh = true;
       const endNode = car.dir > 0 ? car.edge.b : car.edge.a;
       const next = this.chooseNext(car.edge, car.dir, endNode, car.lane, car.path, car);

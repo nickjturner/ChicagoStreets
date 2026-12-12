@@ -13,13 +13,12 @@
 // over 12.2 m of carriageway by width), never on a raised deck, a bridge or a Lower Wacker level, and
 // never on a service alley.
 //
-// Frequency: a memoryless rate — no grace and no fixed wait, so a drop can come at any moment of play,
-// including the first minute of a session. Gaps are drawn from an exponential distribution with a mean
-// of MEAN_GAP (65 min of gameplay), which is what makes short sessions add up: about one drop per hour
-// on average, roughly one session in nine of 5–10 minutes, and about two sessions in three across ten
-// short visits. Nothing is saved, because the exponential has no memory: a fresh page load draws the
-// same distribution as a paused one. Preview: ?crane=1 drops one about four seconds after the first
-// eligible block comes into view.
+// Frequency: a memoryless rate — no fixed wait, so a drop can come at any moment of play after the first
+// MIN_GAP seconds. Gaps are drawn from an exponential distribution with a mean of MEAN_GAP (5 min of
+// gameplay): most sessions of ten minutes or so see one, and once the gap is up the drop waits for the
+// next narrow side street the player turns down. Nothing is saved, because the exponential has no memory:
+// a fresh page load draws the same distribution as a paused one. Preview: ?crane=1 drops one about four
+// seconds after the first eligible block comes into view.
 import * as THREE from 'three';
 import { PartBuilder, LAMP } from './car.js';
 import { vehicleMaterial, getGradientMap } from './materials.js';
@@ -27,6 +26,7 @@ import { SLAB_H } from './mapData.js';
 import { groundAt } from './terrain.js';
 import { Polyline } from './path.js';
 import { beam, geo } from './easter-eggs.js';
+import { logEvent } from './event-log.js';
 
 const params = new URLSearchParams(typeof location !== 'undefined' ? location.search : '');
 const FORCED = params.get('crane') === '1' || params.get('cranedrop') === '1';
@@ -37,8 +37,8 @@ const TEST_GAP = Number.isFinite(DROP_ARG) && DROP_ARG > 0 ? DROP_ARG : params.h
 // wide roads: named avenues and arterials never take the drop, and neither does anything wide
 const WIDE = /\b(lasalle|state|michigan|wacker|lake shore)\b/i;
 const MIN_W = 8.0, MAX_W = 12.2; // m of carriageway: side and cross streets only
-const MEAN_GAP = 3900; // s of play between drops: 65 min on average, drawn from an exponential
-const MIN_GAP = 30; // s: never in the first half-minute of play
+const MEAN_GAP = 300; // s of play between drops: 5 min on average, drawn from an exponential
+const MIN_GAP = 45; // s: never in the first 45 s of play, nor straight after the last one
 const VIEW = [26, 72]; // m ahead of the player: the shortest and longest distance a site is taken at
 const LEAD = 0.45; // s: aim for the pipes to be down this long before the player reaches them
 const SIGHT = 0.35; // how far off the line of travel a site can be (as a share of its distance) and still count
@@ -378,6 +378,7 @@ export class CraneDrop {
     if (this.collider) this.collider.off = true;
     this.truckCollider = this.city.world.addPolygon(rectRing(bx, bz, this.truck.rot, TRUCK_W / 2 + 0.05, TRUCK_L / 2), { roadblock: 'truck' });
     this.state = 'falling';
+    logEvent('spawn', 'pipes', { street: e.name, dist: Math.hypot(this.x - (this.player?.pos.x ?? this.x), this.z - (this.player?.pos.z ?? this.z)), x: Math.round(this.x), z: Math.round(this.z) });
     this.t = 0;
     this.age = 0;
   }
@@ -433,8 +434,14 @@ export class CraneDrop {
     this.age = 0;
   }
 
+  /** Where the drop is while it's out (for the radar and the ?events panel), else null. */
+  marker() {
+    return this.state === 'idle' ? null : { kind: 'pipes', x: this.x, z: this.z, street: this.edge?.name, age: this.age ?? 0 };
+  }
+
   /** Pack the rig and the pipes away, and switch the roadblock off. */
   clear() {
+    if (this.state !== 'idle') logEvent('clear', 'pipes', { street: this.edge?.name, age: Math.round(this.age ?? 0) });
     this.state = 'idle';
     this.cool = this.forced ? 20 : this.nextGap();
     this.group.visible = false;

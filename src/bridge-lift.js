@@ -10,8 +10,10 @@
 // The Kinzie St bridge is left alone (it is the one that stands open for good), and so are the 'L'-carrying
 // spans, the Ida B. Wells / Eisenhower crossing and the high bridges over the slips.
 //
-// Like the crane drop, the lift is memoryless and rare: gaps come from an exponential with a mean of
-// MEAN_GAP of play, so it can happen at any moment but usually does not. Preview: ?bridge=1 lifts the
+// Like the crane drop, the lift is memoryless: gaps come from an exponential with a mean of MEAN_GAP of
+// play (5 min), so it can happen at any moment after the first MIN_GAP seconds. Once the gap is up it waits
+// for the player to come within NEAR of a river bridge, and lifts the one they're heading for — a bridge
+// ahead of them (or close by) rather than one behind — so they see it go up. Preview: ?bridge=1 lifts the
 // nearest eligible bridge about six seconds in; ?lift=<seconds> sets the gap (playtest).
 import * as THREE from 'three';
 import { PartBuilder } from './car.js';
@@ -20,14 +22,15 @@ import { lBridges } from './bridges.js';
 import { WATER_Y, inPoly } from './mapData.js';
 import { groundAt } from './terrain.js';
 import { beam } from './easter-eggs.js';
+import { logEvent } from './event-log.js';
 
 const params = new URLSearchParams(typeof location !== 'undefined' ? location.search : '');
 const FORCED = params.get('bridge') === '1' || params.get('bridgelift') === '1';
 const LIFT_ARG = Number.parseFloat(params.get('lift') ?? '');
 const TEST_GAP = Number.isFinite(LIFT_ARG) && LIFT_ARG > 0 ? LIFT_ARG : params.has('lift') ? 30 : 0;
 
-const MEAN_GAP = 3900; // s of play between lifts: 65 min on average, drawn from an exponential
-const MIN_GAP = 30; // s: never in the first half-minute of play
+const MEAN_GAP = 300; // s of play between lifts: 5 min on average, drawn from an exponential
+const MIN_GAP = 45; // s: never in the first 45 s of play, nor straight after the last one
 const NEAR = 420; // m: a bridge this close to the player is the one that lifts
 const WARN = 3.6; // s of bell before the leaves start to move
 const RAISE = 6.5; // s: deck to fully up
@@ -203,6 +206,7 @@ export class BridgeLift {
       return;
     }
     this.t += dt;
+    this.lifted = (this.lifted ?? 0) + dt;
     const a = this.stepState(dt);
     if (this.state === 'idle') return; // finish() has just put everything back
     this.setAngle(a);
@@ -235,9 +239,13 @@ export class BridgeLift {
     return MAX_TILT * (1 - k * k * (3 - 2 * k));
   }
 
-  /** The bridge nearest the player that is worth lifting. */
+  /**
+   * The bridge the player is heading for: the nearest one ahead of them (within a broad cone of their
+   * heading), or failing that one close by (within 160 m) whichever way it lies — never one well behind them.
+   */
   pick(px, pz) {
     const zones = this.avoidOf?.() ?? null;
+    const h = this.player?.heading ?? 0, hx = Math.sin(h), hz = Math.cos(h);
     let best = null, bd = Infinity;
     for (const e of this.list) {
       const c = e.c;
@@ -245,10 +253,20 @@ export class BridgeLift {
       if (this.spanT(c, px, pz) != null) continue; // never lift it under the player
       const d = Math.hypot(mx - px, mz - pz);
       if (d > NEAR) continue;
+      const ahead = ((mx - px) * hx + (mz - pz) * hz) / (d || 1);
+      if (ahead < 0.35 && d > 160) continue; // off behind or well to the side
       if (zones?.some((a) => Math.hypot(a.x - mx, a.z - mz) < a.r)) continue;
-      if (d < bd) { bd = d; best = e; }
+      const score = d * (ahead > 0.35 ? 1 : 1.6);
+      if (score < bd) { bd = score; best = e; }
     }
     return best;
+  }
+
+  /** The lifting bridge (for the radar and the ?events panel), or null. */
+  marker() {
+    const c = this.bridge;
+    if (this.state === 'idle' || !c) return null;
+    return { kind: 'bridge', x: c.x0 + c.ux * c.len * 0.5, z: c.z0 + c.uz * c.len * 0.5, street: c.edge?.name, age: this.lifted ?? 0 };
   }
 
   start(e) {
@@ -271,6 +289,9 @@ export class BridgeLift {
     this.traffic?.obstacles?.push(...this.obstacles);
     this.traffic?.clearEdges?.([c.edge]); // nothing left standing on the leaves
     this.ring();
+    this.lifted = 0;
+    const p = this.player?.pos;
+    logEvent('spawn', 'bridge', { street: c.edge?.name, dist: p ? Math.hypot(c.x0 + c.ux * c.len * 0.5 - p.x, c.z0 + c.uz * c.len * 0.5 - p.z) : null });
   }
 
   /** Swing the active bridge's leaves to `a` radians and wall them off once they stand up. */
@@ -285,6 +306,7 @@ export class BridgeLift {
   }
 
   finish() {
+    if (this.bridge) logEvent('clear', 'bridge', { street: this.bridge.edge?.name, age: Math.round(this.lifted ?? 0) });
     this.setAngle(0);
     this.state = 'idle';
     this.cool = FORCED ? 25 : this.nextGap();

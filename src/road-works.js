@@ -1,5 +1,5 @@
-// road-works.js — session road works: at the start of every visit, two or three blocks are closed for the
-// whole session. Each site is one road segment bounded by two real junctions, shut at both ends with
+// road-works.js — session road works: at the start of every visit, eight blocks are closed for the
+// whole session (fewer only if the map can't spare that many apart from one another). Each site is one road segment bounded by two real junctions, shut at both ends with
 // striped barriers, cones and a ROAD CLOSED board, with a small Chicago crew (hi-vis vests and hard hats)
 // standing round a dug-up trench in the middle of the block.
 //
@@ -17,13 +17,16 @@ import { drapeY } from './terrain.js';
 import { Polyline } from './path.js';
 import { InstanceKit, pushGeo } from './street-dining.js';
 import { pickSkin } from './easter-eggs.js';
+import { logEvent } from './event-log.js';
 
 // --- the rules ----------------------------------------------------------------------------------------
 // the arterials and the landmark frontages stay open (the tour bus and the taxi trade depend on them)
 const KEEP_OPEN = /\b(lasalle|state|michigan|wacker|lake shore|columbus|roosevelt|solidarity|expressway|ramp|bridge)\b/i;
 const MIN_LEN = 60; // m: a real block, long enough to read as a work zone
 const MIN_W = 7.5, MAX_W = 16.5; // m of carriageway: side and cross streets, not the wide avenues
-const MIN_GAP = 220; // m between two work zones, so they are never in sight of each other
+const COUNT = 8; // blocks closed each session
+const MIN_GAP = 220; // m between two work zones, so they are rarely in sight of each other
+const MIN_GAP_TIGHT = 150; // m: … relaxed to this if the wide spacing can't fit all of them
 const BOUNDARY_CLEAR = 120; // m from the freight wall, like every mission start
 const DIG_INSET = 0.18; // share of the block left plain at each end of the excavation
 
@@ -166,7 +169,7 @@ const M4 = (x, y, z, sx = 1, sy = 1, sz = 1) => new THREE.Matrix4().compose(new 
 
 // --- choosing the blocks ------------------------------------------------------------------------------
 /**
- * Pick this session's closed blocks (2–3 of them) and flag their edges closed. Runs before the city's
+ * Pick this session's closed blocks (COUNT of them) and flag their edges closed. Runs before the city's
  * street furniture and before any mission is built, so nothing spawns inside a work zone.
  */
 export function planRoadWorks(map, ctx) {
@@ -214,22 +217,25 @@ export function planRoadWorks(map, ctx) {
     cands.push({ edge: e, x: mid.x, z: mid.z });
   }
 
-  const count = 2 + (rng() < 0.5 ? 1 : 0); // 2–3 blocks this session
   const sites = [];
   for (let i = cands.length - 1; i > 0; i--) { // shuffle, so the pick differs every session
     const j = Math.floor(rng() * (i + 1));
     [cands[i], cands[j]] = [cands[j], cands[i]];
   }
-  for (const c of cands) {
-    if (sites.length >= count) break;
-    if (sites.some((s) => Math.hypot(s.x - c.x, s.z - c.z) < MIN_GAP)) continue;
-    // every junction that could reach this block must still be reachable without it
-    const before = reach(c.edge.a, null);
-    const after = reach(c.edge.a, c.edge);
-    if (after.size !== before.size) continue; // a single-access block, a dead end or a loop→spur: skip
-    c.edge.closed = true; // traffic, GPS, racers and mission spawns all skip closed edges
-    sites.push(c);
+  // two passes: well spread first, then closer together if the first couldn't place them all
+  for (const gap of [MIN_GAP, MIN_GAP_TIGHT]) {
+    for (const c of cands) {
+      if (sites.length >= COUNT) break;
+      if (c.edge.closed || sites.some((s) => Math.hypot(s.x - c.x, s.z - c.z) < gap)) continue;
+      // every junction that could reach this block must still be reachable without it
+      const before = reach(c.edge.a, null);
+      const after = reach(c.edge.a, c.edge);
+      if (after.size !== before.size) continue; // a single-access block, a dead end or a loop→spur: skip
+      c.edge.closed = true; // traffic, GPS, racers and mission spawns all skip closed edges
+      sites.push(c);
+    }
   }
+  for (const s of sites) logEvent('spawn', 'works', { street: s.edge.name ?? 'alley', x: Math.round(s.x), z: Math.round(s.z) });
   return { sites, edges: sites.map((s) => s.edge) };
 }
 
