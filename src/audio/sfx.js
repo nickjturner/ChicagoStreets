@@ -217,15 +217,18 @@ export class Sfx {
     // water
     this.wGain.gain.setTargetAtTime(spraying && !paused ? 0.16 : 0, now, 0.15);
 
-    // a parked car's alarm nearby
-    const al = paused ? 0 : (alarm?.level ?? 0);
-    if (al > 0.002) {
+    // a parked car's alarm nearby: it stops dead once the player is out of earshot (level 0), and a fresh alarm
+    // starts its tones again from the top
+    const al = paused ? 0 : (alarm?.level ?? 0), lev = al > 0.002 ? al : 0;
+    if (lev > 0) {
       const sec = Math.floor(now / 3.2);
       if (sec !== this.aSection) { this.aSection = sec; this.alarmSection(sec); }
       if (this.aPan) this.aPan.pan.setTargetAtTime(alarm.pan ?? 0, now, 0.1);
-    }
-    if (Math.abs(al - this.aLevel) > 0.002) this.aGain.gain.setTargetAtTime(al * 0.06, now, al > this.aLevel ? 0.04 : 0.15);
-    this.aLevel = al;
+    } else this.aSection = -1;
+    // track the level every step: a deadband here would leave the gain stuck wherever it last was, so the alarm
+    // would keep playing at a fixed volume after the player had driven away
+    if (Math.abs(lev - this.aLevel) > 1e-4) this.aGain.gain.setTargetAtTime(lev * 0.06, now, lev > this.aLevel ? 0.04 : 0.12);
+    this.aLevel = lev;
 
     // siren
     const on = !!siren && !this.sirenMuted && !paused && !!SIREN_OF[this.kind];

@@ -312,7 +312,8 @@ streak** and the **best streak** are both kept between visits, and both show on 
 and on the result card. The next race lines up a few seconds after you cross the line.
 
 In the emergency missions (police, fire, ambulance) the lightbar only runs on a live call, and traffic ahead of you pulls over to the curb to let you
-through. An objective out of the minimap's range sits on its outline ring, in its direction.
+through — on your side of the road and on the oncoming side too (the city's own ambulances and police cars get the same courtesy from both
+directions). An objective out of the minimap's range sits on its outline ring, in its direction.
 
 **Police Pursuit:** a shift lasts **5 minutes**. Dispatch calls in a stolen car somewhere in the Loop. It drives like
 normal traffic until it's on screen with you, then floors it, weaving through traffic and crashing into what it can't
