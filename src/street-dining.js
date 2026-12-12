@@ -56,8 +56,10 @@ export class InstanceKit {
     this._up = new THREE.Vector3(0, 1, 0);
   }
 
-  define(id, geometry, { shadow = true } = {}) {
-    this.kinds[id] = { geometry, shadow, items: [] };
+  /** A kind of piece. `far` + `detail`: a plain stand-in drawn once the piece's detail (`detail` m across: the
+   *  lettering on a sign) is under a pixel (draw-distance.js). */
+  define(id, geometry, { shadow = true, far = null, detail = 0 } = {}) {
+    this.kinds[id] = { geometry, shadow, far, detail, items: [] };
     return this;
   }
 
@@ -83,21 +85,30 @@ export class InstanceKit {
         const key = `${Math.floor(it.x / this.chunk)},${Math.floor(it.z / this.chunk)}`;
         (chunks.get(key) ?? chunks.set(key, []).get(key)).push(it);
       }
+      // draw-distance.js: not drawn once under a pixel, nor past the fog below the eye. Its size: the biggest
+      // piece as placed (some are stretched: wires), or never cut for size if it has lamps that glow after dark
+      const lamp = kind.geometry.getAttribute('lamp');
+      const glows = !!lamp && lamp.array.some((v) => v > 0);
+      if (!kind.geometry.boundingSphere) kind.geometry.computeBoundingSphere();
+      const feat = glows ? Infinity : 2 * kind.geometry.boundingSphere.radius * Math.max(...kind.items.map((it) => it.m.getMaxScaleOnAxis()));
       for (const list of chunks.values()) {
-        const mesh = new THREE.InstancedMesh(kind.geometry, mat, list.length);
-        list.forEach((it, i) => {
-          mesh.setMatrixAt(i, it.m);
-          if (it.color) mesh.setColorAt(i, c.set(it.color));
-          else if (list.some((q) => q.color)) mesh.setColorAt(i, c.set('#ffffff'));
-        });
-        mesh.instanceMatrix.needsUpdate = true;
-        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-        mesh.computeBoundingSphere();
-        mesh.castShadow = kind.shadow;
-        mesh.receiveShadow = true;
-        mesh.name = `${this.name}-${id}`;
-        (ctx.dynamic ??= []).push(mesh);
-        meshes.push(mesh);
+        for (const [geometry, lod] of [[kind.geometry, kind.far ? { detailMax: kind.detail } : {}], ...(kind.far ? [[kind.far, { detailMin: kind.detail }]] : [])]) {
+          const mesh = new THREE.InstancedMesh(geometry, mat, list.length);
+          list.forEach((it, i) => {
+            mesh.setMatrixAt(i, it.m);
+            if (it.color) mesh.setColorAt(i, c.set(it.color));
+            else if (list.some((q) => q.color)) mesh.setColorAt(i, c.set('#ffffff'));
+          });
+          mesh.instanceMatrix.needsUpdate = true;
+          if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+          mesh.computeBoundingSphere();
+          mesh.castShadow = kind.shadow;
+          mesh.receiveShadow = true;
+          mesh.name = `${this.name}-${id}${lod.detailMin ? '-far' : ''}`;
+          mesh.userData.far = { feat, low: true, ...lod };
+          (ctx.dynamic ??= []).push(mesh);
+          meshes.push(mesh);
+        }
       }
     }
     return meshes;

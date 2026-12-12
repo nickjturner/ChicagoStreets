@@ -105,12 +105,13 @@ function closedSign() {
   return pb.build().geometry;
 }
 
-/** A ROAD CLOSED plate that bolts onto the top of a barricade (dark lettering on both faces). */
-function closedPlate() {
+/** A ROAD CLOSED plate that bolts onto the top of a barricade (dark lettering on both faces; `letters` false:
+ *  the plain plate drawn in its place once the lettering is under a pixel). */
+function closedPlate(letters = true) {
   const pb = new PartBuilder();
   for (const x of [-0.46, 0.46]) pb.box(x, 1.28, -0.03, 0.07, 0.14, 0.07, '#3a3b42'); // mounts on the top rail
   pb.box(0, 1.82, 0, 1.36, 0.98, 0.06, '#f4f2ec'); // the plate
-  for (const [z, flip] of [[0.04, false], [-0.04, true]]) {
+  if (letters) for (const [z, flip] of [[0.04, false], [-0.04, true]]) {
     wordBoxes(pb, 'ROAD', 0, 2.1, z, 0.036, '#23242a', flip);
     wordBoxes(pb, 'CLOSED', 0, 1.7, z, 0.036, '#23242a', flip);
   }
@@ -249,7 +250,7 @@ export function buildRoadWorks(ctx) {
   kit.define('barrier', barrier())
     .define('cone', cone())
     .define('sign', closedSign())
-    .define('plate', closedPlate())
+    .define('plate', closedPlate(), { far: closedPlate(false), detail: 0.25 }) // (the letters are 0.25 m tall)
     .define('dirt', dirtPile())
     .define('chunk', chunk())
     .define('crewBody', crewBody())

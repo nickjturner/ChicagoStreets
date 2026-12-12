@@ -432,6 +432,94 @@ export function buildProps(ctx) {
   return new PropSystem(ctx, placed, manholes, { shelters: shelterSpots.length }, bikeSlots, bikeRows);
 }
 
+/**
+ * One type of street prop across the whole city, drawn as two InstancedMeshes holding only the instances near
+ * enough to make out: `near` (inside the sun's shadow reach, casting) and `far` (out to where the prop is under a
+ * pixel, not casting). The rest aren't drawn at all, in the view or the shadow pass. The instances are re-picked
+ * as the camera moves (cull); setMatrixAt / setColorAt write the master copy and the drawn one.
+ */
+const SHADOW_REACH = 480; // m from the camera: the farthest the sun's shadow box (main.js) reaches
+class PropSet {
+  constructor(geometry, material, homes, name, colors = false) {
+    this.n = homes.length;
+    this.x = Float32Array.from(homes, (h) => h.x);
+    this.z = Float32Array.from(homes, (h) => h.z);
+    this.m = new Float32Array(this.n * 16);
+    this.c = colors ? new Float32Array(this.n * 3).fill(1) : null;
+    this.slot = new Int32Array(this.n).fill(-1); // ≥ 0: in near; ≤ −2: in far at (−2 − slot); −1: not drawn
+    if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+    this.size = 2 * geometry.boundingSphere.radius; // m: under a pixel past size / (radians a pixel spans)
+    const make = (shadow) => {
+      const m = new THREE.InstancedMesh(geometry, material, this.n);
+      m.count = 0;
+      m.frustumCulled = false; // (only the ones round the camera are in it)
+      m.castShadow = shadow;
+      m.receiveShadow = true;
+      m.name = name;
+      if (colors) m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.n * 3).fill(1), 3);
+      return m;
+    };
+    this.near = make(true);
+    this.far = make(false);
+    this._x = NaN;
+    this._z = NaN;
+    this._reach = 0;
+  }
+
+  _drawn(i) {
+    const s = this.slot[i];
+    return s === -1 ? null : s >= 0 ? [this.near, s] : [this.far, -2 - s];
+  }
+
+  setMatrixAt(i, m) {
+    m.toArray(this.m, i * 16);
+    const d = this._drawn(i);
+    if (!d) return;
+    d[0].instanceMatrix.array.set(this.m.subarray(i * 16, i * 16 + 16), d[1] * 16);
+    d[0].instanceMatrix.needsUpdate = true;
+  }
+
+  setColorAt(i, color) {
+    color.toArray(this.c, i * 3);
+    const d = this._drawn(i);
+    if (!d) return;
+    d[0].instanceColor.array.set(this.c.subarray(i * 3, i * 3 + 3), d[1] * 3);
+    d[0].instanceColor.needsUpdate = true;
+  }
+
+  /** Re-pick the drawn instances round the camera at (x, z) once it has moved a few metres. */
+  cull(x, z, minAngle) {
+    const reach = minAngle > 0 ? this.size / minAngle : Infinity;
+    if (Math.abs(x - this._x) + Math.abs(z - this._z) < 4 && reach === this._reach) return;
+    this._x = x;
+    this._z = z;
+    this._reach = reach;
+    const near = Math.min(reach, SHADOW_REACH);
+    let nn = 0, nf = 0;
+    const N = this.near.instanceMatrix.array, F = this.far.instanceMatrix.array;
+    const NC = this.near.instanceColor?.array, FC = this.far.instanceColor?.array;
+    for (let i = 0; i < this.n; i++) {
+      const d = Math.hypot(this.x[i] - x, this.z[i] - z);
+      if (d > reach) { this.slot[i] = -1; continue; }
+      const inNear = d <= near, k = inNear ? nn++ : nf++;
+      (inNear ? N : F).set(this.m.subarray(i * 16, i * 16 + 16), k * 16);
+      if (this.c) (inNear ? NC : FC).set(this.c.subarray(i * 3, i * 3 + 3), k * 3);
+      this.slot[i] = inNear ? k : -2 - k;
+    }
+    for (const [mesh, n] of [[this.near, nn], [this.far, nf]]) {
+      mesh.count = n;
+      mesh.instanceMatrix.clearUpdateRanges();
+      mesh.instanceMatrix.addUpdateRange(0, n * 16);
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) {
+        mesh.instanceColor.clearUpdateRanges();
+        mesh.instanceColor.addUpdateRange(0, n * 3);
+        mesh.instanceColor.needsUpdate = true;
+      }
+    }
+  }
+}
+
 class PropSystem {
   constructor(ctx, placed, manholes, stats, bikeSlots = [], bikeRows = []) {
     this.city = ctx;
@@ -447,10 +535,7 @@ class PropSystem {
     for (const [kind, list] of Object.entries(placed)) {
       if (!list.length) continue;
       const geo = modelGeometry(kind);
-      const mesh = new THREE.InstancedMesh(geo, mat, list.length);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      mesh.name = `props-${kind}`;
+      const mesh = new PropSet(geo, mat, list, `props-${kind}`, list.some((it) => it.tint));
       list.forEach((it, i) => {
         const y = groundAt(it.x, it.z) + SLAB_H;
         mesh.setMatrixAt(i, m.compose(p.set(it.x, y, it.z), q.setFromAxisAngle(up, it.rot), one));
@@ -463,9 +548,7 @@ class PropSystem {
         const key = this.key(it.x, it.z);
         (this.grid.get(key) ?? this.grid.set(key, []).get(key)).push(prop);
       });
-      mesh.instanceMatrix.needsUpdate = true;
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-      this.group.add(mesh);
+      this.group.add(mesh.near, mesh.far);
       // pooled tumbling bodies (geometry re-centred on its middle so it spins about its centre); tinted
       // kinds give each body its own material so it takes the smashed box's colour
       const centred = geo.clone().translate(0, -MODELS[kind].h / 2, 0);
@@ -494,14 +577,10 @@ class PropSystem {
       const bikePB = new PartBuilder();
       bikeModel(bikePB);
       const geo = bikePB.build().geometry;
-      const mesh = new THREE.InstancedMesh(geo, toon('#ffffff', { vertexColors: true }), bikeSlots.length);
-      mesh.castShadow = mesh.receiveShadow = true;
-      mesh.name = 'props-bikes';
+      const mesh = new PropSet(geo, toon('#ffffff', { vertexColors: true }), bikeSlots, 'props-bikes', true);
       const rackPB = new PartBuilder();
       rackModel(rackPB);
-      const rack = new THREE.InstancedMesh(rackPB.build().geometry, toon('#ffffff', { vertexColors: true }), bikeSlots.length);
-      rack.castShadow = rack.receiveShadow = true;
-      rack.name = 'props-bike-racks';
+      const rack = new PropSet(rackPB.build().geometry, toon('#ffffff', { vertexColors: true }), bikeSlots, 'props-bike-racks');
       this.rackMesh = rack;
       // one body per dock row: when a row is hit it comes loose as a whole
       this.rows = bikeRows.map((r) => ({
@@ -528,10 +607,7 @@ class PropSystem {
         const inv = new THREE.Quaternion().setFromAxisAngle(up, r.rot).invert();
         for (const bk of r.slots) r.locals.push(new THREE.Vector3(bk.mx - r.x, 0, bk.mz - r.z).applyQuaternion(inv));
       }
-      mesh.instanceMatrix.needsUpdate = true;
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-      rack.instanceMatrix.needsUpdate = true;
-      this.group.add(mesh, rack);
+      this.group.add(mesh.near, mesh.far, rack.near, rack.far);
       this.bikeMesh = mesh;
       const centred = geo.clone().translate(0, -0.55, 0);
       this.bikePool = Array.from({ length: 10 }, () => {
@@ -569,6 +645,15 @@ class PropSystem {
     for (const m of shown) m.visible = true;
     renderer.compile(scene, camera);
     for (const m of shown) m.visible = false;
+  }
+
+  /** Per frame, once the camera is placed: draw only the props near enough to make out (PropSet). `minAngle`:
+   *  radians a pixel spans (draw-distance.js). */
+  cull(camera, minAngle) {
+    const x = camera.position.x, z = camera.position.z;
+    for (const T of this.typeList) T.mesh.cull(x, z, minAngle);
+    this.bikeMesh?.cull(x, z, minAngle);
+    this.rackMesh?.cull(x, z, minAngle);
   }
 
   /** Per frame: car hits, tumbling debris, geysers, quiet resets. Returns the number of new hits. */
@@ -745,7 +830,6 @@ class PropSystem {
       this._v.copy(r.locals[k]).applyQuaternion(r.quat).add(r.pos);
       this.rackMesh.setMatrixAt(r.slots[k].i, this._m.compose(this._v, r.quat, this._one));
     }
-    this.rackMesh.instanceMatrix.needsUpdate = true;
   }
 
   /** A dock row is hit: the whole dock comes loose and tumbles, and every bike spills out. */
@@ -768,7 +852,6 @@ class PropSystem {
     bk.detached = true;
     bk.t = this.time;
     this.bikeMesh.setMatrixAt(bk.i, this._zero);
-    this.bikeMesh.instanceMatrix.needsUpdate = true;
     let b = this.bikePool.find((q) => !q.bike) ?? this.bikePool.reduce((a2, q) => (q.t > a2.t ? q : a2));
     if (b.bike) b.bike.debris = null;
     b.bike = bk;
@@ -793,14 +876,12 @@ class PropSystem {
     r.w.set(0, 0, 0);
     for (const bk of r.slots) this.restoreBike(bk);
     for (const bk of r.slots) this.rackMesh.setMatrixAt(bk.i, this._m.compose(this._p.set(bk.mx, bk.y, bk.mz), this._q.setFromAxisAngle(this._up, r.rot), this._one));
-    this.rackMesh.instanceMatrix.needsUpdate = true;
   }
 
   restoreBike(bk) {
     bk.detached = false;
     if (bk.debris) { bk.debris.mesh.visible = false; bk.debris.bike = null; bk.debris = null; }
     this.bikeMesh.setMatrixAt(bk.i, this._m.compose(this._p.set(bk.x, bk.y, bk.z), this._q.setFromAxisAngle(this._up, bk.rot), this._one));
-    this.bikeMesh.instanceMatrix.needsUpdate = true;
   }
 
   smash(pr, player, speed) {
@@ -808,7 +889,6 @@ class PropSystem {
     pr.smashed = true;
     pr.t = this.time;
     T.mesh.setMatrixAt(pr.i, this._zero);
-    T.mesh.instanceMatrix.needsUpdate = true;
     // a free tumbling body (or recycle the one that has lain longest)
     let b = T.pool.find((q) => !q.prop) ?? T.pool.reduce((a, q) => (q.t > a.t ? q : a));
     if (b.prop) b.prop.debris = null;
@@ -846,7 +926,6 @@ class PropSystem {
     pr.smashed = false;
     if (pr.debris) { pr.debris.mesh.visible = false; pr.debris.prop = null; pr.debris = null; }
     T.mesh.setMatrixAt(pr.i, this._m.compose(this._p.set(pr.x, pr.y, pr.z), this._q.setFromAxisAngle(this._up, pr.rot), this._one));
-    T.mesh.instanceMatrix.needsUpdate = true;
   }
 }
 

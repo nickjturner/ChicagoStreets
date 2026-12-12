@@ -228,6 +228,8 @@ export function buildCity(map) {
     group,
     map,
     bounds: map.bounds,
+    // what a sight line past the city comes down on: the plinth's top, then the table (draw-distance.js)
+    model: { ...map.bounds, pad: PLINTH_PAD, floorY: PLINTH_Y, tablePad: TABLE_PAD, tableY: TABLE_Y },
     world: ctx.world,
     surface: ctx.surface,
     occluders: ctx.occluders,
@@ -263,11 +265,13 @@ export function buildCity(map) {
 }
 
 // --- ground ------------------------------------------------------------------------------------
+// the model runs a block past the map edge (freight.js), then the plinth's frame; the table runs on 900 m past that
+const PLINTH_PAD = FRINGE + 9, PLINTH_Y = -8, TABLE_PAD = 900 + PLINTH_PAD, TABLE_Y = -13;
 function buildTerrain({ map, B }) {
   const { minX, maxX, minZ, maxZ } = map.bounds;
-  const M = FRINGE + 9; // the model runs a block past the map edge (freight.js), then the frame
-  B.box(minX - 900 - M, -14, minZ - 900 - M, maxX + 900 + M, -13, maxZ + 900 + M, PALETTE.table, { cast: false }); // the table it sits on
-  B.box(minX - M, -13, minZ - M, maxX + M, -8, maxZ + M, PALETTE.dioramaBase, { cast: false }); // diorama plinth
+  const M = PLINTH_PAD, T = TABLE_PAD;
+  B.box(minX - T, TABLE_Y - 1, minZ - T, maxX + T, TABLE_Y, maxZ + T, PALETTE.table, { cast: false }); // the table it sits on
+  B.box(minX - M, TABLE_Y, minZ - M, maxX + M, PLINTH_Y, maxZ + M, PALETTE.dioramaBase, { cast: false }); // diorama plinth
   // matte toned asphalt on top; plain river walls down the sides
   for (const p of map.land) B.extrude(p, -8, 0, PALETTE.asphalt, PALETTE.landBody, { cast: false, surface: 'asphalt' }, { cast: false });
   for (const p of map.water) {
@@ -1005,6 +1009,9 @@ function buildTwinLamps(ctx, twins) {
     lampM.receiveShadow = true;
     lampM.name = 'twin-lamps';
     poolM.name = 'twin-lamp-pools';
+    // past the fog, below the eye: not drawn (draw-distance.js). Never cut for size: the globes glow after dark
+    lampM.userData.far = { low: true };
+    poolM.userData.far = { low: true };
     for (const m of [lampM, poolM]) { m.instanceMatrix.needsUpdate = true; m.computeBoundingSphere(); (ctx.dynamic ??= []).push(m); }
   }
 }

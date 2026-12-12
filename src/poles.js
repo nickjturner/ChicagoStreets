@@ -76,7 +76,7 @@ export class Poles {
           if (name === 'pid') continue;
           const s = attr.itemSize, arr = attr.array.slice(r.start * s, r.end * s);
           if (name === 'position') for (let k = 0; k < arr.length; k += 3) { arr[k] -= base.x; arr[k + 1] -= base.y + mid; arr[k + 2] -= base.z; }
-          part.setAttribute(name, new THREE.BufferAttribute(arr, s));
+          part.setAttribute(name, new THREE.BufferAttribute(arr, s, attr.normalized)); // (colours and normals are packed bytes)
         }
         const m = new THREE.Mesh(part, r.mesh.material);
         m.castShadow = r.mesh.castShadow;

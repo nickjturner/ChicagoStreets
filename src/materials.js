@@ -371,6 +371,101 @@ export function toon(color, { offset = 0, vertexColors = false } = {}) {
 }
 
 // ---------------------------------------------------------------------------
+// The static city (builder.js) is merged by shader, not by colour: every vertex carries its colour in four
+// bytes, sRGB as written in the source ('#rrggbb'), and the vertex shader turns it linear with the same curve
+// THREE.Color applies to a material colour — so a merged mesh draws exactly what the one-colour meshes did,
+// in a fraction of the draw calls.
+const SRGB_VERTEX = /* glsl */ `#include <color_vertex>
+#ifdef USE_COLOR_ALPHA
+  vColor.rgb = mix( pow( vColor.rgb * 0.9478672986 + 0.0521327014, vec3( 2.4 ) ), vColor.rgb * 0.0773993808, step( vColor.rgb, vec3( 0.04045 ) ) );
+#endif`;
+const srgbVertexColors = (sh) => { sh.vertexShader = sh.vertexShader.replace('#include <color_vertex>', SRGB_VERTEX); };
+const vcToonCache = new Map();
+/** Plain cel-shaded material for the static city's vertex-coloured meshes (offset < 0: decals). */
+export function toonVC({ offset = 0 } = {}) {
+  let m = vcToonCache.get(offset);
+  if (m) return m;
+  m = new THREE.MeshToonMaterial({ color: '#ffffff', gradientMap: getGradientMap(), vertexColors: true });
+  if (offset !== 0) {
+    m.polygonOffset = true;
+    m.polygonOffsetFactor = offset;
+    m.polygonOffsetUnits = offset;
+  }
+  m.onBeforeCompile = srgbVertexColors;
+  m.customProgramCacheKey = () => 'cjs2-toon-vc';
+  vcToonCache.set(offset, m);
+  return m;
+}
+
+let unlitVCMat = null;
+/** unlit() for the static city: the colour per vertex. */
+export function unlitVC() {
+  if (unlitVCMat) return unlitVCMat;
+  const m = (unlitVCMat = new THREE.MeshBasicMaterial({ color: '#ffffff', vertexColors: true }));
+  m.onBeforeCompile = srgbVertexColors;
+  m.customProgramCacheKey = () => 'cjs2-unlit-vc';
+  return m;
+}
+
+const litVCCache = new Map();
+/** toonLit() for the static city: the colour and the after-dark glow per vertex (`glow`: sRGB bytes, like the colour). */
+export function toonLitVC({ offset = 0 } = {}) {
+  let m = litVCCache.get(offset);
+  if (m) return m;
+  m = new THREE.MeshToonMaterial({ color: '#ffffff', gradientMap: getGradientMap(), vertexColors: true, emissive: '#ffffff' });
+  if (offset !== 0) {
+    m.polygonOffset = true;
+    m.polygonOffsetFactor = offset;
+    m.polygonOffsetUnits = offset;
+  }
+  m.onBeforeCompile = (sh) => {
+    srgbVertexColors(sh);
+    sh.uniforms.uNight = nightLevel;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec4 glow;\nvarying vec3 vGlow;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vGlow = mix( pow( glow.rgb * 0.9478672986 + 0.0521327014, vec3( 2.4 ) ), glow.rgb * 0.0773993808, step( glow.rgb, vec3( 0.04045 ) ) );`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uNight;\nvarying vec3 vGlow;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance = vGlow * uNight;');
+  };
+  m.customProgramCacheKey = () => 'cjs2-night-lit-vc';
+  litVCCache.set(offset, m);
+  return m;
+}
+
+let poolVCMat = null;
+/** lightPool() for the static city: the colour per vertex (night only, like the others). */
+export function lightPoolVC() {
+  if (poolVCMat) return poolVCMat;
+  const m = (poolVCMat = new THREE.MeshBasicMaterial({
+    color: '#ffffff', vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+    polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6,
+  }));
+  m.onBeforeCompile = (sh) => {
+    srgbVertexColors(sh);
+    sh.uniforms.uNight = nightLevel;
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uNight;')
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= uNight;');
+  };
+  m.customProgramCacheKey = () => 'cjs2-light-pool-vc';
+  m.visible = false;
+  nightOnly.add(m);
+  return m;
+}
+
+let silhouetteMat = null;
+/**
+ * Past the fog's far end everything is drawn flat fog colour, so a map square lost in the fog is drawn as one
+ * unlit mesh of its tall parts in that colour (draw-distance.js keeps it the fog's colour): the same outline
+ * against the sky, one draw call instead of one per material.
+ */
+export function fogSilhouetteMaterial() {
+  return (silhouetteMat ??= new THREE.MeshBasicMaterial({ color: '#ffffff', fog: false }));
+}
+
+// ---------------------------------------------------------------------------
 // X-ray silhouette for the player car when something blocks the view: pass 1 stamps the
 // hidden part of the body into the stencil buffer, pass 2 draws an inflated hull only where
 // it is hidden AND outside that stamp — leaving just a yellow outline ring.
@@ -486,13 +581,13 @@ const FACADE_APPLY = /* glsl */ `
     }
   }
 `;
-const facadeCache = new Map();
-/** Toon material for building shells carrying facade attributes. */
-export function toonFacade(color) {
-  let m = facadeCache.get(color);
-  if (m) return m;
-  m = new THREE.MeshToonMaterial({ color, gradientMap: getGradientMap() });
+let facadeMat = null;
+/** Toon material for building shells carrying facade attributes (the wall colour per vertex, see toonVC). */
+export function toonFacade() {
+  if (facadeMat) return facadeMat;
+  const m = (facadeMat = new THREE.MeshToonMaterial({ color: '#ffffff', gradientMap: getGradientMap(), vertexColors: true }));
   m.onBeforeCompile = (shader) => {
+    srgbVertexColors(shader);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\n' + FACADE_VERT)
       .replace(
@@ -509,8 +604,7 @@ export function toonFacade(color) {
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += facadeGlow;');
     shader.uniforms.uNight = nightLevel;
   };
-  m.customProgramCacheKey = () => 'cjs2-facade-v4';
-  facadeCache.set(color, m);
+  m.customProgramCacheKey = () => 'cjs2-facade-v5-vc';
   return m;
 }
 
@@ -589,21 +683,22 @@ const SURFACE_APPLY = {
   `,
 };
 const surfaceCache = new Map();
-/** Toon material for ground surfaces (asphalt / paving / water). */
 /** Surface patterns swapped for the season (winter.js: lawns and paving under snow). */
 export const surfaceRemap = {};
-export function toonSurface(color, kind, { offset = 0 } = {}) {
+/** Toon material for ground surfaces (asphalt / paving / lawn / water / snow), the colour per vertex (see toonVC). */
+export function toonSurface(kind, { offset = 0 } = {}) {
   kind = surfaceRemap[kind] ?? kind;
-  const key = `${color}|${kind}|${offset}`;
+  const key = `${kind}|${offset}`;
   let m = surfaceCache.get(key);
   if (m) return m;
-  m = new THREE.MeshToonMaterial({ color, gradientMap: getGradientMap() });
+  m = new THREE.MeshToonMaterial({ color: '#ffffff', gradientMap: getGradientMap(), vertexColors: true });
   if (offset !== 0) {
     m.polygonOffset = true;
     m.polygonOffsetFactor = offset;
     m.polygonOffsetUnits = offset;
   }
   m.onBeforeCompile = (shader) => {
+    srgbVertexColors(shader);
     shader.uniforms.uTime = surfaceTime;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vSurfW;\nvarying vec3 vSurfN;')
@@ -614,7 +709,7 @@ export function toonSurface(color, kind, { offset = 0 } = {}) {
       .replace('#include <common>', '#include <common>\n' + SURFACE_COMMON)
       .replace('#include <color_fragment>', '#include <color_fragment>\n' + SURFACE_APPLY[kind]);
   };
-  m.customProgramCacheKey = () => `cjs2-surface-${kind}`;
+  m.customProgramCacheKey = () => `cjs2-surface-vc-${kind}`;
   surfaceCache.set(key, m);
   return m;
 }

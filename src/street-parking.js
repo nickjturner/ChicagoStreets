@@ -25,6 +25,7 @@ const STREET_VANS = ['#f4f1f6', '#ff8414', '#3a68ff'];
 const DIMS = { sedan: { length: 4.8, width: 2.3 }, van: { length: 5.6, width: 2.4 } };
 const CELL = 400; // m: one BatchedMesh per square
 const LOD_NEAR = 115, LOD_FAR = 135; // m: back to the full model inside NEAR, the stand-in past FAR
+const SEEN = 1.5; // m, about a car's height: once that's under a pixel the car isn't drawn (update)
 
 // --- the bays ----------------------------------------------------------------------------------------------
 /**
@@ -299,6 +300,7 @@ export class ParkedCars {
       bm.computeBoundingBox();
       bm.computeBoundingSphere();
       bm.boundingSphere.radius += 20;
+      bm.userData.far = { low: true, pad: 24 }; // a square of them past the fog, below the eye: not drawn (draw-distance.js)
       (ctx.dynamic ??= []).push(bm);
       this.cells.push(cell);
     }
@@ -318,11 +320,25 @@ export class ParkedCars {
     return this;
   }
 
-  /** Every frame: the full model for the cars near the camera, the stand-in for the rest (only when it has moved). */
-  update(camera) {
+  /**
+   * Every frame: the full model for the cars near the camera, the stand-in for the rest, and none at all once a
+   * car is under a pixel tall (only when the camera has moved). `minAngle`: radians a pixel spans (draw-distance.js).
+   */
+  update(camera, minAngle = 0) {
     const e = camera.matrixWorld.elements, x = e[12], y = e[13], z = e[14];
-    if (this._x != null && Math.abs(x - this._x) + Math.abs(y - this._y) + Math.abs(z - this._z) < 3) return;
-    this._x = x; this._y = y; this._z = z;
+    if (this._x != null && Math.abs(x - this._x) + Math.abs(y - this._y) + Math.abs(z - this._z) < 3 && minAngle === this._px) return;
+    this._x = x; this._y = y; this._z = z; this._px = minAngle;
+    const seen = minAngle > 0 ? SEEN / minAngle : Infinity; // m: farther than this a car is under a pixel tall
+    for (const cell of this.cells) {
+      const d = Math.hypot(cell.cx - x, cell.cz - z);
+      const want = d + cell.r < seen ? 1 : d - cell.r > seen ? 0 : -1; // all / none / car by car
+      if (want >= 0 && cell.seen === want) continue;
+      cell.seen = want;
+      for (const c of cell.cars) {
+        const vis = want >= 0 ? want === 1 : Math.hypot(c.x - x, c.z - z) < seen;
+        if (c.vis !== vis) { cell.bm.setVisibleAt(c.id, vis); c.vis = vis; }
+      }
+    }
     for (const cell of this.cells) {
       const far = Math.hypot(cell.cx - x, cell.cz - z) - cell.r > LOD_FAR;
       if (far && cell.far) continue;

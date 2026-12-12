@@ -99,6 +99,9 @@ async function start() {
   const SHADOW_HALF = mobile ? 190 : 230, SHADOW_AHEAD = SHADOW_HALF * 0.55;
   Object.assign(sun.shadow.camera, { left: -SHADOW_HALF, right: SHADOW_HALF, top: SHADOW_HALF, bottom: -SHADOW_HALF, near: 10, far: 2600 });
   sun.shadow.camera.updateProjectionMatrix();
+  // layer 1: pieces the view leaves out because the fog hides them (draw-distance.js) — the shadow pass still
+  // draws them, so a far tower's long shadow at dusk still falls across the street
+  sun.shadow.camera.layers.enable(1);
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.4;
   scene.add(sun, sun.target);
@@ -114,7 +117,7 @@ async function start() {
   // --- world ---------------------------------------------------------------------------------
   const city = buildCity(map);
   scene.add(city.group);
-  const drawDistance = new DrawDistance(city.group); // static chunks under a pixel from here aren't drawn
+  const drawDistance = new DrawDistance(city.group, city.model); // what's under a pixel, or lost in the fog, isn't drawn
 
   const signals = new Signals();
   const effects = { skids: new SkidMarks(scene), smoke: new Smoke(scene) };
@@ -392,8 +395,9 @@ async function start() {
     rig.focus = modes.mission?.camFocus?.() ?? null; // a sight to swing round and frame (the tour's photo stop)
     rig.update(dt, player);
     camera.updateMatrixWorld();
-    drawDistance.update(camera, renderer.domElement.height);
-    city.parked.update(camera); // parked cars: the full model close up, the six-box stand-in down the street
+    drawDistance.update(camera, renderer.domElement.height, scene.fog);
+    city.parked.update(camera, drawDistance.minAngle); // parked cars: the full model close up, the six-box stand-in down the street, none under a pixel
+    city.props.cull(camera, drawDistance.minAngle); // street props: only the ones near enough to make out
     sight.update();
     updateSun();
     player.xray.visible = carHidden();
