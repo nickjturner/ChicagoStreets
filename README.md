@@ -201,29 +201,35 @@ and waving, with a big yellow diamond spinning over their heads and a yellow dia
 them is always two or three blocks from you, so there's no dead time between fares. Drive near one and you hear their
 whistle. Pull up beside them under 5 mph and they climb in. The cab's TAXI topper goes dark, the HUD names where
 they're going (a landmark or a street corner), a glowing green ring waits there and a countdown shows the time left.
-Stop inside the ring under 5 mph to finish the trip. The shift runs on: every completed fare shortens the next
-deadline a little, and running past a deadline ends the shift with a summary card (a fresh shift starts by itself).
+Stop inside the ring under 5 mph to finish the trip. No fare's deadline is ever a minute: the drop-off is picked to
+fit a short run, and as the shift goes on the runs get longer while the clock stays capped (and tightens a little
+with every fare), so a late fare needs a clean run. The shift runs on until a deadline goes by — that ends the shift
+with a summary card (a fresh shift starts by itself).
 Every ride is rated out of five stars: knocks on the way cost stars by tier — a Major hit with a car or a
 building at 15 mph or more costs one, a Minor one under 15 mph about a third, and a Bump against street
 furniture a fifth — and erratic driving (sliding, the handbrake at speed, slamming the pedals) costs one, and you
-gain one for arriving early. The meter (flag fall plus a per-mile rate) is cut by the bumps and the rough driving and
+gain one for arriving early. If your driving drops a fare under one star, the passenger demands to get out there and
+then: the fare is lost and the shift ends on the spot. The meter (flag fall plus a per-mile rate) is cut by the bumps and the rough driving and
 topped up with an early-arrival bonus, then the tip (scaled by the stars) is added, all shown on a rating card. Your
 **driver rating** (the rolling average of your last 20 rides) and your **best shift** earnings are saved between
 visits and shown on the Car Selection Screen and on the end-of-shift card.
 
 **Open Top Bus — Hop On, Hop Off:** a maroon open-top double-decker with a cream stripe that starts at the Wrigley Building's gold curb zone on Michigan Avenue.
 The bus waits there, locked, while a group of sightseers climbs aboard, filling the top-deck seats one by one,
-and then a 2:30 clock starts. Ten landmarks show at once as flashing minimap markers and glowing magenta curb rings:
+and then a 3:00 clock starts. Ten landmarks show at once as flashing minimap markers and glowing magenta curb rings:
 Millennium Park, the Water Tower, the Art Institute, Willis Tower, Daley Plaza, the Merchandise Mart, Navy Pier,
 Buckingham Fountain, the Field Museum and the Shedd Aquarium. They're on the minimap (on its rim when out of range), the big map (Tab) and the street all the
 time, even before you board: magenta still to see, green once photographed. Pick your own route and order; the arrow
-only points you back to the Wrigley Building when it's time. The double-decker is slow to pull away, heavy in the corners and
+only points you back to the Wrigley Building when the clock runs out. The double-decker is slow to pull away, heavy in the corners and
 shrugs off bumps with other cars. Stop in a ring for a Photo Op (camera flashes on the top deck) and that sight is ticked off, and the clock gets 30 more seconds.
-The HUD says "Get back to the drop-off before time runs out" at the start and again on the final leg. While you drive, it shows the countdown and a line of the tips earned and the landmarks visited (3/10).
+You can take them back to the Wrigley Building gold zone at any point: a stop in the ring ends the tour and pays out.
+While you drive, the HUD shows the countdown and a line of the tips earned and the landmarks visited (3/10). Nothing
+asks you to go back until the clock reaches 0:00 — then the toast and the HUD say running late, return to the Wrigley.
 Each stop pays a tip based on how calm the drive was since the last stop: a Major hit at 15 mph or more cuts it most, a Minor one under 15 mph about a third as much, and a Bump against street furniture a fifth.
 Get back to the Wrigley zone before 0:00 for the tour summary (sights seen, the tip at each stop, and the return tip for the
 time left). Everyone gets off and the next group boards. A late return loses the return tip, and the tips drop by $5 for
-every second the tour runs past 0:00, shown live on the HUD.
+every second the tour runs past 0:00, shown live on the HUD. While late there are no more photo stops: take the bus
+straight back to the Wrigley zone to end the tour.
 
 **Medevac:** a shift is a fixed **five call-outs**, and the calls come in for medical emergencies all over the city:
 someone down on the sidewalk, a patient by a building entrance, or a crash with the driver beside the smoking car,

@@ -6,8 +6,10 @@
 // Stop inside the ring under 5 mph to finish the trip. A waiting fare always hails two or three blocks off,
 // so there is no dead time between fares.
 //
-// A shift runs on: every completed fare shortens the next deadline a little (par from the road distance), and
-// running past a deadline ends the shift. The fare is rated like a ride-share: five stars, minus the knocks on
+// A shift runs on: no fare's deadline is ever a minute. The drop-off is picked to fit a short run and the par (road
+// distance / 13 m/s + 6 s) is capped at 58 s and tightened with every fare already worked, so the late fares need a
+// clean run. Running past a deadline ends the shift, and so does a fare whose rating falls below one star: the
+// passenger demands to get out on the spot. The fare is rated like a ride-share: five stars, minus the knocks on
 // the way (a Major hit at 15 mph or more costs a whole star, a Minor one under 15 mph about a third, a Bump
 // against street furniture a fifth) and one for erratic driving (sliding, the handbrake at speed, slamming the
 // pedals), plus one for an early arrival. The meter (flag fall +
@@ -32,8 +34,14 @@ const SLOW = 5 / 2.237; // 5 mph in m/s: pick-ups and drop-offs happen under it
 const WHISTLE_R = 45; // m: a waiting fare whistles as you come near
 const BOARD_T = 1.1; // s: climbing in / out
 const NEAR_MIN = 150, NEAR_MAX = 340; // m: a waiting fare always hails two or three blocks off (no dead time)
-const PAR_SPEED = 11, PAR_SLACK = 25; // par time = road distance / 11 m/s + 25 s
-const TIGHTEN = 0.045, TIGHTEN_MIN = 0.55; // every completed fare shortens the next deadline a little
+// Every deadline is under a minute. The drop-off is picked to fit the clock: short runs early in a shift, longer ones
+// once a few fares are worked (TRIP_RAMP), and the par (road distance / PAR_SPEED + PAR_SLACK) is squeezed by
+// TIGHTEN and held under PAR_MAX — so a late fare is tight and needs a clean run.
+const TRIP_MIN = 300, TRIP_MAX = 800; // m: road distance to the drop-off, first fare → a late one
+const TRIP_RAMP = 50, TRIP_FLOOR_RAMP = 20; // m more road at the top and bottom of the band per fare already worked
+const PAR_SPEED = 13, PAR_SLACK = 6; // par time = road distance / 13 m/s (29 mph) + 6 s
+const PAR_MAX = 58, PAR_MIN = 26; // s: the hard cap on every deadline (always under 60 s), and its tightest floor
+const TIGHTEN = 0.05, TIGHTEN_MIN = 0.8; // every completed fare shortens the next deadline a little
 const EARLY = 0.8, EARLY_BONUS = 0.25; // beating 80% of the deadline pays up to 25% of the meter on top
 const HIT_CUT = 0.1, ROUGH_CUT = 0.018, ROUGH_MAX = 0.25; // fare off per Major hit's share, and for rough driving
 const CUT_MAX = 0.4, FARE_FLOOR = 0.6; // arcade: even a rough ride keeps 60% of the meter
@@ -183,6 +191,7 @@ export class TaxiDriver {
     this.state = 'free';
     this.trip = null;
     this.missed = false;
+    this.bailed = false;
     this.endTimer = 0;
     this.input.cutscene = false;
     this.ring.visible = false;
@@ -195,6 +204,7 @@ export class TaxiDriver {
     this.state = 'idle';
     this.shift = { fares: 0, earned: 0 };
     this.missed = false;
+    this.bailed = false;
     this.endTimer = 0;
     for (const h of this.hailers) this.dispose(h);
     this.hailers = [];
@@ -315,7 +325,9 @@ export class TaxiDriver {
       const bp = P.bumps ?? 0;
       if (bp > T.bumpMark) { T.bumps += bp - T.bumpMark; T.bumpMark = bp; }
       this.ring.children[1].material.opacity = 0.2 + 0.1 * Math.sin(this.clock * 5);
-      if (Math.hypot(P.pos.x - T.dest.x, P.pos.z - T.dest.z) < DROP_R && speed < SLOW) this.beginAlighting();
+      // the passenger has had enough: under one star they demand to get out, and that ends the fare and the shift
+      if (this.stars(T) < 1) this.beginAlighting(false, true);
+      else if (Math.hypot(P.pos.x - T.dest.x, P.pos.z - T.dest.z) < DROP_R && speed < SLOW) this.beginAlighting();
       else if (T.time > T.par) this.beginAlighting(true); // the deadline went by: the fare is missed, the shift over
     }
     this.hudUpdate();
@@ -339,24 +351,41 @@ export class TaxiDriver {
     this.walk = { from, to, t: 0, hide: true };
     this.state = 'boarding';
     this.missed = false;
+    this.bailed = false;
     this.input.cutscene = true;
     P.vel.set(0, 0);
     this.spawnHailer([NEAR_MIN, NEAR_MAX]); // the next fare is already hailing a couple of blocks away
-    // the destination: a landmark or a street corner, a fair drive away
-    const ok = (d) => { const r = Math.hypot(d.x - h.spot.x, d.z - h.spot.z); return r > 350 && r < 1500; };
-    const places = this.places.filter(ok), corners = this.corners.filter(ok);
+    // the destination: a landmark or a street corner inside this fare's road band (longer runs later in the shift)
+    const band = [Math.min(TRIP_MAX, TRIP_MIN + this.shift.fares * TRIP_FLOOR_RAMP), Math.min(TRIP_MAX, TRIP_MIN + this.shift.fares * TRIP_RAMP)];
     const pick = (list) => list[Math.floor(Math.random() * list.length)];
-    const dest = (places.length && (Math.random() < 0.6 || !corners.length)) ? pick(places) : corners.length ? pick(corners) : pick(this.places);
-    const road = this.roadDistance(h.spot.node, dest);
-    // the deadline: scaled by the road distance, and a little tighter with every fare already worked this shift
+    const fits = (d) => { const r = Math.hypot(d.x - h.spot.x, d.z - h.spot.z); return r > band[0] * 0.6 && r < band[1] * 1.25; };
+    let dest = null, road = 0;
+    for (let i = 0; i < 24 && !dest; i++) {
+      const places = this.places.filter(fits), corners = this.corners.filter(fits);
+      if (!places.length && !corners.length) break;
+      const cand = (places.length && (Math.random() < 0.6 || !corners.length)) ? pick(places) : pick(corners);
+      const r = this.roadDistance(h.spot.node, cand);
+      if (r >= band[0] && r <= band[1] + 60) { dest = cand; road = r; }
+    }
+    if (!dest) { // (nowhere in the band: the crumbiest corner will do)
+      const all = this.corners.length ? this.corners : this.places;
+      dest = all.reduce((a, b) => (Math.hypot(b.x - h.spot.x, b.z - h.spot.z) < Math.hypot(a.x - h.spot.x, a.z - h.spot.z) ? b : a), all[0]);
+      road = this.roadDistance(h.spot.node, dest);
+    }
+    // the deadline: from the road distance, tighter with every fare already worked, and never a minute or more
     const tighten = Math.max(TIGHTEN_MIN, 1 - this.shift.fares * TIGHTEN);
-    this.trip = { dest, road, par: (road / PAR_SPEED + PAR_SLACK) * tighten, time: 0, majors: 0, minors: 0, bumps: 0, bumpMark: P.bumps ?? 0, rough: 0, lastSpeed: P.speed, lastHit: -9 };
+    const par = Math.max(PAR_MIN, Math.min(PAR_MAX, (road / PAR_SPEED + PAR_SLACK) * tighten));
+    this.trip = { dest, road, par, time: 0, majors: 0, minors: 0, bumps: 0, bumpMark: P.bumps ?? 0, rough: 0, lastSpeed: P.speed, lastHit: -9 };
   }
 
-  /** Out onto the kerb; `missed` = the deadline went by, so no fare is paid and the shift ends. */
-  beginAlighting(missed = false) {
+  /**
+   * Out onto the kerb; `missed` = the deadline went by and `bailed` = the rating fell below one star. Either way
+   * no fare is paid and the shift ends.
+   */
+  beginAlighting(missed = false, bailed = false) {
     const T = this.trip, P = this.player, h = this.rider;
     this.missed = missed;
+    this.bailed = bailed;
     this.state = 'alighting';
     this.input.cutscene = true;
     P.vel.set(0, 0);
@@ -379,7 +408,8 @@ export class TaxiDriver {
     h.group.visible = true;
     h.group.position.set(from[0], groundAt(from[0], from[1]), from[1]);
     this.walk = { from, to, t: 0, hide: false };
-    if (!missed) this.rate();
+    if (bailed) { this.hud.toast('PASSENGER DEMANDS TO GET OUT · SHIFT OVER', 3400, 'lost'); this.hud.cue('fail'); }
+    else if (!missed) this.rate();
   }
 
   updateWalk(dt) {
@@ -401,10 +431,12 @@ export class TaxiDriver {
     } else {
       this.leavers.push({ h, t: 2.5 }); // they stand on the kerb a moment, then they're gone
       this.rider = null;
-      const T = this.trip, missed = this.missed;
+      const T = this.trip, missed = this.missed, bailed = this.bailed;
       this.trip = null;
       this.missed = false;
+      this.bailed = false;
       if (missed) this.endShift(`MISSED THE DEADLINE FOR ${T ? T.dest.label.toUpperCase() : 'THE FARE'}`);
+      else if (bailed) this.endShift('THE PASSENGER DEMANDED TO GET OUT');
       else this.state = 'free';
     }
   }
@@ -416,12 +448,21 @@ export class TaxiDriver {
    * A Major hit (15 mph or more) counts a whole knock, a Minor one under 15 mph KNOCK.minor of it and a Bump
    * against street furniture KNOCK.bump of it — so even a Bump costs a little, but never much.
    */
+  /**
+   * The stars the fare is heading for: five, minus the weighted knocks, minus one for erratic driving. Below one
+   * the passenger gives up on the ride (no early-arrival star during the ride: that is only earned at the end).
+   */
+  stars(T = this.trip) {
+    const knocks = T.majors * KNOCK.major + T.minors * KNOCK.minor + T.bumps * KNOCK.bump;
+    return 5 - Math.floor(knocks) - (T.rough > ROUGH_STAR ? 1 : 0);
+  }
+
   rate() {
     const T = this.trip;
     const early = T.time < T.par * EARLY;
     const rough = T.rough > ROUGH_STAR;
     const knocks = T.majors * KNOCK.major + T.minors * KNOCK.minor + T.bumps * KNOCK.bump;
-    const stars = Math.max(1, Math.min(5, 5 - Math.floor(knocks) - (rough ? 1 : 0) + (early ? 1 : 0)));
+    const stars = Math.max(1, Math.min(5, this.stars(T) + (early ? 1 : 0)));
     const meter = FLAG + (T.road / 1609.34) * PER_MILE;
     const cut = Math.min(CUT_MAX, knocks * HIT_CUT + Math.min(ROUGH_MAX, T.rough * ROUGH_CUT));
     const fare = Math.max(meter * FARE_FLOOR, meter * (1 - cut));
