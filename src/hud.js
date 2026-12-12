@@ -1,6 +1,7 @@
 // hud.js — minimalist retro HUD in the CJS2 style (rounded white/yellow type with a purple
 // outline): location banner, speedometer + speed bar, rotating radar, FPS.
 import { distToL } from './mapData.js';
+import { canFullscreen, isAppMode, toggleFullscreen } from './fullscreen.js';
 
 const RADAR_PX = 190; // CSS px
 const RADAR_RANGE = 170; // world units from centre to edge
@@ -116,6 +117,7 @@ export class HUD {
         <div class="hud-bar"><div class="hud-bar-fill"></div></div>
         <div class="hud-gear outline-y">D</div>
       </div>
+      <button class="hud-fullscreen" type="button" title="Fullscreen" aria-label="Fullscreen"><svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="17" fill="#ffd84a"/><g fill="#4a2d7d"><g class="fs-out"><path d="M13 13h10L13 23z"/><path d="M31 31H21l10-10z"/></g><g class="fs-in"><path d="M21 21 21 11 11 21z"/><path d="M23 23 23 33 33 23z"/></g></g></svg></button>
       <div class="hud-toast outline-w"></div>
       <div class="hud-card"><div class="hud-card-stars outline-y"></div><div class="hud-card-lines outline-w"></div></div>
       <div class="hud-mission"><span class="hud-mission-heart"><svg viewBox="0 0 32 28" aria-hidden="true"><path d="M16 26.5 3.6 14.2C.4 11 .5 5.8 3.8 2.9c3-2.6 7.5-2.2 10.2.8L16 5.9l2-2.2c2.7-3 7.2-3.4 10.2-.8 3.3 2.9 3.4 8.1.2 11.3z" fill="#ff4a5a" stroke="#fff" stroke-width="2.6" stroke-linejoin="round"/></svg></span><span class="hud-mission-timer outline-w"></span><span class="hud-mission-meter"><i></i><b class="outline-w"></b></span><span class="hud-mission-tank outline-y"></span></div>
@@ -141,6 +143,7 @@ export class HUD {
       missionMeterFill: root.querySelector('.hud-mission-meter i'),
       missionMeterLabel: root.querySelector('.hud-mission-meter b'),
       nos: root.querySelector('.hud-nos'),
+      fullscreen: root.querySelector('.hud-fullscreen'),
       toast: root.querySelector('.hud-toast'),
       card: root.querySelector('.hud-card'),
       cardStars: root.querySelector('.hud-card-stars'),
@@ -174,6 +177,7 @@ export class HUD {
     this.el.radio.addEventListener('click', () => this.onRadioClick?.());
     // the big map: tap / click the minimap to open it, anywhere on it to close (Tab on a keyboard, main.js)
     this.el.radar.addEventListener('click', () => this.toggleBigMap(true));
+    this.setupFullscreen(); // (hidden in a home-screen app: that is fullscreen already)
     this.el.bigmap.addEventListener('click', () => this.toggleBigMap(false));
     window.addEventListener('resize', () => { if (this.bigOpen) this.sizeBigMap(); if (this.routeOpen) this.drawRouteMap(); });
     this.touch = document.documentElement.classList.contains('touch-device'); // (the key hints are hidden by the CSS)
@@ -183,6 +187,26 @@ export class HUD {
   /** Corner garage button: car icon + the current mode (the button opens the Car Selection Screen). */
   setMode(label) {
     this.el.mode.querySelector('.hud-mode-label').textContent = `${label} · M`;
+  }
+
+  /**
+   * The fullscreen button (bottom right): shown in a desktop browser and in a mobile browser, hidden in a
+   * home-screen app — that already runs with no browser bars — and where the page cannot go fullscreen
+   * (iPhone Safari). While the page is fullscreen the arrows turn inward and the button leaves fullscreen.
+   */
+  setupFullscreen() {
+    const b = this.el.fullscreen;
+    if (isAppMode() || !canFullscreen()) return; // (left display: none by the CSS)
+    b.classList.add('show');
+    const sync = () => {
+      const on = !!document.fullscreenElement;
+      b.classList.toggle('on', on);
+      b.title = on ? 'Exit fullscreen' : 'Fullscreen';
+      b.setAttribute('aria-label', b.title);
+    };
+    sync();
+    document.addEventListener('fullscreenchange', sync);
+    b.addEventListener('click', (e) => { e.stopPropagation(); toggleFullscreen(); b.blur(); });
   }
 
   /**

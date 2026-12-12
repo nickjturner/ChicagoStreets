@@ -1107,3 +1107,67 @@ body,
   .hud-mission-tank { font-size: 13px; }
   .hud-mission.place .hud-mission-tank { font-size: 20px; }
 }
+
+/* the fullscreen button, bottom right above the speedometer: a purple tile with the yellow disc and the
+   expand arrows. hud.js adds .show only where it makes sense — not in a home-screen app (already full
+   screen) and not where the page cannot go fullscreen (iPhone Safari). */
+.hud-fullscreen {
+  position: absolute;
+  right: 26px;
+  bottom: 136px; /* a small gap above the speedometer */
+  display: none;
+  width: 54px;
+  height: 54px;
+  padding: 0;
+  border: 3px solid #fff;
+  border-radius: 16px;
+  background: rgba(74, 45, 125, 0.86);
+  box-shadow: 0 3px 0 var(--purple), 0 6px 14px rgba(20, 8, 40, 0.35);
+  pointer-events: auto; /* (the HUD layer itself lets taps through to the driving thumbs) */
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.06s ease-out, box-shadow 0.06s ease-out, background 0.12s;
+}
+.hud-fullscreen.show {
+  display: block;
+}
+.hud-fullscreen:hover {
+  background: rgba(98, 62, 160, 0.92);
+}
+.hud-fullscreen:active {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 var(--purple), 0 2px 6px rgba(20, 8, 40, 0.3);
+}
+.hud-fullscreen svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+/* the arrows point out to expand; in fullscreen they turn round and point in, to leave it */
+.hud-fullscreen .fs-in {
+  display: none;
+}
+.hud-fullscreen.on .fs-out {
+  display: none;
+}
+.hud-fullscreen.on .fs-in {
+  display: inline;
+}
+@media (max-height: 520px) {
+  .hud-fullscreen {
+    right: calc(14px + env(safe-area-inset-right));
+    bottom: 86px; /* just above the compact speedometer */
+    width: 46px;
+    height: 46px;
+    border-radius: 14px;
+  }
+}
+/* the NOS button (touch, street race) steps up out of the fullscreen button's way */
+#hud:has(.hud-fullscreen.show) .hud-nos {
+  bottom: 192px;
+}
+@media (max-height: 520px) {
+  #hud:has(.hud-fullscreen.show) .hud-nos {
+    bottom: 138px;
+  }
+}
