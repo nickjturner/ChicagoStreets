@@ -323,6 +323,7 @@ async function start() {
   function soundLevels(x, z) {
     const levels = city.parkEvents.soundLevels(x, z, city.eggs.soundLevels(x, z));
     levels.chatter = Math.max(levels.chatter ?? 0, city.dining.chatterLevel(x, z)); // patios + Taste of Chicago
+    levels.chatterSize = Math.max(levels.chatterSize ?? 0, city.dining.chatterSize(x, z)); // how big that crowd is
     return levels;
   }
   function frame(now) {

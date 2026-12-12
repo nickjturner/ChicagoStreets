@@ -275,7 +275,7 @@ export function buildPrintersRow(ctx) {
       for (const dz of [-0.6, 0.6]) B.box(tx - 0.18, 0.25, tz + dz - 0.18, tx + 0.18, 0.7, tz + dz + 0.18, '#3a3f52', { cast: false });
       world.addCircle(tx, tz, 0.6);
       n++;
-      if (!(ctx.chatter ?? []).some((c) => Math.hypot(c.x - tx, c.z - tz) < 25)) ctx.chatter?.push({ x: tx, z: tz, r0: 8, r1: 40 }); // the diners' chatter
+      if (!(ctx.chatter ?? []).some((c) => Math.hypot(c.x - tx, c.z - tz) < 25)) ctx.chatter?.push({ x: tx, z: tz, r0: 8, r1: 40, size: 0.25 }); // the diners' chatter
     }
   }
   return n;

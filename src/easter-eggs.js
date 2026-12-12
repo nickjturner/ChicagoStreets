@@ -1139,6 +1139,16 @@ function zoneLevel(zones, x, z) {
   return best * best;
 }
 
+/** How big the crowd around (x, z) is (0…1): the zone's own size, thinned out towards its edge. */
+function zoneSize(zones, x, z) {
+  let best = 0, size = 0;
+  for (const s of zones) {
+    const k = Math.max(0, Math.min(1, (s.r1 - Math.hypot(s.x - x, s.z - z)) / (s.r1 - s.r0)));
+    if (k > best) { best = k; size = s.size ?? 0.6; }
+  }
+  return size * (0.5 + 0.5 * best);
+}
+
 export class EasterEggs {
   constructor(ctx) {
     this.ctx = ctx;
@@ -1528,8 +1538,8 @@ export class EasterEggs {
 
   /** How loud each pop-up's music is for a listener at (x, z): 0…1, fading in as you approach. */
   soundLevels(x, z) {
-    const out = this._levels ??= { singers: 0, parade: 0, bucketBoys: 0, christmas: 0, crowd: 0 };
-    out.singers = out.parade = out.bucketBoys = out.christmas = out.crowd = 0;
+    const out = this._levels ??= { singers: 0, parade: 0, bucketBoys: 0, christmas: 0, crowd: 0, crowdSize: 0 };
+    out.singers = out.parade = out.bucketBoys = out.christmas = out.crowd = out.crowdSize = 0;
     for (const p of this.pops) {
       const r = SOUND_RANGE[p.id], s = p.active;
       if (!r || !s) continue;
@@ -1539,6 +1549,7 @@ export class EasterEggs {
     if (this.zones) {
       out.christmas = zoneLevel(this.zones.christmas, x, z);
       out.crowd = zoneLevel(this.zones.crowd, x, z);
+      out.crowdSize = zoneSize(this.zones.crowd, x, z); // the market is a crowd, the ice rink a little thinner
     }
     return out;
   }
@@ -1692,11 +1703,11 @@ export class EasterEggs {
     if (!SEASON.holidays) return;
     const { map } = this.ctx;
     const zones = (this.zones = { christmas: [], crowd: [] });
-    const add = (list, x, z, r0, r1) => { if (x != null && z != null) list.push({ x, z, r0, r1 }); };
+    const add = (list, x, z, r0, r1, size = 0.6) => { if (x != null && z != null) list.push({ x, z, r0, r1, size }); };
     const pic = map.landmarks.find((l) => l.kind === 'picasso');
     if (pic) {
       add(zones.christmas, pic.x, pic.z, 55, 195); // the market fills the block
-      add(zones.crowd, pic.x, pic.z, 45, 165);
+      add(zones.crowd, pic.x, pic.z, 45, 165, 1); // stalls, queues and drinkers: the thickest crowd of December
     }
     const mac = map.landmarks.find((l) => l.kind === 'macys');
     if (mac) {
@@ -1706,7 +1717,7 @@ export class EasterEggs {
     const rink = map.millennium?.rink;
     if (rink) {
       add(zones.christmas, rink.x, rink.z, 55, 185);
-      add(zones.crowd, rink.x, rink.z, 45, 160);
+      add(zones.crowd, rink.x, rink.z, 45, 160, 0.8); // skaters and onlookers: busy, but spread round the boards
     }
   }
 

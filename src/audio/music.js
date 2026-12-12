@@ -670,14 +670,14 @@ export class Music {
     const eng = this.eng, sched = (this.sched = new Scheduler(eng));
     const mk = (fn, level = 1) => { const g = eng.ctx.createGain(); g.gain.value = 0; g.connect(eng.music); const s = fn(eng, g); s.gain = g; s.level = level; sched.add(s.track); return s; };
     this.stations = STATIONS.map((d) => mk(d.build, d.level));
-    const cue = (fn, k = 1) => { const g = eng.ctx.createGain(); g.gain.value = 0; g.connect(eng.eggs); const made = fn(eng, g); const tr = sched.add(made.track ?? made); return { g, tr, level: 0, k, filter: made.filter, hz: 0 }; };
+    const cue = (fn, k = 1, size = null) => { const g = eng.ctx.createGain(); g.gain.value = 0; g.connect(eng.eggs); const made = fn(eng, g); const tr = sched.add(made.track ?? made); return { g, tr, level: 0, k, size, filter: made.filter, hz: 0 }; }; // (`size`: the level key that says how big this crowd is)
     // (lolla: the Wicker Park Beats station itself, bleeding out of the festival stage's PA, loud)
     // (chatter: the voiced crowd for the busy outdoor places — the Riverwalk and Clark St patios, the park
     // by Cloud Gate and Taste of Chicago — all year, from the same crowdBabbleCue as December's market)
-    this.cues = { singers: cue(jumpBluesCue), parade: cue(paradeCue, 0.6), bucketBoys: cue(bucketCue, 0.9), movie: cue(movieCue, 0.8), chatter: cue(crowdBabbleCue, 1.2), lolla: cue((e, out) => indieStation(e, out).track, 1.25) };
+    this.cues = { singers: cue(jumpBluesCue), parade: cue(paradeCue, 0.6), bucketBoys: cue(bucketCue, 0.9), movie: cue(movieCue, 0.8), chatter: cue(crowdBabbleCue, 1.2, 'chatterSize'), lolla: cue((e, out) => indieStation(e, out).track, 1.25) };
     if (HOLIDAYS) { // December: the carols in the street, and the crowd round the market and the rink
       this.cues.christmas = cue(carolStation, 0.85);
-      this.cues.crowd = cue(crowdBabbleCue, 0.9);
+      this.cues.crowd = cue(crowdBabbleCue, 0.9, 'crowdSize');
     }
     this.cueList = Object.entries(this.cues);
     this.apply(false);
@@ -718,6 +718,9 @@ export class Music {
       if (v > 0.01 && !c.tr.running) c.tr.start();
       if (v <= 0.005 && c.tr.running && c.level <= 0.01) c.tr.stop();
       if (Math.abs(v - c.level) > 0.01) { c.g.gain.setTargetAtTime(v * c.k, now, 0.4); c.level = v; }
+      // a crowd's size (not its distance) picks how many voices talk and how far its layers carry, so a
+      // packed square has more layers and more volume than a small restaurant
+      if (c.tr.setDensity) c.tr.setDensity(paused ? 0 : levels[c.size] ?? 0);
       // a cue with a distance curtain (the singers' band): its top end opens up as you get closer
       if (c.filter) {
         const open = 620 + 13800 * v * v;

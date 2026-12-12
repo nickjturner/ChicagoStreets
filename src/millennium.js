@@ -311,7 +311,7 @@ function patio({ B, world, chatter }, a, y) {
     }
     world.addCircle(x, z, 1.4);
   }
-  chatter?.push({ x: (a.x0 + a.x1) / 2, z: (a.z0 + a.z1) / 2, r0: 18, r1: 70 });
+  chatter?.push({ x: (a.x0 + a.x1) / 2, z: (a.z0 + a.z1) / 2, r0: 18, r1: 70, size: 0.55 }); // a busy park café
 }
 
 /** The ice: a rounded slab inside white dasher boards, with a few skaters circling. */

@@ -10,12 +10,16 @@
 // pad and a sine bass with long swells, and a quiet low-passed hall echo hangs each note on. The tempo
 // is slow (66 BPM) to keep it peaceful. The pad follows each carol's own little chord progression.
 //
-// The crowd is not a hiss, and it is not made of noise either: each of a dozen persistent "voices" is a
-// sawtooth at a bright human pitch (150–190 Hz, or 230–330 Hz) through two vowel formant filters (the first
-// around 450–750 Hz, the second around 1100–2000 Hz), so it sounds like a muffled voice, not a puff of
-// air. The voices talk in phrases of two to four slurred syllables with long pauses between, each with
-// its own pitch, formants, pan and cadence. Nothing is allocated per syllable; only filter frequencies,
-// one pitch and one envelope gain are moved on the audio clock.
+// The crowd is not a hiss, and it is not made of noise either: each of twenty-six persistent "voices" is a
+// sawtooth at a human pitch through two vowel formant filters (the first around 450–780 Hz, the second
+// around 1100–2050 Hz), so it sounds like a muffled voice, not a puff of air. The pitches run from a man's
+// low murmur (112 Hz) through women's voices to children (up to 368 Hz), and every voice has its own
+// formants, pan, pace, syllable length and slow pitch wander, so no two sound alike. Each talks in phrases
+// of one to six slurred syllables (sometimes a longer run-on) with pauses between. The voices sit in three
+// layers — close by, a few paces off and across the plaza — and the cue's density picks how many talk and
+// how far the layers carry, so a packed square is loud and deep while a small restaurant is a handful of
+// near voices. Nothing is allocated per syllable; only filter frequencies, one pitch and one envelope gain
+// are moved on the audio clock.
 import { Track } from './track.js';
 import { hz } from './engine.js';
 
@@ -173,46 +177,74 @@ export function carolStation(eng, out) {
 }
 
 /**
- * The voices round the Christkindlmarket and the ice rink: twelve voiced chatter chains, so the crowd has
- * depth. Five are low (a man's brighter speaking pitch, 150–190 Hz) and seven are high (women and children,
- * 230–330 Hz); each has its own vowel formants, pan, level and pace, over a very low, quiet rumble. `pace`
- * is how fast the voice talks: below 1 is quick and clipped, above 1 is slow and drawled.
+ * The voices close by: twelve chatter chains, men (112–196 Hz) and women and children (218–368 Hz). Each has
+ * its own vowel formants, pan, level and pace, over a very low, quiet rumble. `pace` is how fast the voice
+ * talks (below 1 is quick and clipped, above 1 is slow and drawled), `len` stretches or clips its syllables,
+ * and `drift` is how far its pitch wanders, in cents, from syllable to syllable. The pans alternate so the
+ * first few voices already fill the stereo field: a small restaurant still sounds spread out.
  */
-const VOICES = [
-  { pitch: 152, fmt1: 560, fmt2: 1320, pan: -0.85, gain: 0.15, pace: 0.8 }, // a low murmur far left
-  { pitch: 162, fmt1: 620, fmt2: 1440, pan: 0.55, gain: 0.16, pace: 1.15 },
-  { pitch: 172, fmt1: 500, fmt2: 1240, pan: -0.25, gain: 0.14, pace: 1.3 },
-  { pitch: 180, fmt1: 720, fmt2: 1950, pan: 0.05, gain: 0.14, pace: 0.9 },
-  { pitch: 190, fmt1: 580, fmt2: 1500, pan: 0.3, gain: 0.13, pace: 1.05 },
-  { pitch: 232, fmt1: 660, fmt2: 1650, pan: 0.8, gain: 0.15, pace: 0.75 },
-  { pitch: 248, fmt1: 740, fmt2: 1900, pan: -0.6, gain: 0.13, pace: 1.2 },
-  { pitch: 262, fmt1: 780, fmt2: 2050, pan: 0.15, gain: 0.13, pace: 0.85 },
-  { pitch: 276, fmt1: 600, fmt2: 1560, pan: 0.35, gain: 0.14, pace: 1.1 },
-  { pitch: 292, fmt1: 700, fmt2: 1800, pan: -0.4, gain: 0.13, pace: 0.95 },
-  { pitch: 310, fmt1: 540, fmt2: 1300, pan: 0.65, gain: 0.12, pace: 1.25 },
-  { pitch: 328, fmt1: 640, fmt2: 1620, pan: -0.15, gain: 0.12, pace: 0.7 },
+const NEAR = [
+  { pitch: 112, fmt1: 500, fmt2: 1180, pan: -0.82, gain: 0.15, pace: 1.15, len: 1.15, drift: 16 }, // a deep murmur, hard left
+  { pitch: 368, fmt1: 720, fmt2: 2050, pan: 0.78, gain: 0.13, pace: 0.72, len: 0.85, drift: 26 }, // a child, quick and bright
+  { pitch: 132, fmt1: 560, fmt2: 1260, pan: -0.34, gain: 0.16, pace: 0.9, len: 1.1, drift: 12 },
+  { pitch: 262, fmt1: 780, fmt2: 1960, pan: 0.42, gain: 0.14, pace: 1.05, len: 1.2, drift: 18 },
+  { pitch: 178, fmt1: 620, fmt2: 1420, pan: 0.04, gain: 0.15, pace: 1.3, len: 0.9, drift: 10 }, // a slow drawl
+  { pitch: 222, fmt1: 700, fmt2: 1760, pan: -0.56, gain: 0.14, pace: 0.82, len: 1.05, drift: 20 },
+  { pitch: 150, fmt1: 520, fmt2: 1220, pan: 0.86, gain: 0.15, pace: 1.1, len: 1.25, drift: 14 },
+  { pitch: 300, fmt1: 660, fmt2: 1680, pan: -0.08, gain: 0.13, pace: 0.95, len: 0.95, drift: 24 },
+  { pitch: 196, fmt1: 660, fmt2: 1580, pan: 0.28, gain: 0.14, pace: 1.22, len: 1.15, drift: 12 },
+  { pitch: 340, fmt1: 700, fmt2: 1900, pan: -0.94, gain: 0.12, pace: 0.68, len: 0.8, drift: 28 }, // a child, clipped
+  { pitch: 164, fmt1: 580, fmt2: 1380, pan: 0.56, gain: 0.15, pace: 1.0, len: 1.3, drift: 16 },
+  { pitch: 246, fmt1: 740, fmt2: 1860, pan: -0.42, gain: 0.14, pace: 0.88, len: 1.0, drift: 20 },
 ];
-// A quiet second layer: voices further off across the plaza. Darker, quieter and spread wider, they never
-// take the lead — they just fill the space behind the near voices.
-const DISTANT = [
-  { pitch: 168, fmt1: 560, fmt2: 1400, pan: -1, gain: 0.075, pace: 1.1 },
-  { pitch: 186, fmt1: 620, fmt2: 1500, pan: 0.9, gain: 0.07, pace: 0.85 },
-  { pitch: 210, fmt1: 520, fmt2: 1300, pan: -0.5, gain: 0.065, pace: 1.25 },
-  { pitch: 238, fmt1: 700, fmt2: 1850, pan: 0.4, gain: 0.07, pace: 0.95 },
-  { pitch: 272, fmt1: 600, fmt2: 1600, pan: -0.9, gain: 0.06, pace: 1.05 },
-  { pitch: 302, fmt1: 660, fmt2: 1700, pan: 0.7, gain: 0.055, pace: 0.8 },
+// The middle layer: voices a few paces off, behind the near ones. Darker, quieter and spread wider, they
+// never take the lead — they fill the space behind a sizeable crowd.
+const MID = [
+  { pitch: 146, fmt1: 540, fmt2: 1300, pan: -0.62, gain: 0.09, pace: 1.2, len: 1.1, drift: 18 },
+  { pitch: 210, fmt1: 680, fmt2: 1640, pan: 0.36, gain: 0.095, pace: 0.85, len: 0.95, drift: 22 },
+  { pitch: 288, fmt1: 640, fmt2: 1620, pan: -0.16, gain: 0.085, pace: 1.05, len: 1.2, drift: 26 },
+  { pitch: 176, fmt1: 600, fmt2: 1440, pan: 0.72, gain: 0.09, pace: 0.95, len: 1.05, drift: 14 },
+  { pitch: 254, fmt1: 760, fmt2: 1900, pan: -0.84, gain: 0.085, pace: 1.15, len: 0.9, drift: 24 },
+  { pitch: 316, fmt1: 700, fmt2: 1800, pan: 0.1, gain: 0.08, pace: 0.75, len: 0.85, drift: 30 },
+  { pitch: 230, fmt1: 720, fmt2: 1840, pan: 0.92, gain: 0.09, pace: 1.25, len: 1.25, drift: 20 },
+  { pitch: 190, fmt1: 620, fmt2: 1500, pan: -0.4, gain: 0.085, pace: 1.0, len: 1.0, drift: 12 },
+];
+// The far layer: the crowd across the plaza. Darker again and further delayed, at low level. Only a big
+// crowd brings it up (setDensity), so a quiet patio has nothing behind it.
+const FAR = [
+  { pitch: 138, fmt1: 520, fmt2: 1260, pan: -1, gain: 0.055, pace: 1.1, len: 1.2, drift: 20 },
+  { pitch: 204, fmt1: 660, fmt2: 1580, pan: 0.6, gain: 0.05, pace: 0.9, len: 1.0, drift: 24 },
+  { pitch: 268, fmt1: 740, fmt2: 1880, pan: -0.45, gain: 0.05, pace: 1.2, len: 1.1, drift: 28 },
+  { pitch: 330, fmt1: 700, fmt2: 1860, pan: 0.85, gain: 0.045, pace: 0.8, len: 0.85, drift: 32 },
+  { pitch: 172, fmt1: 580, fmt2: 1400, pan: -0.7, gain: 0.05, pace: 1.05, len: 1.25, drift: 16 },
+  { pitch: 240, fmt1: 760, fmt2: 1920, pan: 0.25, gain: 0.05, pace: 0.95, len: 0.95, drift: 26 },
 ];
 
 /**
- * The crowd at the Christkindlmarket and round the ice rink. Not white noise: a dozen voiced chains talk
- * over each other in slurred two-to-four-syllable phrases with short pauses between them, the vowels moving
- * under the syllables, with the odd laugh and a mug going down. Six quieter voices further off, heard through
- * a dull filter and a little delay, give the crowd depth. `out` is the zone gain.
+ * The crowd at the Christkindlmarket, round the ice rink, on a busy patio or in a park full of people.
+ * Not white noise: voiced chains talk over each other in slurred one-to-six-syllable phrases with short
+ * pauses between them, the vowels moving under the syllables, with the odd laugh and a mug going down.
+ * Three layers — the voices close by, a middle layer a few paces off and a far one across the plaza (each
+ * darker and later than the one in front) — give a big crowd depth. `track.setDensity(0…1)` says how big
+ * the crowd is: a lone café table keeps four near voices, a packed field uses all twenty-six and lifts the
+ * two distant layers. `out` is the zone gain.
  */
 export function crowdBabbleCue(eng, out) {
   const r = Math.random;
-  let voices = null, bed = null, bedGain = null, lfo = null;
-  return new Track(eng, {
+  const ALL = [...NEAR, ...MID, ...FAR];
+  let voices = null, buses = null, bed = null, bedGain = null, lfo = null;
+  let density = 0.55, speak = 8; // the crowd's size (setDensity) and how many voices talk for it
+  /** Set the layer levels and the number of talking voices for the crowd's size (0 = a small restaurant). */
+  const applyDensity = (at) => {
+    const q = density;
+    speak = Math.max(4, Math.round(4 + q * (ALL.length - 4))); // a small café still has a few people in it
+    if (!buses) return;
+    buses.near.gain.setTargetAtTime(0.8 + 0.2 * q, at, 0.5);
+    buses.mid.gain.setTargetAtTime(0.1 + 0.9 * q, at, 0.5);
+    buses.far.gain.setTargetAtTime(0.05 + 0.95 * q, at, 0.5);
+    bedGain.gain.setTargetAtTime(0.0015 + 0.006 * q, at, 0.5);
+  };
+  const track = new Track(eng, {
     bpm: 100, perBeat: 4, beatsPerBar: 4, // one syllable slot every 0.15 s
     onStart() {
       const ctx = eng.ctx;
@@ -255,15 +287,26 @@ export function crowdBabbleCue(eng, out) {
         osc.start();
         return { ...v, osc, og, env, fmt1: v.fmt1, fmt2: v.fmt2, f1, f2, next: eng.now + 0.1 + r() * 1.8 };
       };
-      // the second layer: voices further up the street, darker and a touch later, at low level
-      const far = ctx.createGain(), farLP = ctx.createBiquadFilter(), farDelay = ctx.createDelay(0.4);
-      far.gain.value = 0.5;
-      farLP.type = 'lowpass';
-      farLP.frequency.value = 1150; // distance eats the top end
-      farLP.Q.value = 0.5;
-      farDelay.delayTime.value = 0.09; // and a few metres of air
-      far.connect(farLP).connect(farDelay).connect(out);
-      voices = [...VOICES.map((v) => make(v, out)), ...DISTANT.map((v) => make({ ...v, far: true }, far))];
+      // the three layers: the near voices talk straight into the cue; the middle and far layers sit behind
+      // a low-pass (distance eats the top end) and a few metres of delay, each on its own gain
+      const layerBus = (cut, sec) => {
+        const g = ctx.createGain(), lp = ctx.createBiquadFilter(), dl = ctx.createDelay(0.5);
+        g.gain.value = 1;
+        lp.type = 'lowpass';
+        lp.frequency.value = cut;
+        lp.Q.value = 0.5;
+        dl.delayTime.value = sec; // a few metres of air
+        g.connect(lp).connect(dl).connect(out);
+        return g;
+      };
+      buses = { near: ctx.createGain(), mid: layerBus(1700, 0.05), far: layerBus(850, 0.14) };
+      buses.near.connect(out);
+      voices = [
+        ...NEAR.map((v) => make({ ...v, layer: 'near' }, buses.near)),
+        ...MID.map((v) => make({ ...v, layer: 'mid' }, buses.mid)),
+        ...FAR.map((v) => make({ ...v, layer: 'far' }, buses.far)),
+      ];
+      applyDensity(eng.now);
       lfo.start();
     },
     onStop() {
@@ -280,6 +323,7 @@ export function crowdBabbleCue(eng, out) {
         v.osc.stop(t + 0.4);
       }
       voices = null;
+      buses = null;
     },
     step(t, i, bar, dur) {
       if (!voices) return;
@@ -290,7 +334,7 @@ export function crowdBabbleCue(eng, out) {
       const syllable = (v, at, len, level = 1) => {
         v.f1.frequency.setTargetAtTime(v.fmt1 * (0.88 + r() * 0.24), at, 0.02);
         v.f2.frequency.setTargetAtTime(v.fmt2 * (0.86 + r() * 0.28), at, 0.02);
-        const f = v.pitch * (0.93 + r() * 0.14);
+        const f = v.pitch * (0.93 + r() * 0.14) * (1 + ((r() * 2 - 1) * (v.drift ?? 12)) / 1200); // and its own wander
         v.osc.frequency.setTargetAtTime(f, at, 0.022);
         v.osc.frequency.setTargetAtTime(f * (0.95 + r() * 0.04), at + len * 0.55, len * 0.4); // a falling tail
         const g = v.gain * level * (0.7 + r() * 0.3);
@@ -298,29 +342,33 @@ export function crowdBabbleCue(eng, out) {
         v.env.gain.setTargetAtTime(g * 0.8, at + len * 0.6, len * 0.35);
         v.env.gain.setTargetAtTime(0.0001, at + len, 0.06);
       };
-      /** A phrase of two to four slurred syllables: each starts over the last one's tail. */
+      /** A phrase of one to six slurred syllables (now and then a longer run-on), each over the last one's
+       * tail. The voice's `len` makes one person's words clipped and the next one's drawn out. */
       const phrase = (v, at) => {
-        const n = 2 + ((r() * 3) | 0), held = n > 2 ? 1.4 : 1.15;
+        const n = 1 + ((r() * 6) | 0) + (r() < 0.12 ? 3 : 0), held = n > 3 ? 1.35 : 1.1;
         let end = at;
         for (let k = 0; k < n; k++) {
-          const last = k === n - 1, len = (0.1 + r() * 0.11) * (last ? held : 1) * v.pace;
+          const last = k === n - 1, len = (0.085 + r() * 0.13) * (last ? held : 1) * v.pace * (v.len ?? 1);
           syllable(v, end, len, last ? 1 : 0.8 + r() * 0.2);
           end += len * (0.62 + r() * 0.22); // the overlap keeps the phrase flowing
         }
         return end - at;
       };
-      for (const v of voices) {
+      // only the voices the crowd has room for talk (setDensity): a quiet patio keeps to the near ones
+      const n = Math.min(speak, voices.length);
+      for (let k = 0; k < n; k++) {
+        const v = voices[k];
         if (v.next > t + dur) continue;
         const at = Math.max(v.next, t); // never schedule in the past
         // a phrase, then a pause: short between phrases, longer when the voice has finished a thought
         // (and each voice keeps its own pace, so the crowd never settles into one rhythm). The voices
         // further off talk more steadily, so the background never falls silent.
-        const rest = (0.3 + r() * 0.9 + (r() < 0.2 ? 0.6 + r() * 1.2 : 0)) * v.pace * (v.far ? 0.75 : 1);
+        const rest = (0.3 + r() * 0.9 + (r() < 0.2 ? 0.6 + r() * 1.2 : 0)) * v.pace * (v.layer === 'near' ? 1 : 0.75);
         v.next = at + phrase(v, at) + rest;
       }
-      // now and then a laugh: four short syllables from one voice, then it rests
-      if (r() < 0.01) {
-        const v = voices[(r() * voices.length) | 0];
+      // now and then a laugh: four short syllables from one of the talking voices, then it rests
+      if (r() < 0.02) {
+        const v = voices[(r() * n) | 0];
         let at = t + r() * 0.2;
         for (let k = 0; k < 4; k++) {
           syllable(v, at, 0.09 + r() * 0.04, 0.85);
@@ -331,4 +379,12 @@ export function crowdBabbleCue(eng, out) {
       if (r() < 0.01) eng.hit(out, t + r() * 0.1, { gain: 0.01, decay: 0.05, freq: 4200 + r() * 1800, q: 14 }); // a mug set down, a coin
     },
   });
+  /** How big the crowd is (0…1): a small restaurant keeps a few near voices, a packed square uses all 26. */
+  track.setDensity = (d) => {
+    const q = Math.max(0, Math.min(1, Number(d) || 0));
+    if (Math.abs(q - density) < 0.01) return;
+    density = q;
+    applyDensity(eng.now);
+  };
+  return track;
 }

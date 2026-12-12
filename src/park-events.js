@@ -217,6 +217,7 @@ export class ParkEvents {
         let d = Infinity;
         for (const r of ears) d = Math.min(d, Math.hypot(r.x - x, r.z - z));
         if (d < 110) out.chatter = Math.max(out.chatter, 0.75 * Math.min(1, (110 - d) / 85) ** 2); // (full by 25 m off the sand)
+        out.chatterSize = Math.max(out.chatterSize, 0.55 * Math.min(1, (110 - d) / 85)); // a beachful, not a packed plaza
       },
     };
   }
@@ -487,7 +488,11 @@ export class ParkEvents {
       hours: TASTE_HOURS,
       stats: { tents: tents.length, visitors: spots.length, tables: tables.length, seated: laps.length, barriers: fence.panels },
       show(on) { people.show(on); seated.show(on); fence.show(on); },
-      sound(x, z, out, on) { if (on) out.chatter = Math.max(out.chatter, 0.6 * near(x, z, CX, CZ, 30, 120)); },
+      sound(x, z, out, on) {
+        if (!on) return;
+        out.chatter = Math.max(out.chatter, 0.6 * near(x, z, CX, CZ, 30, 120));
+        if (out.chatter > 0.01) out.chatterSize = Math.max(out.chatterSize, 1); // the biggest crowd of the year
+      },
     };
   }
 
@@ -615,6 +620,7 @@ export class ParkEvents {
     out.movie = 0;
     out.lolla = 0;
     out.chatter = 0;
+    out.chatterSize = 0;
     for (const e of this.events) e.sound?.(x, z, out, e.on);
     return out;
   }

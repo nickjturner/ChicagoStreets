@@ -239,7 +239,7 @@ export function buildStreetDining(ctx) {
     .define('diner', diner())
     .define('dinerHead', dinerHead());
   kit.rng = mulberry32(9191);
-  kit.chatter = ctx.chatter ?? []; // { x, z, r0, r1 }: full volume inside r0, silent past r1 (shared: the park cafe, Printer's Row)
+  kit.chatter = ctx.chatter ?? []; // { x, z, r0, r1, size }: full volume inside r0, silent past r1, size 0…1 = how big the crowd is (shared: the park cafe, Printer's Row)
   const stats = { cafes: financialCafes(ctx, kit) };
   stats.cafeAwnings = ctx.cafeAwnings; // (every café: wall-mounted, or on posts where there's no wall behind)
   if (SUMMER) {
@@ -252,14 +252,34 @@ export function buildStreetDining(ctx) {
   const spots = kit.chatter;
   return {
     stats,
-    /** How loud the patio chatter is for a listener at (x, z): 0…1 (kept under the music cues' ducking). */
+    /**
+     * How loud the patio chatter is for a listener at (x, z): 0…1 (kept under the music cues' ducking).
+     * A small café's handful of tables is quieter than a whole closed block of them.
+     */
     chatterLevel(x, z) {
-      let k = 0;
+      let k = 0, size = 0;
       for (const c of spots) {
         const d = Math.hypot(c.x - x, c.z - z);
-        if (d < c.r1) k = Math.max(k, Math.min(1, (c.r1 - d) / (c.r1 - c.r0)));
+        if (d < c.r1) {
+          const q = Math.min(1, (c.r1 - d) / (c.r1 - c.r0));
+          if (q > k) { k = q; size = c.size ?? 0.5; }
+        }
       }
-      return 0.6 * k * k;
+      return 0.6 * k * k * (0.62 + 0.38 * size);
+    },
+    /**
+     * How big the crowd at (x, z) is: 0 (nobody) … 1 (a packed square). The crowd cue uses it to pick how
+     * many voices talk and how far its layers carry, so a big crowd has more layers than a small café.
+     */
+    chatterSize(x, z) {
+      let best = 0, size = 0;
+      for (const c of spots) {
+        const d = Math.hypot(c.x - x, c.z - z);
+        if (d >= c.r1) continue;
+        const q = Math.min(1, (c.r1 - d) / (c.r1 - c.r0));
+        if (q > best) { best = q; size = c.size ?? 0.5; }
+      }
+      return size * (0.5 + 0.5 * best); // the edge of a crowd is thinner than the middle of it
     },
   };
 }
@@ -314,7 +334,7 @@ function financialCafes(ctx, kit) {
         const rot = Math.atan2(-t.dz, t.dx); // chairs (local x) along the street
         const kind = rng() < 0.5 ? 'setGreen' : 'setRattan';
         for (const [x, z] of spots) { const r = rot + (rng() - 0.5) * 0.25; kit.add(kind, x, drapeY(x, SLAB_H, z), z, r); seatDiners(kit, x, drapeY(x, SLAB_H, z), z, r); world.addCircle(x, z, 0.85); }
-        kit.chatter.push({ x: cx, z: cz, r0: 10, r1: 45 });
+        kit.chatter.push({ x: cx, z: cz, r0: 10, r1: 45, size: 0.3 }); // a few café tables: a small crowd
         for (const [x, z] of ends) { kit.add('planter', x, drapeY(x, SLAB_H, z), z, rot + Math.PI / 2); world.addCircle(x, z, 0.6); }
         // a stanchion rope along the walkway side of the tables
         const runs = Math.max(1, Math.round((span + 2.2) / 1.6));
@@ -408,7 +428,7 @@ function riverwalkPatios(ctx, kit) {
           kit.add('dinerHead', px, y(px, pz) + 0.3, pz, rot + Math.PI, { color: pickSkin(rng) });
         }
       }
-      { const [x, z] = at(0, 4.9); kit.chatter.push({ x, z, r0: 12, r1: 50 }); }
+      { const [x, z] = at(0, 4.9); kit.chatter.push({ x, z, r0: 12, r1: 50, size: bar ? 0.6 : 0.4 }); } // a patio, busier with a bar
       for (const a of [-6.2, 6.2]) { const [x, z] = at(a, 4.9); kit.add('planter', x, y(x, z), z, rot); }
       // warm bulbs: a pole at each end on the water side, strung to each other and back to the wall top
       const p0 = at(-7.2, 7.2), p1 = at(7.2, 7.2);
@@ -493,6 +513,6 @@ function clarkStreet(ctx, kit) {
   }
   const [mx, mz] = along(L / 2, 0);
   map.diningBlock = { edges, x: mx, z: mz };
-  for (let s = s0; s <= s1; s += 15) { const [x, z] = along(s, 0); kit.chatter.push({ x, z, r0: 18, r1: 75 }); } // the busiest: a whole block of it
+  for (let s = s0; s <= s1; s += 15) { const [x, z] = along(s, 0); kit.chatter.push({ x, z, r0: 18, r1: 75, size: 0.85 }); } // the busiest: a whole block of it
   return { tables, edges: edges.length, length: Math.round(s1 - s0) };
 }
