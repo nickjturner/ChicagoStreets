@@ -9,7 +9,14 @@ body {
   margin: 0;
   height: 100%;
   overflow: hidden;
-  background: #3d2b78; /* the splash's edge colour: whatever iOS leaves uncovered at the bottom blends in */
+  background: #3d2b78; /* the splash's edge colour */
+}
+
+/* An iOS home-screen app lays a page that fits the window out short of the screen (a chin under the game);
+   a page that runs on past the screen's bottom gets the whole screen for its fixed layer, where everything
+   here lives. Nothing scrolls: overflow is hidden. (index.html says the same for the splash.) */
+html {
+  height: 200%;
 }
 
 /* touch driving: no scrolling, pinch-zoom, text selection or long-press callouts over the game */
@@ -27,10 +34,7 @@ body,
 /* phones held upright: a minimal card asking for landscape (driving is paused underneath) */
 #rotate {
   position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: calc(100% + env(safe-area-inset-top, 0px) + env(safe-area-inset-bottom, 0px)); /* past iOS's bottom gap */
+  inset: 0;
   z-index: 50;
   display: none;
   flex-direction: column;
@@ -61,7 +65,7 @@ body,
 
 #app canvas {
   display: block;
-  position: fixed; /* (so it can run on past an iOS home-screen app's short page: main.js viewSize) */
+  position: fixed;
   top: 0;
   left: 0;
 }

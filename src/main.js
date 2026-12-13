@@ -115,7 +115,7 @@ async function start() {
   );
 
   // --- world ---------------------------------------------------------------------------------
-  const city = buildCity(map);
+  const city = await buildCity(map);
   scene.add(city.group);
   const drawDistance = new DrawDistance(city.group, city.model); // what's under a pixel, or lost in the fog, isn't drawn
 
@@ -246,21 +246,11 @@ async function start() {
   // Phones don't reliably say when the viewport settles: an iOS home-screen app launched sideways can start
   // with a portrait-shaped (or stale) viewport and report old sizes in its resize events. So the size is
   // re-read a few times a second and just after any rotation, and if the screen is sideways while the page
-  // still thinks it's upright, the viewport tag is re-applied, which makes iOS re-measure.
-  // An iOS home-screen app can also stop the page short of the bottom edge (deepest when launched sideways),
-  // leaving the page background showing under the game as a chin: there the game is drawn to the whole
-  // screen, on past the page's own bottom (the canvas is fixed, so it can).
-  const homeScreenIOS = navigator.standalone === true;
-  function viewSize() {
-    const w = window.innerWidth, h = window.innerHeight;
-    if (!homeScreenIOS) return [w, h];
-    const long = Math.max(screen.width, screen.height), short = Math.min(screen.width, screen.height);
-    const [sw, sh] = w > h ? [long, short] : [short, long];
-    return Math.abs(sw - w) <= 2 && sh > h && sh - h <= 150 ? [w, sh] : [w, h]; // full width, short height: the strip
-  }
+  // still thinks it's upright, the viewport tag is re-applied, which makes iOS re-measure. (The chin an iOS
+  // home-screen app can leave under a page is seen to in the CSS: html runs on past the screen.)
   let vw = 0, vh = 0, nudged = -1e9;
   function resize() {
-    const [w, h] = viewSize();
+    const w = window.innerWidth, h = window.innerHeight;
     if (!w || !h || (w === vw && h === vh)) return;
     vw = w; vh = h;
     renderer.setSize(w, h);

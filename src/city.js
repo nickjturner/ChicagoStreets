@@ -39,6 +39,7 @@ import { buildPopcornStands } from './popcorn.js';
 import { applyWinterLook, buildDibs } from './winter.js';
 import { WINTER } from './calendar.js';
 import { ParkEvents } from './park-events.js';
+import { breathe } from './breathe.js';
 
 const UP = [0, 1, 0];
 
@@ -124,11 +125,15 @@ function paletteFor(b, rng) {
 }
 
 // ===========================================================================================
-export function buildCity(map) {
+// (async: the build hands the main thread back between its heavier steps, so a phone turned mid-build is laid
+// out again within a step rather than after the whole build: breathe.js)
+export async function buildCity(map) {
   applyWinterLook(FAMILIES); // January–February: snow on the ground and the roofs, slush on the streets
   prepFreight(map); // the freight corridor round the edge: streets and buildings trimmed back from it
+  await breathe();
   prepKerbs(map); // the street-parking bays the bake stepped back into the sidewalks (map.curbAt for curb furniture)
   const terrain = initTerrain(map); // must exist before anything is draped
+  await breathe();
   const B = new StaticBuilder();
   const ctx = {
     map,
@@ -168,6 +173,7 @@ export function buildCity(map) {
   buildTerrain(ctx);
   buildFreight(ctx); // its embankment, tracks, bridges, portals, street ends, the plinth lip and the train
   buildBlocks(ctx);
+  await breathe();
   ctx.beachCount = buildBeaches(ctx); // Oak Street, Ohio Street and 12th Street Beaches: the sand, its wall (before the campus: Northerly Island's path bends round it)
   buildMillennium(ctx); // Millennium Park: the 1.6 m deck, its stairs and ramps, and what stands on it
   buildParking(ctx); // surface parking lots: stalls, lot lights, the booth, parked cars
@@ -177,29 +183,38 @@ export function buildCity(map) {
   buildBridges(ctx);
   buildRailings(ctx);
   buildLandmarks(ctx);
+  await breathe();
   buildGrantParkSouth(ctx, [...(map.landmarks?.some((l) => l.kind === 'field') ? GRANT_PARK_SOUTH : []), ...COURTS]); // ballfields down by Roosevelt; tennis / pickleball where they really are
   ctx.railStats = buildRails(ctx); // the yards, the Rock Island embankment out of LaSalle Street Station and its diesel train
   ctx.metraStats = buildMetraElectric(ctx); // the Metra Electric in its sunk channel, bridges over it, its electric trains
   ctx.unionStats = buildUnionCut(ctx); // Union Station's four tracks sunk from Polk to Roosevelt, a Metra diesel and an Amtrak train
   ctx.printersRow = buildPrintersRow(ctx); // awnings, signs and café tables along Dearborn
   ctx.dearbornPark = buildDearbornParkWall(ctx); // the brick wall round the community behind Dearborn Station
+  await breathe();
   buildRiverwalk(ctx);
   buildGardens(ctx);
   ctx.washingtonSquare = buildWashingtonSquare(ctx); // diagonal walks, the fountain plaza, benches, lamps, rows of trees
   buildBuildings(ctx);
+  await breathe();
   ctx.postOffice = buildOldPostOffice(ctx); // the Eisenhower tunnels through it
   ctx.shops = buildShopfronts(ctx); // State St + the Magnificent Mile: shop units along the sidewalk
   buildColliders(ctx);
   ctx.decks.build(ctx);
+  await breathe();
   buildCuts(ctx);
   buildElevated(ctx);
+  await breathe();
   buildRamps(ctx);
   const beacons = buildBarricades(ctx);
   const signalGroup = buildSignals(ctx);
   buildFurniture(ctx);
+  await breathe();
   buildStreetDetails(ctx);
+  await breathe();
   const eggs = new EasterEggs(ctx); // before the props, so street furniture keeps clear of them
+  await breathe();
   const dining = buildStreetDining(ctx); // sidewalk cafés (all year), Riverwalk patios + the Clark St dining block (summer)
+  await breathe();
   // this session's road works: 8 blocks shut for the visit (set before any mission picks a start or a stop)
   ctx.roadWorks = planRoadWorks(map, ctx);
   const popcorn = buildPopcornStands(ctx); // two popcorn shops: striped awnings, signs and sidewalk queues (business hours)
@@ -207,11 +222,16 @@ export function buildCity(map) {
   const dibs = buildDibs(ctx); // January–February: chairs holding shovelled-out parking spots
   buildBounds(ctx);
   const props = buildProps(ctx); // subway entrances, shelters, manholes (static) + smashables (instanced)
+  await breathe();
   const roadWorks = Object.assign(ctx.roadWorks, { stats: buildRoadWorks(ctx) }); // barriers, cones, signage, the crew and the dug-up road on each closed block
+  await breathe();
   const streetParking = buildStreetParking(ctx); // cars down the curbs that really have parking, in the bays (last: it keeps clear of all the above)
+  await breathe();
   ctx.parked.build(ctx);
+  await breathe();
 
   const group = B.build();
+  await breathe();
   group.add(props.group, eggs.group, popcorn.group);
   const mural = buildMuddyWatersMural(map); // Kobra's Muddy Waters, 17 N State St
   if (mural) group.add(mural);
