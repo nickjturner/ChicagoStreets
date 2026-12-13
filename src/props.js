@@ -639,6 +639,18 @@ class PropSystem {
   key(x, z) { return this.cellKey(Math.floor(x / 10), Math.floor(z / 10)); }
   cellKey(ix, iz) { return (ix + 4096) * 8192 + (iz + 4096); } // numeric: no per-frame string garbage
 
+  /** Is any street prop (a hydrant, news box, shelter, docked bike …) standing within r of (x, z)? */
+  occupied(x, z, r) {
+    const ix = Math.floor(x / 10), iz = Math.floor(z / 10), span = Math.ceil(r / 10);
+    for (let a = -span; a <= span; a++) for (let b = -span; b <= span; b++) {
+      for (const pr of this.grid.get(this.cellKey(ix + a, iz + b)) ?? []) {
+        for (const q of pr.circles) if (Math.hypot(q.x - x, q.z - z) < r + pr.r) return true;
+      }
+      for (const bk of this.bikeGrid.get(this.cellKey(ix + a, iz + b)) ?? []) if (Math.hypot(bk.x - x, bk.z - z) < r + bk.r) return true;
+    }
+    return false;
+  }
+
   /** Compile the debris / geyser shader variants up front so the first smash never hitches. */
   prewarm(renderer, scene, camera) {
     const shown = [...Object.values(this.types).map((T) => T.pool[0].mesh), this.columns[0], ...(this.bikePool.length ? [this.bikePool[0].mesh] : [])];

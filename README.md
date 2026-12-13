@@ -132,13 +132,25 @@ blinking and the one that hit smoking; a stolen car tearing away with two squad 
 burning at street level while a fire engine parked in the kerb lane works it with its deck gun; a fire engine,
 or an ambulance, speeding through the traffic with lights and siren on its way past you; a traffic stop, the
 squad car's lights going behind a car pulled over and the officer at its window; a medical call, an ambulance at
-the kerb with its back doors open and two EMTs at a stretcher; and a breakdown, a car on its hazards with the
-hood up, steaming, a warning triangle behind it and the driver on the sidewalk. A CFD ambulance also drives
+the kerb with its back doors open and two EMTs at a stretcher; a breakdown, a car on its hazards with the
+hood up, steaming, a warning triangle behind it and the driver on the sidewalk; and a sanitation stop, a city
+garbage truck in Streets & Sanitation's sky blue (a rear loader with a bronze front, the city seal on its doors,
+amber marker lamps along the cab roof and red / white tape along the body) standing at the kerb of a smaller
+street, its amber strobes going and a loader in hi-vis on the back step, with a green dumpster on the sidewalk beside its
+hopper. That one only comes out on streets of three lanes at most in all (a one-way that is half of a divided
+avenue, like Upper Wacker, counts both halves), wide enough to get by the truck, never beside curb parking on
+its side of the street (parking further along the block or across the street is fine), and only where the walk
+is wide and clear enough to hold the dumpster with room to pass behind it. The truck is solid and never
+moves. The dumpster can be hit: it slides off on its casters (a hard hit tips it over on its side), its lids fly
+open and its trash bags and loose litter burst out across the walk and into the street, where any car's bumper
+sends them skidding again; it counts as a Bump, like the street furniture. Traffic eases out round anything
+standing at the kerb (the garbage truck, a breakdown, a traffic stop, a medical call, the fire engine) when the
+way beside it is clear, waiting a few lengths back for a gap in the oncoming lane. A CFD ambulance also drives
 round in the ordinary traffic between calls. Up to three are out at once, a new one every 10–20 seconds or so,
 each packs up once you have driven well clear, and none of them touch a mission's targets, dispatch calls or
 score. A siren is only heard when its vehicle is really there: in view, close by, or down an open street with
 nothing in between, so a chase hidden a few blocks away stays quiet. Each one is a small mark on the radar and
-the big map (triangles for crashes, breakdowns and road works, flashing dots for fires and emergency vehicles,
+the big map (triangles for crashes, breakdowns, garbage trucks and road works, flashing dots for fires and emergency vehicles,
 squares for a pipe drop or a lifting bridge). Add `?ambient=8` to the address to make them come every few
 seconds (and `&ambientType=medical`, say, for only one kind), or `?events` for a panel listing every event out
 right now with its distance and street, plus how many of each have come out this session (the console logs

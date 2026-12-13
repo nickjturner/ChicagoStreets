@@ -10,12 +10,13 @@ const ROUTE_PAD = 380; // m of map kept round the street race's course: three Lo
 const STATION_BLUE = '#2f6cf0'; // the fire engine's firehouses on the maps
 const COP_RED = '#ff2f38', COP_BLUE = '#3a6dff'; // a street race's squad cars, flashing on the maps
 // the city's own events on the maps (main.js cityEvents): small, quiet marks under the mission's blips — a
-// triangle for something stood in the road (road works, a crash, a breakdown), a dot for an emergency vehicle
+// triangle for something stood in the road (road works, a crash, a breakdown, a garbage truck), a dot for an emergency vehicle
 // or a fire (flashing in its lights' colours), a square for a crane's pipe drop or a lifting bridge
 const EVENT_MARK = {
   works: { shape: 'tri', fill: '#f07018' },
   crash: { shape: 'tri', fill: '#ffb02e' },
   breakdown: { shape: 'tri', fill: '#ffe066' },
+  garbage: { shape: 'tri', fill: '#8fd16a' },
   fire: { shape: 'dot', fill: '#ff5a1f', alt: '#ffd23f' },
   engine: { shape: 'dot', fill: '#d8262f', alt: '#ffffff' },
   ambulance: { shape: 'dot', fill: '#ffffff', alt: '#ff2f38' },

@@ -148,6 +148,7 @@ export class TrafficSystem {
     });
     this.respawnClock = 0;
     this.sirenCars = []; // ambient emergency vehicles with their sirens going this frame
+    this.kerbStops = []; // … and the ones standing at the kerb (kerbPass)
     this._a = {};
     this._b = {};
   }
@@ -611,6 +612,7 @@ export class TrafficSystem {
       car.stuck = 0;
       car.dwell = 0;
       car.pull = 0;
+      car.passOff = car.passV = 0;
       car.knock = null;
       car.soft = 0;
       car.bump.x = car.bump.z = car.bump.vx = car.bump.vz = 0;
@@ -657,9 +659,11 @@ export class TrafficSystem {
   impulse(car, ivx, ivz, px, pz) {
     const mag = Math.hypot(ivx, ivz);
     car.onHit?.(mag); // (a parked car's alarm)
+    if (car.fixed) return; // (a loaded garbage truck at the kerb: it never moves)
     if (!car.knock && mag < 2.2) { if (!car.parked) this.bump(car, ivx * 0.8, ivz * 0.8); return; } // (a parked car just takes a tap)
     if (!car.knock) {
       const r = car.model.root;
+      car.passOff = car.passV = 0; // (knocked out of a pass round a kerb stop: it comes back on a lane, not beside it)
       car.knock = { x: r.position.x, z: r.position.z, yaw: car.yaw ?? Math.atan2(car.pos.dx, car.pos.dz), vx: car.pos.dx * car.speed, vz: car.pos.dz * car.speed, w: 0, t: 0, still: 0, roll: 0 };
       car.bump.x = car.bump.z = car.bump.vx = car.bump.vz = 0;
       car.speed = 0;
@@ -842,6 +846,9 @@ export class TrafficSystem {
     // ambient emergency vehicles running their sirens: the traffic ahead of them pulls over
     this.sirenCars.length = 0;
     for (const car of this.cars) if (car.siren && car.sirenOn && car.path && !car.knock) this.sirenCars.push(car);
+    // vehicles standing at the kerb (an ambient event's): the traffic eases out round them (kerbPass)
+    this.kerbStops.length = 0;
+    for (const car of this.cars) if (car.kerb && car.parked && !car.knock) this.kerbStops.push(car);
     for (const car of this.cars) if (car.path) this.updateCar(car, dt, player);
     for (const car of this.cars) if (car.parked && car.knock) this.updateKnocked(car, dt, player); // a wreck shoved by a hit
     this.respawnClock -= dt;
@@ -946,6 +953,7 @@ export class TrafficSystem {
       if (car.phase > 0) car.phase -= dt;
     }
     car.blocked = false;
+    car.passWant = 0;
     if (car.agile && !(car.phase > 0)) target = this.steerSuspect(car, target, dt, player);
     else if (car.ghost <= 0) {
       const fx = car.pos.dx, fz = car.pos.dz;
@@ -959,8 +967,19 @@ export class TrafficSystem {
         const gap = ahead - car.half - half - 1.4;
         target = Math.min(target, Math.sqrt(2 * 8 * Math.max(0, gap)));
       };
-      for (const o of this.cars) if (o !== car && (o.path || o.parked)) consider(o.pos.x, o.pos.z, o.half, o.elev ?? 0);
+      // a vehicle standing at the kerb ahead: out round it when the way beside it is clear, else wait for a gap
+      const gapWait = this.kerbPass(car, player);
+      for (const o of this.cars) {
+        if (o === car || !(o.path || o.parked)) continue;
+        if (o.kerb && this.goesBy(car, o)) continue; // eased out far enough to go by it
+        consider(o.pos.x, o.pos.z, o.half, o.elev ?? 0);
+      }
       consider(player.pos.x, player.pos.z, player.half, player.elev ?? 0);
+      if (gapWait != null) { // held for a gap a few metres back (room to pull out), not stuck: it never ghosts through
+        target = Math.min(target, Math.sqrt(2 * 6 * Math.max(0, gapWait - 9)));
+        if (car.speed < 0.5) car.waiting = true;
+      }
+      if (Math.abs(car.passOff ?? 0) > 0.3) target = Math.min(target, 8); // going round it at a crawl
       // a blocked road (the crane's pipe drop) is a solid band across the carriageway: brake for it, then
       // stop dead at the pipes. `blocked` also keeps the "wedged" fallback from ghosting a car through.
       for (const o of this.obstacles) {
@@ -974,6 +993,10 @@ export class TrafficSystem {
         if (gap < 0.4) { target = 0; car.speed = 0; }
       }
     } else car.ghost -= dt;
+
+    const po = car.passOff ?? 0, pn = po + (car.passWant - po) * Math.min(1, dt * Math.min(1.6, 0.25 + car.speed * 0.4)); // (sideways as it rolls)
+    car.passV = dt > 0 ? (pn - po) / dt : 0; // (sideways speed: the body turns into the move)
+    car.passOff = Math.abs(pn) < 0.01 && !car.passWant ? 0 : pn;
 
     const was = car.speed;
     if (car.speed < target) car.speed = Math.min(target, car.speed + (car.accel ?? 6.5) * dt);
@@ -1031,6 +1054,58 @@ export class TrafficSystem {
     b.z += b.vz * dt;
     this.place(car, dt);
     if (car.agile && !(car.phase > 0)) this.suspectContacts(car);
+  }
+
+  // --- round a kerb stop ------------------------------------------------------------------------
+  /**
+   * A vehicle standing at the kerb ahead in our lane (an ambient event's: a breakdown, a garbage truck …): sets
+   * car.passWant, the sideways shift (m, + right) that takes us past its street side, when the road is wide
+   * enough and the strip we'd drive along is free — the next lane alongside and ahead, or, on a two-way street,
+   * the oncoming lane far enough ahead that nothing meets us there. Once we're most of the way out we carry on
+   * round. While we're held behind it for a gap, returns the room (m) from our nose to its tail — we wait a few
+   * lengths back, so there's road to pull out on — else null (no room to go round at all, or nothing there).
+   */
+  kerbPass(car, player) {
+    car.passWant = 0;
+    if (car.mode !== 'edge' || !this.kerbStops.length) return null;
+    const fx = car.pos.dx, fz = car.pos.dz, hw = (car.model.width ?? 2.3) / 2;
+    let want = 0, end = 0, room = Infinity;
+    for (const o of this.kerbStops) {
+      if (Math.abs((o.elev ?? 0) - (car.elev ?? 0)) > 2) continue;
+      const rx = o.pos.x - car.pos.x, rz = o.pos.z - car.pos.z, ahead = rx * fx + rz * fz;
+      if (ahead > 40 || ahead < -(o.half + car.half + 1)) continue; // (until our tail is past its nose)
+      const lat = rx * -fz + rz * fx, clear = (o.halfW ?? 1.2) + hw + 0.4;
+      if (Math.abs(lat) >= clear) continue; // not in our way
+      const w = lat > 0 ? lat - clear : lat + clear; // out past its street side
+      if (Math.abs(w) > Math.abs(want)) want = w;
+      end = Math.max(end, ahead + o.half);
+      room = Math.min(room, ahead - o.half - car.half);
+    }
+    if (!want) return null;
+    const off = this.lanesFor(car.edge)[car.lane] ?? 0;
+    if (Math.abs(off + want) > car.edge.w / 2 - hw - 0.15) return null; // the street's too narrow: it waits (and in the end edges by)
+    if (Math.abs(car.passOff ?? 0) < Math.abs(want) * 0.5) { // not out yet: only into a free strip
+      const v = this._pv ?? (this._pv = {});
+      const inStrip = (qx, qz, vx, vz) => {
+        const dx = qx - car.pos.x, dz = qz - car.pos.z, a = dx * fx + dz * fz, l = dx * -fz + dz * fx;
+        if (Math.abs(l - want) > 2.4 || Math.abs(l) < 0.9) return false; // (the queue in our own lane isn't in the way)
+        return a > -7 && a < end + 8 + (vx * fx + vz * fz < -1 ? 45 : 0); // coming the other way: it needs a long gap
+      };
+      for (const q of this.cars) {
+        if (q === car || q.kerb || !(q.path || q.parked) || Math.abs((q.elev ?? 0) - (car.elev ?? 0)) > 2) continue;
+        this.velocityOf(q, v);
+        if (inStrip(q.pos.x, q.pos.z, v.x, v.z)) return room;
+      }
+      if (Math.abs((player.elev ?? 0) - (car.elev ?? 0)) < 2 && inStrip(player.pos.x, player.pos.z, player.vel.x, player.vel.y)) return room;
+    }
+    car.passWant = want;
+    return null;
+  }
+
+  /** Are we out far enough (car.passOff) to go by kerb stop `o` without touching it? */
+  goesBy(car, o) {
+    const fx = car.pos.dx, fz = car.pos.dz, lat = (o.pos.x - car.pos.x) * -fz + (o.pos.z - car.pos.z) * fx;
+    return Math.abs(lat - (car.passOff ?? 0)) >= (o.halfW ?? 1.2) + (car.model.width ?? 2.3) / 2 + 0.15;
   }
 
   // --- the fleeing suspect -----------------------------------------------------------------------
@@ -1200,7 +1275,7 @@ export class TrafficSystem {
     const { x, z, dx, dz } = car.pos;
     const r = car.model.root;
     r.visible = true;
-    const pullIn = (car.bus ? car.pull * 0.8 : 0) + (car.yieldPull ?? 0); // ease towards the curb (bus stop, or letting lights by)
+    const pullIn = (car.bus ? car.pull * 0.8 : 0) + (car.yieldPull ?? 0) + (car.passOff ?? 0); // ease towards the curb (bus stop, or letting lights by), or out round a kerb stop
     const px = x + car.bump.x - dz * pullIn, pz = z + car.bump.z + dx * pullIn;
     // level: follow the deck we're on (entered at its ramp foot), else street grade
     car.elev ??= 0;
@@ -1224,7 +1299,8 @@ export class TrafficSystem {
     r.position.set(px, groundAt(px, pz) + car.elev, pz);
     r.rotation.order = 'YXZ';
     // steer smoothly onto the path heading (no single-frame snaps at segment joins)
-    const target = car.weaveV && car.speed > 1 ? Math.atan2(dx * car.speed - dz * car.weaveV, dz * car.speed + dx * car.weaveV) : Math.atan2(dx, dz);
+    const latV = (car.weaveV ?? 0) + (car.passV ?? 0); // sideways: a weave, or easing out round a kerb stop
+    const target = latV && car.speed > 1 ? Math.atan2(dx * car.speed - dz * latV, dz * car.speed + dx * latV) : Math.atan2(dx, dz);
     if (car.yaw == null || dt === 0) car.yaw = target;
     else {
       // just put back on a lane after a spin (recoverAgile): it swings round as it pulls away, not on the spot

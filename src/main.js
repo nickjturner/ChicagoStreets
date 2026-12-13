@@ -204,7 +204,7 @@ async function start() {
   bridgeLift.canFire = () => modes.onTask && modes.id !== 'race';
   bridgeLift.avoidOf = () => modes.keepClear;
   // ambient emergency and traffic events: crashes, police chases, a building fire, an ambulance or fire engine on a run,
-  // a traffic stop, a medical call, a breakdown — all atmospheric, none of them scored or tied to a mission
+  // a traffic stop, a medical call, a breakdown, a garbage truck at a dumpster — all atmospheric, none of them scored or tied to a mission
   const ambient = new AmbientEvents({ scene, map, city, traffic, player, effects, modes });
   ambient.sight = sight; // (sites and pack-ups out of shot only: round a corner, never in plain view)
   modes.race.police.lightbar = (model, kind) => ambient.lightbar(model, kind); // a street race's squad cars flash like the city's
@@ -360,6 +360,9 @@ async function start() {
     const nb = city.props.bikeHits;
     // a docked rental bike row scattered: a light knock, no speed lost, and one Bump
     if (nb !== bikeHits) { player.bumps = (player.bumps ?? 0) + (nb - bikeHits); bikeHits = nb; audio.sfx.clatter(); }
+    // a sanitation stop's dumpster rammed: a Bump too, with a hollow steel clang
+    const binned = ambient.contact(player);
+    if (binned) { rig.addShake(0.22); audio.sfx.binBang(); player.smashes = (player.smashes ?? 0) + binned; player.bumps = (player.bumps ?? 0) + binned; }
     city.poles.update(dt, player); // lamp posts / signal poles the fire engine knocked flying
     // Free Drive stats (only in Free Drive): distance, the crash-free streak, roads, landmarks, bridges,
     // smashed street furniture and the radio station played the longest

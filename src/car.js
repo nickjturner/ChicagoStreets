@@ -317,6 +317,8 @@ export function buildCarModel(kind, color, { steerable = false, variant = 0 } = 
   root.name = `car-${kind}`;
   let length = 4.8, width = 2.3, wheelZ = 1.5, wheelX = 1.06, wheelR = 0.5;
   let seats = null; // open-top tour bus: upper-deck seat tops (model space), for its instanced riders
+  let extraAxle = null; // z of a third axle (the garbage truck's tandem rear)
+  let hubColor = HUB; // (the garbage truck's are bronze)
 
   if (kind === 'tourbus') {
     // open-top double-decker sightseeing bus: maroon body, a cream waist stripe and cream band at the deck
@@ -389,6 +391,101 @@ export function buildCarModel(kind, color, { steerable = false, variant = 0 } = 
       pb.box(s * (W / 2 - 0.35), 1.15, L / 2 + 0.03, 0.4, 0.22, 0.06, '#fffbe6', LAMP.head);
       pb.box(s * (W / 2 - 0.3), 0.95, -L / 2 - 0.02, 0.3, 0.35, 0.06, '#ff3046', LAMP.tail);
       pb.box(s * (W / 2 - 0.2), 0.45, -L / 2 + 0.1, 0.5, 0.5, 0.04, '#1d1d24'); // mud flaps
+    }
+  } else if (kind === 'garbage') {
+    // Chicago Streets & Sanitation garbage truck, as the department's own: light sky blue all over — a tall,
+    // flat-fronted low-entry cab with a big two-pane windscreen (wipers parked at its top), a row of amber marker
+    // lamps along the roof, the bronze bumper and lower front with the headlights and amber turn signals set in
+    // it, bronze steps, the city seal and the department's lettering on the doors, big mirrors out on arms; the
+    // rear-loader packer body standing taller than the cab, its top rounded off, framed panels high on its
+    // sides and red / white reflective tape along its foot; the tailgate's hopper gaping at the back over the
+    // loaders' riding steps, amber strobes on top (an ambient stop flashes them: ambient.js); bronze wheels on a
+    // tandem rear axle. (No maker's badges.)
+    length = 9.6; width = 2.5; wheelZ = 3.0; wheelX = 1.1; wheelR = 0.58; extraAxle = -1.62; hubColor = '#cbb08a';
+    const L = length, W = width, DARK = '#2a2b32', DARKGLASS = '#2c3442', BRONZE = '#d2b690', SHADE = '#9fd2e6', STEEL = '#8c929e';
+    const cabZ0 = L / 2 - 2.3, bodyZ1 = cabZ0 - 0.12, gateZ = -L / 2 + 1.9; // the cab's back · the body's front · the tailgate's front
+    const side = (s, x) => s * (W / 2 + x); // a side face, x proud of it
+    pb.box(0, 0.74, -0.2, W - 0.3, 0.36, L - 0.8, DARK); // chassis
+    // the cab: a tall box, the glass raked back a touch, the roof over it
+    pb.box(0, 1.4, L / 2 - 1.15, W, 1.2, 2.3, color); // y 0.8 … 2.0
+    pb.box(0, 2.48, cabZ0 + 0.3, W, 0.96, 0.6, color); // rear pillars
+    pb.taper(2.0, 2.96, { x: W / 2, z0: cabZ0 + 0.6, z1: L / 2 }, { x: W / 2 - 0.05, z0: cabZ0 + 0.6, z1: L / 2 - 0.16 }, DARKGLASS);
+    pb.box(0, 3.08, L / 2 - 1.2, W, 0.24, 2.2, color); // roof
+    const raked = (x0, x1, y0, y1, t, c) => { // a strip on the raked windscreen, standing just proud of it
+      const p = [], z = (y) => L / 2 - ((y - 2.0) / 0.96) * 0.16;
+      for (let i = 0; i < 8; i++) { const y = i & 2 ? y1 : y0; p.push([i & 1 ? x1 : x0, y, z(y) + (i & 4 ? t : 0)]); }
+      pb.hexa(p, c);
+    };
+    raked(-0.07, 0.07, 2.0, 2.96, 0.04, color); // the windscreen's middle pillar
+    raked(-W / 2, W / 2, 2.0, 2.06, 0.03, color); // and its frame along the foot
+    for (const x of [-0.62, 0.55]) raked(x - 0.02, x + 0.02, 2.4, 2.9, 0.05, DARK); // wipers, parked up top
+    for (let i = 0; i < 5; i++) pb.box(-0.9 + i * 0.45, 3.22, L / 2 - 0.12, 0.14, 0.07, 0.08, '#ffb02e'); // roof marker lamps
+    pb.box(0, 1.55, L / 2 + 0.01, 1.4, 0.5, 0.04, SHADE); // the panel on the nose
+    // the bronze lower front: bumper and fascia wrapping round the corners, lamps set in it, a plate
+    pb.box(0, 0.85, L / 2 - 0.15, W + 0.04, 0.7, 0.5, BRONZE);
+    pb.box(0, 0.5, L / 2 + 0.12, W + 0.08, 0.26, 0.24, BRONZE); // bumper
+    pb.box(0, 0.78, L / 2 + 0.11, 0.42, 0.2, 0.02, '#f2f2ec'); // plate
+    for (const s of [-1, 1]) {
+      pb.box(s * 0.82, 1.0, L / 2 + 0.11, 0.36, 0.22, 0.03, '#fffbe6', LAMP.head);
+      pb.box(s * 1.08, 0.96, L / 2 + 0.11, 0.14, 0.26, 0.03, '#ff9a2a'); // turn signal
+      pb.box(s * (W / 2 - 0.14), 0.42, L / 2 - 0.85, 0.34, 0.34, 0.66, BRONZE); // the low-entry step
+      // the door: its seams, the low window by the step, the city seal and the department's lettering
+      pb.box(side(s, 0.005), 1.6, L / 2 - 0.12, 0.02, 2.5 - 0.9, 0.04, DARK);
+      pb.box(side(s, 0.005), 1.6, cabZ0 + 0.66, 0.02, 1.6, 0.04, DARK);
+      pb.box(side(s, 0.015), 1.25, L / 2 - 0.42, 0.03, 0.62, 0.26, DARKGLASS);
+      const seal = (r, dx, c) => pushGeoBox(pb, new THREE.CylinderGeometry(r, r, 0.02, 14).rotateZ(Math.PI / 2), side(s, dx), 1.5, L / 2 - 1.15, c);
+      seal(0.19, 0.02, '#2b3d58');
+      seal(0.15, 0.03, '#f4f4ee');
+      seal(0.07, 0.04, '#c9a64a');
+      for (const [y, l] of [[1.86, 0.62], [1.78, 0.5]]) pb.box(side(s, 0.015), y, L / 2 - 1.15, 0.02, 0.045, l, '#2b3d58');
+      // mirrors: an arm out from the windscreen pillar, a tall glass in a blue housing, a round one under it
+      pb.box(side(s, 0.18), 2.7, L / 2 - 0.12, 0.36, 0.05, 0.05, DARK);
+      pb.box(side(s, 0.38), 2.42, L / 2 - 0.12, 0.1, 0.6, 0.28, color);
+      pb.box(side(s, 0.38), 1.95, L / 2 - 0.12, 0.1, 0.2, 0.2, DARK);
+      pb.box(side(s, -0.05), 0.72, 1.7, 0.5, 0.5, 1.0, DARK); // battery / tank box behind the front wheel
+    }
+    // the packer body, taller than the cab, its top rounded off; a dark gap between it and the cab
+    const bz = (bodyZ1 + gateZ) / 2, bl = bodyZ1 - gateZ;
+    pb.box(0, 2.1, cabZ0 - 0.06, W - 0.2, 2.2, 0.12, DARK);
+    for (const s of [-1, 1]) pb.box(side(s, 0.01), 2.05, bodyZ1 - 0.28, 0.02, 1.7, 0.44, DARK); // the dark panel at its front corner
+    pb.box(0, 2.2, bz, W, 2.4, bl, color); // y 1.0 … 3.4
+    pb.taper(3.4, 3.7, { x: W / 2, z0: gateZ, z1: bodyZ1 }, { x: W / 2 - 0.3, z0: gateZ, z1: bodyZ1 - 0.1 }, color);
+    for (const s of [-1, 1]) {
+      pb.box(side(s, 0.01), 1.06, bz, 0.03, 0.12, bl, SHADE); // its foot
+      for (let z = gateZ + 0.1, k = 0; z < bodyZ1 - 0.2; z += 0.3, k++) pb.box(side(s, 0.025), 1.2, z + 0.15, 0.02, 0.08, 0.3, k % 2 ? '#f4f4f0' : '#d8323c'); // reflective tape
+      for (const zc of [gateZ + 0.85, gateZ + 2.15]) { // framed panels high up toward the back
+        for (const dy of [-0.5, 0.5]) pb.box(side(s, 0.02), 2.6 + dy, zc, 0.03, 0.06, 1.1, '#d3e5ec');
+        for (const dz of [-0.55, 0.55]) pb.box(side(s, 0.02), 2.6, zc + dz, 0.03, 1.06, 0.06, '#d3e5ec');
+      }
+    }
+    // the tailgate: tall where it meets the body, sloping down and back to the hopper's sill
+    const gate = [];
+    for (let i = 0; i < 8; i++) {
+      const top = !!(i & 2), front = !!(i & 4);
+      gate.push([(i & 1 ? 1 : -1) * (top ? W / 2 - 0.12 : W / 2), top ? (front ? 3.7 : 3.1) : 0.95, front ? gateZ : top ? -L / 2 + 0.5 : -L / 2]);
+    }
+    pb.hexa(gate, color);
+    const zb = (y) => -L / 2 + ((y - 0.95) / 2.15) * 0.5; // its sloping back face at height y
+    const plate = (x0, x1, y0, y1, out, c) => { // a thin plate standing proud of that face
+      const p = [];
+      for (let i = 0; i < 8; i++) { const y = i & 2 ? y1 : y0; p.push([i & 1 ? x1 : x0, y, zb(y) - (i & 4 ? 0 : out)]); }
+      pb.hexa(p, c);
+    };
+    plate(-W / 2 + 0.3, W / 2 - 0.3, 1.05, 1.95, 0.03, '#15161b'); // the hopper's mouth
+    plate(-W / 2 + 0.4, W / 2 - 0.4, 1.55, 1.9, 0.045, '#5a5f6a'); // the packer blade in it
+    for (let x = -W / 2 + 0.15, k = 0; x < W / 2 - 0.2; x += 0.3, k++) plate(x, x + 0.3, 2.2, 2.28, 0.02, k % 2 ? '#f4f4f0' : '#d8323c'); // tape across the back
+    pb.box(0, 0.98, -L / 2 - 0.05, W - 0.2, 0.14, 0.3, STEEL); // the sill
+    for (const s of [-1, 1]) {
+      pb.box(s * (W / 2 - 0.17), 1.25, zb(1.25) - 0.04, 0.22, 0.3, 0.06, '#ff3046', LAMP.tail);
+      pb.box(s * (W / 2 - 0.25), 3.2, -L / 2 + 0.62, 0.22, 0.18, 0.22, '#ffb02e', LAMP.amber); // tailgate strobes
+      pb.box(s * (W / 2 - 0.35), 0.58, -L / 2 - 0.12, 0.6, 0.08, 0.42, STEEL); // riding steps
+      pb.box(side(s, 0.06), 1.9, -L / 2 + 0.65, 0.05, 1.2, 0.05, STEEL); // grab bars
+      for (const y of [1.35, 2.45]) pb.box(side(s, 0.03), y, -L / 2 + 0.65, 0.08, 0.05, 0.05, STEEL);
+      // the tailgate's lift ram, slanting up the side
+      const ram = [];
+      for (let i = 0; i < 8; i++) { const e = i & 4, t = 0.06; ram.push([side(s, 0.07) + (i & 1 ? t : -t), (e ? 1.3 : 2.9) + (i & 2 ? t : -t), e ? gateZ + 0.2 : -L / 2 + 0.6]); }
+      pb.hexa(ram, DARK);
+      pb.box(s * (W / 2 - 0.25), 0.45, -wheelZ - 0.75, 0.5, 0.55, 0.04, '#1d1d24'); // mud flaps
     }
   } else if (kind === 'bus') {
     // CTA 40-ft low-floor bus: white body, dark window band, blue skirt, red pinstripe, amber sign
@@ -664,9 +761,10 @@ export function buildCarModel(kind, color, { steerable = false, variant = 0 } = 
   body.add(shell);
   root.add(body);
   const wp = new PartBuilder();
-  const hubs = (pbb, x, y, z, s) => pbb.box(x + s * 0.29, y, z, 0.04, wheelR * 0.95, wheelR * 0.95, HUB);
+  const hubs = (pbb, x, y, z, s) => pbb.box(x + s * 0.29, y, z, 0.04, wheelR * 0.95, wheelR * 0.95, hubColor);
   for (const s of [-1, 1]) { wp.wheel(s * wheelX, wheelR, -wheelZ, wheelR, 0.56, TYRE); hubs(wp, s * wheelX, wheelR, -wheelZ, s); }
   if (!steerable) for (const s of [-1, 1]) { wp.wheel(s * wheelX, wheelR, wheelZ, wheelR, 0.56, TYRE); hubs(wp, s * wheelX, wheelR, wheelZ, s); }
+  if (extraAxle != null) for (const s of [-1, 1]) { wp.wheel(s * wheelX, wheelR, extraAxle, wheelR, 0.56, TYRE); hubs(wp, s * wheelX, wheelR, extraAxle, s); }
   root.add(assembleVehicle(wp.build()));
   const frontWheels = [];
   if (steerable) {
@@ -688,6 +786,7 @@ export function buildCarModel(kind, color, { steerable = false, variant = 0 } = 
   else if (kind === 'sport') for (const s of [-1, 1]) bp.box(s * 0.6, 0.92, -length / 2 - 0.085, 0.92, 0.24, 0.03, '#ffffff');
   else if (kind === 'fire') for (const s of [-1, 1]) bp.box(s * (width / 2 - 0.25), 1.05, -length / 2 + 0.13, 0.36, 0.36, 0.03, '#ffffff');
   else if (kind === 'ambulance') for (const s of [-1, 1]) bp.box(s * (width / 2 - 0.18), 1.2, -length / 2 + 0.08, 0.26, 0.46, 0.03, '#ffffff');
+  else if (kind === 'garbage') for (const s of [-1, 1]) bp.box(s * (width / 2 - 0.17), 1.25, -length / 2 - 0.02, 0.22, 0.3, 0.04, '#ffffff');
   else if (kind === 'import' || kind === 'tuner') { const bt = kind === 'tuner' && variant % 3 === 0 ? 1.12 : 1.02; for (const s of [-1, 1]) bp.box(s * (width / 2 - 0.42), bt - 0.2, -length / 2 + 0.23, 0.62, 0.24, 0.03, '#ffffff'); }
   else for (const s of [-1, 1]) bp.box(s * (width / 2 - 0.4), 0.98, -length / 2 - 0.08, 0.6, 0.3, 0.04, '#ffffff');
   const brake = new THREE.Mesh(bp.build().geometry, brakeMaterial);
@@ -1094,6 +1193,7 @@ export class PlayerCar {
     }
     if (!traffic) return;
     for (const car of traffic.cars) {
+      if (car.prop) continue; // street furniture loose in the traffic (a sanitation stop's dumpster): it handles the car itself
       if (Math.abs((car.elev ?? 0) - this.elev) > 2) continue; // different level
       const dx0 = car.pos.x - this.pos.x, dz0 = car.pos.z - this.pos.z;
       if (dx0 * dx0 + dz0 * dz0 > 100) continue;

@@ -349,6 +349,19 @@ export class Sfx {
     for (let i = 0; i < 4; i++) eng.tone(out, t + 0.3 + i * 0.12, 210 - i * 30, 0.16, { type: 'sine', gain: 0.03, release: 0.14 });
   }
 
+  /** A steel dumpster rammed: a hollow boom off its sides, a dull ring, a lid slapping down. */
+  binBang() {
+    const eng = this.eng;
+    if (!eng.ready) return;
+    const out = eng.sfx, t = eng.now;
+    eng.kick(out, t, { gain: 0.3, from: 110, to: 46, decay: 0.3 });
+    eng.hit(out, t, { gain: 0.14, decay: 0.18, type: 'lowpass', freq: 700, q: 0.8 });
+    for (const [f, d, g] of [[196, 0.5, 0.07], [433, 0.35, 0.05], [757, 0.25, 0.035]]) {
+      eng.tone(out, t, f * (0.97 + Math.random() * 0.06), d, { type: 'sine', gain: g, attack: 0.003, release: d * 0.8 });
+    }
+    eng.hit(out, t + 0.16, { gain: 0.07, decay: 0.1, freq: 1300, q: 1.2 }); // a lid slapping down
+  }
+
   /** Something small knocked over (cones, bins, hydrants). */
   clatter() {
     const eng = this.eng;

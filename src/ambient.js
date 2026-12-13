@@ -18,11 +18,17 @@
 //   • a medical call — an ambulance at the kerb with its lights going and its back doors open, two EMTs at
 //     a stretcher behind it and a couple of passers-by watching from the sidewalk;
 //   • a breakdown — a car at the kerb on its hazards with the hood up and steam coming off the engine, a
-//     warning triangle out behind it and the driver on the sidewalk.
+//     warning triangle out behind it and the driver on the sidewalk;
+//   • a sanitation stop — a city garbage truck standing at the kerb of a smaller street (three lanes at most in
+//     all, never beside curb parking), amber strobes going and a loader on the back step, with a dumpster on the sidewalk
+//     beside its hopper, only where the walk is wide and clear enough to hold one. The truck is solid and never
+//     moves; the dumpster can be hit — it slides or goes over, and its trash bags burst out across the walk and
+//     the street (dumpster.js).
 // The runs set out from a junction a little way off and take the quickest way to the junction nearest the
 // player, then on to one past them, so they come by rather than drive away. Anything that stands at the kerb is placed from the
 // street's centreline into the kerb lane, parallel to the kerb, and only where its whole footprint is on the
 // carriageway and clear of every collider (buildings, the 'L' columns, barriers), so nothing stands in a wall.
+// The traffic eases out round anything standing at the kerb when the way beside it is clear (traffic.kerbPass).
 // Every emergency vehicle runs its own flashing lightbar (with a glow after dark) — red / blue on a CPD squad
 // car, red / white on a CFD ambulance or engine, as the real ones are — and the ones on the move run their
 // siren — the same voices as the player's own (police wail, ambulance yelp, the engine's growl), placed in
@@ -36,7 +42,7 @@
 // on the radar (markers()), and goes into the event log (event-log.js; ?events lists them on screen).
 //
 // Playtesting: ?ambient=6 puts one out every six seconds (plain ?ambient= means twelve); add
-// &ambientType=chase (crash / fire / ambulance / engine / stop / medical / breakdown) for only that kind.
+// &ambientType=chase (crash / fire / ambulance / engine / stop / medical / breakdown / garbage) for only that kind.
 import * as THREE from 'three';
 import { BOUNDARY_CLEAR } from './traffic.js';
 import { buildCarModel, PartBuilder } from './car.js';
@@ -46,11 +52,12 @@ import { Polyline } from './path.js';
 import { SLAB_H } from './mapData.js';
 import { person, pickSkin, OUTFITS, HAIR } from './easter-eggs.js';
 import { logEvent } from './event-log.js';
+import { BIN, DumpsterStop, TrashPile } from './dumpster.js';
 
 const params = new URLSearchParams(typeof location !== 'undefined' ? location.search : '');
 const TEST_ARG = Number.parseFloat(params.get('ambient') ?? '');
 const TEST_GAP = Number.isFinite(TEST_ARG) && TEST_ARG > 0 ? TEST_ARG : params.has('ambient') ? 12 : 0;
-const TEST_ONLY = params.get('ambientType'); // ?ambientType=chase (crash / fire / ambulance / engine / stop / medical / breakdown)
+const TEST_ONLY = params.get('ambientType'); // ?ambientType=chase (crash / fire / ambulance / engine / stop / medical / breakdown / garbage)
 
 const MAX_EVENTS = 3; // out at once
 const FIRST_GAP = 6; // s before the first one, so the session starts on its own feet
@@ -61,10 +68,10 @@ const CLEAR_BEHIND = 140; // m behind the player, after which it packs up too
 const AVOID_TARGET = 55; // m around the mode's objective that stays clear of ambient work
 const AVOID_EVENT = 70; // m between two ambient events
 const AVOID_CAR = 12; // m: never on top of a car that is already driving there
-const LIFE = { crash: 80, chase: 60, fire: 95, ambulance: 70, engine: 70, stop: 85, medical: 85, breakdown: 90 }; // s before an event moves on by itself
+const LIFE = { crash: 80, chase: 60, fire: 95, ambulance: 70, engine: 70, stop: 85, medical: 85, breakdown: 90, garbage: 100 }; // s before an event moves on by itself
 // how often each kind comes up, relative to the others: the runs most of all, so ambulances and fire
 // engines are regulars on the streets; the kind that came out last is damped so the next one differs
-const WEIGHT = { crash: 1, chase: 1, fire: 1, ambulance: 1.7, engine: 1.4, stop: 1.1, medical: 1.2, breakdown: 0.9 };
+const WEIGHT = { crash: 1, chase: 1, fire: 1, ambulance: 1.7, engine: 1.4, stop: 1.1, medical: 1.2, breakdown: 0.9, garbage: 1.1 };
 const RUN_PAST = 160; // m: a run heads by the player, then for a point this far past them
 const SIREN_RANGE = 260; // m: a siren further off than this isn't heard
 const HEAR_NEAR = 70; // m: this close a siren is heard wherever it is (round the corner, behind the camera)
@@ -79,10 +86,21 @@ const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vect
 const _v = new THREE.Vector3(), _c = new THREE.Color(), _up = new THREE.Vector3(0, 1, 0), _d = new THREE.Vector3();
 
 // each kind's footprint [length, width] (car.js), for placing it before it's built
-const DIMS = { sedan: [4.8, 2.3], taxi: [4.8, 2.3], police: [4.8, 2.3], van: [5.6, 2.4], ambulance: [6.4, 2.45], fire: [8.4, 2.5] };
-const PARKED_OFFSETS = { sedan: [1.45, 0, -1.45], taxi: [1.45, 0, -1.45], police: [1.45, 0, -1.45], van: [1.6, -0.2, -1.9], ambulance: [2.0, 0.65, -0.65, -2.0], fire: [3.0, 1.0, -1.0, -3.0] };
-const PARKED_MASS = { sedan: 1, taxi: 1, police: 1.4, van: 1.6, ambulance: 2, fire: 3.2 };
-const PARKED_R = { sedan: 1.12, taxi: 1.12, police: 1.12, van: 1.2, ambulance: 1.2, fire: 1.25 };
+const DIMS = { sedan: [4.8, 2.3], taxi: [4.8, 2.3], police: [4.8, 2.3], van: [5.6, 2.4], ambulance: [6.4, 2.45], fire: [8.4, 2.5], garbage: [9.6, 2.5] };
+const PARKED_OFFSETS = { sedan: [1.45, 0, -1.45], taxi: [1.45, 0, -1.45], police: [1.45, 0, -1.45], van: [1.6, -0.2, -1.9], ambulance: [2.0, 0.65, -0.65, -2.0], fire: [3.0, 1.0, -1.0, -3.0], garbage: [3.6, 1.2, -1.2, -3.6] };
+const PARKED_MASS = { sedan: 1, taxi: 1, police: 1.4, van: 1.6, ambulance: 2, fire: 3.2, garbage: 1e4 }; // (the garbage truck: solid, it never moves)
+const PARKED_R = { sedan: 1.12, taxi: 1.12, police: 1.12, van: 1.2, ambulance: 1.2, fire: 1.25, garbage: 1.3 };
+// the garbage truck: its paint, its amber strobes (local [x, y, z, sx, sy, sz], matching car.js) that the stop
+// flashes, where it may stand, and where its dumpster goes
+const GARBAGE = {
+  color: '#a6dcf5', // Streets & Sanitation sky blue
+  beacons: [[-1.0, 3.2, -4.18, 0.24, 0.2, 0.24], [1.0, 3.2, -4.18, 0.24, 0.2, 0.24]], // the strobes on the tailgate
+  lanes: 3, // the most lanes (both ways together) a street it stops on may have
+  bayGap: 3, // m clear of curb parking (on its side) beyond either end of it
+  pass: 2.9, // m of street left beside it, so a car can still get by
+  binAlong: -2.5, // m from its middle to the dumpster's, along it (beside the hopper)
+  walk: 1.2, // m of sidewalk left clear behind the dumpster
+};
 // each kind's roof lightbar (local space, matching car.js): the lamps' x, their height and z, and their size.
 // The unlit boxes this module blinks sit over the model's own lamps in the real colours: a Chicago squad car's
 // bar is red / blue, a CFD ambulance's or engine's red / white (the ambulance's module corner lamps red).
@@ -189,6 +207,7 @@ export class AmbientEvents {
       if ((ev.age > ev.life || d > (ev.far ?? CLEAR) || (d > CLEAR_BEHIND && behind && ev.age > 8)) && !this.eventSeen(ev)) this.clearEvent(ev);
     }
     this.updateParticles(dt);
+    for (const ev of this.events) ev.bin?.update(dt, this.player); // a dumpster knocked about, its trash flying
 
     if (this.events.length >= MAX_EVENTS) return;
     if ((this.cool -= dt) > 0) return;
@@ -236,6 +255,7 @@ export class AmbientEvents {
       case 'stop': return this.spawnStop();
       case 'medical': return this.spawnMedical();
       case 'breakdown': return this.spawnBreakdown();
+      case 'garbage': return this.spawnGarbage();
       default: return null;
     }
   }
@@ -262,6 +282,7 @@ export class AmbientEvents {
     }
     for (const obj of ev.props ?? []) obj.parent?.remove(obj);
     for (const g of ev.geos ?? []) g.dispose();
+    ev.bin?.dispose();
     logEvent('clear', ev.type, { street: ev.street, age: Math.round(ev.age) });
   }
 
@@ -343,14 +364,15 @@ export class AmbientEvents {
    * off the kerb — worked out from the street's centreline, so it is in the kerb lane whichever lane the
    * draw fell on. `front` / `back` m more of the street ahead of / behind it must be clear too (what stands
    * with it: the stopped car, the stretcher, the warning triangle). Its whole footprint stays on the
-   * carriageway, inside the block (clear of the junctions), out of every collider and away from the traffic.
-   * Returns { x, z, fx, fz (facing), rx, rz (out to its kerb), cx, cz (the centreline beside it), lat (centreline
-   * to its axis), walk (centreline to the sidewalk's edge, behind any parking bay), edge, w }.
+   * carriageway, inside the block (clear of the junctions), out of every collider and away from the traffic;
+   * `edgeOk` may rule streets out. Returns { x, z, fx, fz (facing), rx, rz (out to its kerb), cx, cz (the
+   * centreline beside it), lat (centreline to its axis), walk (centreline to the sidewalk's edge, behind any
+   * parking bay), edge, w, sd (its kerb's side of the edge, in the edge's own point order: map.curbAt's) }.
    */
-  pickKerb(kind, { front = 0, back = 0, min = MIN_D, max = MAX_D, test = null } = {}) {
+  pickKerb(kind, { front = 0, back = 0, min = MIN_D, max = MAX_D, test = null, edgeOk = null } = {}) {
     const [len, wid] = DIMS[kind] ?? DIMS.sedan;
     const p = this.player.pos, hx = Math.sin(this.player.heading), hz = Math.cos(this.player.heading);
-    const near = this.nearEdges(), a = {};
+    const near = edgeOk ? this.nearEdges().filter((d) => edgeOk(d.edge)) : this.nearEdges(), a = {};
     if (!near.length) return null;
     for (let k = 0; k < 90; k++) {
       const d = near[(Math.random() * near.length) | 0], e = d.edge;
@@ -378,7 +400,7 @@ export class AmbientEvents {
       const fa = len / 2 + front, ba = len / 2 + back;
       if (!this.clearOf(x, z) || !this.clearOf(x + fx * fa, z + fz * fa) || !this.clearOf(x - fx * ba, z - fz * ba)) continue;
       if (!this.bodyClear(x, z, fx, fz, fa, ba, wid)) continue;
-      const spot = { x, z, fx, fz, rx, rz, cx: a.x, cz: a.z, lat, walk: walk - 1.4, edge: e, w: e.w, dist, kind };
+      const spot = { x, z, fx, fz, rx, rz, cx: a.x, cz: a.z, lat, walk: walk - 1.4, edge: e, w: e.w, sd: side * d.dir, dist, kind };
       if (test && !test(spot)) continue;
       return spot;
     }
@@ -684,7 +706,7 @@ export class AmbientEvents {
     }
     const mid = spots[1];
     const yaw = Math.atan2(fx, fz);
-    const engine = this.addParked('fire', '#c8202a', spot.x, spot.z, yaw);
+    const engine = this.addParked('fire', '#c8202a', spot.x, spot.z, yaw, { kerb: true });
     this.lightbar(engine.model, 'fire'); // on scene: lights going, siren off
     const tur = engine.model.turret;
     if (tur) { // the deck gun swings onto the fire
@@ -707,9 +729,9 @@ export class AmbientEvents {
     if (!spot) return null;
     const { x, z, fx, fz, rx, rz } = spot;
     const cx = x + fx * ahead, cz = z + fz * ahead;
-    const car = this.addParked(civ[0], civ[1], cx, cz, Math.atan2(fx, fz));
+    const car = this.addParked(civ[0], civ[1], cx, cz, Math.atan2(fx, fz), { kerb: true });
     const t = 0.1; // the squad car angled out from the kerb a little, shielding the officer
-    const cop = this.addParked('police', '#1b1c22', x, z, Math.atan2(fx * Math.cos(t) - rx * Math.sin(t), fz * Math.cos(t) - rz * Math.sin(t)));
+    const cop = this.addParked('police', '#1b1c22', x, z, Math.atan2(fx * Math.cos(t) - rx * Math.sin(t), fz * Math.cos(t) - rz * Math.sin(t)), { kerb: 0.3 });
     this.lightbar(cop.model, 'police');
     // the officer: CPD navy, a peaked cap with the checkered band
     const pb = person({ coat: '#1d2738', legs: '#1d2738', shirt: '#2a3550', cap: '#1a1f2c', skin: pickSkin(), shoes: '#141418' });
@@ -719,6 +741,7 @@ export class AmbientEvents {
     let ox = cx + fx * 0.7 + rx * (half + 0.55), oz = cz + fz * 0.7 + rz * (half + 0.55), face = Math.atan2(-rx, -rz);
     if (this.city.world.hits(ox, oz, 0.3)) { // the sidewalk's taken: the driver's window, on the street side
       ox = cx + fx * 0.4 - rx * (half + 0.5); oz = cz + fz * 0.4 - rz * (half + 0.5); face = Math.atan2(rx, rz);
+      car.halfW += 0.9; // (the traffic gives the officer room too)
     }
     officer.position.set(ox, this.standY(ox, oz), oz);
     officer.rotation.y = face;
@@ -737,7 +760,7 @@ export class AmbientEvents {
     const spot = this.pickKerb('ambulance', { back });
     if (!spot) return null;
     const { x, z, fx, fz, rx, rz } = spot;
-    const amb = this.addParked('ambulance', '#f4f4f0', x, z, Math.atan2(fx, fz), { extendBack: back });
+    const amb = this.addParked('ambulance', '#f4f4f0', x, z, Math.atan2(fx, fz), { extendBack: back, kerb: true });
     this.lightbar(amb.model, 'ambulance');
     for (const d of amb.model.doors ?? []) d.rotation.y = -d.userData.side * 1.95; // (as medevac.js swings them)
     const geos = [];
@@ -793,7 +816,7 @@ export class AmbientEvents {
     const spot = this.pickKerb(civ[0], { back });
     if (!spot) return null;
     const { x, z, fx, fz, rx, rz } = spot;
-    const car = this.addParked(civ[0], civ[1], x, z, Math.atan2(fx, fz), { hazards: true });
+    const car = this.addParked(civ[0], civ[1], x, z, Math.atan2(fx, fz), { hazards: true, kerb: true });
     const geos = [];
     // the hood, hinged at the windscreen and propped up, over the dark engine bay
     const bay = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.03, 1.0), new THREE.MeshLambertMaterial({ color: '#2a2b32' }));
@@ -836,13 +859,137 @@ export class AmbientEvents {
     return { type: 'breakdown', x, z, age: 0, life: LIFE.breakdown, cars: [car], props, geos, marks, smoke: car, smokeRate: 1.3, edge: spot.edge };
   }
 
+  /**
+   * A sanitation stop: a city garbage truck standing at the kerb of a smaller street — three lanes at most in
+   * all, wide enough that a car can still get by, and never beside curb parking on its side of the street (a
+   * truck doesn't stop outside a row of parked cars; the rest of the block, and parking across the street, are
+   * fine) — its amber strobes going and a loader riding the back step; and a dumpster on the sidewalk
+   * beside its hopper, lids shut, only where the walk there is wide enough to hold it with room left to pass
+   * behind it, and clear of posts, café tables, stairwells and street furniture. The truck is solid and never
+   * moves; the dumpster is loose (dumpster.js): hit it and it slides or goes over and its trash bursts out.
+   */
+  spawnGarbage() {
+    const spot = this.pickKerb('garbage', { edgeOk: (e) => this.smallStreet(e), test: (s) => this.noBays(s) && !!(s.bin = this.binSpot(s)) });
+    if (!spot) return null;
+    const { x, z, fx, fz, rx, rz, bin } = spot;
+    const yaw = Math.atan2(fx, fz);
+    const truck = this.addParked('garbage', GARBAGE.color, x, z, yaw, { kerb: true });
+    for (const [bx, by, bz, sx, sy, sz] of GARBAGE.beacons) { // the amber strobes flashing (one shared material)
+      const m = new THREE.Mesh(this.barGeo, this.amber);
+      m.position.set(bx, by, bz);
+      m.scale.set(sx, sy, sz);
+      truck.model.root.add(m);
+    }
+    // a loader riding the back step on the kerb side, hi-vis on, a hand on the grab bar
+    const kerbX = rx * -fz + rz * fx > 0 ? -1 : 1; // which side of the truck the kerb is on, in its own frame (right = −x)
+    const pb = person({ coat: '#c9de3c', legs: '#2c3446', cap: '#2c3446', skin: pickSkin(), shoes: '#1c1c22', noArm: kerbX });
+    for (const y of [1.25, 1.55]) pb.box(0, y, 0, 0.6, 0.05, 0.36, '#e8ebee'); // reflective bands
+    pb.box(kerbX * 0.36, 1.76, 0.42, 0.14, 0.14, 0.66, '#c9de3c'); // the kerb-side arm out to the grab bar …
+    pb.box(kerbX * 0.36, 1.76, 0.8, 0.12, 0.13, 0.12, '#3a3b40'); // … gloved hand on it
+    const loader = figure(pb);
+    loader.position.set(kerbX * (DIMS.garbage[1] / 2 - 0.3), 0.62, -DIMS.garbage[0] / 2 - 0.18);
+    truck.model.root.add(loader);
+    // the dumpster: long side along the kerb, its front to the street
+    const stop = new DumpsterStop({ scene: this.scene, traffic: this.traffic, pile: this.pile ??= new TrashPile(this.scene, this.city) },
+      { x: bin.x, z: bin.z, yaw, street: kerbX > 0 ? -1 : 1, truck });
+    return {
+      type: 'garbage', x, z, age: 0, life: LIFE.garbage, cars: [truck], bin: stop, geos: [loader.geometry], edge: spot.edge,
+      get marks() { return stop.seenMarks; }, // (the dumpster and the bags, wherever they've got to)
+    };
+  }
+
+  /**
+   * A street a garbage truck may stand on: three lanes at most in all (a one-way that is really one side of a
+   * divided avenue, like Upper Wacker's, counts both sides), with room to get by it. (Curb parking is judged
+   * spot by spot: noBays.)
+   */
+  smallStreet(e) {
+    if ((e.lanes ?? 2) > GARBAGE.lanes || /motorway|trunk|_link/.test(e.cls ?? '')) return false;
+    if (e.w - DIMS.garbage[1] - 0.4 < GARBAGE.pass) return false;
+    const twin = e.one ? this.twinOf(e) : null;
+    return !twin || (e.lanes ?? 1) + (twin.lanes ?? 1) <= GARBAGE.lanes;
+  }
+
+  /**
+   * Is kerb spot `s` clear of curb parking on its own side of the street — no parking bay (map.curbAt: the curb
+   * stepped back) anywhere beside the truck, nor within GARBAGE.bayGap m of either end of it?
+   */
+  noBays(s) {
+    if (!this.map.curbAt) return true;
+    const reach = DIMS.garbage[0] / 2 + GARBAGE.bayGap;
+    for (let t = -reach; t <= reach + 0.01; t += 2) {
+      if (this.map.curbAt(s.edge, s.sd, s.cx + s.fx * t, s.cz + s.fz * t) > s.edge.w / 2 + 0.05) return false;
+    }
+    return true;
+  }
+
+  /**
+   * The other side of a divided avenue, if one-way street `e` is one side of one: a one-way edge of the same
+   * name (or unnamed) running the other way alongside it, within a median's width. Worked out once per edge.
+   */
+  twinOf(e) {
+    this.twins ??= new Map();
+    if (this.twins.has(e)) return this.twins.get(e);
+    const mid = (q) => q.pts[q.pts.length >> 1];
+    const dir = (q) => { const a = q.pts[0], b = q.pts[q.pts.length - 1], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[0] - a[0]) / l, (b[1] - a[1]) / l]; };
+    const [mx, mz] = mid(e), [dx, dz] = dir(e);
+    let twin = null;
+    for (const o of this.map.edges) {
+      if (o === e || !o.one || o.minor || (e.name && o.name && o.name !== e.name)) continue;
+      const [ox, oz] = mid(o);
+      if (Math.abs(ox - mx) > 70 || Math.abs(oz - mz) > 70) continue;
+      const [ex, ez] = dir(o);
+      if (ex * dx + ez * dz > -0.8) continue; // not running the other way alongside
+      const across = Math.abs((ox - mx) * -dz + (oz - mz) * dx), along = Math.abs((ox - mx) * dx + (oz - mz) * dz);
+      if (across < (e.w + o.w) / 2 + 22 && along < Math.max(e.len, o.len) / 2 + 20) { twin = o; break; }
+    }
+    this.twins.set(e, twin);
+    return twin;
+  }
+
+  /**
+   * Where the dumpster stands beside a garbage truck at kerb spot `s`: on the sidewalk by its hopper, 0.45 m
+   * back from the kerb — or null if the walk there won't hold it: the slab must run under all of it and
+   * GARBAGE.walk m on past its back, with nothing standing there (walls, posts, café tables, stairwells: the
+   * colliders; hydrants, news boxes, bike docks: the street props) and none of it in shot.
+   */
+  binSpot(s) {
+    const { x, z, fx, fz, rx, rz } = s, kerb = s.walk - s.lat; // the truck's axis → the kerb line
+    const along = GARBAGE.binAlong, out = kerb + 0.45 + BIN.D / 2;
+    const at = (a, o) => [x + fx * (along + a) + rx * o, z + fz * (along + a) + rz * o];
+    for (const a of [-BIN.L / 2 - 0.3, 0, BIN.L / 2 + 0.3]) {
+      for (const o of [kerb + 0.3, out, kerb + 0.45 + BIN.D + GARBAGE.walk]) {
+        const [px, pz] = at(a, o);
+        if ((this.city.surface?.heightAt?.(px, pz) ?? 0) < SLAB_H - 0.05) return null;
+      }
+    }
+    for (const a of [-0.55, 0.55]) { const [px, pz] = at(a, out); if (this.city.world.hits(px, pz, 0.85)) return null; }
+    const [wx, wz] = at(0, out + BIN.D / 2 + GARBAGE.walk / 2);
+    if (this.city.world.hits(wx, wz, GARBAGE.walk / 2 - 0.05)) return null;
+    const [bx, bz] = at(0, out);
+    if (this.city.props?.occupied?.(bx, bz, 2.2) || this.seen(bx, bz)) return null;
+    return { x: bx, z: bz };
+  }
+
+  /**
+   * The player's car against a sanitation stop's dumpster, once the car has moved (main.js, beside the street
+   * props): a hit is a Bump. Returns the number of new hits.
+   */
+  contact(player) {
+    let hits = 0;
+    for (const ev of this.events) if (ev.bin) hits += ev.bin.contact(player);
+    return hits;
+  }
+
   // --- vehicles --------------------------------------------------------------------------------------------
   /**
    * A vehicle that stands where it is put but is still part of the traffic: the player hits it like any
    * other car (traffic.impulse), and the cars around it brake and swerve for it (`parked`). `extendBack` m
-   * more behind it are solid too (what stands there with it: a stretcher and its crew).
+   * more behind it are solid too (what stands there with it: a stretcher and its crew). `kerb`: it stands at
+   * the kerb, and the traffic eases out round it where there's room (traffic.kerbPass), clearing its street
+   * side by `kerb` m more than its own half-width (true: none).
    */
-  addParked(kind, color, x, z, yaw, { hazards = false, extendBack = 0 } = {}) {
+  addParked(kind, color, x, z, yaw, { hazards = false, extendBack = 0, kerb = false } = {}) {
     const model = buildCarModel(kind, color);
     model.root.position.set(x, groundAt(x, z), z);
     model.root.rotation.order = 'YXZ';
@@ -858,6 +1005,8 @@ export class AmbientEvents {
       knock: null, soft: 0, pull: 0, dwell: 0, served: null, bump: { x: 0, z: 0, vx: 0, vz: 0 },
       pos: { x, z, dx: fx, dz: fz }, circles: offsets.map((o) => ({ x: x + fx * o, z: z + fz * o, r })),
     };
+    if (kind === 'garbage') car.fixed = true; // (traffic.impulse leaves it be)
+    if (kerb !== false) { car.kerb = true; car.halfW = model.width / 2 + (kerb === true ? 0 : kerb); }
     if (hazards) this.hazardLights(model);
     this.traffic.cars.push(car);
     return car;

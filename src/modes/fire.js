@@ -18,10 +18,11 @@
 // calls in all), the lightbar and station lights are lamp tags and an unlit material. No lights.
 import * as THREE from 'three';
 import { BOUNDARY_CLEAR } from '../traffic.js';
-import { lampLevels, getGradientMap, vehicleMaterial } from '../materials.js';
+import { lampLevels, getGradientMap } from '../materials.js';
 import { inRing } from '../mapData.js';
-import { buildCarModel, PartBuilder } from '../car.js';
+import { buildCarModel } from '../car.js';
 import { groundAt } from '../terrain.js';
+import { dumpsterModel } from '../dumpster.js';
 
 /**
  * The five alarms of a shift: what burns, its hotspots, the water it takes (share of a full tank), and the
@@ -64,20 +65,6 @@ const FLAME_COLS = ['#fff1a6', '#ffd23f', '#ff9a2a', '#ff6a1a', '#e8361e'].map((
 const SMOKE0 = new THREE.Color('#3a3640'), SMOKE1 = new THREE.Color('#9a95a2'), STEAM0 = new THREE.Color('#e6eaf0'), STEAM1 = new THREE.Color('#ffffff');
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _c = new THREE.Color();
 const _up = new THREE.Vector3(0, 1, 0), _dir = new THREE.Vector3();
-
-/** A steel commercial dumpster (base at y 0, long side along x), lid thrown open at the back. */
-function dumpsterModel() {
-  const pb = new PartBuilder(), green = '#2f5d3a', dark = '#1d2622', lid = '#25282e';
-  pb.box(0, 0.72, 0, 1.9, 1.04, 1.15, green); // the bin
-  pb.box(0, 1.27, 0, 1.96, 0.08, 1.2, dark); // rim
-  pb.box(0, 1.7, -0.64, 1.9, 0.82, 0.06, lid); // the lid, flung up against the back
-  for (const sx of [-1, 1]) {
-    pb.box(sx * 1.0, 0.92, 0, 0.12, 0.2, 0.9, dark); // fork sleeves
-    for (const sz of [-1, 1]) pb.box(sx * 0.78, 0.1, sz * 0.42, 0.16, 0.2, 0.16, dark); // casters
-  }
-  pb.box(0, 0.72, 0.58, 1.2, 0.5, 0.02, '#1c3a25'); // scorched front panel
-  return new THREE.Mesh(pb.build().geometry, vehicleMaterial());
-}
 
 export class FireDispatch {
   constructor({ traffic, hud, map, scene, player, camera, city, rig }) {

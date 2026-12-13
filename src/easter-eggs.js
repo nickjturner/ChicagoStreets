@@ -186,7 +186,7 @@ export function person(o = {}) {
   }
   const arm = 0.15 * k * Math.min(1.6, df);
   for (const s of [-1, 1]) {
-    if (o.wave && s === 1) continue; // that arm is a separate waving part (taxi.js hailers)
+    if ((o.wave && s === 1) || o.noArm === s) continue; // that arm is a separate part (taxi.js hailers' waving one, a garbage loader's on the grab bar)
     pb.box(s * (w / 2 + arm / 2 + 0.005), sh - 0.3 * k, 0, arm, 0.6 * k, 0.18 * k * Math.min(1.5, df), coat);
     pb.box(s * (w / 2 + arm / 2 + 0.005), sh - 0.66 * k, 0.01, 0.12 * k, 0.12 * k, 0.12 * k, skin);
   }
