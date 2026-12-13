@@ -128,6 +128,7 @@ function occlude(occluders, rings, top) {
   occluders.push({ minX: x0, maxX: x1, minY: 0, maxY: top, minZ: z0, maxZ: z1 });
 }
 const stone = (glass = '#7d8aa3') => ({ style: 1, color: glass });
+const POOL_DISC = new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2); // a lamp's light pool on the ground (night only)
 
 /**
  * The real street frontage of a footprint: among edges whose outward normal faces (dx, dz), the one
@@ -539,39 +540,156 @@ const BUILDERS = {
     occlude(occluders, lm.outlines, H);
   },
 
-  // Civic Opera House: Wacker Drive's "armchair" — symmetrical Art Deco limestone with a long arcade to
-  // the river, 22-storey wings to the north and south and the 45-storey tower between them.
-  opera({ B, occluders }, lm) {
-    const H = (lm.H && lm.H > 100 ? lm.H : 169) * HEIGHT_SCALE, k = H / 169;
-    const lime = '#e3d8c1', trim = '#cdbf9f', roofC = '#d2c7ae';
-    const ob = lm.obb;
-    const fr = frame(ob);
-    const POD = 20 * k, WING = 86 * k;
-    for (const o of lm.outlines) B.building({ outer: o, holes: [] }, 0, POD, lime, stone('#6c7890'), roofC);
-    // the arcade along Wacker (river side = west): piers with dark recesses and an entablature
-    const w = fr.face(-1, 0);
-    const [wx, wz] = fr.at(w.a, w.b);
-    const F = { x: wx, z: wz, nx: w.nx, nz: w.nz, tx: w.tx, tz: w.tz };
-    faceBox(B, F, 0, 4.5, 0.06, w.half * 2 - 4, 8.4, 0.1, '#3d3a46', { cast: false });
-    for (let t = -w.half + 2; t <= w.half - 2; t += 4.6) faceBox(B, F, t, 4.5, 0.55, 1.2, 9, 1.0, lime);
-    faceBox(B, F, 0, 9.6, 0.7, w.half * 2, 1.4, 1.4, trim);
-    // wings + tower along the long (Wacker) axis
-    const alongA = ob.hd >= ob.hw; // long axis is the frame's b axis?
-    const L = alongA ? ob.hd : ob.hw, D = alongA ? ob.hw : ob.hd;
-    const block = (c0, c1, d0, d1) => {
-      [c0, c1] = [Math.min(c0, c1), Math.max(c0, c1)];
-      [d0, d1] = [Math.min(d0, d1), Math.max(d0, d1)];
-      const ca = (c0 + c1) / 2, da = (d0 + d1) / 2;
-      const [cx, cz] = alongA ? fr.at(da, ca) : fr.at(ca, da);
-      const wa = alongA ? d1 - d0 : c1 - c0, wb = alongA ? c1 - c0 : d1 - d0;
-      return rectRing(cx, cz, wa, wb, ob.rot);
+  // Civic Opera House (20 N Wacker): Insull's "armchair", facing west over the river — the 45-storey office tower
+  // is the chair's back, standing along Wacker Drive; the 22-storey wings at the Washington and Madison ends are its
+  // arms; the lower opera house between them, out to the river, is its seat (all from the OSM building:parts). Street
+  // level on Upper Wacker is the block-long colonnade: 40 ft square limestone piers with gilded capitals at the kerb,
+  // the sidewalk running under its coffered ceiling, solid pylons crowned by pediments at either end, and the bronze
+  // doors of the opera's grand foyer in the middle of the wall behind.
+  opera({ B, world, occluders, overheads }, lm) {
+    const lime = '#e3d8c1', trim = '#cdbf9f', roofC = '#d2c7ae', glass = '#6c7890';
+    const rot = lm.obb.rot, ux = Math.cos(rot), uz = -Math.sin(rot), vx = Math.sin(rot), vz = Math.cos(rot); // u ≈ east, v ≈ south
+    const parts = lm.parts ?? [];
+    const masses = parts.filter((p) => p.H > 0);
+    if (!masses.length) { // (an older bake without the parts: the plain block)
+      for (const o of lm.outlines) B.building({ outer: o, holes: [] }, 0, 85 * HEIGHT_SCALE, lime, stone(glass), roofC);
+      occlude(occluders, lm.outlines, 85 * HEIGHT_SCALE);
+      return;
+    }
+    /** Box of a ring in the building's own axes: a across (east +), b along Wacker (south +). */
+    const span = (ring) => {
+      let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+      for (const [x, z] of ring) {
+        const a = x * ux + z * uz, b = x * vx + z * vz;
+        a0 = Math.min(a0, a); a1 = Math.max(a1, a); b0 = Math.min(b0, b); b1 = Math.max(b1, b);
+      }
+      return { a0, a1, b0, b1 };
     };
-    for (const s of [-1, 1]) B.building({ outer: block(s * L * 0.34, s * L * 0.98, -D * 0.95, D * 0.95), holes: [] }, POD, WING, lime, stone('#6c7890'), roofC);
-    const TT = [[POD, H * 0.86, 1], [H * 0.86, H * 0.93, 0.82], [H * 0.93, H * 0.98, 0.62]];
-    for (const [y0, y1, sc] of TT) B.building({ outer: block(-L * 0.33 * sc, L * 0.33 * sc, -D * 0.8 * sc, D * 0.85 * sc), holes: [] }, y0, y1, lime, { style: 2, color: '#6c7890' }, roofC);
-    const [tx, tz] = fr.at(0, 0);
-    B.roof(rectRing(tx, tz, (alongA ? D : L) * 0.9, (alongA ? L : D) * 0.38, ob.rot), H * 0.98, H * 0.02 + 2, trim);
-    occlude(occluders, lm.outlines, H);
+    const P = (a, b) => [a * ux + b * vx, a * uz + b * vz];
+    const rect = (a0, a1, b0, b1) => [P(a0, b0), P(a1, b0), P(a1, b1), P(a0, b1)];
+
+    // --- the massing: wings, seat and tower as mapped, the tower stepping back to its hipped roof
+    for (const p of masses) {
+      const top = p.H * HEIGHT_SCALE, roofH = (p.roof?.h ?? 0) * HEIGHT_SCALE, y0 = (p.m ?? 0) * HEIGHT_SCALE;
+      if (top > 120) {
+        const s = span(p.o), wall = top - roofH, cut = wall * 0.88;
+        B.building({ outer: p.o, holes: [] }, y0, cut, lime, stone(glass), roofC);
+        let ring = null;
+        for (const [ya, yb, inset] of [[cut, wall - 5, 2.8], [wall - 5, wall, 4.6]]) { // (clear of the notch in its west wall)
+          ring = rect(s.a0 + inset, s.a1 - inset, s.b0 + inset, s.b1 - inset);
+          B.building({ outer: ring, holes: [] }, ya, yb, lime, stone(glass), roofC);
+        }
+        B.roof(ring, wall, Math.max(4, roofH), '#8a7d68'); // the hipped tile roof
+      } else {
+        B.building({ outer: p.o, holes: [] }, y0, top, lime, stone(glass), roofC);
+      }
+      // one occluder per part, so the colonnade in front stays clear for the camera
+      const xs = p.o.map((q) => q[0]), zs = p.o.map((q) => q[1]);
+      occluders.push({ minX: Math.min(...xs), maxX: Math.max(...xs), minY: y0, maxY: top, minZ: Math.min(...zs), maxZ: Math.max(...zs) });
+    }
+
+    // --- the Wacker colonnade, over the mapped roof-only strip (open underneath: the bake leaves it out of the collider)
+    const strip = parts.find((p) => !(p.H > 0) && p.m > 0);
+    if (!strip) return;
+    const s = span(strip.o), ca = (s.a0 + s.a1) / 2;
+    // the wall line is the easternmost point of the back edge (so the dressing always stands proud of the
+    // building's own wall), the front the westernmost point of the kerb-side edge
+    let aWall = -Infinity, aFront = Infinity;
+    for (const [x, z] of strip.o) {
+      const a = x * ux + z * uz;
+      if (a < ca) aWall = Math.max(aWall, a); else aFront = Math.min(aFront, a);
+    }
+    const D = aFront - aWall, L = s.b1 - s.b0, bm = (s.b0 + s.b1) / 2;
+    const [fx, fz] = P(aFront, bm);
+    const F = { x: fx, z: fz, nx: ux, nz: uz, tx: vx, tz: vz }; // t along Wacker (south +), n out to the street
+    const at = (t, n) => [fx + vx * t + ux * n, fz + vz * t + uz * n];
+    const gold = '#d9b45a', wallC = '#d6cab0', ceil = '#ddd0b3', coffer = '#c9b994', bronze = '#5a4630', relief = '#efe6d2';
+    const glassLo = '#4b5468', glassHi = '#5d6880', warm = '#e3b26a';
+    const CAP = 11, TOP = 12, CORN = 14.8, PARA = 15.8; // capital foot, ceiling, cornice top, parapet top
+
+    // entablature: one slab from the wall to the piers' faces (its underside is the ceiling), architrave, frieze,
+    // a projecting cornice and a parapet; the roof a darker deck
+    faceBox(B, F, 0, (TOP + CORN) / 2, -D / 2, L, CORN - TOP, D, ceil);
+    faceBox(B, F, 0, TOP + 0.5, 0.08, L, 1.0, 0.16, lime);
+    faceBox(B, F, 0, TOP + 1.5, 0.04, L, 1.0, 0.08, trim, { cast: false });
+    faceBox(B, F, 0, CORN - 0.4, 0.3, L + 0.9, 0.8, 0.9, trim);
+    faceBox(B, F, 0, CORN + 0.5, 0.15, L, PARA - CORN, 0.5, lime);
+    for (const e of [-1, 1]) faceBox(B, F, e * (L / 2 - 0.25), CORN + 0.5, -D / 2, 0.5, PARA - CORN, D, lime);
+    const [r0x, r0z] = at(-L / 2 + 0.5, -D + 0.05), [r1x, r1z] = at(L / 2 - 0.5, -D + 0.05), [r2x, r2z] = at(L / 2 - 0.5, -0.1), [r3x, r3z] = at(-L / 2 + 0.5, -0.1);
+    B.face([r0x, CORN + 0.02, r0z], [r1x, CORN + 0.02, r1z], [r2x, CORN + 0.02, r2z], [r3x, CORN + 0.02, r3z], [0, 1, 0], roofC);
+    // the wall behind, dressed in stone over the building's own window grid
+    faceBox(B, F, 0, TOP / 2, -D + 0.05, L, TOP, 0.1, wallC, { cast: false });
+
+    // bays: a solid pylon at each end, an odd number of open bays between (the middle one on the foyer doors)
+    const PY = 3.2, PYD = 1.8, PW = 1.3, inner = L - 2 * PY;
+    const nb = Math.max(3, Math.round(inner / 5.6) | 1), pitch = inner / nb;
+    const pierT = (i) => -L / 2 + PY + i * pitch; // i = 1 … nb − 1
+    const bayT = (j) => -L / 2 + PY + (j + 0.5) * pitch; // j = 0 … nb − 1
+    const mid = (nb - 1) / 2;
+    for (let i = 1; i < nb; i++) {
+      const t = pierT(i);
+      faceBox(B, F, t, CAP / 2, -PW / 2, PW, CAP, PW, lime);
+      faceBox(B, F, t, 0.45, -PW / 2, PW + 0.3, 0.9, PW + 0.3, trim); // base
+      faceBox(B, F, t, (CAP + TOP) / 2, -PW / 2, PW + 0.34, TOP - CAP, PW + 0.34, gold); // gilded capital
+      faceBox(B, F, t, TOP / 2, -D + 0.3, 1.0, TOP, 0.4, lime); // its pilaster on the wall
+      faceBox(B, F, t, TOP - 0.35, -D / 2, 0.9, 0.7, D - 0.2, lime); // the soffit beam between them
+      // the opera's red banners on the piers either side of the foyer
+      if (Math.abs(i - nb / 2) < 4) {
+        faceBox(B, F, t, 7.2, 0.05, 0.95, 5.2, 0.06, '#a3202c', { cast: false });
+        faceBox(B, F, t, 9.9, 0.08, 1.0, 0.3, 0.06, gold, { cast: false });
+      }
+      const [px, pz] = at(t, -PW / 2);
+      world.addPolygon(rectRing(px, pz, PW + 0.3, PW + 0.3, rot));
+    }
+    for (const e of [-1, 1]) {
+      const t = e * (L / 2 - PY / 2);
+      faceBox(B, F, t, TOP / 2, -PYD / 2, PY, TOP, PYD, lime);
+      faceBox(B, F, t, 0.45, -PYD / 2, PY + 0.3, 0.9, PYD + 0.3, trim);
+      faceBox(B, F, t, 7.4, 0.04, PY - 1.0, 5.2, 0.08, relief, { cast: false }); // carved panel …
+      const [mx, mz] = at(t, 0.16);
+      B.geometry(GEO.ico, place(mx, 7.6, mz, 0.2, 0.8, 0.62, rot), lime); // … and its mask
+      const [px, pz] = at(t, -PYD / 2);
+      world.addPolygon(rectRing(px, pz, PYD + 0.3, PY + 0.3, rot));
+      // the pediment over it, on the cornice
+      const w = PY + 2.4, h = 2.1, n0 = -1.4, n1 = 0.45;
+      const q = (tt, y, n) => { const [x, z] = at(t + tt, n); return [x, y, z]; };
+      B.face(q(-w / 2, CORN, n1), q(w / 2, CORN, n1), q(0, CORN + h, n1), q(0, CORN + h, n1), [ux, 0, uz], lime);
+      B.face(q(-w / 2 + 0.7, CORN + 0.3, n1 + 0.02), q(w / 2 - 0.7, CORN + 0.3, n1 + 0.02), q(0, CORN + h - 0.4, n1 + 0.02), q(0, CORN + h - 0.4, n1 + 0.02), [ux, 0, uz], relief);
+      B.face(q(-w / 2, CORN, n0), q(w / 2, CORN, n0), q(0, CORN + h, n0), q(0, CORN + h, n0), [-ux, 0, -uz], lime);
+      const sl = Math.hypot(w / 2, h), sy = (w / 2) / sl, st = h / sl;
+      B.face(q(-w / 2 - 0.2, CORN - 0.05, n0), q(-w / 2 - 0.2, CORN - 0.05, n1 + 0.2), q(0, CORN + h + 0.12, n1 + 0.2), q(0, CORN + h + 0.12, n0), [-st * vx, sy, -st * vz], trim);
+      B.face(q(w / 2 + 0.2, CORN - 0.05, n0), q(w / 2 + 0.2, CORN - 0.05, n1 + 0.2), q(0, CORN + h + 0.12, n1 + 0.2), q(0, CORN + h + 0.12, n0), [st * vx, sy, st * vz], trim);
+    }
+
+    // the bays: coffered ceiling, a lantern in each, and the wall behind — the foyer's bronze doors in the middle
+    // three, shop and lobby windows under tall mezzanine windows in the rest
+    for (let j = 0; j < nb; j++) {
+      const t = bayT(j), foyer = Math.abs(j - mid) <= 1;
+      faceBox(B, F, t, TOP - 0.03, -D / 2, pitch - 1.6, 0.06, D - 1.4, coffer, { cast: false });
+      const [lx, lz] = at(t, -D / 2);
+      B.beam(lx, TOP, lz, lx, 10.6, lz, 0.07, bronze, { cast: false });
+      B.geometry(GEO.pyramid, place(lx, 10.55, lz, 0.75, 0.35, 0.75, rot), bronze, { cast: false });
+      B.obox(lx, 9.95, lz, 0.5, 0.85, 0.5, rot, '#f3e3b8', { cast: false, lit: '#ffd27a' });
+      B.geometry(POOL_DISC, place(lx, SLAB_H + 0.03, lz, 2.6, 1, 2.6), '#251c0e', { pool: true });
+      if (foyer) {
+        faceBox(B, F, t, 2.5, -D + 0.14, 3.8, 5.0, 0.14, bronze);
+        for (const d of [-0.95, 0.95]) faceBox(B, F, t + d, 2.3, -D + 0.22, 1.5, 4.2, 0.04, '#3b3f4f', { cast: false, lit: warm });
+        faceBox(B, F, t, 5.5, -D + 0.16, 3.8, 0.9, 0.1, gold, { cast: false }); // gilded grille over the doors
+        faceBox(B, F, t, 7.7, -D + 0.14, 3.6, 2.8, 0.12, relief, { cast: false }); // the carved relief
+        const [mx, mz] = at(t, -D + 0.25);
+        B.geometry(GEO.ico, place(mx, 7.7, mz, 0.18, 0.7, 0.55, rot), lime);
+        faceBox(B, F, t, 10.2, -D + 0.14, 2.6, 1.4, 0.1, glassHi, { cast: false, lit: '#d9a85e' });
+      } else {
+        faceBox(B, F, t, 2.3, -D + 0.12, pitch - 2.0, 4.0, 0.12, bronze);
+        faceBox(B, F, t, 2.2, -D + 0.2, pitch - 2.5, 3.5, 0.04, glassLo, { cast: false, lit: warm });
+        faceBox(B, F, t, 7.7, -D + 0.12, pitch - 2.8, 4.8, 0.1, glassHi, { cast: false });
+        faceBox(B, F, t, 7.7, -D + 0.18, 0.18, 4.8, 0.06, lime, { cast: false }); // mullion
+      }
+    }
+
+    // open beneath: driving under shows the car's outline (like a gas-station canopy); not a camera occluder
+    const xs = strip.o.map((q) => q[0]), zs = strip.o.map((q) => q[1]);
+    overheads.push({ minX: Math.min(...xs), maxX: Math.max(...xs), minY: TOP - 0.7, maxY: PARA, minZ: Math.min(...zs), maxZ: Math.max(...zs) });
   },
 
   // Harold Washington Library Center: red granite base with grand arched bays, brick piano nobile with

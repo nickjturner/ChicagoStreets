@@ -388,7 +388,7 @@ export class FireDispatch {
       return { d: best, qx, qz };
     };
     // the river / lake out in front of the wall: no fire on a side that faces the water (the Civic Opera
-    // House's river arcade, the museums' lake walls)
+    // House's river front, the museums' lake walls)
     const wetAhead = (x, z, nx, nz) => {
       for (const d of [4, 10, 18, 26, 36]) {
         const px = x + nx * d, pz = z + nz * d;

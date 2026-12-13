@@ -104,6 +104,13 @@ Campus stop on the Adler causeway (round the end of the harbour breakwaters). Th
 shown in the sky: they run from 7 am to 9 pm, then tie up at their stops for the night (any without a free berth
 slip away out of sight), so the water is quiet in the small hours.
 
+**The Civic Opera House** on Wacker Drive is Insull's "armchair", facing west over the river and built from its mapped
+parts: the 45-storey tower is the chair's back, standing along Wacker; the 22-storey wings at the Washington and Madison
+ends are its arms; and the lower opera house between them is the seat. Upper Wacker's sidewalk runs through its
+block-long colonnade: square limestone piers with gilded capitals at the kerb, red banners either side of the foyer's
+bronze doors, lanterns under the coffered ceiling that glow after dark, and a pylon under a pediment at each end. You can
+drive through it between the piers.
+
 **Bridge lifts:** every five minutes or so on average, a river bascule lifts for a boat: the bridge you're heading for, or one close by (never the
 Kinzie St bridge, which stands raised for good like the Ida B. Wells crossing, its gate arms down on both banks, and
 never the 'L'-carrying Wells and Lake spans). Its bell dings,

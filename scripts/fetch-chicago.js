@@ -1739,7 +1739,10 @@ const LANDMARK_SPECS = [
   // stage house = the OSM pavilion strip on the north side; the trellis runs south over the Great Lawn
   { id: 'pritzker', kind: 'pritzker', at: [-87.6219, 41.8835], osm: true, name: /jay pritzker pavilion/i, reach: 150 },
   { id: 'merchandise-mart', kind: 'mart', at: [-87.636, 41.8884], osm: true, name: /merchandise mart/i, reach: 180 },
-  { id: 'civic-opera', kind: 'opera', at: [-87.6373, 41.8823], osm: true, name: /civic opera|lyric opera|opera house/i, reach: 120 },
+  // parts: its OSM building:parts go to the model (the 45-storey tower on Wacker, the 22-storey wings at the Washington
+  // and Madison ends, the lower "seat" to the river); arcade: the roof-only part on a min_level (the colonnade along
+  // Wacker) is open underneath, so it's carved out of the collider and the model stands its piers there
+  { id: 'civic-opera', kind: 'opera', at: [-87.6373, 41.8823], osm: true, name: /civic opera|lyric opera|opera house/i, reach: 120, parts: true, arcade: true },
   { id: 'hw-library', kind: 'library', at: [-87.6282, 41.8763], osm: true, name: /harold washington library/i, reach: 110 },
   { id: 'art-institute', kind: 'artinst', at: [-87.6237, 41.8796], osm: true, name: /art institute/i, reach: 170 },
   { id: 'tribune-tower', kind: 'tribune', at: [-87.6236, 41.8905], osm: true, name: /tribune tower/i, reach: 90 },
@@ -1818,7 +1821,7 @@ for (const spec of LANDMARK_SPECS) {
     if (atPoint && !chosenSet.size) chosenSet.add(atPoint); // fallback only: never annex a named landmark's neighbours
     let chosen = [...chosenSet];
     if (!chosen.length) { console.warn(`  ! landmark ${spec.id}: no OSM footprint at the coordinate — skipped`); continue; }
-    for (const o of chosen) { o.landmark = spec.id; if (spec.dice) o.dice = true; landmarkOutlines.push(o); }
+    for (const o of chosen) { o.landmark = spec.id; if (spec.dice) o.dice = true; if (spec.arcade) o.arcade = true; landmarkOutlines.push(o); }
     const H = Math.max(...chosen.map((o) => o.H ?? Math.max(0, ...(o.parts ?? []).map((p) => p.H ?? 0)) ?? 0));
     console.log(`  ${spec.id} ← ${chosen.map((o) => `"${o.name || 'unnamed'}" ${Math.round(o.A)} m² H=${o.H ?? '?'}`).join(', ')}`);
     rec.outlines = chosen.map((o) => rp(o.outer));
@@ -1828,6 +1831,11 @@ for (const spec of LANDMARK_SPECS) {
     // named building:parts the model wants (the Art Institute's Modern Wing)
     const named = chosen.flatMap((o) => (o.parts ?? []).filter((q) => q.name)).map((q) => ({ name: q.name, o: rp(q.outer), ...(q.H ? { H: r1(q.H) } : {}) }));
     if (spec.kind === 'artinst' && named.length) rec.parts = named;
+    // the whole real massing (H = top, m = bottom: a part with a bottom and no top is a roof raised over open ground)
+    if (spec.parts) {
+      rec.parts = chosen.flatMap((o) => o.parts ?? []).map((q) => ({ o: rp(q.outer), ...(q.H ? { H: r1(q.H) } : {}), ...(q.m ? { m: r1(q.m) } : {}), ...(q.roof ? { roof: q.roof } : {}) }));
+      console.log(`    ${rec.parts.length} parts: ${rec.parts.map((q) => (q.H ? `${Math.round(q.H)} m` : `open under ${q.m} m`)).join(', ')}`);
+    }
   } else clearZones.push({ x, z, r: spec.clear, ...(spec.dice ? { dice: true } : {}) });
   if (spec.site) {
     // a corner site: u runs along the street front from the block's corner, v square into the block
@@ -2075,7 +2083,11 @@ for (const o of [...outlines, ...orphanParts]) {
   if (!inBounds(o.cx, o.cz) || nearHero(o.cx, o.cz)) continue;
   if (inRailCut(o.cx, o.cz)) continue; // (signal huts down in the Metra Electric's cut)
   if (claimedByLandmark(o)) {
-    if (o.landmark) footprints.push(...clipToMap({ outer: o.outer, holes: [] })); // landmark bodies still collide
+    if (o.landmark) { // landmark bodies still collide (an arcade's open ground doesn't: the model's piers do)
+      const open = o.arcade ? (o.parts ?? []).filter((q) => q.m > 0 && !(q.H > 0)) : [];
+      const body = open.length ? boolOp(ClipType.ctDifference, normPaths([{ outer: o.outer, holes: [] }]), normPaths(open.map((q) => ({ outer: q.outer, holes: [] })))).filter(bigEnough(12)) : [{ outer: o.outer, holes: [] }];
+      footprints.push(...body.flatMap(clipToMap));
+    }
     // (claimed after the heights were first rolled: an estimated one still takes its turn on the height dice, so no
     // other building's height moves)
     const dice = o.dice || clearZones.some((c) => c.dice && Math.hypot(o.cx - c.x, o.cz - c.z) < c.r);
