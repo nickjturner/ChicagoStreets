@@ -190,7 +190,7 @@ down to the plaza and ramps down to the deck. You'll find:
   a dozen skaters, each at their own pace and on their own wandering loop (a few go the other way round), blades on
   the ice, pushing from side to side and leaning into the turns; in December a big decorated Christmas tree stands on
   the deck just north of the rink
-- a Cloud Gate-sized polished-silver Chicago hot dog curving up at both ends (where the Bean is)
+- a Cloud Gate-sized polished-silver Chicago hot dog arching up in the middle like the Bean (where the Bean is)
 - Wrigley Square's peristyle, the Pritzker Pavilion's trellis over an oval Great Lawn, Lurie Garden, and
   just a few trees
 

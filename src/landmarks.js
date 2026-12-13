@@ -211,23 +211,6 @@ function petalGeometry() {
   return petalGeo;
 }
 
-let beanGeo = null;
-/** Cloud Gate: a faceted bean with the omphalos arch scooped out of its belly. */
-function beanGeometry() {
-  if (beanGeo) return beanGeo;
-  const g = new THREE.IcosahedronGeometry(1, 2);
-  const p = g.getAttribute('position');
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i), y = p.getY(i);
-    if (y < 0) {
-      const t = Math.min(1, Math.max(0, (Math.abs(x) - 0.12) / 0.38));
-      p.setY(i, y * t * t * (3 - 2 * t));
-    }
-  }
-  beanGeo = g;
-  return g;
-}
-
 // --- blocky low-poly lettering (geometry, no textures) ------------------------------------------
 const FONT = {
   C: ['.###', '#...', '#...', '#...', '.###'],
@@ -839,17 +822,6 @@ const BUILDERS = {
     B.beam(px - 1.5, y0 + 1, pz + 1.5, px - 0.4, y0 + 5.5, pz + 0.2, 0.55, rust);
     B.beam(px + 1.5, y0 + 1, pz + 1.5, px + 0.4, y0 + 5.5, pz + 0.2, 0.55, rust);
     world.addBox(px - 3, pz - 2.2, px + 3, pz + 2.2); // the pedestal, nothing more
-  },
-
-  // Cloud Gate ("the Bean"): faceted silver bean on its plaza pad; drive under the omphalos.
-  bean({ B, world, surface, keepClear, map }, lm) {
-    if (map.millennium) return; // replaced by the chrome Chicago dog (millennium.js)
-    const { x, z } = lm, y0 = surface.heightAt(x, z);
-    keepClear.push({ x, z, r: 17 });
-    B.geometry(GEO.cyl16, place(x, y0 + 0.03, z, 16, 0.06, 16), PALETTE.plaza, { cast: false });
-    // long axis north–south (rotated 90°), the omphalos arch opening east–west
-    B.geometry(beanGeometry(), place(x, y0 + 4.9, z, 10, 5.1, 6.5, Math.PI / 2), '#e3e7ef');
-    for (const s of [-1, 1]) world.addCircle(x, z + s * 7.4, 3); // the two "feet"
   },
 
   // Chagall's "Four Seasons" (Chase Tower Plaza): long mosaic box, every face tiled in colour.

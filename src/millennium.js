@@ -442,9 +442,9 @@ function crownFountain({ B, world, surface }, basin, cb) {
 }
 
 /**
- * The polished-chrome Chicago dog, Cloud Gate-sized (~20 m long, ~12 m wide, ~10 m tall) and all one silver:
- * the bun and the dog curve up at both ends (a smile — the inverse of the Bean's arch), one wiggly line of
- * mustard along the top.
+ * The polished-chrome Chicago dog, Cloud Gate-sized (~20 m long, ~12 m wide, ~8.5 m tall) and all one silver:
+ * the bun and the dog arch up in the middle and come down to the plinth at both ends, like the Bean, the dog a
+ * little slimmer than either half of the bun and nestled down in it, one wiggly line of mustard along the top.
  */
 function chicagoDog({ B, world, keepClear }, X, Z) {
   const Y0 = TERRACE_Y;
@@ -453,8 +453,8 @@ function chicagoDog({ B, world, keepClear }, X, Z) {
   tiers.forEach(([w, l], i) => B.box(X - w / 2, Y0 + i * 0.25, Z - l / 2, X + w / 2, Y0 + (i + 1) * 0.25, Z + l / 2, i % 2 ? C.granite2 : C.granite));
   world.addBox(X - 7.5, Z - 13.5, X + 7.5, Z + 13.5);
   keepClear.push({ x: X, z: Z, r: 16 });
-  const Y = Y0 + 0.75, HL = 10, RISE = 3.2; // half-length of the bun; how far the ends turn up
-  const curve = (u) => [Z + u * HL, Y + RISE * u * u]; // u: −1 … 1 along the bun
+  const Y = Y0 + 0.75, HL = 10, RISE = 2.45; // half-length of the bun; how high the middle arches
+  const curve = (u) => [Z + u * HL, Y + RISE * (1 - u * u)]; // u: −1 … 1 along the bun (the ends on the plinth)
   /**
    * One smooth tube swept along the curve: an elliptical cross-section (rx × ry, offset ox / oy, rolled about
    * the tube's axis) lofted through `n` stations from u0 to u1, closed with domed ends.
@@ -496,13 +496,14 @@ function chicagoDog({ B, world, keepClear }, X, Z) {
   };
   tube(-1, 1, 14, 4.2, 1.0, 0, 1.0); // the bun's base
   for (const sd of [-1, 1]) tube(-1, 1, 14, 2.5, 2.25, sd * 3.0, 2.0, -sd * 0.35); // the two halves, splayed
-  tube(-1.2, 1.2, 16, 1.9, 1.9, 0, 3.5); // the dog, poking out of both ends
+  const DR = 1.5, DY = 3.6; // the dog's radius and height in the bun (its top ~0.85 m over the halves')
+  tube(-1.15, 1.15, 16, DR, DR, 0, DY); // the dog, poking a little out of both ends
   // one wiggly line of mustard along the top of the dog
   let prev = null;
   for (let k = 0; k <= 40; k++) {
-    const u = -1.05 + (k / 40) * 2.1, dx = Math.sin(k / 40 * Math.PI * 6) * 0.95, [z, y] = curve(u);
-    const p = [X + dx, y + 3.5 + 1.85 - 0.12 * dx * dx, z];
-    if (prev) B.beam(prev[0], prev[1], prev[2], p[0], p[1], p[2], 0.75, SILVER, { cast: false });
+    const u = -1.05 + (k / 40) * 2.1, dx = Math.sin(k / 40 * Math.PI * 6) * 0.7, [z, y] = curve(u);
+    const p = [X + dx, y + DY + Math.sqrt(DR * DR - dx * dx) - 0.05, z];
+    if (prev) B.beam(prev[0], prev[1], prev[2], p[0], p[1], p[2], 0.55, SILVER, { cast: false });
     prev = p;
   }
 }
