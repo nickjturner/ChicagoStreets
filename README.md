@@ -124,7 +124,13 @@ the bank it jumped from. Preview with `?bridge=1`; `?lift=10` sets the gap betwe
 a ROAD CLOSED board, a crew round a dug-up trench), never on the arterials and never cutting a part of town off.
 Every five minutes or so on average, a crane truck parked on a narrow side street ahead of you drops a load of
 steel pipes across it just as you arrive, and the street is blocked until you've driven on. Preview with
-`?crane=1`; `?drop=30` sets the gap between drops in seconds.
+`?crane=1`; `?drop=30` sets the gap between drops in seconds. Just as rarely (never while a crane drop is out), a
+red flatbed stands slewed across one of the sanitation truck's smaller streets as you come up the block: its straps
+snap, the stakes on its open side fold down, and five to eight lengths of pipe come off toward you. It's live physics:
+the pipes bounce, roll and cross, pile up against the kerbs, and hit whatever is there. A lamp post hit hard goes
+over, parked cars and the traffic get shoved, and so does your car; a hit at speed is a crash, and a car can push a
+pipe out of its way. The driver stands on the sidewalk with a hand to their head. Preview with
+`?spill=1`; `?spillGap=30` sets the gap in seconds.
 
 **Ambient emergencies:** the city has trouble of its own, always set up out of sight so you come across it: two
 cars crashed across a street, now and then a T-bone with one driven into the side of the other, their hazards

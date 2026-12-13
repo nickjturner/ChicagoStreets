@@ -129,8 +129,8 @@ function craneTruck(reach) {
  * One length of steel pipe (about 320 mm across, axis along local x, centred on its own axis) — every
  * pipe is its own mesh, so they can hang together and scatter when they hit the road.
  */
-const PIPE_R = 0.3; // m: a 600 mm steel main, big enough to read as a roadblock
-function pipeGeom(len, color) {
+export const PIPE_R = 0.3; // m: a 600 mm steel main, big enough to read as a roadblock (the flatbed's spill uses it too: pipe-spill.js)
+export function pipeGeom(len, color) {
   const pb = new PartBuilder();
   geo(pb, CYL8, mat(0, 0, 0, PIPE_R, len, PIPE_R, 0, 0, Math.PI / 2), color); // the pipe
   geo(pb, CYL8, mat(-len / 2 + 0.3, 0, 0, PIPE_R * 1.16, 0.34, PIPE_R * 1.16, 0, 0, Math.PI / 2), '#8d7c63'); // socket joint

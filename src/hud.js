@@ -11,7 +11,7 @@ const STATION_BLUE = '#2f6cf0'; // the fire engine's firehouses on the maps
 const COP_RED = '#ff2f38', COP_BLUE = '#3a6dff'; // a street race's squad cars, flashing on the maps
 // the city's own events on the maps (main.js cityEvents): small, quiet marks under the mission's blips — a
 // triangle for something stood in the road (road works, a crash, a breakdown, a garbage truck), a dot for an emergency vehicle
-// or a fire (flashing in its lights' colours), a square for a crane's pipe drop or a lifting bridge
+// or a fire (flashing in its lights' colours), a square for a crane's pipe drop, a flatbed's spilled load or a lifting bridge
 const EVENT_MARK = {
   works: { shape: 'tri', fill: '#f07018' },
   crash: { shape: 'tri', fill: '#ffb02e' },
@@ -24,6 +24,7 @@ const EVENT_MARK = {
   chase: { shape: 'dot', fill: COP_RED, alt: COP_BLUE },
   stop: { shape: 'dot', fill: COP_BLUE, alt: COP_RED },
   pipes: { shape: 'sq', fill: '#f0b52a' },
+  spill: { shape: 'sq', fill: '#e2574c' },
   bridge: { shape: 'sq', fill: '#39d6ff' },
 };
 /** One event mark centred on (x, y), `r` across from its middle, outlined `lw` wide (upright on the canvas). */

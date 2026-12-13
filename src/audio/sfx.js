@@ -300,6 +300,23 @@ export class Sfx {
     }
   }
 
+  /**
+   * A flatbed's load straps letting go (pipe-spill.js): three sharp cracks one after another, each with the
+   * strap's twang dropping away, and the stakes on the open side clanking down. `distance` in metres.
+   */
+  strapSnap(distance = 0) {
+    const eng = this.eng;
+    if (!eng.ready) return;
+    const v = Math.max(0, Math.min(1, 1 - distance / 300));
+    if (v <= 0.03) return;
+    const out = eng.sfx, t = eng.now + 0.01;
+    for (const [k, f] of [[0, 1.0], [0.07, 0.9], [0.16, 1.1]]) {
+      eng.hit(out, t + k, { gain: 0.2 * v, decay: 0.035, freq: 4200 * f, q: 0.9 }); // the crack
+      eng.tone(out, t + k, 260 * f, 0.22, { type: 'triangle', gain: 0.05 * v, attack: 0.002, release: 0.2, glideTo: 120 * f }); // twang
+    }
+    for (const k of [0.24, 0.3, 0.37]) eng.hit(out, t + k, { gain: 0.07 * v, decay: 0.08, freq: 1500 + Math.random() * 600, q: 2.2 }); // stakes down
+  }
+
   /** One more pipe settling on the road: a short bright ring. */
   pipeKnock(distance = 0) {
     const eng = this.eng;

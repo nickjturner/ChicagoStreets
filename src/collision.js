@@ -138,10 +138,11 @@ export class CollisionWorld {
 
   /**
    * Push a circle out of every overlapping collider.
-   * Writes the corrected centre plus the accumulated contact normal into `out`.
+   * Writes the corrected centre plus the accumulated contact normal into `out` (and `item`: the collider it
+   * went deepest into).
    */
   resolveCircle(x, z, r, out, filter = null) {
-    let nxSum = 0, nzSum = 0, hit = false, maxDepth = 0;
+    let nxSum = 0, nzSum = 0, hit = false, maxDepth = 0, deepest = null;
     const list = this.hash.query(x - r, z - r, x + r, z + r, this._tmp);
     for (let pass = 0; pass < 3; pass++) { // 3 passes settle concave building corners
       for (const it of list) {
@@ -182,7 +183,7 @@ export class CollisionWorld {
         z += nz * depth;
         nxSum += nx * depth;
         nzSum += nz * depth;
-        maxDepth = Math.max(maxDepth, depth);
+        if (depth > maxDepth) { maxDepth = depth; deepest = it; }
         hit = true;
       }
       if (!hit) break;
@@ -194,6 +195,7 @@ export class CollisionWorld {
     out.nz = nzSum / nl;
     out.hit = hit;
     out.depth = maxDepth;
+    out.item = deepest;
     return out;
   }
 }

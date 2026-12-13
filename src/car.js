@@ -1184,7 +1184,7 @@ export class PlayerCar {
         this.onPole(it.tag.pole);
       }
       world.resolveCircle(cx, cz, c.r, res, filter);
-      if (res.hit) this.contact(res.x - cx, res.z - cz, res.nx, res.nz, c.off, null);
+      if (res.hit) this.contact(res.x - cx, res.z - cz, res.nx, res.nz, c.off, null, null, !!res.item?.tag?.grip);
       if (decks && this.elev > 0.5) {
         const cx2 = this.pos.x + fx * c.off, cz2 = this.pos.z + fz * c.off;
         decks.world.resolveCircle(cx2, cz2, c.r, res, decks.atLevel(this.elev));
@@ -1241,11 +1241,18 @@ export class PlayerCar {
     traffic.impulse(car, (-J / MA) * nx, (-J / MA) * nz, px, pz);
   }
 
-  contact(dx, dz, nx, nz, off, car, traffic) {
+  contact(dx, dz, nx, nz, off, car, traffic, grip = false) {
     this.pos.x += dx;
     this.pos.z += dz;
     const vn = this.vel.x * nx + this.vel.y * nz;
     if (vn >= 0) return;
+    // a pile of steel pipe or a stranded truck (pipe-spill.js: `grip`) doesn't let a car glide along it: pushing
+    // into one scrubs most of the slide off too, so you're stopped there till you back off or steer away
+    if (grip) {
+      const tx = this.vel.x - nx * vn, tz = this.vel.y - nz * vn;
+      this.vel.x = nx * vn + tx * 0.35;
+      this.vel.y = nz * vn + tz * 0.35;
+    }
     const speed = Math.hypot(this.vel.x, this.vel.y) || 1e-3;
     const bounce = car ? 0.35 : 0.18;
     if (!car) {

@@ -21,6 +21,7 @@ import { Input } from './input.js';
 import { TouchControls, isTouchDevice } from './touch-controls.js';
 import { Winter } from './winter.js';
 import { CraneDrop } from './crane-drop.js';
+import { PipeSpill } from './pipe-spill.js';
 import { BridgeLift } from './bridge-lift.js';
 import { AmbientEvents } from './ambient.js';
 import { EventPanel } from './event-log.js';
@@ -196,8 +197,8 @@ async function start() {
   ['live', 'dawn', 'noon', 'dusk', 'night'].forEach((m, i) => input.on(`Digit${i}`, () => tod.set(m)));
   // game modes: Free Drive ↔ Police Pursuit (M, or the corner button)
   const modes = new ModeManager({ player, traffic, hud, map, scene, camera, city, rig, input });
-  // the crane drop fires in Free Drive or on a live mission leg, and follows the GPS line when a mode guides
-  craneDrop.canFire = () => modes.onTask;
+  // the crane drop fires in Free Drive or on a live mission leg (and never with a flatbed's spill out: below), and
+  // follows the GPS line when a mode guides
   craneDrop.routeOf = () => modes.route;
   craneDrop.avoidOf = () => modes.keepClear; // a race keeps two blocks either side of its gates clear
   // a bridge lift fires on a live leg of a mission and in Free Drive, but never while a race is running
@@ -207,14 +208,26 @@ async function start() {
   // a traffic stop, a medical call, a breakdown, a garbage truck at a dumpster — all atmospheric, none of them scored or tied to a mission
   const ambient = new AmbientEvents({ scene, map, city, traffic, player, effects, modes });
   ambient.sight = sight; // (sites and pack-ups out of shot only: round a corner, never in plain view)
+  // a rare dynamic city event: a flatbed slewed across a smaller street spills its load of pipes as you come up the
+  // block (the sanitation truck's streets); never while the crane's drop is out, nor that while this is
+  const pipeSpill = new PipeSpill({ map, city, traffic, streetOk: (e) => ambient.smallStreet(e) });
+  scene.add(pipeSpill.group);
+  pipeSpill.audio = audio; // the straps' crack and the pipes' clangs
+  pipeSpill.sight = sight; // (a site round the corner first; packs up out of shot)
+  pipeSpill.canFire = () => modes.onTask && craneDrop.state === 'idle';
+  pipeSpill.routeOf = () => modes.route;
+  pipeSpill.avoidOf = () => modes.keepClear;
+  pipeSpill.eventsOf = () => ambient.markers(); // not on top of an ambient event
+  craneDrop.canFire = () => modes.onTask && pipeSpill.state === 'idle';
   modes.race.police.lightbar = (model, kind) => ambient.lightbar(model, kind); // a street race's squad cars flash like the city's
   // every dynamic event out in the city right now — the ambient ones, this session's road works, a crane's pipe
   // drop, a lifting bridge — as markers for the radar and the ?events panel (event-log.js)
   const cityEvents = () => {
     const out = ambient.markers();
     for (const s of city.roadWorks?.sites ?? []) out.push({ kind: 'works', x: s.x, z: s.z, street: s.edge.name ?? 'alley' });
-    const drop = craneDrop.marker(), lift = bridgeLift.marker();
+    const drop = craneDrop.marker(), lift = bridgeLift.marker(), spill = pipeSpill.marker();
     if (drop) out.push(drop);
+    if (spill) out.push(spill);
     if (lift) out.push(lift);
     return out;
   };
@@ -351,6 +364,7 @@ async function start() {
     if (rDown != null && !rDone && input.has('KeyR') && performance.now() - rDown > 420) { rDone = true; player.resetToRoad(map); }
     player.update(dt, input, traffic);
     bridgeLift.update(dt, player); // a lifting bridge: its leaves, the jump and the splash
+    pipeSpill.update(dt, player); // the rare flatbed spill (live pipes shove the car: before the hit shake below)
     // hit feedback: a Major hit (15 mph or more) shakes the camera hard, a Minor one under 15 mph lightly
     if (player.impact >= IMPACT_MAJOR) rig.addShake(Math.min(1.2, 0.3 + (player.impact - IMPACT_MAJOR) * 0.06));
     else if (player.impact >= IMPACT_TOUCH) rig.addShake(0.1);
@@ -460,5 +474,5 @@ async function start() {
   window.addEventListener('orientationchange', syncPause);
 
   // Dev handle for debugging / automated checks.
-  if (import.meta.env.DEV) window.__chicago = { THREE, map, city, player, traffic, train, boats, rig, renderer, input, scene, groundAt, tod, modes, carSelect, freeStats, audio, touch, syncPause, craneDrop, bridgeLift, ambient, roadWorks: city.roadWorks, drawDistance, sight };
+  if (import.meta.env.DEV) window.__chicago = { THREE, map, city, player, traffic, train, boats, rig, renderer, input, scene, groundAt, tod, modes, carSelect, freeStats, audio, touch, syncPause, craneDrop, pipeSpill, bridgeLift, ambient, roadWorks: city.roadWorks, drawDistance, sight };
 }
