@@ -125,14 +125,15 @@ the bank it jumped from. Preview with `?bridge=1`; `?lift=10` sets the gap betwe
 part of town off. At every launch, eight construction sites stand at building frontages around the city: a scaffold
 flush against the wall, a crane beside it on the walk with its boom out over the kerb lane, and a concrete block
 hanging from its hook at drive-under clearance. They come from a pool of up to fifty valid frontages, picked to
-spread across the city and to keep clear of the road works, and they carry no map or minimap markers. Just as
-rarely, a
-red flatbed stands slewed across one of the sanitation truck's smaller streets as you come up the block: its straps
-snap, the stakes on its open side fold down, and nine to twelve lengths of pipe come off toward you. It's live physics:
-the pipes bounce, roll and cross, pile up against the kerbs, and hit whatever is there: they bounce off buildings,
-lamp posts and traffic lights, and parked cars and the traffic get shoved, and so does your car; a hit at speed is a crash, and a car can push a
-pipe out of its way. The driver stands on the sidewalk with a hand to their head. Preview with
-`?spill=1`; `?spillGap=30` sets the gap in seconds.
+spread across the city and to keep clear of the road works, and they carry no map or minimap markers. A red flatbed
+loaded with steel pipe is one of the city's ordinary cars: it drives the lanes, stops at the signals and turns at the
+junctions like any other truck. Its nine to twelve lengths of pipe are strapped down until something hits it hard —
+your car, or a fast police cruiser or racer — at 15 mph or more; gentle bumper taps do nothing. Then the straps snap,
+the stakes on both sides fold down, and the pipes come off toward the rear and the sides while the truck brakes to a
+stop with its hazards blinking. It's live physics: the pipes bounce, roll and cross, pile up against the kerbs, and hit
+whatever is there: they bounce off buildings, lamp posts and traffic lights, and parked cars and the traffic get
+shoved, and so does your car; a hit at speed is a crash, and a car can push a pipe out of its way. Traffic brakes for
+the pile, and the whole spill packs away once you have driven well clear.
 
 **Ambient emergencies:** the city has trouble of its own, always set up out of sight so you come across it: two
 cars crashed across a street, now and then a T-bone with one driven into the side of the other, their hazards

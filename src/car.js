@@ -1238,7 +1238,7 @@ export class PlayerCar {
     }
     this.impact = Math.max(this.impact, -rel);
     if (traffic.onPlayerHit?.(car, hitSpeed, -rel)) return; // a takedown stops the suspect dead instead (a race's squad car rides it out)
-    traffic.impulse(car, (-J / MA) * nx, (-J / MA) * nz, px, pz);
+    traffic.impulse(car, (-J / MA) * nx, (-J / MA) * nz, px, pz, -rel);
   }
 
   contact(dx, dz, nx, nz, off, car, traffic, grip = false) {

@@ -202,16 +202,11 @@ async function start() {
   // a traffic stop, a medical call, a breakdown, a garbage truck at a dumpster — all atmospheric, none of them scored or tied to a mission
   const ambient = new AmbientEvents({ scene, map, city, traffic, player, effects, modes });
   ambient.sight = sight; // (sites and pack-ups out of shot only: round a corner, never in plain view)
-  // a rare dynamic city event: a flatbed slewed across a smaller street spills its load of pipes as you come up the
-  // block (the sanitation truck's streets)
-  const pipeSpill = new PipeSpill({ map, city, traffic, streetOk: (e) => ambient.smallStreet(e) });
+  // the flatbed pipe truck: a loaded flatbed drives the ordinary traffic — lanes, signals and turns — and a hard
+  // hit spills its pipes across the road
+  const pipeSpill = new PipeSpill({ map, city, traffic });
   scene.add(pipeSpill.group);
   pipeSpill.audio = audio; // the straps' crack and the pipes' clangs
-  pipeSpill.sight = sight; // (a site round the corner first; packs up out of shot)
-  pipeSpill.canFire = () => modes.onTask; // Free Drive or a live mission leg only
-  pipeSpill.routeOf = () => modes.route;
-  pipeSpill.avoidOf = () => modes.keepClear;
-  pipeSpill.eventsOf = () => ambient.markers(); // not on top of an ambient event
   modes.race.police.lightbar = (model, kind) => ambient.lightbar(model, kind); // a street race's squad cars flash like the city's
   // every dynamic event out in the city right now — the ambient ones, this session's road works, the flatbed's
   // spill, a lifting bridge — as markers for the radar and the ?events panel (event-log.js). The construction
@@ -358,7 +353,7 @@ async function start() {
     if (rDown != null && !rDone && input.has('KeyR') && performance.now() - rDown > 420) { rDone = true; player.resetToRoad(map); }
     player.update(dt, input, traffic);
     bridgeLift.update(dt, player); // a lifting bridge: its leaves, the jump and the splash
-    pipeSpill.update(dt, player); // the rare flatbed spill (live pipes shove the car: before the hit shake below)
+    pipeSpill.update(dt, player); // the flatbed's spilled pipes (live pipes shove the car: before the hit shake below)
     // hit feedback: a Major hit (15 mph or more) shakes the camera hard, a Minor one under 15 mph lightly
     if (player.impact >= IMPACT_MAJOR) rig.addShake(Math.min(1.2, 0.3 + (player.impact - IMPACT_MAJOR) * 0.06));
     else if (player.impact >= IMPACT_TOUCH) rig.addShake(0.1);

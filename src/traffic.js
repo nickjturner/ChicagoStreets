@@ -656,10 +656,11 @@ export class TrafficSystem {
    * its springs; a real hit knocks it loose: it slides and spins across the street on scrubbing tyres,
    * bounces off walls and other cars, then pulls itself back into a lane (or is quietly recycled).
    */
-  impulse(car, ivx, ivz, px, pz) {
+  impulse(car, ivx, ivz, px, pz, hit = 0) {
     const mag = Math.hypot(ivx, ivz);
     car.onHit?.(mag); // (a parked car's alarm)
-    if (car.fixed) return; // (a loaded garbage truck at the kerb: it never moves)
+    if (hit > 0) car.onImpact?.(hit, px, pz); // (the closing speed of the hit, before it is solved)
+    if (car.fixed) return; // (a loaded garbage truck at the kerb, or a spilled flatbed: it never moves)
     if (!car.knock && mag < 2.2) { if (!car.parked) this.bump(car, ivx * 0.8, ivz * 0.8); return; } // (a parked car just takes a tap)
     if (!car.knock) {
       const r = car.model.root;
@@ -742,7 +743,7 @@ export class TrafficSystem {
           const J = (-(1.3) * rel) / (1 / car.mass + 1 / o.mass);
           k.vx += (J / car.mass) * nx;
           k.vz += (J / car.mass) * nz;
-          this.impulse(o, (-J / o.mass) * nx, (-J / o.mass) * nz, oc.x, oc.z);
+          this.impulse(o, (-J / o.mass) * nx, (-J / o.mass) * nz, oc.x, oc.z, -rel);
         }
       }
     }
@@ -1261,10 +1262,10 @@ export class TrafficSystem {
       const rel = (va.x - vb.x) * nx + (va.z - vb.z) * nz;
       if (rel >= 0) continue;
       const J = (-1.35 * rel) / (1 / car.mass + 1 / o.mass);
-      this.impulse(o, (-J / o.mass) * nx, (-J / o.mass) * nz, hit.x, hit.z);
+      this.impulse(o, (-J / o.mass) * nx, (-J / o.mass) * nz, hit.x, hit.z, -rel);
       const ix = (J / car.mass) * nx, iz = (J / car.mass) * nz;
       const along = ix * car.pos.dx + iz * car.pos.dz, sx = ix - along * car.pos.dx, sz = iz - along * car.pos.dz;
-      if (Math.hypot(ix, iz) > 12 || Math.hypot(sx, sz) > 7) { this.impulse(car, ix, iz, hit.x, hit.z); return; } // a big one spins it out
+      if (Math.hypot(ix, iz) > 12 || Math.hypot(sx, sz) > 7) { this.impulse(car, ix, iz, hit.x, hit.z, -rel); return; } // a big one spins it out
       car.speed = Math.max(0, car.speed + along); // a shunt costs it speed
       car.bump.vx += sx;
       car.bump.vz += sz;
