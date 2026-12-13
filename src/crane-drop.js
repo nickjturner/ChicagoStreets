@@ -1,9 +1,13 @@
 // crane-drop.js — a rare dynamic city event: on a narrow side street, a crane truck parked at the kerb
-// swings a load of steel pipes over the carriageway and lets it go just as the block comes into view.
-// Every pipe is its own mesh: they hang together, fall, then scatter a little as they hit the road
-// (with a metallic clang), and lie kerb to kerb as a solid roadblock (a Major collision if you hit it
-// at speed). It clears away once you have driven well out of range. Traffic is blocked by it too:
-// ordinary cars brake and stop dead behind the pipes, and queue behind each other.
+// swings a load of concrete over the carriageway and lets it go just as the block comes into view.
+// The load is one big concrete block, cast as two fractured halves held tight together (crane-block.js)
+// and slung from a spreader under the hook. Where it lands it breaks in two — dust, a heavy thud, the
+// halves apart with the rebar showing — and sits kerb to kerb as a solid roadblock (a Major collision if
+// you hit it at speed). It clears away once you have driven well out of range. Traffic is blocked by it
+// too: ordinary cars brake and stop dead behind it, and queue behind each other.
+//
+// The steel pipes of the flatbed's spill (pipeGeom, PIPE_R below) are untouched by this: pipe-spill.js uses
+// them for its own event.
 //
 // When a mode guides the player (taxi with a fare, fire, medevac), the site is taken from the GPS line
 // instead of from the nose: the drop lands on the road they are being sent down, past the next corner.
@@ -27,6 +31,7 @@ import { groundAt } from './terrain.js';
 import { Polyline } from './path.js';
 import { beam, geo } from './easter-eggs.js';
 import { logEvent } from './event-log.js';
+import { BLOCK, SLING_TOP, blockHalfGeom, blockSlingGeom, blockRubbleGeom, blockDust } from './crane-block.js';
 
 const params = new URLSearchParams(typeof location !== 'undefined' ? location.search : '');
 const FORCED = params.get('crane') === '1' || params.get('cranedrop') === '1';
@@ -44,8 +49,9 @@ const LEAD = 0.45; // s: aim for the pipes to be down this long before the playe
 const SIGHT = 0.35; // how far off the line of travel a site can be (as a share of its distance) and still count
 const CORNER = 10; // m of extra slack at that width, so a car half way round a corner still finds its next street
 const ON_ROUTE = 7; // m: a site this close to the GPS line counts as on the route the player is being guided along
-const DROP_H = 10.8; // m the load is released from, above the road
+const DROP_H = 8.6; // m the block's underside is released from, above the road: over the tallest traffic (the Tour Bus is 3 m)
 const FALL = 1.35; // s of fall
+const BREAK = 0.45; // s the two halves take to slide apart and lean away after the hit
 const CLEAR = 240; // m: drive this far away and the event packs up
 const CLEAR_BEHIND = 110; // m behind the player after which the roadblock is packed away too
 const SCAN = 0.1; // s between looks for a block in view
@@ -156,6 +162,7 @@ export class CraneDrop {
     this.cable = new THREE.Mesh(this.cableGeo, this.plainMat);
     this.cable.name = 'crane-hook-line';
     this.group.add(this.cable);
+    this.effects = null; // main.js: the shared drift smoke, for the dust puff where the block lands
     this.spots = this.findSpots();
     this.state = 'idle';
     this.cool = FORCED ? 4 : this.nextGap();
@@ -214,10 +221,6 @@ export class CraneDrop {
     }
     if (this.state === 'settled') {
       this.age += dt;
-      if (this.t < this.settleAt) { // let the pipes finish bouncing and come to rest flat on the road
-        this.t += dt;
-        this.placePipes(Math.min(this.t, this.settleAt));
-      }
       const dx = this.x - player.pos.x, dz = this.z - player.pos.z;
       const d = Math.hypot(dx, dz);
       const behind = dx * Math.sin(player.heading) + dz * Math.cos(player.heading) < 0;
@@ -309,15 +312,15 @@ export class CraneDrop {
     return best;
   }
 
-  /** Park the crane truck at the kerb, hang the load of pipes and let it go. */
+  /** Park the crane truck at the kerb, hang the concrete block and let it go. */
   start(spot) {
     const e = spot.edge;
     this.spot = spot;
     this.edge = e;
     this.x = spot.x;
     this.z = spot.z;
-    this.rot = Math.atan2(spot.dx, spot.dz); // local +z runs down the street
-    this.len = e.w + 0.6; // the steel pipes overhang the kerbs by 0.3 m each side: the whole street is shut
+    this.rot = Math.atan2(spot.dx, spot.dz); // local +z runs down the street, local +x across it
+    this.len = e.w + 0.6; // the block overhangs the kerbs by 0.3 m each side: the whole street is shut
     this.groundY = groundAt(this.x, this.z); // the Loop sits about 1.8 m above the map datum: ride the relief
 
     // the crane truck stands on the walk at the kerb, on whichever side has one, boom out over the road
@@ -338,125 +341,150 @@ export class CraneDrop {
     this.rig = rig;
     this.group.add(rig);
 
-    // five separate lengths of pipe hanging in the sling, each with its own spot and its own scatter
-    const paints = ['#9aa3ad', '#8b949f', '#a7b0ba', '#929ba6', '#a2abb5'];
-    const slots = [[-0.62, 0], [0, 0], [0.62, 0], [-0.31, 0.52], [0.31, 0.52]]; // (across the road, on top)
-    this.pipes = slots.map(([lz, up], i) => {
-      const mesh = new THREE.Mesh(pipeGeom(this.len, paints[i]), vehicleMaterial());
-      mesh.name = `crane-drop-pipe-${i}`;
+    // the load: one large rectangular concrete block, cast as two matching fractured halves held tight
+    // together. Its long axis runs across the street (local x), so it comes down spanning both lanes.
+    // Each half is its own mesh, so the pair can break apart where it lands.
+    this.halves = [1, -1].map((side, i) => {
+      const mesh = new THREE.Mesh(blockHalfGeom(this.len, side), vehicleMaterial());
+      mesh.name = `crane-block-half-${i}`;
       mesh.castShadow = mesh.receiveShadow = true;
       this.group.add(mesh);
-      return {
-        mesh,
-        hangZ: lz + (this.rng() - 0.5) * 0.06, // across the road, in the sling
-        hangH: DROP_H + up, // height of this pipe's axis at release
-        endZ: lz * 1.9 + (this.rng() - 0.5) * 1.5, // where it comes to rest: knocked about
-        endX: (this.rng() - 0.5) * 2.2,
-        endYaw: (this.rng() - 0.5) * 0.5,
-        tilt: (this.rng() - 0.5) * 0.12,
-        delay: this.rng() * 0.1, // they do not land all at once
-        down: false,
-      };
+      return { mesh, side };
     });
-    this.clanged = false;
-    // when the last pipe has hit and finished bouncing: until then the pile is still moving
-    this.settleAt = Math.max(...this.pipes.map((p) => p.delay)) + FALL + 0.72;
+    this.sling = new THREE.Mesh(blockSlingGeom(this.len), vehicleMaterial());
+    this.sling.name = 'crane-block-sling';
+    this.sling.castShadow = true;
+    this.group.add(this.sling);
+    this.hit = false; // has it reached the road yet
+    this.breakT = 0; // s since the hit: how far the two halves have slid apart
 
     this.jibY = this.truck.y + 12.3; // the boom head, where the hook line hangs from
-    this.hookAt = (y) => { // the line from the boom head down to the top of the load
-      const top = y + 0.9;
+    this.hookAt = (y) => { // the line from the boom head down to the top of the sling
       this.cable.position.set(this.x, this.jibY, this.z);
-      this.cable.scale.y = Math.max(0.2, this.jibY - top);
-      this.cable.visible = true;
+      this.cable.scale.y = Math.max(0.2, this.jibY - y);
+      this.cable.visible = !this.hit;
     };
-    this.placePipes(0);
-    this.hookAt(this.groundY + DROP_H);
+    this.placeBlock(0);
     this.group.visible = true;
 
-    // the pipes and the parked truck are solid from the start; the pipes stay switched off until they land
-    this.collider = this.city.world.addPolygon(rectRing(this.x, this.z, this.rot, this.len / 2, 0.7), { roadblock: 'pipes' });
-    if (this.collider) this.collider.off = true;
+    // two solid boxes, one per half, switched on when the block lands: solid road obstacles for every car.
+    // They sit where the halves come to rest, a little apart.
+    const cos = Math.cos(this.rot), sin = Math.sin(this.rot), off = BLOCK.GAP / 2 + this.len / 4;
+    this.colliders = [1, -1].map((side) => {
+      const it = this.city.world.addPolygon(rectRing(this.x + side * off * cos, this.z - side * off * sin, this.rot, this.len / 4 + 0.06, BLOCK.D / 2 + 0.05), { roadblock: 'block' });
+      if (it) it.off = true;
+      return it;
+    });
     this.truckCollider = this.city.world.addPolygon(rectRing(bx, bz, this.truck.rot, TRUCK_W / 2 + 0.05, TRUCK_L / 2), { roadblock: 'truck' });
     this.state = 'falling';
-    logEvent('spawn', 'pipes', { street: e.name, dist: Math.hypot(this.x - (this.player?.pos.x ?? this.x), this.z - (this.player?.pos.z ?? this.z)), x: Math.round(this.x), z: Math.round(this.z) });
+    logEvent('spawn', 'block', { street: e.name, dist: Math.hypot(this.x - (this.player?.pos.x ?? this.x), this.z - (this.player?.pos.z ?? this.z)), x: Math.round(this.x), z: Math.round(this.z) });
     this.t = 0;
     this.age = 0;
   }
 
   /**
-   * Every pipe where it should be `t` s after release: hanging in the sling, falling, then bouncing a
-   * little and coming to rest with its own small scatter across the road.
+   * Where the block is `t` s after release: hanging from the hook with its underside at DROP_H (well over
+   * the tallest traffic), then falling under its own weight. Once it has hit, the two halves slide apart
+   * into the cracked gap and lean away from each other.
    */
-  placePipes(t) {
+  placeBlock(t) {
     const cos = Math.cos(this.rot), sin = Math.sin(this.rot);
-    for (const p of this.pipes) {
-      const k = Math.max(0, Math.min(1, (t - p.delay) / FALL));
-      const drop = 1 - k * k; // release height → the road
-      let h = PIPE_R + (p.hangH - PIPE_R) * drop;
-      const s = k * k; // the scatter eases in as the pipe meets the road
-      const lx = p.endX * s, lz = p.hangZ + (p.endZ - p.hangZ) * s;
-      const b = t - p.delay - FALL;
-      if (k >= 1) { // it hits, bounces, and rattles down again
-        if (b < 0.36) h += Math.sin((b / 0.36) * Math.PI) * 0.24;
-        else if (b < 0.68) h += Math.sin(((b - 0.36) / 0.32) * Math.PI) * 0.09;
-      }
-      const tilt = p.tilt * Math.sin(Math.min(1, k) * Math.PI) * (1 - s * 0.5); // swings on the way down
-      p.mesh.position.set(this.x + lx * cos + lz * sin, this.groundY + h, this.z - lx * sin + lz * cos);
-      p.mesh.rotation.set(0, this.rot + p.endYaw * s, tilt);
-      if (k >= 1 && !p.down) { p.down = true; this.pipeLanded(p); }
+    const k = Math.max(0, Math.min(1, t / FALL));
+    const cy = this.groundY + BLOCK.H / 2 + DROP_H * (1 - k * k); // the bottom: released at DROP_H, then down to the road
+    const e = this.hit ? Math.min(1, this.breakT / BREAK) : 0;
+    const slide = e * e * (3 - 2 * e) * (BLOCK.GAP / 2); // eased out, a half on each side
+    for (const h of this.halves) {
+      const ox = h.side * slide;
+      h.mesh.position.set(this.x + ox * cos, cy, this.z - ox * sin);
+      h.mesh.rotation.set(h.side * 0.03 * e, this.rot + h.side * 0.06 * e, h.side * 0.025 * e); // leaning apart
     }
+    const top = cy + BLOCK.H / 2;
+    this.sling.position.set(this.x, top, this.z);
+    this.sling.rotation.y = this.rot;
+    this.sling.visible = !this.hit;
+    this.hookAt(top + SLING_TOP);
   }
 
-  /** A pipe hits the road: the first calls a heavy metallic clang, the rest smaller ringing knocks. */
-  pipeLanded(p) {
-    const at = p.mesh.position, pl = this.player?.pos;
-    const d = pl ? Math.hypot(at.x - pl.x, at.z - pl.z) : 0;
-    if (!this.clanged) { this.clanged = true; this.audio?.sfx?.pipeClang?.(d); }
-    else this.audio?.sfx?.pipeKnock?.(d);
-  }
-
-  /** The pipes swing a touch, fall, scatter and settle across the road. */
-  fallStep(dt) {
-    this.t += dt;
-    this.placePipes(this.t);
-    const k = Math.min(1, this.t / FALL);
-    this.hookAt(this.groundY + DROP_H * (1 - k * k));
-    if (this.pipes.some((p) => !p.down)) return;
-    this.cable.visible = false; // solid now; the last bounces play out in the settled branch of update()
-    if (this.collider) this.collider.off = false;
+  /**
+   * The block hits the road: a dust puff, a heavy thud, the two halves break apart where they stand, and
+   * both become solid road obstacles — for the player's car (the collision world) and for ordinary traffic
+   * (a band each, so cars brake and queue behind the halves).
+   */
+  impact() {
+    this.hit = true;
+    this.breakT = 0;
+    this.cable.visible = false;
+    const pl = this.player?.pos;
+    const d = pl ? Math.hypot(this.x - pl.x, this.z - pl.z) : 0;
+    if (this.audio?.sfx?.eng?.ready) this.audio.sfx.thud(Math.max(0.2, 1 - d / 180)); // the weight of it, quieter the further off the rig is
+    blockDust(this.effects, { x: this.x, y: this.groundY, z: this.z, ux: Math.cos(this.rot), uz: -Math.sin(this.rot), len: this.len, rng: this.rng });
+    for (const c of this.colliders ?? []) if (c) c.off = false;
+    // rubble strewn round the seam, so the break reads from overhead
+    this.rubble = new THREE.Mesh(blockRubbleGeom(this.rng), vehicleMaterial());
+    this.rubble.name = 'crane-block-rubble';
+    this.rubble.castShadow = this.rubble.receiveShadow = true;
+    this.rubble.position.set(this.x, this.groundY, this.z);
+    this.rubble.rotation.y = this.rot;
+    this.group.add(this.rubble);
     if (this.traffic) {
-      // one solid band across the carriageway: ordinary traffic brakes for it and stops dead at the pipes
+      const cos = Math.cos(this.rot), sin = Math.sin(this.rot), off = BLOCK.GAP / 2 + this.len / 4;
       const q = this.traffic.obstacles ?? (this.traffic.obstacles = []);
-      this.obstacles = [{ x: this.x, z: this.z, ux: this.spot.dx, uz: this.spot.dz, hw: this.len / 2 + 0.8, hd: 0.9 }];
+      this.obstacles = [1, -1].map((side) => ({ // one band per half, across the carriageway
+        x: this.x + side * off * cos, z: this.z - side * off * sin, ux: this.spot.dx, uz: this.spot.dz,
+        hw: this.len / 4 + 0.35, hd: BLOCK.D / 2 + 0.15,
+      }));
       q.push(...this.obstacles);
     }
-    this.state = 'settled';
-    this.age = 0;
+  }
+
+  /** The block falls, breaks in two where it lands, and then sits still as a roadblock. */
+  fallStep(dt) {
+    this.t += dt;
+    if (this.t >= FALL && !this.hit) this.impact();
+    if (this.hit) {
+      this.breakT += dt;
+      if (this.breakT >= BREAK) {
+        this.state = 'settled'; // solid now; the halves stay where they broke apart
+        this.age = 0;
+      }
+    }
+    this.placeBlock(Math.min(this.t, FALL));
   }
 
   /** Where the drop is while it's out (for the radar and the ?events panel), else null. */
   marker() {
-    return this.state === 'idle' ? null : { kind: 'pipes', x: this.x, z: this.z, street: this.edge?.name, age: this.age ?? 0 };
+    return this.state === 'idle' ? null : { kind: 'block', x: this.x, z: this.z, street: this.edge?.name, age: this.age ?? 0 };
   }
 
-  /** Pack the rig and the pipes away, and switch the roadblock off. */
+  /** Pack the rig and the block away, and switch the roadblock off. */
   clear() {
-    if (this.state !== 'idle') logEvent('clear', 'pipes', { street: this.edge?.name, age: Math.round(this.age ?? 0) });
+    if (this.state !== 'idle') logEvent('clear', 'block', { street: this.edge?.name, age: Math.round(this.age ?? 0) });
     this.state = 'idle';
     this.cool = this.forced ? 20 : this.nextGap();
     this.group.visible = false;
-    if (this.collider) this.collider.off = true;
+    for (const c of this.colliders ?? []) if (c) this.city.world.remove(c);
+    this.colliders = null;
     if (this.truckCollider) this.truckCollider.off = true;
     for (const o of this.obstacles ?? []) {
       const i = this.traffic?.obstacles?.indexOf(o) ?? -1;
       if (i >= 0) this.traffic.obstacles.splice(i, 1);
     }
     this.obstacles = null;
-    for (const p of this.pipes ?? []) {
-      this.group.remove(p.mesh);
-      p.mesh.geometry.dispose();
+    for (const h of this.halves ?? []) {
+      this.group.remove(h.mesh);
+      h.mesh.geometry.dispose();
     }
-    this.pipes = null;
+    this.halves = null;
+    if (this.sling) {
+      this.group.remove(this.sling);
+      this.sling.geometry.dispose();
+      this.sling = null;
+    }
+    if (this.rubble) {
+      this.group.remove(this.rubble);
+      this.rubble.geometry.dispose();
+      this.rubble = null;
+    }
     if (this.rig) {
       this.group.remove(this.rig);
       this.rig.geometry.dispose();

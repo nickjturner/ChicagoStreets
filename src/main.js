@@ -183,7 +183,8 @@ async function start() {
   const touch = new TouchControls(input); // invisible two-thumb driving on phones / tablets
   // procedural sound (no audio files): starts on the first key / click / tap
   const audio = new GameAudio({ hud });
-  craneDrop.audio = audio; // the pipe drop's clang as the load lands
+  craneDrop.audio = audio; // the block's thud as it lands
+  craneDrop.effects = effects; // and the dust puff where it breaks apart
   bridgeLift.audio = audio; // the warning bell, and the splash when a jump falls short
   // R: a tap turns the radio dial, holding it resets the car onto the road
   let rDown = null, rDone = false, bikeHits = 0;

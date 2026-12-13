@@ -24,6 +24,7 @@ const EVENT_MARK = {
   chase: { shape: 'dot', fill: COP_RED, alt: COP_BLUE },
   stop: { shape: 'dot', fill: COP_BLUE, alt: COP_RED },
   pipes: { shape: 'sq', fill: '#f0b52a' },
+  block: { shape: 'sq', fill: '#b9b5c0' }, // the concrete block a crane drops
   spill: { shape: 'sq', fill: '#e2574c' },
   bridge: { shape: 'sq', fill: '#39d6ff' },
 };
