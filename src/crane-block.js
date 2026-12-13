@@ -1,5 +1,5 @@
-// crane-block.js — the load the crane swings out over the street (crane-drop.js): one large rectangular
-// concrete block, cast as two matching fractured halves held tight together so it hangs as a single slab.
+// crane-block.js — the concrete block hanging from a construction crane (crane-sites.js): one large
+// rectangular block, cast as two matching fractured halves held tight together so it hangs as a single slab.
 // Its faces are weathered gray concrete with form seams, tie holes and damp patches, and the crack down the
 // middle shows the rebar. It hangs from a spreader beam and four slings under the crane's cable; where it
 // lands the two halves slide apart, each its own mesh with its own solid box under it.
@@ -12,7 +12,7 @@ import { beam, geo } from './easter-eggs.js';
 
 export const BLOCK = {
   H: 1.5, // m: tall
-  D: 1.7, // m: deep, along the street
+  D: 1.9, // m: deep, along the street
   GAP: 0.58, // m: the cracked gap the two halves open up at impact (wide enough to read as a break in the overhead camera)
   SLING: 1.05, // m: the spreader beam's height above the top of the block
 };

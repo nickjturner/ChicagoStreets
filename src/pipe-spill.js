@@ -1,4 +1,4 @@
-// pipe-spill.js — a rare dynamic city event, the flatbed's cousin of the crane's pipe drop (crane-drop.js): a
+// pipe-spill.js — a rare dynamic city event: a
 // flatbed truck loaded with steel pipes stands slewed across a smaller street — the end nearest you at the kerb,
 // angling away across the lanes, as if it was pulling out (or had swung in) — and just as you come up the block
 // its load goes: the straps snap, the stakes on its open side fold down, and 9–12 lengths of pipe come off toward
@@ -20,9 +20,9 @@
 // itself, and the truck's slew set from the street's width so it leaves about a lane (TRUCK_GAP) beside its far
 // end for the pipes.
 //
-// When: like the crane's drop, a memoryless rate (an exponential gap, mean MEAN_GAP s of play, never in the first
-// MIN_GAP) and only in Free Drive or on a live mission leg; never while the crane's drop is out (nor it while this
-// is). When a mode guides the player, the site is taken on the GPS line; otherwise on the street the car is
+// When: a memoryless rate (an exponential gap, mean MEAN_GAP s of play, never in the first MIN_GAP) and only in
+// Free Drive or on a live mission leg. When a mode guides the player, the site is taken on the GPS line;
+// otherwise on the street the car is
 // heading down. A site the camera can't see yet (round the corner) is preferred. Preview: ?spill=1 spills one
 // about four seconds after the first eligible block comes into view; ?spillGap=30 sets the gap in seconds.
 import * as THREE from 'three';

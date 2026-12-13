@@ -20,7 +20,6 @@ import { HUD } from './hud.js';
 import { Input } from './input.js';
 import { TouchControls, isTouchDevice } from './touch-controls.js';
 import { Winter } from './winter.js';
-import { CraneDrop } from './crane-drop.js';
 import { PipeSpill } from './pipe-spill.js';
 import { BridgeLift } from './bridge-lift.js';
 import { AmbientEvents } from './ambient.js';
@@ -122,6 +121,7 @@ async function start() {
 
   const signals = new Signals();
   const effects = { skids: new SkidMarks(scene), smoke: new Smoke(scene) };
+  city.craneSites.effects = effects; // dust when a block hits the road
   const player = new PlayerCar(scene, city, effects);
   // Start northbound on Dearborn by Daley Plaza, heading for the L, the river and Marina City.
   const st = map.streets;
@@ -152,15 +152,13 @@ async function start() {
   traffic.init(player);
   city.parked.attach(traffic, map); // parked cars wake into the traffic when something's about to hit them
   traffic.player = player;
+  city.craneSites.traffic = traffic; // traffic brakes for a dropped block
   traffic.clearEdges(city.roadWorks.edges); // this session's road works: no car left sitting on a closed block
   city.eggs.traffic = traffic; // pop-ups that close a street (the parade) recycle traffic off it
   const train = new LTrains(scene, map);
   const boats = new Boats(scene, map, 77, city.taxiDocks);
   city.eggs.orleans.boats = boats; // the Orleans St coach times its run to the tour boat below
 
-  // a rare dynamic city event: a crane drops a bundle of pipes across a narrow street as it comes into view
-  const craneDrop = new CraneDrop({ map, city, traffic });
-  scene.add(craneDrop.group);
   // a rare dynamic city event: a river bascule lifts (bell, traffic stopped, the Blues Brothers jump)
   const bridgeLift = new BridgeLift({ map, city, traffic, effects, player });
   scene.add(bridgeLift.group);
@@ -183,8 +181,7 @@ async function start() {
   const touch = new TouchControls(input); // invisible two-thumb driving on phones / tablets
   // procedural sound (no audio files): starts on the first key / click / tap
   const audio = new GameAudio({ hud });
-  craneDrop.audio = audio; // the block's thud as it lands
-  craneDrop.effects = effects; // and the dust puff where it breaks apart
+  city.craneSites.audio = audio; // the cable snap and the thud
   bridgeLift.audio = audio; // the warning bell, and the splash when a jump falls short
   // R: a tap turns the radio dial, holding it resets the car onto the road
   let rDown = null, rDone = false, bikeHits = 0;
@@ -198,10 +195,6 @@ async function start() {
   ['live', 'dawn', 'noon', 'dusk', 'night'].forEach((m, i) => input.on(`Digit${i}`, () => tod.set(m)));
   // game modes: Free Drive ↔ Police Pursuit (M, or the corner button)
   const modes = new ModeManager({ player, traffic, hud, map, scene, camera, city, rig, input });
-  // the crane drop fires in Free Drive or on a live mission leg (and never with a flatbed's spill out: below), and
-  // follows the GPS line when a mode guides
-  craneDrop.routeOf = () => modes.route;
-  craneDrop.avoidOf = () => modes.keepClear; // a race keeps two blocks either side of its gates clear
   // a bridge lift fires on a live leg of a mission and in Free Drive, but never while a race is running
   bridgeLift.canFire = () => modes.onTask && modes.id !== 'race';
   bridgeLift.avoidOf = () => modes.keepClear;
@@ -210,24 +203,23 @@ async function start() {
   const ambient = new AmbientEvents({ scene, map, city, traffic, player, effects, modes });
   ambient.sight = sight; // (sites and pack-ups out of shot only: round a corner, never in plain view)
   // a rare dynamic city event: a flatbed slewed across a smaller street spills its load of pipes as you come up the
-  // block (the sanitation truck's streets); never while the crane's drop is out, nor that while this is
+  // block (the sanitation truck's streets)
   const pipeSpill = new PipeSpill({ map, city, traffic, streetOk: (e) => ambient.smallStreet(e) });
   scene.add(pipeSpill.group);
   pipeSpill.audio = audio; // the straps' crack and the pipes' clangs
   pipeSpill.sight = sight; // (a site round the corner first; packs up out of shot)
-  pipeSpill.canFire = () => modes.onTask && craneDrop.state === 'idle';
+  pipeSpill.canFire = () => modes.onTask; // Free Drive or a live mission leg only
   pipeSpill.routeOf = () => modes.route;
   pipeSpill.avoidOf = () => modes.keepClear;
   pipeSpill.eventsOf = () => ambient.markers(); // not on top of an ambient event
-  craneDrop.canFire = () => modes.onTask && pipeSpill.state === 'idle';
   modes.race.police.lightbar = (model, kind) => ambient.lightbar(model, kind); // a street race's squad cars flash like the city's
-  // every dynamic event out in the city right now — the ambient ones, this session's road works, a crane's pipe
-  // drop, a lifting bridge — as markers for the radar and the ?events panel (event-log.js)
+  // every dynamic event out in the city right now — the ambient ones, this session's road works, the flatbed's
+  // spill, a lifting bridge — as markers for the radar and the ?events panel (event-log.js). The construction
+  // sites are permanent scenery and carry no markers.
   const cityEvents = () => {
     const out = ambient.markers();
     for (const s of city.roadWorks?.sites ?? []) out.push({ kind: 'works', x: s.x, z: s.z, street: s.edge.name ?? 'alley' });
-    const drop = craneDrop.marker(), lift = bridgeLift.marker(), spill = pipeSpill.marker();
-    if (drop) out.push(drop);
+    const lift = bridgeLift.marker(), spill = pipeSpill.marker();
     if (spill) out.push(spill);
     if (lift) out.push(lift);
     return out;
@@ -358,6 +350,7 @@ async function start() {
     surfaceTime.value = clock;
     sky.position.copy(camera.position);
     traffic.update(dt, player);
+    city.craneSites.update(dt, player); // approach, lift, snap, drop and reset
     city.parked.step(dt, player); // parked cars: shoved ones drawn where they are, settled ones frozen, near ones woken
     touch.update(dt);
     modes.update(dt);
@@ -390,7 +383,6 @@ async function start() {
     });
     for (const a of city.animated) a.update(dt);
     city.eggs.update(dt, player, tod.hour); // pop-up movie nods appear out of sight and leave once you're far away (the singers stay put; the parade keeps 9 am – 8 pm)
-    craneDrop.update(dt, player); // the rare crane pipe drop: watches for a narrow street entering view
     city.parkEvents.update(dt, { hour: tod.hour, night: tod.night }); // Millennium Park's summer events
     city.popcorn.update(tod.hour); // the popcorn shops' queues come out for business hours only
     winter.update(dt, player, traffic); // January–February: tire tracks in the slush, the plows' beacons
@@ -475,5 +467,5 @@ async function start() {
   window.addEventListener('orientationchange', syncPause);
 
   // Dev handle for debugging / automated checks.
-  if (import.meta.env.DEV) window.__chicago = { THREE, map, city, player, traffic, train, boats, rig, renderer, input, scene, groundAt, tod, modes, carSelect, freeStats, audio, touch, syncPause, craneDrop, pipeSpill, bridgeLift, ambient, roadWorks: city.roadWorks, drawDistance, sight };
+  if (import.meta.env.DEV) window.__chicago = { THREE, map, city, player, traffic, train, boats, rig, renderer, input, scene, groundAt, tod, modes, carSelect, freeStats, audio, touch, syncPause, craneSites: city.craneSites, pipeSpill, bridgeLift, ambient, roadWorks: city.roadWorks, drawDistance, sight };
 }

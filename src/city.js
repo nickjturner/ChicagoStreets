@@ -35,6 +35,7 @@ import { prepKerbs, buildStreetParking, ParkedCars } from './street-parking.js';
 import { prepBuckingham, buildBuckingham } from './buckingham.js';
 import { buildStreetDining } from './street-dining.js';
 import { planRoadWorks, buildRoadWorks } from './road-works.js';
+import { planCraneSites, buildCraneSites, updateCraneSites } from './crane-sites.js';
 import { buildPopcornStands } from './popcorn.js';
 import { applyWinterLook, buildDibs } from './winter.js';
 import { WINTER } from './calendar.js';
@@ -225,6 +226,13 @@ export async function buildCity(map) {
   await breathe();
   const roadWorks = Object.assign(ctx.roadWorks, { stats: buildRoadWorks(ctx) }); // barriers, cones, signage, the crew and the dug-up road on each closed block
   await breathe();
+  // this launch's construction sites: up to 50 valid building frontages, then 8 spread out and clear of the
+  // road works. Scaffold, crane and hanging block; no map markers (crane-sites.js)
+  const craneSites = planCraneSites(map, ctx);
+  const craneGroup = buildCraneSites(ctx, craneSites);
+  craneSites.group = craneGroup;
+  craneSites.update = (dt, player) => updateCraneSites(ctx, craneGroup, dt, player, craneSites);
+  await breathe();
   const streetParking = buildStreetParking(ctx); // cars down the curbs that really have parking, in the bays (last: it keeps clear of all the above)
   await breathe();
   ctx.parked.build(ctx);
@@ -232,7 +240,7 @@ export async function buildCity(map) {
 
   const group = B.build();
   await breathe();
-  group.add(props.group, eggs.group, popcorn.group);
+  group.add(props.group, eggs.group, popcorn.group, craneGroup);
   const mural = buildMuddyWatersMural(map); // Kobra's Muddy Waters, 17 N State St
   if (mural) group.add(mural);
   // camera occluders / overhead boxes were authored flat: lift them onto the ground relief
@@ -265,6 +273,7 @@ export async function buildCity(map) {
     wallDist: map.freight?.wallDist ?? null, // distance to the boundary wall (the camera looks down beside it)
     props,
     roadWorks,
+    craneSites,
     eggs,
     dining,
     popcorn,

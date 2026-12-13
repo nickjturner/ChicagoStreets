@@ -120,11 +120,13 @@ ramp: hit one fast and you fly the gap, Blues Brothers style, and it counts as a
 short, or drive into the open gap, and the car goes into the river with a splash and turns up again on the road on
 the bank it jumped from. Preview with `?bridge=1`; `?lift=10` sets the gap between lifts in seconds.
 
-**Road works and pipe drops:** every visit, eight side-street blocks are shut for road works (barriers, cones,
-a ROAD CLOSED board, a crew round a dug-up trench), never on the arterials and never cutting a part of town off.
-Every five minutes or so on average, a crane truck parked on a narrow side street ahead of you drops a load of
-steel pipes across it just as you arrive, and the street is blocked until you've driven on. Preview with
-`?crane=1`; `?drop=30` sets the gap between drops in seconds. Just as rarely (never while a crane drop is out), a
+**Road works, construction cranes and pipe spills:** every visit, eight side-street blocks are shut for road works
+(barriers, cones, a ROAD CLOSED board, a crew round a dug-up trench), never on the arterials and never cutting a
+part of town off. At every launch, eight construction sites stand at building frontages around the city: a scaffold
+flush against the wall, a crane beside it on the walk with its boom out over the kerb lane, and a concrete block
+hanging from its hook at drive-under clearance. They come from a pool of up to fifty valid frontages, picked to
+spread across the city and to keep clear of the road works, and they carry no map or minimap markers. Just as
+rarely, a
 red flatbed stands slewed across one of the sanitation truck's smaller streets as you come up the block: its straps
 snap, the stakes on its open side fold down, and nine to twelve lengths of pipe come off toward you. It's live physics:
 the pipes bounce, roll and cross, pile up against the kerbs, and hit whatever is there: they bounce off buildings,

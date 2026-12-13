@@ -577,7 +577,7 @@ function picketSign(pb, x, z, rot, lean = 0.12) {
 }
 
 /** Pipe scaffold up a wall over a green sidewalk shed. Local: x along the wall, +z out to the curb. */
-function scaffold(width, height, depth) {
+export function scaffold(width, height, depth) {
   const pb = new PartBuilder();
   const steel = '#9aa0ad', plank = '#c4a06a', shed = '#3f6b4f', tarp = '#4c78a8';
   const SHED = 3.1, half = width / 2;
