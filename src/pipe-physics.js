@@ -4,8 +4,8 @@
 // so everything round it takes part as it happens:
 //   • the ground: road, sidewalk slab and kerbs anywhere, read off the surface in small columns (a pipe rolling
 //     into a kerb stops against it or rides up it, wherever that kerb is);
-//   • the walls: every collider in the city world round it — buildings, posts, parked cars, barriers. A lamp post
-//     or signal pole hit hard enough is knocked flying (onPole) instead;
+//   • the walls: every collider in the city world round it — buildings, lamp posts and signal poles (they stand:
+//     a pipe bounces off them), parked cars, barriers;
 //   • the truck: boxes for the bed, the cab and the stakes still standing;
 //   • cars: the player's and the traffic's, set each frame (setCars), as bodies that slide but don't turn — a pipe
 //     shoves a car and a car shoves a pipe, by their masses; what each car got is left on it for the caller;
@@ -23,6 +23,7 @@ const SLEEP_V = 0.15, SLEEP_W = 0.3, SLEEP_T = 0.4; // m/s, rad/s, s: still enou
 const WAKE = 0.6; // m/s: a car or a pipe moving this fast into a sleeping pipe wakes it
 const CELL = 0.25; // m: the ground's columns
 const SAMPLE = 0.45; // m between the spheres a pipe is read as against the ground, walls and boxes
+const E_FIRST = 0.5; // a pipe's first hit on the road: it bounces up and scatters
 const E_GROUND = 0.32, E_PIPE = 0.25, E_BOX = 0.15, E_WALL = 0.2, E_CAR = 0.15;
 const MU_GROUND = 0.55, MU_PIPE = 0.3, MU_BOX = 0.4, MU_WALL = 0.4, MU_CAR = 0.6;
 
@@ -65,11 +66,10 @@ export class PipeSim {
    *   r          every pipe's radius (m)
    *   height(ix, iz)  the surface's height over ground column (ix, iz) (CELL m squares): road, slab, lawn
    *   world      the city's CollisionWorld (its colliders are walls); `filter` leaves some out (the truck's own)
-   *   onPole(id, vx, vz)  a pole knocked by a pipe at speed: true if it went over (then it's no wall)
    *   boxes      static oriented boxes { x, z, c, s (cos / sin of the yaw), hx, hz, y0, y1 } (the truck)
    */
-  constructor({ r, height, world = null, filter = null, onPole = null, boxes = [] }) {
-    Object.assign(this, { r, height, world, filter, onPole });
+  constructor({ r, height, world = null, filter = null, boxes = [] }) {
+    Object.assign(this, { r, height, world, filter });
     this.iA = 1 / (r * r); // a thin-walled tube, unit mass: I = r² about its axis
     this.boxes = boxes.map((b) => {
       const ex = Math.abs(b.c) * b.hx + Math.abs(b.s) * b.hz, ez = Math.abs(b.s) * b.hx + Math.abs(b.c) * b.hz;
@@ -90,14 +90,15 @@ export class PipeSim {
    * A pipe `len` m long at rest at (x, y, z), turned by quaternion q (its axis is its own x), held until
    * `release` s, then let go moving at v [x, y, z] and spinning at w [x, y, z] (rad/s, world axes). `tip`
    * (rad/s): the swing it takes once it drops clear of where it lay (the end that went over the edge first
-   * leading it round).
+   * leading it round); `landSpin` (rad/s): the spin it picks up when it first hits the road (one end catching,
+   * like a dropped pencil off a desk), so it slews round across the street.
    */
-  add({ x, y, z, q, len, release, v, w, tip = 0 }) {
+  add({ x, y, z, q, len, release, v, w, tip = 0, landSpin = 0 }) {
     const b = {
       i: this.bodies.length, h: len / 2, iP: 1 / (this.r * this.r / 2 + (len * len) / 12),
       x, y, z, qx: q[0], qy: q[1], qz: q[2], qw: q[3], vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0,
       pvx: 0, pvy: 0, pvz: 0, pwx: 0, pwy: 0, pwz: 0, ax: 1, ay: 0, az: 0,
-      release, kick: { v, w }, tip, y0: y, held: true, sleep: false, still: 0, ground: false, touch: 0, lastKnock: -1,
+      release, kick: { v, w }, tip, landSpin, landed: false, onRoad: false, y0: y, held: true, sleep: false, still: 0, ground: false, touch: 0, lastKnock: -1,
       minX: 0, maxX: 0, minY: 0, maxY: 0, minZ: 0, maxZ: 0,
     };
     this.axis(b);
@@ -164,6 +165,7 @@ export class PipeSim {
         b.vx = v[0]; b.vy = v[1]; b.vz = v[2]; b.wx = w[0]; b.wy = w[1]; b.wz = w[2];
       }
       b.touch = 0;
+      b.onRoad = false;
       if (!this.dyn(b)) continue;
       b.vy -= G * dt;
       b.ground = false;
@@ -173,6 +175,9 @@ export class PipeSim {
       if (b.tip && this.dyn(b) && !b.touch && b.y < b.y0 - 0.6) { b.wy += b.tip; b.tip = 0; }
     }
     if (this.nc) this.solve();
+    for (const b of B) { // its first hit on the road: the spin it catches (after the bounce is solved)
+      if (b.onRoad && !b.landed) { b.landed = true; b.wy += b.landSpin; }
+    }
     for (const b of B) {
       if (!this.dyn(b)) continue;
       this.integrate(b, dt);
@@ -208,8 +213,8 @@ export class PipeSim {
     const l = Math.hypot(b.qx, b.qy, b.qz, b.qw) || 1;
     b.qx /= l; b.qy /= l; b.qz /= l; b.qw /= l;
     b.pvx = b.pvy = b.pvz = b.pwx = b.pwy = b.pwz = 0;
-    // a pipe on the road rolls to a stop; in the air it only loses a little
-    const k = Math.exp(-(b.ground ? ROLL : 0.05) * dt);
+    // a pipe on the road rolls to a stop; on the bed or in the air it only loses a little
+    const k = Math.exp(-(b.onRoad ? ROLL : 0.05) * dt);
     b.wx *= k; b.wy *= k; b.wz *= k;
     this.axis(b);
   }
@@ -325,23 +330,17 @@ export class PipeSim {
           if (pen > best) { best = pen; bx = qx; by = qy; bz = qz; bnx = dx; bny = dy; bnz = dz; }
         }
       }
-      if (best > 0) this._hits.push([bx, by, bz, bnx, bny, bnz, best, s]);
-    }, null, MU_GROUND, E_GROUND);
+      if (best > 0) { this._hits.push([bx, by, bz, bnx, bny, bnz, best, s]); b.onRoad = true; }
+    }, null, MU_GROUND, b.landed ? E_GROUND : E_FIRST);
   }
 
-  /** The city's colliders round it, as walls; a pole hit at speed is knocked over instead. */
+  /** The city's colliders round it, as walls (posts and poles included: they stand). */
   wallContacts(b) {
     const r = this.r, res = this._res, world = this.world;
     this.sampled(b, (x, y, z, s) => {
       if (y - r > 4.5) return; // (flying over the cars and posts)
       world.resolveCircle(x, z, r, res, this.filter);
       if (!res.hit || res.depth <= 1e-4) return;
-      const pole = res.item?.tag?.pole;
-      if (pole != null && this.onPole) {
-        // the speed of that part of the pipe: its own plus its spin
-        const vx = b.vx + b.wy * (b.az * s) - b.wz * (b.ay * s), vz = b.vz + b.wx * (b.ay * s) - b.wy * (b.ax * s);
-        if (Math.hypot(vx, vz) > 3 && this.onPole(pole, vx, vz)) return;
-      }
       this._hits.push([x - res.nx * r, y, z - res.nz * r, res.nx, 0, res.nz, Math.min(res.depth, r), s]);
     }, null, MU_WALL, E_WALL);
   }

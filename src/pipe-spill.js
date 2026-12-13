@@ -1,12 +1,12 @@
 // pipe-spill.js — a rare dynamic city event, the flatbed's cousin of the crane's pipe drop (crane-drop.js): a
 // flatbed truck loaded with steel pipes stands slewed across a smaller street — the end nearest you at the kerb,
 // angling away across the lanes, as if it was pulling out (or had swung in) — and just as you come up the block
-// its load goes: the straps snap, the stakes on its open side fold down, and 5–8 lengths of pipe come off toward
+// its load goes: the straps snap, the stakes on its open side fold down, and 9–12 lengths of pipe come off toward
 // you, top row first.
 //
 // It's live rigid-body physics (pipe-physics.js), stepped every frame: each pipe gets its own shove, lift, slide
 // and spin, then bounces, rolls, crosses the others and piles up — and meets whatever is there: the kerbs and
-// sidewalks wherever they are, buildings, posts (a lamp post or signal pole hit hard is knocked flying), the
+// sidewalks wherever they are, buildings, lamp posts and signal poles (they stand; the pipes bounce off), the
 // truck, parked cars (woken so they can be shoved), the traffic (knocked loose) and the player's car (shoved by a
 // rolling pipe; a hit at speed is a crash; a car can push a pipe, by their masses). The truck is solid like a
 // wall, and grips a car pushed into it rather than letting it slide by. Ordinary traffic on the street brakes
@@ -47,10 +47,10 @@ const MIN_GAP = 60; // s: never in the first minute of play, nor straight after 
 const TRUCK_L = 11.8, TRUCK_W = 2.55; // m: the flatbed, bumper to under-ride bar (local +z forward, the cab at the front)
 const DECK = 1.45, BUNK = 1.55; // m: the bed's floor, and the top of the timber bunks the load rests on
 const DECK_Z0 = -5.7, DECK_Z1 = 2.95; // m: the bed's rear end and the headache rack behind the cab
-const PIPES = [5, 8]; // lengths of pipe in a load, fewest and most
+const PIPES = [9, 12]; // lengths of pipe in a load, fewest and most
 const LENGTH = [6.4, 8.2]; // m: each length's own length (the crane's 600 mm steel main)
 // the load in rows, bottom up, for each count: they nest in the grooves of the row under them
-const LOADS = { 5: [3, 2], 6: [3, 2, 1], 7: [4, 3], 8: [4, 3, 1] };
+const LOADS = { 9: [4, 3, 2], 10: [4, 3, 2, 1], 11: [4, 3, 4], 12: [4, 3, 4, 1] }; // (a row of four on three: held by the stakes)
 const CAR_MASS = 0.67; // a sedan's mass in lengths of pipe (a length weighs about one and a half sedans)
 const TOPS = { car: 1.45, van: 2.3, bus: 3.0, tourbus: 3.0, fire: 2.8, garbage: 3.2, ambulance: 2.8, plow: 2.8, dumpster: 1.35 }; // m: roof heights
 const TRUCK_GAP = 2.8; // m of carriageway the slewed truck leaves beside its tail (the pipes fill it)
@@ -147,17 +147,20 @@ function streetStakes(S) {
   return pb.build().geometry;
 }
 
-/** Three yellow ratchet straps over the load, cleat to cleat; and, once they've gone, their ends hanging off the kerb side. */
-function strapGeometry(S, snapped) {
-  const pb = new PartBuilder(), y = BUNK + 2 * PIPE_R + Math.sqrt(3) * PIPE_R, yel = '#e8bf22';
+/**
+ * Three yellow ratchet straps over the load, cleat to cleat (up the sides, over the top row: `top` its top, `half`
+ * its half-width); and, once they've gone, their ends hanging off the kerb side.
+ */
+function strapGeometry(S, snapped, top = BUNK + 2 * PIPE_R + Math.sqrt(3) * PIPE_R, half = 0.72) {
+  const pb = new PartBuilder(), y = top, side = Math.max(DECK + 0.62, top - 0.45), yel = '#e8bf22';
   for (const z of [-4.3, -1.4, 1.5]) {
     if (snapped) { beam(pb, [-S * (TRUCK_W / 2 + 0.03), DECK, z], [-S * (TRUCK_W / 2 + 0.06), DECK - 0.85, z + 0.12], 0.05, yel); continue; }
     const k = -S * (TRUCK_W / 2 + 0.02), o = S * (TRUCK_W / 2 + 0.02);
-    beam(pb, [k, DECK - 0.1, z], [k, DECK + 0.62, z], 0.05, yel);
-    beam(pb, [k, DECK + 0.62, z], [-S * 0.72, y + 0.02, z], 0.05, yel);
-    beam(pb, [-S * 0.72, y + 0.02, z], [S * 0.72, y + 0.02, z], 0.05, yel);
-    beam(pb, [S * 0.72, y + 0.02, z], [o, DECK + 0.62, z], 0.05, yel);
-    beam(pb, [o, DECK + 0.62, z], [o, DECK - 0.1, z], 0.05, yel);
+    beam(pb, [k, DECK - 0.1, z], [k, side, z], 0.05, yel);
+    beam(pb, [k, side, z], [-S * half, y + 0.02, z], 0.05, yel);
+    if (half > 0.05) beam(pb, [-S * half, y + 0.02, z], [S * half, y + 0.02, z], 0.05, yel);
+    beam(pb, [S * half, y + 0.02, z], [o, side, z], 0.05, yel);
+    beam(pb, [o, side, z], [o, DECK - 0.1, z], 0.05, yel);
     pb.box(k, DECK + 0.25, z, 0.08, 0.16, 0.1, '#3a3b40'); // ratchet
   }
   return pb.build().geometry;
@@ -450,10 +453,11 @@ export class PipeSpill {
   }
 
   /**
-   * The load and its spill: 5–8 lengths of pipe (each its own length) stacked on the bed in rows, let go from
-   * the top down, each with its own shove off the open side, a lift, a slide fore or aft, a spin and the swing it
-   * takes as it drops clear — then it's all physics: they bounce, roll, cross, pile up and run into whatever is
-   * there (pipe-physics.js).
+   * The load and its spill: 9–12 lengths of pipe (each its own length) stacked on the bed up to four rows high,
+   * let go from the top down, each with its own shove off the open side (all of it comes off), a lift, a slide fore
+   * or aft, a spin and the swing it takes as it drops clear; two or three flung right across the street, one or
+   * two shot back off the end of the bed, four or five slewing round as they land — then it's all physics: they bounce, roll, cross, pile up and run into
+   * whatever is there (pipe-physics.js).
    */
   makeSim(s, env) {
     const cos = Math.cos(s.yaw), sin = Math.sin(s.yaw), S = s.S, zc = (DECK_Z0 + DECK_Z1) / 2;
@@ -468,29 +472,43 @@ export class PipeSpill {
     const sim = new PipeSim({
       r: PIPE_R, height: env.height, world: this.city.world, boxes,
       filter: (it) => it !== this.truckCollider && !it.tag?.cut, // (the truck is its boxes; trench walls are below the street)
-      onPole: (id, vx, vz) => !!this.city.poles?.smash?.(id, { x: vx, z: vz }), // a lamp post or signal pole knocked flying
     });
     const r = this.rng, phi = s.yaw - Math.PI / 2, q = [0, Math.sin(phi / 2), 0, Math.cos(phi / 2)];
     const lx = (x) => [cos * x, -sin * x], lz = (z) => [sin * z, cos * z]; // the truck's own axes in the world
     const n = PIPES[0] + Math.floor(r() * (PIPES[1] - PIPES[0] + 1));
-    const rows = LOADS[n];
+    const rows = LOADS[n], load = [];
     rows.forEach((k, row) => {
-      const fromTop = rows.length - 1 - row, y = gy + BUNK + PIPE_R + row * Math.sqrt(3) * PIPE_R;
       for (let j = 0; j < k; j++) {
-        const across = (j - (k - 1) / 2) * 2 * PIPE_R; // (+: the open side)
-        const len = LENGTH[0] + r() * (LENGTH[1] - LENGTH[0]);
-        const slack = (DECK_Z1 - DECK_Z0 - len) / 2 - 0.1, oz = zc + (r() * 2 - 1) * Math.max(0, slack);
-        const [ax, az] = lx(S * across), [bx, bz] = lz(oz);
-        // the shove: off the open side (the top ones and the open side's first, hardest), a lift, a slide fore or
-        // aft (now and then hard back, so it goes off over the end), a yaw, the swing as it drops clear, the roll
-        const out = 0.6 + r() * 2.6 + fromTop * 0.5 + (across * S > 0 ? 0.3 : 0), up = 0.2 + r() * 1.2;
-        const along = r() < 0.3 ? -(1.5 + r() * 2.0) : (r() - 0.4) * 2.4;
-        const yaw = (r() - 0.5) * 1.4, tip = (r() < 0.5 ? -1 : 1) * (0.4 + r() * 1.4), roll = -out / PIPE_R * 0.5;
-        const [vx1, vz1] = lx(S * out), [vx2, vz2] = lz(along), [wx, wz] = lz(roll * S);
-        const release = fromTop * 0.18 + (across * S < 0 ? 0.12 : 0) + r() * 0.3;
-        sim.add({ x: s.x + ax + bx, y, z: s.z + az + bz, q, len, release, v: [vx1 + vx2, up, vz1 + vz2], w: [wx, yaw, wz], tip });
+        const len = LENGTH[0] + r() * (LENGTH[1] - LENGTH[0]), slack = (DECK_Z1 - DECK_Z0 - len) / 2 - 0.1;
+        load.push({
+          across: (j - (k - 1) / 2) * 2 * PIPE_R, // (+: the open side)
+          y: gy + BUNK + PIPE_R + row * Math.sqrt(3) * PIPE_R, fromTop: rows.length - 1 - row, len,
+          oz: zc + (r() * 2 - 1) * Math.max(0, slack),
+        });
       }
     });
+    // their parts in it: one or two off the top thrown clear across the street (fliers), one shot back off the end
+    // of the bed (the truck lurched as it pulled out), two or three that catch an end as they land and slew round
+    const pickOf = (list, k) => { const out = []; list = list.slice(); while (out.length < k && list.length) out.push(list.splice((r() * list.length) | 0, 1)[0]); return out; };
+    const fliers = pickOf(load.filter((p) => p.fromTop <= 1), 2 + (r() < 0.5 ? 1 : 0));
+    const backs = pickOf(load.filter((p) => !fliers.includes(p)), 1 + (r() < 0.5 ? 1 : 0));
+    const spinners = pickOf(load, 4 + ((r() * 2) | 0));
+    sim.stackTop = BUNK + 2 * PIPE_R + (rows.length - 1) * Math.sqrt(3) * PIPE_R;
+    sim.topHalf = (rows[rows.length - 1] - 1) * PIPE_R + 0.15;
+    for (const p of load) {
+      const [ax, az] = lx(S * p.across), [bx, bz] = lz(p.oz);
+      // the shove: off the open side (the top ones and the open side's first, hardest), a lift, a slide fore or
+      // aft, a yaw, the swing as it drops clear, the roll
+      // (every one hard enough to clear the bed: the kerb side's have the whole bed to cross, so they go last)
+      let out = 1.6 + r() * 2.8 + p.fromTop * 0.4 + (p.across * S < 0 ? 0.6 : 0), up = 0.3 + r() * 1.3, along = (r() - 0.4) * 2.8;
+      let release = p.fromTop * 0.16 + (p.across * S < 0 ? 0.15 : 0) + r() * 0.35;
+      if (fliers.includes(p)) { out = 4.6 + r() * 2.8; up = 1.4 + r() * 1.2; along = (r() - 0.5) * 2.0; release = p.fromTop * 0.1 + r() * 0.12; }
+      if (backs.includes(p)) { out = 0.9 + r() * 1.2; up = 0.6 + r() * 0.7; along = -(3.5 + r() * 3.0); }
+      const yaw = (r() - 0.5) * 1.4, tip = (r() < 0.5 ? -1 : 1) * (0.4 + r() * 1.4), roll = -out / PIPE_R * 0.5;
+      const landSpin = spinners.includes(p) ? (r() < 0.5 ? -1 : 1) * (1.3 + r() * 1.1) : 0;
+      const [vx1, vz1] = lx(S * out), [vx2, vz2] = lz(along), [wx, wz] = lz(roll * S);
+      sim.add({ x: s.x + ax + bx, y: p.y, z: s.z + az + bz, q, len: p.len, release, v: [vx1 + vx2, up, vz1 + vz2], w: [wx, yaw, wz], tip, landSpin });
+    }
     return sim;
   }
 
@@ -518,21 +536,25 @@ export class PipeSpill {
     const hinge = new THREE.Group();
     hinge.position.set(s.S * TRUCK_W / 2, DECK, 0);
     hinge.add(stakes);
-    const straps = new THREE.Mesh(strapGeometry(s.S, false), vehicleMaterial());
-    const loose = new THREE.Mesh(strapGeometry(s.S, true), vehicleMaterial());
-    loose.visible = false;
-    root.add(body, hinge, straps, loose);
+    root.add(body, hinge);
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
       const m = new THREE.Mesh(this.hazardGeo, this.hazard);
       m.position.set(sx * (TRUCK_W / 2 - 0.3), sz > 0 ? 0.92 : 1.12, sz > 0 ? TRUCK_L / 2 + 0.01 : DECK_Z0 - 0.09);
       root.add(m);
     }
-    this.truck = { root, hinge, straps, loose, geos: [body.geometry, stakes.geometry, straps.geometry, loose.geometry] };
+    this.truck = { root, hinge, geos: [body.geometry, stakes.geometry] };
     this.group.add(root);
     this.driver = this.driverAt(s); // out of the cab and on the sidewalk by it, a hand to their head
     // the truck is solid for the cars like a wall; the pipes meet everything through the physics
     this.truckCollider = this.city.world.addPolygon(rectRing(s.x, s.z, s.yaw, TRUCK_W / 2 + 0.05, TRUCK_L / 2 + 0.05), { roadblock: 'truck', grip: true });
     this.sim = this.makeSim(s, env);
+    // the straps over the load as stacked
+    const straps = new THREE.Mesh(strapGeometry(s.S, false, this.sim.stackTop, this.sim.topHalf), vehicleMaterial());
+    const loose = new THREE.Mesh(strapGeometry(s.S, true), vehicleMaterial());
+    loose.visible = false;
+    root.add(straps, loose);
+    Object.assign(this.truck, { straps, loose });
+    this.truck.geos.push(straps.geometry, loose.geometry);
     this.pipes = this.sim.bodies.map((b, i) => {
       const mesh = new THREE.Mesh(pipeGeom(b.h * 2, PAINTS[i % PAINTS.length]), vehicleMaterial());
       mesh.name = `pipe-spill-pipe-${i}`;

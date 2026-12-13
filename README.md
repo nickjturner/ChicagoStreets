@@ -126,9 +126,9 @@ Every five minutes or so on average, a crane truck parked on a narrow side stree
 steel pipes across it just as you arrive, and the street is blocked until you've driven on. Preview with
 `?crane=1`; `?drop=30` sets the gap between drops in seconds. Just as rarely (never while a crane drop is out), a
 red flatbed stands slewed across one of the sanitation truck's smaller streets as you come up the block: its straps
-snap, the stakes on its open side fold down, and five to eight lengths of pipe come off toward you. It's live physics:
-the pipes bounce, roll and cross, pile up against the kerbs, and hit whatever is there. A lamp post hit hard goes
-over, parked cars and the traffic get shoved, and so does your car; a hit at speed is a crash, and a car can push a
+snap, the stakes on its open side fold down, and nine to twelve lengths of pipe come off toward you. It's live physics:
+the pipes bounce, roll and cross, pile up against the kerbs, and hit whatever is there: they bounce off buildings,
+lamp posts and traffic lights, and parked cars and the traffic get shoved, and so does your car; a hit at speed is a crash, and a car can push a
 pipe out of its way. The driver stands on the sidewalk with a hand to their head. Preview with
 `?spill=1`; `?spillGap=30` sets the gap in seconds.
 
