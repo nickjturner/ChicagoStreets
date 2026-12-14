@@ -48,6 +48,11 @@ export class ModeManager {
     return mission ? mission.bestLine() : 'FREE ROAM · NO SCORE';
   }
 
+  /** Wipe a vehicle mode's saved stats (the Street Race career reset on the Car Selection Screen). */
+  resetStats(id) {
+    this.missions[MODES[id]?.mission]?.resetCareer?.();
+  }
+
   /** The running mission (police / fire), or null in Free Drive. */
   get mission() {
     return this.missions[MODES[this.id].mission] ?? null;

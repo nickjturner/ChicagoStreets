@@ -1,24 +1,26 @@
-// race-police.js — Street Race's police, escalating with the race. After your second straight win the police
-// have been told street racers are out (race.js puts the word up), and from Race 3 every course has squad cars
-// stationed at the curb at points along it, facing the way the race runs, lights going. Where, isn't shown: a
-// squad car only comes up on the maps once it's after you, and the only words on screen are a police hit,
-// SHOOK OFF THE POLICE and BUSTED.
-//   Races 1–2: no police at all — no stations, no chases, no roadblocks.
-//   Races 3–4: single cruisers at two spots along the course; one at a time comes after you (the pursuit cap).
-//   Races 5+:   pairs of cruisers at two spots, up to two after you at once, and 1–2 roadblocks 150–220 m up
-//               the ideal line from the last checkpoint and the finish.
+// race-police.js — Street Race's police, escalating with the player's Chicago Rank (race.js's RANK), so the heat
+// is the same on a reload and drops when the player slips down the ladder. Every course inside the tiers has
+// squad cars stationed at the curb at points along it, facing the way the race runs, lights going. Where, isn't
+// shown: a squad car only comes up on the maps once it's after you, and the only words on screen are a police
+// hit, SHOOK OFF THE POLICE and BUSTED.
+//   #25–#16: no police at all — no stations, no chases, no roadblocks.
+//   #15–#6:  single cruisers at two spots along the course; one at a time comes after you (the pursuit cap),
+//            and two police hits bust you (the first only scares you).
+//   #5–#1:   pairs of cruisers at two spots, up to two after you at once, and 1–2 roadblocks 150–220 m up the
+//            ideal line from the last checkpoint and the finish — plus the same two-tier hit: the first hit
+//            scares, the second busts.
 // A station's siren starts and it comes after you when a racer passes within TRIGGER m — up to the cap, so a
 // pair comes together when there's room and the rest stay idle. It drives with purpose (ai-pilot.js): no lanes,
 // no rules — straight at where you'll be whenever it has a clear run, across sidewalks and plazas and the wrong
 // way down one-ways, otherwise the quickest way round the block, ramming you. Two police hits bust you: the
 // first only scares you (sparks, a hard jolt, the tail steps out — car.kick), the second spins you out. Held
-// under ~15 mph by a cruiser for PIN_T s and it's a bust too (Races 5+, where you can be boxed in). A roadblock
+// under ~15 mph by a cruiser for PIN_T s and it's a bust too (#5–#1, where you can be boxed in). A roadblock
 // is the cruisers standing square across the street and spread evenly kerb to kerb — the width sets how many — with
 // a line of blue sawhorses along just in front of them, all the same length and set out roughly, so they lap and
 // gap a little. Every cruiser's lightbar runs red / blue (ambient.js), the sawhorses scatter on contact, the
 // cruisers stay solid, and the race's own AI rivals see and brake for the lot of them like any other parked car.
 // A pursuer that closes on you does not queue behind you: inside ~14 m it commits to a ram or a PIT at a rear
-// quarter panel (or a side-swipe when it is already alongside, Races 5+), carrying 5–10 mph of closing speed
+// quarter panel (or a side-swipe when it is already alongside, #5–#1), carrying 5–10 mph of closing speed
 // through the contact, then drops back 1–2 car lengths for ~2.8 s before it sets up the next one. On the way in
 // it brakes for the contact rather than arriving flat out, and once it is committed its speed is capped at
 // yours plus the surge, so it always makes ground on you and never blows past a slow car. Its pace is set by
@@ -53,6 +55,12 @@ const CFG = {
   pinSpeed: 6.7, // m/s (≈15 mph): held under this by a cruiser, the pin clock runs
   pinTime: 2.5, // s pinned and it's a bust
   pinRange: 9, // m a hunting cruiser must be within to count as pinning you
+  // The rank tiers, best first: every rank at or better than `from` gets this heat. #1–#5 is the top tier.
+  ranks: [
+    { from: 5, stations: 4, pairs: true, active: 2, blocks: 2, hits: 2 }, // paired cruisers, 2 chasing, roadblocks
+    { from: 15, stations: 2, pairs: false, active: 1, blocks: 0, hits: 2 }, // single cruisers, 1 chasing
+    { from: 25, stations: 0, pairs: false, active: 0, blocks: 0, hits: 2 }, // no police at all
+  ],
 };
 // Pursuit handling: the faster a cruiser runs, the harder it leans on its brakes, steering and side grip, so
 // it holds a tight line through a city turn instead of ploughing wide. Each figure is the extra share added
@@ -75,13 +83,13 @@ const STRIKE = {
   brake: 24, // m/s² it plans its approach on: it is down to your speed plus the surge by the time it commits
   quarter: 0.55, // share of your car's half-width out to the rear quarter panel it aims at
   back: 0.55, // share of your car's half-length back from centre: the rear quarter, not the boot lid
-  swipe: 5, // races from this one on: a cruiser alongside you side-swipes instead
+  swipe: 5, // ranks #5 and better: a cruiser alongside you side-swipes instead
   flank: 3.2, // m alongside you that counts as flanked (a side-swipe)
   cooldown: 2.8, // s it drops back after landing a hit (2.5–3 s)
   dropBack: 9, // m behind you it settles at during that cooldown (1–2 car lengths)
   standOff: 6, // m/s it gives away while dropping back
 };
-// Roadblocks (Race 5+): 150–220 m up the ideal line from a late gate, on a straight, shared out evenly across it.
+// Roadblocks (#5–#1): 150–220 m up the ideal line from a late gate, on a straight, shared out evenly across it.
 const BLOCK = {
   lead: [150, 220], // m ahead of the gate it guards
   straight: 60, // m of straight road needed before it (never round a blind turn into it)
@@ -102,18 +110,15 @@ const BLOCK = {
 const SPREAD = { solo: [0.47, 0.82], pair: [0.26, 0.64] };
 
 /**
- * Race n's police (1-based): the cruisers stationed along the course (none before Race 3), whether they are
- * stationed in pairs (Race 5+), the most that may be after you at once, the roadblocks (Race 5+), and the
- * police hits that bust you (two, all the way: the first only scares you).
+ * The police for a Chicago Rank (#25 … #1): the cruisers stationed along the course, whether they are stationed
+ * in pairs, the most that may be after you at once, the roadblocks, and the police hits that bust you (two, all
+ * the way: the first only scares you). The tiers themselves are CFG.ranks.
  */
-export const policeFor = (n) => ({
-  n,
-  stations: n < 3 ? 0 : n >= 5 ? 4 : 2, // cruisers stationed along the route
-  pairs: n >= 5, // two to a spot, nose to tail
-  active: n < 3 ? 0 : n >= 5 ? 2 : 1, // the active pursuit cap
-  blocks: n >= 5 ? 2 : 0, // roadblocks (as many as the course fits)
-  hits: 2, // police hits that bust you
-});
+export const policeFor = (rank) => {
+  const r = Math.max(1, Math.min(CFG.ranks[CFG.ranks.length - 1].from, Math.round(rank) || 25));
+  const tier = CFG.ranks.find((t) => r <= t.from) ?? CFG.ranks[CFG.ranks.length - 1];
+  return { rank: r, stations: tier.stations, pairs: tier.pairs, active: tier.active, blocks: tier.blocks, hits: tier.hits };
+};
 
 export class RacePolice {
   constructor({ traffic, player, hud, rig, input, distancesTo, pilot, strike = null, tow = null }) {
@@ -126,7 +131,7 @@ export class RacePolice {
     this.stations = []; // where the cruisers are stationed (for spacing roadblocks)
     this.limit = 2; // police hits that bust you
     this.cap = 0; // the active pursuit cap
-    this.cfg = policeFor(0);
+    this.cfg = policeFor(25);
     this.hits = 0;
     this.pinT = 0; // s held under ~15 mph by a cruiser
     this.started = false; // the race has been under way (so a finish can take the roadblocks away)
@@ -139,10 +144,10 @@ export class RacePolice {
     this.lightbar = null; // (main.js: ambient.js's flashing lightbar)
   }
 
-  /** Station Race n's squad cars along the course's route (course.steps), and Race 5+'s roadblocks. */
-  setup(course, n) {
+  /** Station the rank's squad cars along the course's route (course.steps), and the top tier's roadblocks. */
+  setup(course, rank) {
     this.clear();
-    const cfg = (this.cfg = policeFor(n));
+    const cfg = (this.cfg = policeFor(rank));
     this.limit = cfg.hits;
     this.cap = cfg.active;
     this.course = course;
@@ -202,8 +207,11 @@ export class RacePolice {
     return car;
   }
 
-  // --- roadblocks (Race 5+) ----------------------------------------------------------------------------------
-  /** Race 5+: a roadblock up the ideal line from the last checkpoint and the finish, on a straight. */
+  // --- roadblocks (#5–#1) ------------------------------------------------------------------------------------
+  /**
+   * #5–#1: 1–2 roadblocks, each up the ideal (GPS) line 150–220 m from the last checkpoint and the finish, on a
+   * straight. As many as the course fits.
+   */
   buildBlocks(course, want) {
     const line = new Polyline((course.line ?? []).flat());
     if (line.length < 260) return;
@@ -526,7 +534,7 @@ export class RacePolice {
     if (!this.cops.length) return;
     const P = this.player, T = this.traffic, farTop = this.top(true);
     this.cool = Math.max(0, this.cool - dt);
-    // boxed in and held under ~15 mph by cruisers: that's a bust too (Races 5+, where they hunt in pairs)
+    // boxed in and held under ~15 mph by cruisers: that's a bust too (#5–#1, where they hunt in pairs)
     if (racing && !this.busted && this.cfg.blocks) this.pinned(dt);
     let hunting = 0;
     for (const c of this.cops.slice()) {
@@ -606,7 +614,7 @@ export class RacePolice {
 
   /**
    * Commit to the next strike: the rear quarter panel on the pursuer's own side of you (a side-swipe instead
-   * if it's already alongside, Races 5+), and the closing surge it will carry into the contact.
+   * if it's already alongside, #5–#1), and the closing surge it will carry into the contact.
    */
   arm(c, st) {
     const P = this.player, SC = this.strikeCfg;
@@ -614,7 +622,7 @@ export class RacePolice {
     const dx = P.pos.x - c.pos.x, dz = P.pos.z - c.pos.z;
     const ahead = dx * fx + dz * fz, side = dx * -fz + dz * fx; // (where it sits relative to you: + = your right)
     st.phase = 'strike';
-    st.swipe = this.cfg.n >= SC.swipe && ahead > -1.5 && ahead < 4 && Math.abs(side) < SC.flank;
+    st.swipe = this.cfg.rank <= SC.swipe && ahead > -1.5 && ahead < 4 && Math.abs(side) < SC.flank;
     st.side = Math.abs(side) < 0.8 ? (Math.random() < 0.5 ? 1 : -1) : Math.sign(side);
     st.surge = SC.surge[0] + Math.random() * (SC.surge[1] - SC.surge[0]);
     st.t = 0;

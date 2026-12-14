@@ -83,7 +83,8 @@ export class CarSelect {
     stats.querySelector('.cs-close').addEventListener('click', () => this.hideStats());
     stats.addEventListener('click', (e) => { if (e.target === stats) this.hideStats(); }); // tap outside the card
     el.addEventListener('click', (e) => { if (e.target === el) this.hide(); }); // tap outside the panel
-    el.querySelector('.cs-hint').textContent = document.documentElement.classList.contains('touch-device')
+    this.hint = el.querySelector('.cs-hint');
+    this.hintText = document.documentElement.classList.contains('touch-device')
       ? 'SWIPE TO BROWSE  ·  TAP A CAR TO DRIVE IT'
       : '← → BROWSE  ·  ENTER SELECT  ·  ESC CLOSE';
     // swipes anywhere on the screen
@@ -116,6 +117,7 @@ export class CarSelect {
     this.input.intercept = (e) => this.key(e);
     this.el.classList.add('show');
     this.refresh(false);
+    this.paintHint();
     this.onOpen?.(true); // main.js pauses frames + sound while a full-screen menu is up
   }
 
@@ -166,6 +168,7 @@ export class CarSelect {
       case 'ArrowLeft': case 'KeyA': this.step(-1); break;
       case 'ArrowRight': case 'KeyD': this.step(1); break;
       case 'Enter': case 'NumpadEnter': case 'Space': if (!e.repeat) this.choose(); break;
+      case 'KeyR': if (!e.repeat) this.resetCareer(); break; // (only on the Street Race card)
       case 'Escape': case 'KeyM': if (!e.repeat) this.hide(); break;
       default: break;
     }
@@ -201,6 +204,37 @@ export class CarSelect {
     this.moveTo(this.list.length + i);
   }
 
+  /**
+   * The bottom hint. On the Street Race card it also offers the reset of the saved Chicago ranking; a `note`
+   * replaces it for a few seconds (the reset's own confirmation).
+   */
+  paintHint(note = null) {
+    if (note) {
+      this._note = note;
+      clearTimeout(this._noteT);
+      this._noteT = setTimeout(() => { this._note = null; this.paintHint(); }, 4000);
+    }
+    const race = this.list[this.focus]?.id === 'race';
+    this.hint.textContent = this._note ?? `${this.hintText}${race ? '  ·  R RESET CAREER' : ''}`;
+  }
+
+  /**
+   * Reset the Street Race career (the rolling window, the rank and the best streak). Two presses, so a slip on
+   * the keys never wipes it: the first asks, the second (within 4 s) does it.
+   */
+  resetCareer() {
+    if (this.list[this.focus]?.id !== 'race') return;
+    if (performance.now() < (this.resetAt ?? 0)) {
+      this.resetAt = 0;
+      this.modes.resetStats('race');
+      this.refresh();
+      this.paintHint('CHICAGO RANKING RESET — #25 IN CHICAGO');
+      return;
+    }
+    this.resetAt = performance.now() + 4000;
+    this.paintHint('PRESS R AGAIN TO RESET YOUR CHICAGO RANKING');
+  }
+
   choose() {
     this.modes.set(this.list[this.focus].id);
     this.hide();
@@ -220,6 +254,7 @@ export class CarSelect {
       }
     });
     this.layout(animate);
+    if (this.open) this.paintHint();
   }
 
   /** Slide the row so the focused card sits in the middle (instantly when re-centring). */

@@ -352,11 +352,17 @@ Each rival's colour is a fixed personality. The **blue** Technician drives the c
 **red** Bruiser defends the inside line and leans on you side by side. The **green** Wildcard brakes late and now
 and then runs wide.
 
-Racing is a **winning streak** challenge. Every win adds one to your streak, and each win makes the next race harder:
-quicker rivals, sharper through the corners, taking the best line more often, with less help from the rubber-banding.
-Anything but 1st ends the streak, and so does quitting a race halfway. Your position is on the HUD; the **current
-streak** and the **best streak** are both kept between visits, and both show on the Car Selection Screen's tuner card
-and on the result card. The next race lines up a few seconds after you cross the line.
+Racing is the **Chicago Street Racer Ranking**. Your last **10** finishes score points by position — 1st +20, 2nd +8,
+3rd +2, and 4th, a DNF or a bust −10 — and the window is added up, held between 0 and 100 and turned straight into a
+rank: **#25 in Chicago** at 0 points up to **#1 in Chicago** at 100. Five wins on the trot from a clean career is 100
+points, so five in a row takes you to #1. The rank sets how quick and how sharp the rivals are and how hard the police
+come (nobody stationed below #15, single cruisers at #15–#6, pairs and roadblocks at #5–#1), so a bad patch drops you
+back down the ladder — and a good one climbs it again. The **current streak** (1st places in a row) and the **best
+streak** of all time are kept with it; a win extends the streak and anything else ends it. All of it survives a
+reload. The tuner card in the Mode Select shows the current rank and the best streak, and the result card shows the new
+rank, the places gained or lost (▲ / ▼), the streak and the finishing order with the named rivals (BLUE, RED, GREEN).
+Press **R** twice on the tuner card in the Mode Select to reset the career. The next race lines up a few seconds after
+you cross the line.
 
 In the emergency missions (police, fire, ambulance) the lightbar only runs on a live call, and traffic ahead of you pulls over to the curb to let you
 through — on your side of the road and on the oncoming side too (the city's own ambulances and police cars get the same courtesy from both

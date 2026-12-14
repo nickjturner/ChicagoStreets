@@ -27,25 +27,29 @@
 //     rival AHEAD is held down: eased to 0.92× your own speed from 25 m to 32 m up the road, the front-runner on
 //     a looser 0.95× from 40 m, so there is always a leader in sight and one crash is never an uncatchable gap.
 //     Each win trims the help. A NOS shot, a clean drift exit, or a rival or cruiser hitting traffic pauses the
-//     tow for 4.2 s. In Race 1 they launch off the grid a touch softer than your own car can for the first few
-//     seconds, so a clean start gets you away in front.
+//     tow for 4.2 s. At the bottom of the ranking they launch off the grid a touch softer than your own car can
+//     for the first few seconds, so a clean start gets you away in front.
 //   • Each colour is a fixed personality (read at a glance): the blue Technician drives the clean, optimal
 //     line with smooth turns; the red Bruiser defends the inside line and leans on you side by side; the green
 //     Wildcard brakes late and now and then runs wide.
-//   • The police (race-police.js): win Race 2 and the word goes out that street racers are about. Races 1–2 have
-//     none. From Race 3 cruisers are stationed along the course (where is for you to find out): drive by one and
-//     it comes after you, a touch quicker than you flat out, one at a time. From Race 5 they stand in pairs, two
-//     may chase at once, and 1–2 roadblocks wait 150–220 m up the line from the last checkpoint and the finish,
-//     with a gap left on one side and blue sawhorses across the face. Two police hits bust you: the first only
-//     steps the tail out (sparks and a hard jolt), the second spins you out and the race and the streak end.
-//     Boxed in and held under 15 mph for 2.5 s in Races 5+, and that's a bust too.
+//   • The police (race-police.js) heat up with your Chicago Rank, not with the session. Below #15 in Chicago
+//     nobody is stationed for you at all. At #15–#6 single cruisers wait along the course (where is for you to
+//     find out): drive by one and it comes after you, a touch quicker than you flat out, one at a time. At
+//     #5–#1 they stand in pairs, two may chase at once, and 1–2 roadblocks wait 150–220 m up the line from the
+//     last checkpoint and the finish, with a gap left on one side and blue sawhorses across the face. Two
+//     police hits bust you: the first only steps the tail out (sparks and a hard jolt), the second spins you out
+//     and the race and the streak end. Boxed in and held under 15 mph for 2.5 s at #5–#1, and that's a bust too.
 //   • Hold a drift and you come out of it accelerating extra hard; tuck in behind another car and the
 //     slipstream gives you stronger acceleration and a little more top speed. Nothing on screen — you feel it.
 //   • One NOS shot per race (Shift / N, or the touch NOS button): a blue flame out of the exhausts and a
 //     hard shove for nearly four seconds. Passing the checkpoint tops the bottle up for another shot.
-//   • A winning streak: every 1st place adds one, anything else ends it; the streak in play and the best
-//     are both kept between visits. Each win makes the next race harder — sharper rivals who take the
-//     best line more often and get less help from the rubber-banding.
+//   • The Chicago Street Racer Ranking: only your last 10 finishes count. Each one scores by position
+//     (1st +20, 2nd +8, 3rd +2, 4th / DNF / busted −10), the window is added up, clamped to 0–100 pts and
+//     mapped straight onto a rank from #25 in Chicago (0 pts) up to #1 in Chicago (100). Five wins on the trot
+//     from a clean career is 100 pts — #1. The rank, not the session, sets how quick and how sharp the rivals
+//     are and how hard the police come, so a bad patch drops you back down the ladder. Behind it the streak:
+//     every 1st place adds one, anything else ends it, and the all-time best is kept with the window. Nothing
+//     here is lost to a reload; the tuner card in the Mode Select shows the rank and the best streak.
 import * as THREE from 'three';
 import { BOUNDARY_CLEAR } from '../traffic.js';
 import { PartBuilder, LAMP, setUnderglowNight, PHYS } from '../car.js';
@@ -91,13 +95,35 @@ const RIVALS = [
 const RIVAL_MAX = PHYS.maxSpeed; // m/s — no rival in shot ever goes quicker than the hero car's own top speed
 // the districts over the river: a checkpoint or finish up here puts the north side on the course
 const NORTH = new Set(['RIVER NORTH', 'STREETERVILLE', 'NEAR NORTH SIDE', 'GOLD COAST']);
-const STREAK_KEY = 'cs-race-streak'; // the best winning streak
-const CURRENT_KEY = 'cs-race-current'; // the streak in play (kept between visits)
+const CAREER_KEY = 'cs-race-career'; // the persistent career: the rolling window, the streak, the all-time best
+const OLD_BEST_KEY = 'cs-race-streak'; // (the old best-streak keys: read once, to carry an old career over)
+const OLD_CURRENT_KEY = 'cs-race-current';
 const PACE = 20; // m/s the legs are timed at
 const LEG_MIN = PACE * 60, LEG_MAX = PACE * 90; // m: each leg 60–90 s long
 const CP_R = 22; // m: a rival is through a checkpoint gate within this of its junction
 const NOS_TOPUP = 2.2; // s added to a NOS shot still burning at a checkpoint
-/** How hard a race is at a given winning streak (0 = the first race). */
+// --- the Chicago Street Racer Ranking: the tuning for the rolling form guide ---------------------------------
+// Only your last RANK.window races count. Each finish scores by position, the window is added up and clamped to
+// RANK.min…RANK.max, and the total maps in a straight line onto a rank: RANK.worst (#25 in Chicago) at the
+// bottom, RANK.best (#1 in Chicago) at the top. Five wins on the trot from a clean career make 5 × 20 = 100 pts.
+export const RANK = {
+  window: 10, // races in the rolling window (older results drop off the back)
+  points: { 1: 20, 2: 8, 3: 2, 4: -10, busted: -10, dnf: -10 }, // by finishing position, and for a DNF or a bust
+  min: 0, // the window's points are clamped between these two…
+  max: 100, // …so five straight wins is 100 pts
+  worst: 25, // the rank at min points: #25 in Chicago
+  best: 1, // …and at max points: #1 in Chicago
+  heat: 8, // how hard the rivals are at #1 (the old winning-streak cap); 0 at #25
+};
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+/** The points a single finish scores: 1st, 2nd, 3rd, 4th, or 'busted' / 'dnf'. */
+export const pointsFor = (place) => RANK.points[place] ?? RANK.points[place >= 4 ? 4 : 'dnf'];
+/** The rolling window's total, clamped to RANK.min…RANK.max. */
+export const windowPoints = (results) => clamp(results.reduce((sum, p) => sum + pointsFor(p), 0), RANK.min, RANK.max);
+/** The Chicago rank the points earn: a straight line from #25 (0 pts) to #1 in Chicago (100 pts). */
+export const rankFor = (pts) => Math.round(RANK.worst - ((RANK.worst - RANK.best) * clamp(pts, RANK.min, RANK.max)) / (RANK.max - RANK.min));
+
+/** How hard a race is at a given heat (0 = the bottom of the ranking, RANK.heat = #1 in Chicago). */
 const level = (n) => ({
   cruise: Math.min(2.5, n * 0.4), // m/s on the rivals' cruise (capped at your own top speed)
   accel: Math.min(6, n * 0.9),
@@ -105,7 +131,7 @@ const level = (n) => ({
   push: Math.min(8, 5 + n * 0.4), // how hard a trailing rival is helped: the far tier's boost, as 1.35 + push × 0.01
   ease: Math.max(3, 9 - n * 0.8), // how hard a leading rival eases off: lowers the far cap of 0.96 toward 0.95
   wander: Math.max(0.35, 1 - n * 0.12), // rivals take the best line more often
-  launch: n ? 0 : 0.85, // Race 1: off the grid the rivals accelerate at this share of what your car can (0 = their own full pace)
+  launch: n ? 0 : 0.85, // bottom of the ranking: off the grid they accelerate at this share of what your car can (0 = their own full pace)
 });
 // the race's own share of the leash (the leash figures themselves are in tow-rope.js, shared with the police):
 // what a rival does out of shot and behind, over and above the target speed
@@ -450,14 +476,13 @@ export class StreetRace {
   // --- lifecycle ------------------------------------------------------------------------------------------
   start() {
     this.active = true;
-    this.streak = this.stored(CURRENT_KEY); // the streak in play carries over between visits
-    this.recordBefore = this.best();
-    this.alertDue = policeFor(this.streak + 1).stations > 0; // back on a streak with the police out: say so first
+    this.alertDue = policeFor(this.rank()).stations > 0; // the police are out at this rank: say so first
     this.setupRace();
   }
 
   stop() {
-    if (this.active && (this.state === 'grid' || this.state === 'race')) this.saveStreak(0); // quitting mid-race ends the streak
+    // quitting mid-race is a DNF: it goes into the window and ends the streak
+    if (this.active && (this.state === 'grid' || this.state === 'race')) this.recordResult('dnf');
     this.active = false;
     this.state = 'idle';
     this.clearRace();
@@ -538,17 +563,18 @@ export class StreetRace {
     this.goal = { node: fin.node, dist: course.goals[lastGoal].dist, at, finale: fin.at ? this.finale(fin.node, fin.at) : null };
     this.goals = course.goals.map((g, i) => (i === lastGoal ? { ...g, finale: this.goal.finale } : { ...g }));
     this.checks = course.checks.map((c) => this.buildCheck(c));
-    const L = (this.lv = level(this.streak ?? 0));
+    const L = (this.lv = level(this.heat())); // (the rank sets the field's pace: no session streak any more)
     this.rivals = RIVALS.map((r, i) => {
       const pet = PERSONAS[r.persona];
       const car = T.addRacer({ ...r, cruise: Math.min(RIVAL_MAX, r.cruise + L.cruise), accel: r.accel + L.accel, turnV: r.turnV + L.turn, wander: pet.wander * L.wander, edge: o.edge, dir: o.dir, lane: slots[i + 1][0], s: slots[i + 1][1], goal: this.goals[0] });
       car.leg = 0;
+      car.name = r.name; // (BLUE, RED, GREEN: the name on the result card's finishing order)
       car.persona = r.persona; // (its colour's personality: Technician, Bruiser, Wildcard)
       car.style = pet;
       return car;
     });
     for (const r of this.rivals) {
-      r.fullAccel = r.accel; // (Race 1's soft launch eases them up to it)
+      r.fullAccel = r.accel; // (the bottom rank's soft launch eases them up to it)
       r.baseWander = r.wander;
       // off the grid and off the lanes at GO, with its own personality and the course's ideal line to bend onto
       this.pilot.attach(r, (c) => this.aim(c), { style: r.style, spline: (x, z, ahead) => this.linePoint(r, x, z, ahead) });
@@ -559,15 +585,15 @@ export class StreetRace {
     this.rig?.snap(this.player);
     this.buildGate(fin.at ? this.plazaBox(fin.at) : this.junctionBox(fin.node));
     this.label = `${start.label} to ${fin.label}`;
-    const n = (this.streak ?? 0) + 1;
-    // the police: stationed along the course from Race 3 (where, is for the player to find out)
-    this.police.setup(course, n);
-    this.hud.toast(`RACE ${n}${n > 1 ? ` · STREAK ${n - 1}` : ''}: ${this.label}`, 3600, 'dispatch');
+    const rank = this.rank(), streak = this.current();
+    // the police: stationed along the course by rank (where, is for the player to find out)
+    this.police.setup(course, rank);
+    this.hud.toast(`#${rank} IN CHICAGO${streak ? ` · STREAK ${streak}` : ''}: ${this.label}`, 3600, 'dispatch');
     // a full NOS bottle (held keys don't fire it on the grid)
     this.extras = { drift: 0, exit: 0, draft: false, nos: 0, nosUsed: false, nosHeld: true, clock: 0, lastHit: -9, lastSpin: -99 };
     this.calm();
     this.hud.showNos(true);
-    // after the second win (or back on a streak that has them out): the police alert first, holding the grid
+    // at a rank with the police out (or back in the top tier): the police alert first, holding the grid
     this.alertT = this.alertDue && this.police.cops.length ? ALERT_T : 0;
     this.alertDue = false;
     if (this.alertT) {
@@ -974,7 +1000,7 @@ export class StreetRace {
   }
 
   /**
-   * Race 1's launch: for the first few seconds after GO each rival accelerates at a share of what the
+   * The bottom rank's launch: for the first few seconds after GO each rival accelerates at a share of what the
    * player's own car manages at the rival's speed (its power curve, rolling resistance and drag), then
    * eases up to its full pace — so they can't out-drag you off the line.
    */
@@ -1075,64 +1101,126 @@ export class StreetRace {
     for (const pipe of f.children) pipe.scale.set(0.8 + fade * 0.2, 0.8 + fade * 0.2, (0.75 + Math.random() * 0.5) * (0.35 + fade * 0.65));
   }
 
-  // --- streaks --------------------------------------------------------------------------------------------
-  stored(key) {
-    try { return Number(localStorage.getItem(key)) || 0; } catch { return 0; }
+  // --- the Chicago Street Racer Ranking ---------------------------------------------------------------------
+  /** The saved career, read once: the rolling window, the streak in play and the all-time best. */
+  career() {
+    if (this._career) return this._career;
+    let c = null;
+    try { c = JSON.parse(localStorage.getItem(CAREER_KEY)); } catch { /* private mode */ }
+    if (!c || typeof c !== 'object') c = this.carriedOver();
+    this._career = {
+      recentResults: Array.isArray(c.recentResults) ? c.recentResults.slice(-RANK.window) : [],
+      currentStreak: Math.max(0, Number(c.currentStreak) || 0),
+      bestStreak: Math.max(0, Number(c.bestStreak) || 0),
+    };
+    this._career.bestStreak = Math.max(this._career.bestStreak, this._career.currentStreak);
+    return this._career;
   }
 
-  best() {
-    return this.stored(STREAK_KEY);
+  /** A career from the two old streak keys (before the ranking, only the streaks were kept). */
+  carriedOver() {
+    const read = (key) => { try { return Math.max(0, Number(localStorage.getItem(key)) || 0); } catch { return 0; } };
+    const currentStreak = read(OLD_CURRENT_KEY);
+    return { recentResults: [], currentStreak, bestStreak: Math.max(read(OLD_BEST_KEY), currentStreak) };
   }
 
-  /** The streak in play (this race's, or the one kept between visits when the tuner is parked). */
+  saveCareer() {
+    try { localStorage.setItem(CAREER_KEY, JSON.stringify(this.career())); } catch { /* private mode: this visit only */ }
+  }
+
+  /** The rolling window's points (0–100): how the last 10 finishes add up. */
+  rankPoints() {
+    return windowPoints(this.career().recentResults);
+  }
+
+  /** Chicago Rank: #25 at 0 pts, #1 in Chicago at 100 pts. */
+  rank() {
+    return rankFor(this.rankPoints());
+  }
+
+  /** The streak in play: consecutive 1st places. */
   current() {
-    return this.active ? this.streak ?? 0 : this.stored(CURRENT_KEY);
+    return this.career().currentStreak;
   }
 
-  saveStreak(cur) {
-    this.streak = cur;
-    try {
-      localStorage.setItem(CURRENT_KEY, String(cur));
-      if (cur > this.best()) localStorage.setItem(STREAK_KEY, String(cur));
-    } catch { /* private mode */ }
+  /** The all-time best streak. */
+  best() {
+    return this.career().bestStreak;
   }
 
-  /** The Mode Select card's line: the streak in play and the best, or a note that there is none yet. */
-  bestLine() {
-    const best = this.best(), cur = this.current();
-    if (!best && !cur) return 'NO RACES YET';
-    return `${cur > 0 ? `CURRENT STREAK ${cur} · ` : ''}BEST STREAK ${best}`;
+  /** How hard the field is: 0 at #25 in Chicago, RANK.heat at #1 (and down again if you slip). */
+  heat() {
+    const span = Math.max(1, RANK.worst - RANK.best);
+    return (RANK.heat * clamp(RANK.worst - this.rank(), 0, span)) / span;
   }
 
   /**
-   * The streak: a win extends it (and the next race is harder), anything else ends it; the streak in play is
-   * kept between visits, and the best too. One card says how it went (no banner as well):
-   *   a win — WIN · STREAK n / Current streak: n / Best streak: n / New record!
-   *   a loss — 2ND PLACE / Streak lost at n / Current streak: 0 / Best streak: m
+   * A finish goes into the window (the oldest drops off the back), the streak moves (a win extends it, anything
+   * else ends it) and the all-time best is kept. Returns what the result card needs: the streak before and
+   * after, the best, the new rank, and the places it gained (+) or lost (−).
+   */
+  recordResult(place) {
+    const c = this.career(), before = this.rank(), was = c.currentStreak;
+    c.recentResults = [...c.recentResults, place].slice(-RANK.window);
+    if (place === 1) {
+      c.currentStreak = was + 1;
+      c.bestStreak = Math.max(c.bestStreak, c.currentStreak);
+    } else c.currentStreak = 0;
+    this.saveCareer();
+    const rank = this.rank();
+    return { was, streak: c.currentStreak, best: c.bestStreak, rank, before, delta: before - rank };
+  }
+
+  /** Wipe the career back to a clean sheet (the Mode Select screen's reset): a new #25 and no streak. */
+  resetCareer() {
+    this._career = { recentResults: [], currentStreak: 0, bestStreak: 0 };
+    try {
+      localStorage.removeItem(CAREER_KEY);
+      localStorage.removeItem(OLD_BEST_KEY);
+      localStorage.removeItem(OLD_CURRENT_KEY);
+    } catch { /* private mode */ }
+    return this._career;
+  }
+
+  /** The Mode Select card's lines: the current Chicago Rank and the all-time best streak. */
+  bestLine() {
+    return `#${this.rank()} IN CHICAGO\nBEST STREAK: ${this.best()}`;
+  }
+
+  /** The finishing order by name: the player and the three named rivals (the player last if still out). */
+  leaderboard() {
+    const fin = this.finishers ?? [];
+    const names = fin.map((f) => (f === 'player' ? 'YOU' : f.name ?? 'RIVAL'));
+    // (the ones still out: the furthest round the course first, measured to the finish)
+    const at = this.goal?.at;
+    const out = (this.rivals ?? []).filter((r) => !fin.includes(r)).sort((a, b) => (b.leg ?? 0) - (a.leg ?? 0)
+      || (at ? Math.hypot(a.pos.x - at.x, a.pos.z - at.z) - Math.hypot(b.pos.x - at.x, b.pos.z - at.z) : 0));
+    for (const r of out) names.push(r.name ?? 'RIVAL');
+    if (!fin.includes('player')) names.push('YOU');
+    return names.map((name, i) => ({ place: i + 1, name }));
+  }
+
+  /**
+   * The race goes into the career: the window, the streak and the rank. One card says how it went (no banner
+   * as well): the place, the new rank with the places gained or lost, the streak, and the named rivals behind
+   * it on the finishing order.
    */
   endRace(place) {
     this.calm();
     this.hud.showNos(false);
-    const was = this.streak ?? 0, best0 = this.best();
-    if (place === 1) {
-      const cur = was + 1, best = Math.max(best0, cur);
-      this.saveStreak(cur);
-      if (policeFor(cur + 1).stations && !policeFor(cur).stations) this.alertDue = true; // the word's out: police from the next race
-      this.hud.card(`WIN · STREAK ${cur}`, [
-        `Current streak: ${cur}`,
-        `Best streak: ${best}`,
-        ...(cur > best0 && cur > (this.recordBefore ?? 0) ? ['New record!'] : []),
-      ], 6000);
-    } else {
-      this.saveStreak(0);
-      const busted = place === 'busted';
-      this.hud.card(busted ? 'BUSTED' : `${ORD(place).toUpperCase()} PLACE`, [
-        ...(was ? [`Streak lost at ${was}`] : []), // (no streak to lose on Race 1)
-        'Current streak: 0',
-        `Best streak: ${best0}`,
-        'Win a race to start a new streak',
-      ], 6000);
-    }
+    const r = this.recordResult(place === 'busted' ? 'busted' : place);
+    const busted = place === 'busted', win = place === 1;
+    const arrow = r.delta > 0 ? `▲ +${r.delta}` : r.delta < 0 ? `▼ ${r.delta}` : '–';
+    const head = win ? `WIN · STREAK ${r.streak}` : busted ? 'BUSTED' : `${ORD(place).toUpperCase()} PLACE`;
+    this.hud.card(head, [
+      `#${r.rank} IN CHICAGO  ${arrow}`,
+      `STREAK ${r.streak} · BEST STREAK ${r.best}`,
+      ...(win && r.streak > 1 && r.streak === r.best ? ['NEW BEST STREAK!'] : []),
+      ...(!win && r.was ? [`STREAK LOST AT ${r.was}`] : []),
+      ...this.leaderboard().map((row) => `${ORD(row.place).toUpperCase()}  ${row.name}`),
+    ], 7000);
+    // the police come out (or come back) at #15: the word is out before the next race
+    if (policeFor(r.rank).stations && !policeFor(r.before).stations) this.alertDue = true;
   }
 
   /** Where a rival's driver heads (ai-pilot.js): its next checkpoint, or on the last leg the checkered box. */
