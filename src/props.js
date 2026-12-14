@@ -13,7 +13,7 @@
 import * as THREE from 'three';
 import { PartBuilder } from './car.js';
 import { GEO, place } from './builder.js';
-import { PALETTE, toon } from './materials.js';
+import { PALETTE, toon, toonThin } from './materials.js';
 import { CTA, SLAB_H, inRing, mulberry32 } from './mapData.js';
 import { Polyline } from './path.js';
 import { groundAt } from './terrain.js';
@@ -60,7 +60,7 @@ const MODELS = {
     cyl(pb, 0, 0.92, 0, 0.35, 0.07, '#1f3d29', 10);
     cyl(pb, 0, 0.99, 0, 0.26, 0.08, '#1f3d29', 10);
   } },
-  signpost: { r: 0.18, h: 3.5, build(pb) { // green Chicago street-name blades on a post
+  signpost: { r: 0.18, h: 3.5, thin: true, build(pb) { // green Chicago street-name blades on a post
     pb.box(0, 1.72, 0, 0.12, 3.45, 0.12, PALETTE.signalPole);
     for (const [y, along] of [[3.28, 'z'], [3.0, 'x']]) {
       const sx = along === 'x' ? 1.45 : 0.05, sz = along === 'z' ? 1.45 : 0.05;
@@ -582,6 +582,7 @@ class PropSystem {
     this.surface = ctx.surface;
     this.world = ctx.world;
     const mat = toon('#ffffff', { vertexColors: true });
+    const thinMat = toonThin('#ffffff', { vertexColors: true }); // (thin street furniture: light ink, see comic.js)
     this.types = {};
     this.props = [];
     this.grid = new Map();
@@ -589,7 +590,7 @@ class PropSystem {
     for (const [kind, list] of Object.entries(placed)) {
       if (!list.length) continue;
       const geo = modelGeometry(kind);
-      const mesh = new PropSet(geo, mat, list, `props-${kind}`, list.some((it) => it.tint));
+      const mesh = new PropSet(geo, MODELS[kind].thin ? thinMat : mat, list, `props-${kind}`, list.some((it) => it.tint));
       list.forEach((it, i) => {
         const y = groundAt(it.x, it.z) + SLAB_H;
         mesh.setMatrixAt(i, m.compose(p.set(it.x, y, it.z), q.setFromAxisAngle(up, it.rot), one));
@@ -607,8 +608,9 @@ class PropSystem {
       // kinds give each body its own material so it takes the smashed box's colour
       const centred = geo.clone().translate(0, -MODELS[kind].h / 2, 0);
       const tinted = !!MODELS[kind].tints;
+      const own = MODELS[kind].thin ? thinMat : mat;
       const pool = Array.from({ length: 8 }, () => {
-        const b = new THREE.Mesh(centred, tinted ? toon('#ffffff', { vertexColors: true }).clone() : mat);
+        const b = new THREE.Mesh(centred, tinted ? toon('#ffffff', { vertexColors: true }).clone() : own);
         b.castShadow = true;
         b.visible = false;
         this.group.add(b);

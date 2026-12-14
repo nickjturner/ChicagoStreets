@@ -8,8 +8,12 @@
 //                             near things for arcade contrast.
 //
 // `?filter=0` turns it off, `?filter=1` and `?filter=2` pick a look (2 is the default), C toggles while you drive.
-// Tuning: every look value is a uniform in `comic.uniforms` (see TUNING below), and `comic.apply()`
+// Tuning: every look value is a uniform in `comic.uniforms` (see PROFILES below), and `comic.apply()`
 // takes a patch of them. In DEV they are live: `__chicago.comic.apply({ uInk: 0.8 })`.
+// The ink itself: uEdge / uEdgeSoft set where an edge turns to ink and how narrow that step is (a narrow step =
+// crisp ink, a wide one = a soft grey halo); uThinInk is the line weight on thin street furniture (lamp posts,
+// traffic-signal arms, signposts), marked in the colour target's alpha by materials.js. The line's reach also
+// follows the render resolution: comic.lineScale, comic.setMobile(), comic.setRenderScale().
 import * as THREE from 'three';
 
 const VERT = /* glsl */ `
@@ -28,12 +32,15 @@ uniform vec2 uResolution;
 uniform float uNear;
 uniform float uFar;
 uniform float uInk;       // line strength 0…1
-uniform float uLine;      // line reach, in device pixels
+uniform float uLine;      // line reach, in device pixels (set from the render height: see updateLine)
 uniform float uSat;       // colour strength
 uniform float uContrast;
 uniform vec3 uInkColor;
 uniform float uLeafInk;   // line weight on foliage (leaves, bushes): 0.2 takes the rim off the canopy
 uniform vec3 uLeafColor;  // and the soft edge it keeps is this dark green
+uniform float uThinInk;   // line weight on thin street furniture (lamp posts, signal arms, signposts): 0.2
+uniform float uEdge;      // edge cut: the depth curvature at which an edge reads as full ink
+uniform float uEdgeSoft;  // …and the width of the step either side of it (small = crisp ink, large = soft halo)
 
 varying vec2 vUv;
 
@@ -71,15 +78,39 @@ vec3 grade( vec3 draw ) {
   return clamp( ( draw - 0.5 ) * uContrast + 0.5, 0.0, 1.0 );
 }
 
-// 1 on a leaf, 0 elsewhere: the foliage material writes 0.25 into the colour target's alpha (materials.js
-// toonFoliageVC), everything else lands 1.0. The taps reach a little past the pixel so the line just
-// outside a canopy — where the depth silhouette puts it — steps off the leaves too.
+// The colour target's alpha carries the material tags (materials.js): 1 = a normal surface, 0.25 = foliage
+// (toonFoliageVC), 0.06 = thin street furniture (toonThinVC / toonThin / thinLampMaterial). Each tag is read in
+// its own narrow band, so the alpha-blended things in the scene (smoke, skids, tree shadows) match neither.
+
+// 1 on a leaf, 0 elsewhere. The taps reach a little past the pixel so the line just outside a canopy —
+// where the depth silhouette puts it — steps off the leaves too.
 float leafMask() {
   vec2 o = 1.5 / uResolution;
   float a = min( texture2D( tDiffuse, vUv ).a, min(
     min( texture2D( tDiffuse, vUv - vec2( o.x, 0.0 ) ).a, texture2D( tDiffuse, vUv + vec2( o.x, 0.0 ) ).a ),
     min( texture2D( tDiffuse, vUv - vec2( 0.0, o.y ) ).a, texture2D( tDiffuse, vUv + vec2( 0.0, o.y ) ).a ) ) );
-  return 1.0 - smoothstep( 0.55, 0.9, a );
+  return smoothstep( 0.12, 0.21, a ) * ( 1.0 - smoothstep( 0.32, 0.45, a ) );
+}
+
+// 1 on a thin street-furniture pixel (alpha 0.06), 0 elsewhere — foliage (0.25) and ordinary surfaces (1) both
+// fall outside the band, and so does anything alpha-blended over an opaque pixel (that stays above 0.5).
+float thinTag( vec2 uv ) {
+  float a = texture2D( tDiffuse, uv ).a;
+  return smoothstep( 0.02, 0.05, a ) * ( 1.0 - smoothstep( 0.11, 0.17, a ) );
+}
+
+// 1 where thin street furniture is within s of this pixel. The taps reach out to the line step itself, so a
+// pole only a pixel or two wide — where the left and right outlines meet and swallow it — is found whole.
+float thinMask( vec2 s ) {
+  return max( max( thinTag( vUv ), thinTag( vUv - vec2( s.x, 0.0 ) ) ),
+         max( max( thinTag( vUv + vec2( s.x, 0.0 ) ), thinTag( vUv - vec2( 0.0, s.y ) ) ),
+              thinTag( vUv + vec2( 0.0, s.y ) ) ) );
+}
+
+// The ink step: a narrow band round uEdge, so an edge is a clean line or nothing at all — a wide band is what
+// leaves a soft grey halo round every silhouette.
+float edgeStep( float curve ) {
+  return smoothstep( uEdge - uEdgeSoft, uEdge + uEdgeSoft, curve );
 }
 
 void finish( vec3 draw, float ink, vec3 inkColor ) {
@@ -98,13 +129,17 @@ void main() {
   vec2 px = 1.0 / uResolution;
   float z = viewZ( vUv );
 
-  float silhouette = smoothstep( 0.035, 0.11, curvature( z, uLine * px ) );
+  float silhouette = edgeStep( curvature( z, uLine * px ) );
   float close = 1.0 - smoothstep( 120.0, 260.0, z );   // far window grids would only shimmer
-  float border = smoothstep( 0.3, 0.6, borderInk( draw, px ) ) * close * 0.75;
+  float border = smoothstep( 0.4, 0.6, borderInk( draw, px ) ) * close * 0.75;
 
-  // foliage keeps a soft dark-green edge instead of an ink rim (it would read as a flat sticker)
+  // foliage keeps a soft dark-green edge instead of an ink rim (it would read as a flat sticker), and thin
+  // street furniture keeps only a light one (a heavy line either side of a pole a couple of pixels wide reads
+  // as a dark smudge on a phone)
   float leaf = leafMask();
-  finish( grade( draw ), max( silhouette, border ) * mix( 1.0, uLeafInk, leaf ), mix( uInkColor, uLeafColor, leaf ) );
+  float thin = thinMask( uLine * px );
+  float ink = max( silhouette, border ) * mix( 1.0, uThinInk, thin );
+  finish( grade( draw ), ink * mix( 1.0, uLeafInk, leaf ), mix( uInkColor, uLeafColor, leaf ) );
 }
 `;
 
@@ -137,17 +172,23 @@ void main() {
   vec2 s = uLine * px;
   float zl = viewZ( vUv - vec2( s.x, 0.0 ) ), zr = viewZ( vUv + vec2( s.x, 0.0 ) );
   float zd = viewZ( vUv - vec2( 0.0, s.y ) ), zu = viewZ( vUv + vec2( 0.0, s.y ) );
-  float silhouette = smoothstep( 0.045, 0.13, ( abs( zl + zr - 2.0 * z ) + abs( zd + zu - 2.0 * z ) ) / max( z, 0.001 ) );
+  float silhouette = edgeStep( ( abs( zl + zr - 2.0 * z ) + abs( zd + zu - 2.0 * z ) ) / max( z, 0.001 ) );
   // an edge with open sky on one side (viewZ 4000) keeps a lighter line: no black rim on the skyline
   float sky = max( max( step( 3000.0, zl ), step( 3000.0, zr ) ), max( step( 3000.0, zd ), step( 3000.0, zu ) ) );
   float ink = silhouette * mix( uSilFar, 1.0, close ) * mix( 1.0, uSkyInk, sky );
   // small details keep their own thin line, close up only
-  ink = max( ink, smoothstep( 0.35, 0.7, borderInk( draw, px ) ) * uDetailInk * close * close );
+  ink = max( ink, smoothstep( 0.4, 0.62, borderInk( draw, px ) ) * uDetailInk * close * close );
+
+  // thin street furniture (lamp posts, signal arms, signposts): its ink, and the contact shadow that would
+  // pool around it, step back to uThinInk — so a pole a couple of pixels wide stays a pole, not a smear
+  float thin = thinMask( s );
+  float thinKeep = mix( 1.0, uThinInk, thin );
+  ink *= thinKeep;
 
   // grounding: a wider, softer band of the same curvature — the shadow that sits under a wheel,
   // a kerb, a hydrant, a table leg, so nothing looks pasted on
   float wide = curvature( z, uLine * 3.5 * px );
-  draw *= 1.0 - smoothstep( 0.02, 0.1, wide ) * uAO * close;
+  draw *= 1.0 - smoothstep( 0.02, 0.1, wide ) * uAO * close * thinKeep;
 
   // 2-step cel, near things only: a tone ratio per step, so the textures inside each step survive
   float lum = dot( draw, vec3( 0.299, 0.587, 0.114 ) );
@@ -165,10 +206,14 @@ export const PROFILES = {
   ink: {
     uLine: 0.9, uInk: 1, uSat: 1.14, uContrast: 1.05, uInkColor: '#0e0f1c',
     uLeafInk: 0.2, uLeafColor: '#2f4a1f',
+    uThinInk: 0.2,       // lamp posts, signal arms, signposts: a light edge, never a dark smudge
+    uEdge: 0.072, uEdgeSoft: 0.007, // crisp ink: a narrow step, so no soft grey halo
   },
   'semi-cel': {
     uLine: 0.75,         // thinner than the print look: the surface keeps the eye
     uInk: 0.72,
+    uThinInk: 0.2,       // thin street furniture keeps 20% of the line
+    uEdge: 0.088, uEdgeSoft: 0.008, // crisp ink: a narrow step, so no soft grey halo
     uSilFar: 0.28,       // far walls: a light line, not a black one
     uSkyInk: 0.5,        // thin ironwork seen against the sky: half weight
     uDetailInk: 0.4,     // window frames, lane paint, checkers — close up
@@ -187,10 +232,16 @@ export class ComicFilter {
    * @param {THREE.WebGLRenderer} renderer
    * @param {{samples?:number, profile?:'ink'|'semi'}} opts  samples: MSAA on the scene target
    */
-  constructor(renderer, { samples = 4, profile = 'ink' } = {}) {
+  constructor(renderer, { samples = 4, profile = 'ink', mobile = false, renderScale = 1 } = {}) {
     this.renderer = renderer;
     this.enabled = false;
     this.profile = profile === 'ink' ? 'ink' : 'semi';
+    // mobile: the line is scaled to the small render height (see updateLine). renderScale: the scene may be
+    // drawn below the canvas size for speed; the ink then samples that smaller target and its line stays 1:1.
+    this.mobile = !!mobile;
+    this.renderScale = renderScale;
+    this.lineScale = 1; // a tuning multiplier on top of the size-derived weight
+    this.dpr = 1;
 
     // The scene target: a colour texture, a depth texture the ink reads, and the stencil buffer the
     // player's x-ray outline writes to.
@@ -236,6 +287,9 @@ export class ComicFilter {
       uCelLit: { value: PROFILES['semi-cel'].uCelLit },
       uCelNear: { value: PROFILES['semi-cel'].uCelNear },
       uCelFade: { value: PROFILES['semi-cel'].uCelFade },
+      uThinInk: { value: PROFILES['semi-cel'].uThinInk },
+      uEdge: { value: PROFILES['semi-cel'].uEdge },
+      uEdgeSoft: { value: PROFILES['semi-cel'].uEdgeSoft },
     };
     this.apply(PROFILES[this.profile === 'semi' ? 'semi-cel' : 'ink']);
 
@@ -279,9 +333,15 @@ export class ComicFilter {
     this.updateLine();
   }
 
-  /** Call on every resize, with CSS pixels (the pixel ratio is applied here). */
+  /**
+   * Call on every resize, with CSS pixels: the target itself is sized in device pixels (the renderer's pixel
+   * ratio × renderScale), and the shader reads that exact size, so its one-pixel taps are one render pixel.
+   */
   setSize(width, height) {
-    const dpr = this.renderer.getPixelRatio();
+    this.cssWidth = width;
+    this.cssHeight = height;
+    const dpr = this.renderer.getPixelRatio() * this.renderScale;
+    this.dpr = dpr;
     const w = Math.max(1, Math.floor(width * dpr)), h = Math.max(1, Math.floor(height * dpr));
     this.target.setSize(w, h);
     this.uniforms.uResolution.value.set(w, h);
@@ -289,11 +349,32 @@ export class ComicFilter {
     this.updateLine();
   }
 
-  /** The line keeps its weight on a big screen: the preset's uLine is per 1080 device lines. */
+  /** Draw the scene at `scale` of the canvas size (1 = full). The outline follows the smaller target. */
+  setRenderScale(scale) {
+    this.renderScale = Math.max(0.25, Math.min(2, scale || 1));
+    if (this.cssWidth) this.setSize(this.cssWidth, this.cssHeight);
+    return this;
+  }
+
+  /** A phone renders far fewer lines than a desktop: its line must be proportionally thinner to match. */
+  setMobile(on) {
+    this.mobile = !!on;
+    this.updateLine();
+    return this;
+  }
+
+  /**
+   * The line's reach in device pixels. The preset's uLine is a weight per 1080 device lines on a desktop. A
+   * phone's render height is a few hundred lines, so the same step would cover a much bigger part of the
+   * picture and swallow thin poles and bridge trusses: scale the reach with the render height, with a floor
+   * so the ink never breaks up.
+   */
   updateLine() {
     if (!this.height) return;
     const base = PROFILES[this.profile === 'semi' ? 'semi-cel' : 'ink'].uLine;
-    this.uniforms.uLine.value = base * Math.max(1, this.height / 1080);
+    const ref = this.mobile ? 640 : 1080; // device lines the weight was tuned at
+    const scale = Math.min(1.5, Math.max(0.4, this.height / ref));
+    this.uniforms.uLine.value = base * scale * this.lineScale;
   }
 
   render(scene, camera) {
@@ -301,6 +382,10 @@ export class ComicFilter {
       this.renderer.render(scene, camera);
       return;
     }
+    // the pixel ratio can change under us (a window dragged to another screen, a browser zoom): re-size the
+    // target so the shader keeps sampling at the real render resolution
+    const dpr = this.renderer.getPixelRatio() * this.renderScale;
+    if (this.cssWidth && Math.abs(dpr - this.dpr) > 1e-3) this.setSize(this.cssWidth, this.cssHeight);
     this.uniforms.uNear.value = camera.near;
     this.uniforms.uFar.value = camera.far;
     const prev = this.renderer.getRenderTarget();

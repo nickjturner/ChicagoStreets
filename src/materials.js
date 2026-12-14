@@ -238,6 +238,15 @@ function lampToonMaterial(key, extra = null) {
   return mat;
 }
 
+let thinLampMat = null;
+/** The twin-globe iron lamps (city.js): the vehicle toon, so their globes still glow after dark, marked as
+ *  thin street furniture for the comic filters (see toonThinVC). */
+export function thinLampMaterial() {
+  return (thinLampMat ??= lampToonMaterial('cjs2-twin-lamp-thin-v1', (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `#include <opaque_fragment>\n\t${THIN_MARK}`);
+  }));
+}
+
 let muralMat = null;
 /**
  * Painted murals: vertex-coloured toon with a little of the paint colour added back, so a mural on a
@@ -430,6 +439,47 @@ export function toonFoliageVC() {
     );
   };
   m.customProgramCacheKey = () => 'cjs2-foliage-vc';
+  return m;
+}
+
+// The alpha tags the comic filters (comic.js) read in the colour target: 1 = a normal surface,
+// 0.25 = foliage, 0.06 = thin street furniture (kept low: the alpha-blended things in the scene — smoke,
+// skids, the soft shadow under a tree — all land well above it, so none of them can be mistaken for a pole).
+export const THIN_TAG = 0.06;
+const THIN_MARK = `gl_FragColor.a = ${THIN_TAG}; // (comic.js: this pixel is thin street furniture)`;
+
+let thinMat = null;
+/**
+ * Thin street furniture (lamp posts, traffic-signal poles and mast arms, street-name posts): the city's
+ * vertex-coloured toon, marked in the colour target's alpha (0.06 = thin). comic.js reads the mark and
+ * steps its ink back there (`uThinInk`), so the heavy post-process outline cannot swallow a pole only a
+ * pixel or two wide — where the left and right edge lines would meet and read as a dark smudge.
+ */
+export function toonThinVC() {
+  if (thinMat) return thinMat;
+  const m = (thinMat = new THREE.MeshToonMaterial({ color: '#ffffff', gradientMap: getGradientMap(), vertexColors: true }));
+  m.blending = THREE.NoBlending; // (the marker lands as written)
+  m.onBeforeCompile = (sh) => {
+    srgbVertexColors(sh);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `#include <opaque_fragment>\n\t${THIN_MARK}`);
+  };
+  m.customProgramCacheKey = () => 'cjs2-thin-vc';
+  return m;
+}
+
+const thinToonCache = new Map();
+/** toon() (props.js instanced pieces) with the same thin-furniture alpha mark as toonThinVC. */
+export function toonThin(color, { vertexColors = false } = {}) {
+  const key = `${color}|${vertexColors}`;
+  let m = thinToonCache.get(key);
+  if (m) return m;
+  m = new THREE.MeshToonMaterial({ color, gradientMap: getGradientMap(), vertexColors });
+  m.blending = THREE.NoBlending; // (the marker lands as written)
+  m.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `#include <opaque_fragment>\n\t${THIN_MARK}`);
+  };
+  m.customProgramCacheKey = () => 'cjs2-thin-toon';
+  thinToonCache.set(key, m);
   return m;
 }
 

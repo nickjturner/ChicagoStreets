@@ -72,8 +72,8 @@ export function buildParking(ctx) {
       const [wx, wz] = toW(u + STALL_W / 2, r.head < 0 ? r.v + 0.75 : r.v + STALL_D - 0.75);
       B.obox(wx, 0.07, wz, 1.7, 0.14, 0.22, rot, PALETTE.curb, { cast: false });
     }
-    // lot lights down the middle of each double row, every ~30 m
-    const LAMP = PALETTE.lampPost, poles = [];
+    // lot lights down the middle of each double row, every ~30 m (thin: the comic outline keeps off the pole)
+    const LAMP = PALETTE.lampPost, THIN = { thin: true }, poles = [];
     for (const r of rows) {
       if (r.head !== 1 || !rows.some((o) => o.head === -1 && Math.abs(o.v - (r.v + STALL_D)) < 0.01)) continue;
       const runs = stalls.filter((s) => s.r === r);
@@ -84,10 +84,10 @@ export function buildParking(ctx) {
         const [px, pz] = toW(ua + ((i + 0.5) * (ub - ua)) / n, r.v + STALL_D);
         poles.push([px, pz]);
         B.box(px - 0.3, 0, pz - 0.3, px + 0.3, 0.5, pz + 0.3, PALETTE.curb); // footing
-        B.box(px - 0.13, 0.5, pz - 0.13, px + 0.13, 7.6, pz + 0.13, LAMP);
+        B.box(px - 0.13, 0.5, pz - 0.13, px + 0.13, 7.6, pz + 0.13, LAMP, THIN);
         for (const sd of [-1, 1]) {
           const [hx, hz] = toW(ua + ((i + 0.5) * (ub - ua)) / n, r.v + STALL_D + sd * 1.3);
-          B.beam(px, 7.5, pz, hx, 7.5, hz, 0.14, LAMP);
+          B.beam(px, 7.5, pz, hx, 7.5, hz, 0.14, LAMP, THIN);
           B.obox(hx, 7.36, hz, 0.7, 0.22, 1.0, rot, PALETTE.lampHead, { lit: true });
         }
         world.addCircle(px, pz, 0.35);

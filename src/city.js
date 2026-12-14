@@ -17,7 +17,7 @@ import { buildRiverwalk, RW_Y } from './riverwalk.js';
 import { buildBeaches } from './beaches.js';
 import { prepWashingtonSquare, buildWashingtonSquare } from './washington-square.js';
 import { buildProps } from './props.js';
-import { PALETTE, signalMaterials, beaconMaterials, lightPool, vehicleMaterial } from './materials.js';
+import { PALETTE, signalMaterials, beaconMaterials, lightPool, thinLampMaterial } from './materials.js';
 import { Poles } from './poles.js';
 import { PartBuilder, LAMP } from './car.js';
 import { CollisionWorld, SurfaceMap } from './collision.js';
@@ -1010,10 +1010,10 @@ function buildSignals(ctx) {
       if (!ctx.onSidewalk(px, pz, 0.6)) continue;
       const id = ctx.poles.add(px, pz, 'signal', 6.5);
       B.pid = id; // everything up to the lenses is this pole's (smashable: poles.js)
-      B.box(px - 0.16, 0, pz - 0.16, px + 0.16, 6.1, pz + 0.16, PALETTE.signalPole);
+      B.box(px - 0.16, 0, pz - 0.16, px + 0.16, 6.1, pz + 0.16, PALETTE.signalPole, { thin: true });
       ctx.poles.collider(id, 0.35);
       const ax = px - sx * Math.min(6.5, hwNS + 1);
-      B.box(Math.min(px, ax), 5.85, pz - 0.1, Math.max(px, ax), 6.1, pz + 0.1, PALETTE.signalPole);
+      B.box(Math.min(px, ax), 5.85, pz - 0.1, Math.max(px, ax), 6.1, pz + 0.1, PALETTE.signalPole, { thin: true });
       // Chicago's green street-name blade riding on the mast arm
       const mx = (px + ax) / 2;
       B.box(mx - 1.15, 6.16, pz - 0.03, mx + 1.15, 6.5, pz + 0.03, PALETTE.streetSign, { cast: false });
@@ -1043,6 +1043,8 @@ function buildSignals(ctx) {
 
 // --- lamp posts & trees --------------------------------------------------------------------------
 const LAMP_GLOW = '#ffdc9a'; // sodium-warm lamp heads after dark
+// thin street furniture (poles, arms, signposts) is marked so the comic filters keep the heavy outline off it
+const THIN = { thin: true };
 const POOL_DISC = new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2);
 // Michigan Ave, State St and Wacker Dr get Chicago's classic twin-globe iron lamps instead (every ~24 m)
 const TWIN_STREETS = /\b(Michigan|State|Wacker)\b/i;
@@ -1086,7 +1088,7 @@ const TWIN_POOL = mergeGeometries([POOL_DISC.clone().scale(3.4, 1, 3.4).translat
  */
 function buildTwinLamps(ctx, twins) {
   if (!twins.length) return;
-  const lamp = twinLamp(), lampMat = vehicleMaterial(), poolMat = lightPool('#211a0e');
+  const lamp = twinLamp(), lampMat = thinLampMaterial(), poolMat = lightPool('#211a0e');
   const chunks = new Map();
   for (const l of twins) {
     const k = `${Math.floor(l.x / TWIN_CHUNK)},${Math.floor(l.z / TWIN_CHUNK)}`;
@@ -1153,9 +1155,9 @@ function buildFurniture(ctx) {
         B.pid = id; // (smashable: poles.js)
         const dx = t.dz * side, dz = -t.dx * side; // arm points back toward the road centre
         const top = 7.2, armY = 7.75;
-        B.box(x - 0.14, 0, z - 0.14, x + 0.14, top, z + 0.14, PALETTE.lampPost);
-        B.beam(x, top - 0.1, z, x + dx * 0.9, armY, z + dz * 0.9, 0.16, PALETTE.lampPost);
-        B.beam(x + dx * 0.9, armY, z + dz * 0.9, x + dx * 3.5, armY, z + dz * 3.5, 0.16, PALETTE.lampPost);
+        B.box(x - 0.14, 0, z - 0.14, x + 0.14, top, z + 0.14, PALETTE.lampPost, THIN); // (the pole: light ink, see comic.js)
+        B.beam(x, top - 0.1, z, x + dx * 0.9, armY, z + dz * 0.9, 0.16, PALETTE.lampPost, THIN);
+        B.beam(x + dx * 0.9, armY, z + dz * 0.9, x + dx * 3.5, armY, z + dz * 3.5, 0.16, PALETTE.lampPost, THIN);
         B.obox(x + dx * 3.1, armY - 0.17, z + dz * 3.1, 0.48, 0.3, 1.3, Math.atan2(dx, dz), PALETTE.lampHead, { lit: LAMP_GLOW });
         // after dark: a flat two-step pool of lamplight under the head (no real light), floated just above
         // kerb height so it spills over the curb onto the sidewalk

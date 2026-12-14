@@ -91,7 +91,8 @@ async function start() {
   const filterParam = new URLSearchParams(location.search).get('filter');
   const filterLevel = filterParam === null ? 2 : Number(filterParam);
   const level = filterLevel === 0 || filterLevel === 1 ? filterLevel : 2;
-  const comic = new ComicFilter(renderer, { samples: mobile ? 2 : 4, profile: level === 1 ? 'ink' : 'semi' });
+  // (mobile: the ink is scaled to the small render height, so a pole or truss stays a clean line, not a smear)
+  const comic = new ComicFilter(renderer, { samples: mobile ? 2 : 4, profile: level === 1 ? 'ink' : 'semi', mobile });
   comic.setEnabled(level !== 0);
   comic.setSize(window.innerWidth, window.innerHeight);
 
