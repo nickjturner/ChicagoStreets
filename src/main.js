@@ -32,6 +32,7 @@ import { IMPACT_MAJOR, IMPACT_TOUCH } from './modes/collisions.js';
 import { GameAudio } from './audio/index.js';
 import { MODES } from './modes/mode-manager.js';
 import { TOW } from './tow-rope.js';
+import { ComicFilter } from './comic.js';
 
 // the splash page (index.html) stays up until the city is built, then fades away
 let loading = document.getElementById('loading');
@@ -82,6 +83,17 @@ async function start() {
   const sky = skyDome();
   scene.add(sky);
   const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 1, 3200);
+
+  // Comic filters, by the URL's ?filter=: 0 is off, 1 is the print look (thin ink on every edge), 2 is
+  // semi-cel (ink kept for what is near the camera, lighter on the far walls, texture and contact shadows
+  // kept). 2 is the default when the parameter is absent or unknown. C toggles a filter on and off, and
+  // one extra full-screen pass runs while it is on. Looks are tuned in comic.uniforms (see PROFILES).
+  const filterParam = new URLSearchParams(location.search).get('filter');
+  const filterLevel = filterParam === null ? 2 : Number(filterParam);
+  const level = filterLevel === 0 || filterLevel === 1 ? filterLevel : 2;
+  const comic = new ComicFilter(renderer, { samples: mobile ? 2 : 4, profile: level === 1 ? 'ink' : 'semi' });
+  comic.setEnabled(level !== 0);
+  comic.setSize(window.innerWidth, window.innerHeight);
 
   // Calibrated against CJS2 footage: lit tops come out at ~1.0x their base colour, while shadowed
   // surfaces keep ~30% red/green and ~45% blue — the cool violet shadows of the reference shots.
@@ -193,6 +205,7 @@ async function start() {
   const tod = new TimeOfDay({ scene, hemi, sun, sky });
   const winter = new Winter(scene); // (does nothing outside January–February)
   input.on('KeyT', () => tod.cycle());
+  input.on('KeyC', () => comic.toggle()); // comic look (print or semi-cel) on / off
   ['live', 'dawn', 'noon', 'dusk', 'night'].forEach((m, i) => input.on(`Digit${i}`, () => tod.set(m)));
   // game modes: Free Drive ↔ Police Pursuit (M, or the corner button)
   const modes = new ModeManager({ player, traffic, hud, map, scene, camera, city, rig, input });
@@ -256,6 +269,7 @@ async function start() {
     if (!w || !h || (w === vw && h === vh)) return;
     vw = w; vh = h;
     renderer.setSize(w, h);
+    comic.setSize(w, h);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
   }
@@ -437,7 +451,7 @@ async function start() {
       alarm: city.parked.alarmSound(camera), // the loudest parked car's alarm in earshot
       sirens: ambient.sirenSound(camera, dt), // ambient squad cars / ambulances / engines in earshot
     }, soundLevels(player.pos.x, player.pos.z));
-    renderer.render(scene, camera);
+    comic.render(scene, camera); // (plain renderer.render when the comic filter is off)
   }
   renderer.setAnimationLoop(frame);
 
@@ -465,5 +479,5 @@ async function start() {
   window.addEventListener('orientationchange', syncPause);
 
   // Dev handle for debugging / automated checks.
-  if (import.meta.env.DEV) window.__chicago = { THREE, map, city, player, traffic, train, boats, rig, renderer, input, scene, groundAt, tod, modes, carSelect, freeStats, audio, touch, syncPause, craneSites: city.craneSites, pipeSpill, bridgeLift, ambient, roadWorks: city.roadWorks, drawDistance, sight, tow: TOW }; // (tow: the leash on the field — edit it live)
+  if (import.meta.env.DEV) window.__chicago = { THREE, map, city, player, traffic, train, boats, rig, renderer, input, scene, groundAt, tod, modes, comic, carSelect, freeStats, audio, touch, syncPause, craneSites: city.craneSites, pipeSpill, bridgeLift, ambient, roadWorks: city.roadWorks, drawDistance, sight, tow: TOW }; // (tow: the leash on the field — edit it live)
 }
