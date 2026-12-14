@@ -2,8 +2,9 @@
 //
 // The crane used to drop a load across a side street as a rare one-off event. It now stands at the
 // city's construction sites (crane-sites.js), parked on the walk with its telescopic boom out over the
-// kerb lane while the concrete block (crane-block.js) hangs from its hook. `craneTruck(reach)` builds
-// that rig.
+// kerb lane while the concrete block (crane-block.js) hangs from its hook. `craneTruck()` builds the truck
+// body and `craneBoom(reach, tipY)` the boom, which rides on its own pivot so the rig can swing it round
+// as the player approaches.
 //
 // The steel pipe below belongs to the flatbed's spill (pipe-spill.js): one length of 600 mm steel main,
 // its socket joint and dark bore.
@@ -17,12 +18,14 @@ const CYL8 = new THREE.CylinderGeometry(1, 1, 1, 8);
 const RING = new THREE.TorusGeometry(1, 0.2, 4, 8);
 const TRUCK_W = 2.55, TRUCK_L = 11.6; // m: the crane truck parked on the walk
 
+export const BOOM = { x: 0.35, y: 2.55, z: -1.3, tipZ: 0.1 }; // the boom's foot on the deck, and its head's offset
+
 /**
  * The rig: a big all-terrain crane truck parked along the kerb, local +z down the street and local +x
- * out over the road. Its telescopic boom luffs up and out to `reach`, so the hook block hangs over the
- * site point and the outriggers sit on the paving.
+ * out over the road, its outriggers on the paving. This is the body only: the boom (craneBoom) rides on
+ * its own pivot at BOOM, so the rig can swing it round over the lanes and back along the walk.
  */
-export function craneTruck(reach, tipY = 12.3) {
+export function craneTruck() {
   const pb = new PartBuilder();
   const yel = '#f0b52a', yelDeep = '#c08c1c', steel = '#8d929c', dark = '#3a3b42', glass = '#2b3d4d';
   const tyre = '#2b2c33', cream = '#e8e4d8', red = '#c8323c';
@@ -66,9 +69,19 @@ export function craneTruck(reach, tipY = 12.3) {
   pb.box(0.42, 2.9, -1.0, 0.1, 0.7, 1.3, glass); // cab window, looking out over the boom
   pb.box(0.3, 3.4, -1.5, 1.7, 0.14, 2.3, yelDeep);
   pb.box(0.3, 3.5, -2.4, 0.24, 0.16, 0.24, '#ffa72a'); // amber beacon
-  // telescopic boom: three sections, luffing up and out to the load
-  const px = 0.35, pz = -1.3, py = 2.55;
-  const tipZ = 0.1; // the boom head's height (tipY) is set per site, so it clears a two-lane block
+  return pb.build().geometry;
+}
+
+/**
+ * The boom: three telescopic sections luffing up and out to `reach`, the luffing ram, and the boom head
+ * with its sheave, hook block and stowed sling. Its origin is the boom's foot (BOOM), so turning the mesh
+ * about its own y swings the boom round the slew ring.
+ */
+export function craneBoom(reach, tipY = 12.3) {
+  const pb = new PartBuilder();
+  const yel = '#f0b52a', yelDeep = '#c08c1c', steel = '#8d929c', dark = '#3a3b42';
+  const px = BOOM.x, py = BOOM.y, pz = BOOM.z, tipZ = BOOM.tipZ;
+  // three telescopic sections, the first two-thirds of the boom
   const at = (t) => [px + (reach - px) * t, py + (tipY - py) * t, pz + (tipZ - pz) * t];
   const w = [0.44, 0.33, 0.24];
   for (let i = 0; i < 3; i++) beam(pb, at(i * 0.34), at(0.36 + i * 0.34), w[i], i === 0 ? yel : yelDeep);
@@ -78,7 +91,19 @@ export function craneTruck(reach, tipY = 12.3) {
   pb.box(reach, tipY - 0.35, tipZ, 0.13, 0.5, 0.13, steel);
   pb.box(reach, tipY - 0.72, tipZ, 0.36, 0.26, 0.22, dark);
   geo(pb, RING, mat(reach, tipY - 0.95, tipZ, 0.16, 0.16, 0.16, 0, Math.PI / 2), steel);
-  return pb.build().geometry;
+  const g = pb.build().geometry;
+  g.translate(-px, -py, -pz); // pivot on the boom's foot
+  return g;
+}
+
+/**
+ * Where the boom head is when the boom is swung `swing` rad about the slew ring: the offset from its
+ * resting place over the block, in the rig's own frame.
+ */
+export function boomSway(reach, tipY, swing) {
+  const ox = reach - BOOM.x, oz = BOOM.tipZ - BOOM.z;
+  const cs = Math.cos(swing), ss = Math.sin(swing);
+  return { dx: ox * cs + oz * ss - ox, dz: oz * cs - ox * ss - oz };
 }
 
 /**

@@ -12,8 +12,17 @@
 //   • the concrete block (crane-block.js) hanging from the hook across the two kerb lanes at
 //     drive-under clearance.
 //
+// The rig works the load: while the player is still off, the boom lies swung back along the walk and the
+// block hangs low; as the player draws near the boom swings round over the lanes and the block comes up,
+// and it all settles back once the player is well clear. So a site reads as working even when the cable
+// holds and nothing drops.
+//
 // Only streets of three lanes or fewer take a site: the block covers two of them, and the rest of the
 // street stays open to traffic.
+//
+// Two query flags help testing (they change nothing unless used):
+//   ?cranes=N  sets how many sites stand at this launch (1 to MAX_POOL), and
+//   ?snap=P    sets the chance a pass drops the block (0 to 1; 1 always drops, 0 never).
 //
 // Nothing here is a marker: no icon, blip or event is added to the map or the minimap.
 import * as THREE from 'three';
@@ -23,10 +32,16 @@ import { vehicleMaterial, getGradientMap } from './materials.js';
 import { Polyline } from './path.js';
 import { scaffold } from './easter-eggs.js';
 import { BLOCK, SLING_TOP, blockHalfGeom, blockSlingGeom, blockRubbleGeom, blockDust } from './crane-block.js';
-import { craneTruck } from './crane-drop.js';
+import { craneTruck, craneBoom, boomSway, BOOM } from './crane-drop.js';
 
 export const MAX_POOL = 50; // up to 50 valid building frontages across the city
 export const PER_LAUNCH = 8; // construction sites standing at any one launch
+
+// testing flags: ?cranes=N sites per launch, ?snap=P chance a pass drops the block
+const params = new URLSearchParams(typeof location !== 'undefined' ? location.search : '');
+const CRANES_ARG = Number.parseInt(params.get('cranes') ?? '', 10);
+const SNAP_ARG = Number.parseFloat(params.get('snap') ?? '');
+const SITES_PER_LAUNCH = Number.isFinite(CRANES_ARG) ? Math.max(1, Math.min(MAX_POOL, CRANES_ARG)) : PER_LAUNCH;
 
 const MIN_W = 8.0; // m of carriageway: a narrow alley is not a construction site
 const MAX_LANES = 3; // the block covers two lanes, so the street keeps a lane open
@@ -42,7 +57,7 @@ const WORKS_CLEAR = 80; // m from a road-works block (an active roadblock)
 const PICK_MIN = 140; // m: the 8 sites are at least this far apart where the pool allows
 const BLOCK_NEAR = 0.35; // m from the curb to the near end of the dropped block (the halves spread out from the hanging one)
 const BLOCK_MIN = 4.8; // m: a shorter block no longer reads as two lanes, so that frontage is no site
-const BOOM_PIVOT = { x: 0.35, y: 2.55 }; // (craneTruck) the boom's foot on the truck's deck
+const BOOM_PIVOT = { x: BOOM.x, y: BOOM.y }; // (craneBoom) the boom's foot on the truck's deck
 const BOOM_MARGIN = 0.45; // m the boom stays above the top of the block at the top of its lift
 const TRUCK_INSET = 2.5; // m from the curb to the crane truck's centre: the whole rig stands on the walk
 const CLEARANCE = 5.2; // m from the road to the underside of the hanging block (the Tour Bus is 3 m)
@@ -300,13 +315,13 @@ function spreadPool(cands, rng) {
   return out;
 }
 
-/** Eight sites from the pool, as far from each other as the pool allows (farthest-point picks). */
+/** The launch's sites from the pool, as far from each other as the pool allows (farthest-point picks). */
 function pickSites(pool, rng) {
-  if (pool.length <= PER_LAUNCH) return pool.slice();
+  if (pool.length <= SITES_PER_LAUNCH) return pool.slice();
   let best = null, bestGap = -1;
   for (let tryNo = 0; tryNo < 16; tryNo++) {
     const chosen = [pool[Math.floor(rng() * pool.length)]];
-    while (chosen.length < PER_LAUNCH) {
+    while (chosen.length < SITES_PER_LAUNCH) {
       let pick = null, far = -1;
       for (const c of pool) {
         if (chosen.includes(c)) continue;
@@ -326,7 +341,7 @@ function pickSites(pool, rng) {
     if (gap > bestGap) { bestGap = gap; best = chosen; }
     if (bestGap >= PICK_MIN) break;
   }
-  return best ?? pool.slice(0, PER_LAUNCH);
+  return best ?? pool.slice(0, SITES_PER_LAUNCH);
 }
 
 /**
@@ -369,32 +384,42 @@ export function planCraneSites(map, ctx, rng = Math.random) {
 // --- the sites -----------------------------------------------------------------------------------
 const BASE_DIST = 40; // m: the approach trigger at a crawl
 const LEAD_TIME = 1.6; // s of travel added to it, so a fast approach triggers early enough to watch
-const SNAP_CHANCE = 0.125; // 12.5% of approaches snap the cable; the rest lift the block clear
+const SNAP_CHANCE = Number.isFinite(SNAP_ARG) ? Math.max(0, Math.min(1, SNAP_ARG)) : 0.125; // 12.5% of approaches snap the cable; the rest lift the block clear
 const SAFE_LIFT = 0.4; // m the block rises on a safe pass (under the boom)
 const SNAP_LIFT = 0.4; // m it rises before the cable lets go
 const SAFE_RESET = 120; // m: a safe site lowers again once the player is this far off
 const DROPPED_RESET = 190; // m: a dropped site resets once the player is this far off
 const BREAK = 0.45; // s the two halves take to slide apart after the hit
 const GRAVITY = 9.8;
+// the approach: the boom swings round over the lanes and the load comes up as the player draws near
+const APPROACH_NEAR = 72; // m: inside this the boom is round over the lanes and the load is up
+const APPROACH_FAR = 115; // m: outside this the boom is back along the walk and the load is down
+const SWING_MAX = 0.26; // rad the boom lies off the site line while the player is still away
+const LIFT_MAX = 1.6; // m the load rises as the player comes in
+const SLEW_RATE = 1.6; // 1/s: how fast the approach comes in and goes back out
+const SNAP_SETTLE = 6; // 1/s: a triggered site swings its load back over the lanes at once
 
 /** Put the halves, sling and cable where the runtime says the block is. */
 function placeBlock(rt) {
   const s = rt.site;
   const e = rt.breakE ?? 0;
   const slide = e * e * (3 - 2 * e) * (BLOCK.GAP / 2);
+  const hanging = !rt.landed;
+  // a hanging block rides with the boom's head; once it has landed it stays where it fell
+  const ox = hanging ? rt.swayX : 0, oz = hanging ? rt.swayZ : 0;
   for (const h of rt.halves) {
-    const ox = h.side * slide;
-    h.mesh.position.set(s.blockX + ox * s.ux, rt.bottom, s.blockZ + ox * s.uz);
+    const hs = h.side * slide;
+    h.mesh.position.set(s.blockX + hs * s.ux + ox, rt.bottom, s.blockZ + hs * s.uz + oz);
     h.mesh.rotation.set(h.side * 0.03 * e, rt.blockYaw + h.side * 0.06 * e, h.side * 0.025 * e);
   }
-  const hanging = !rt.landed;
   rt.sling.visible = hanging;
   rt.cable.visible = hanging;
   if (hanging) {
-    rt.sling.position.set(s.blockX, rt.bottom + BLOCK.H, s.blockZ);
+    rt.sling.position.set(s.blockX + ox, rt.bottom + BLOCK.H, s.blockZ + oz);
     rt.sling.rotation.y = rt.blockYaw;
-    rt.cable.position.set(s.blockX, rt.jibY, s.blockZ);
+    rt.cable.position.set(s.blockX + ox, rt.jibY, s.blockZ + oz);
     rt.cable.scale.y = Math.max(0.2, rt.jibY - (rt.bottom + BLOCK.H + SLING_TOP));
+    rt.light.position.set(s.blockX + ox, rt.jibY - 0.5, s.blockZ + oz);
   }
 }
 
@@ -448,6 +473,10 @@ function resetSite(ctx, rt, host) {
   rt.hasRolledForApproach = false;
   rt.landed = false;
   rt.lift = 0;
+  rt.approach = 0;
+  rt.swing = SWING_MAX;
+  rt.swayX = 0;
+  rt.swayZ = 0;
   rt.bottom = rt.roadY + CLEARANCE;
   rt.breakE = 0;
   rt.breakT = 0;
@@ -456,8 +485,9 @@ function resetSite(ctx, rt, host) {
 }
 
 /**
- * Every frame: each site watches the player's approach, lifts the block on a safe pass, snaps the cable
- * on a rare one, and resets once the player has driven well clear.
+ * Every frame: each site swings its boom round over the lanes and lifts the load as the player draws
+ * near, puts the load back once the player is well clear, snaps the cable on a rare approach and lifts
+ * it clear on the rest.
  */
 export function updateCraneSites(ctx, group, dt, player, host = {}) {
   for (const rt of group.userData.runtime ?? []) {
@@ -465,6 +495,18 @@ export function updateCraneSites(ctx, group, dt, player, host = {}) {
     const dx = s.blockX - player.pos.x, dz = s.blockZ - player.pos.z;
     const dist = Math.hypot(dx, dz);
     const speed = Math.abs(player.speed ?? 0);
+    // the approach: 0 with the player far off, 1 once they are in close
+    const near = Math.max(0, Math.min(1, (APPROACH_FAR - dist) / (APPROACH_FAR - APPROACH_NEAR)));
+    rt.approach += (near - rt.approach) * Math.min(1, dt * SLEW_RATE);
+    // a triggered site brings its load back over the lanes quickly, so a fast approach still drops it true
+    const rate = rt.state === 'IDLE' ? SLEW_RATE : SNAP_SETTLE;
+    const swingTo = rt.state === 'IDLE' ? SWING_MAX * (1 - rt.approach) : 0;
+    rt.swing += (swingTo - rt.swing) * Math.min(1, dt * rate);
+    rt.boom.rotation.y = rt.swing;
+    const sway = boomSway(s.reach, s.tipY, rt.swing);
+    const cr = Math.cos(s.rigRot), sr = Math.sin(s.rigRot);
+    rt.swayX = sway.dx * cr + sway.dz * sr;
+    rt.swayZ = -sway.dx * sr + sway.dz * cr;
     if (rt.state === 'IDLE') {
       if (!rt.hasRolledForApproach && speed > 1) {
         const triggerDist = BASE_DIST + speed * LEAD_TIME;
@@ -483,7 +525,6 @@ export function updateCraneSites(ctx, group, dt, player, host = {}) {
     } else if (rt.state === 'LIFTING_SAFE') {
       const target = dist > SAFE_RESET ? 0 : SAFE_LIFT;
       rt.lift += (target - rt.lift) * Math.min(1, dt * 2.5);
-      rt.bottom = rt.roadY + CLEARANCE + rt.lift;
       if (target === 0 && rt.lift < 0.02) {
         rt.state = 'IDLE';
         rt.hasRolledForApproach = false;
@@ -493,7 +534,6 @@ export function updateCraneSites(ctx, group, dt, player, host = {}) {
     } else if (rt.state === 'SNAPPING') {
       rt.snapT += dt;
       rt.lift = Math.min(SNAP_LIFT, rt.lift + (SNAP_LIFT / rt.snapTime) * dt);
-      rt.bottom = rt.roadY + CLEARANCE + rt.lift;
       rt.light.visible = Math.floor(rt.snapT * 14) % 2 === 0; // the warning light flashes
       if (rt.snapT >= rt.snapTime) {
         rt.light.visible = false;
@@ -519,6 +559,8 @@ export function updateCraneSites(ctx, group, dt, player, host = {}) {
         if (dist > DROPPED_RESET) resetSite(ctx, rt, host);
       }
     }
+    // the load rides up with the approach (and the little lift of a snap) while it still hangs
+    if (!rt.landed && !rt.falling) rt.bottom = rt.roadY + CLEARANCE + LIFT_MAX * rt.approach + rt.lift;
     placeBlock(rt);
   }
 }
@@ -555,14 +597,22 @@ export function buildCraneSites(ctx, plan) {
 
     // --- the crane on the walk beside it, boom out over the kerb lane ---
     const truckY = floor(site.truckX, site.truckZ);
-    const rig = new THREE.Mesh(craneTruck(site.reach, site.tipY), mat);
+    const rig = new THREE.Mesh(craneTruck(), mat);
     rig.name = `crane-site-crane-${i}`;
     rig.castShadow = rig.receiveShadow = true;
     rig.position.set(site.truckX, truckY, site.truckZ);
     rig.rotation.y = site.rigRot;
     group.add(rig);
+    // the boom rides on its own pivot at the slew ring, so it can swing round over the lanes
+    const boomPivot = new THREE.Group();
+    boomPivot.name = `crane-site-boom-${i}`;
+    boomPivot.position.set(BOOM.x, BOOM.y, BOOM.z);
+    const boom = new THREE.Mesh(craneBoom(site.reach, site.tipY), mat);
+    boom.castShadow = boom.receiveShadow = true;
+    boomPivot.add(boom);
+    rig.add(boomPivot);
     ctx.world.addPolygon(rectRing(site.truckX, site.truckZ, site.rigRot, TRUCK_W / 2, TRUCK_L / 2), { crane: true });
-    pieces++;
+    pieces += 2;
 
     // --- the concrete block hanging across the two kerb lanes at drive-under clearance ---
     // (turned a quarter turn from the street: its long axis runs across the carriageway)
@@ -586,7 +636,7 @@ export function buildCraneSites(ctx, plan) {
     sling.position.set(site.blockX, bottom + BLOCK.H, site.blockZ);
     sling.rotation.y = blockYaw;
     group.add(sling);
-    const jibY = truckY + site.tipY; // the boom head (craneTruck)
+    const jibY = truckY + site.tipY; // the boom head (craneBoom)
     const cable = new THREE.Mesh(cableGeo, cableMat);
     cable.name = `crane-site-cable-${i}`;
     cable.position.set(site.blockX, jibY, site.blockZ);
@@ -600,8 +650,9 @@ export function buildCraneSites(ctx, plan) {
     pieces += 3;
 
     runtime.push({
-      site, group, mat, halves, sling, cable, light, jibY, roadY, blockYaw,
+      site, group, mat, halves, sling, cable, light, jibY, truckY, roadY, blockYaw, boom: boomPivot,
       state: 'IDLE', hasRolledForApproach: false, lift: 0, bottom, landed: false,
+      approach: 0, swing: SWING_MAX, swayX: 0, swayZ: 0,
       falling: false, breakE: 0, breakT: 0, snapT: 0, snapTime: 0,
       fallT: 0, fallTime: 0, releaseBottom: 0, colliders: [], obstacles: [], rubble: null,
     });

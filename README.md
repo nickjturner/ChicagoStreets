@@ -124,7 +124,11 @@ the bank it jumped from. Preview with `?bridge=1`; `?lift=10` sets the gap betwe
 (barriers, cones, a ROAD CLOSED board, a crew round a dug-up trench), never on the arterials and never cutting a
 part of town off. At every launch, eight construction sites stand at building frontages around the city: a scaffold
 flush against the wall, a crane beside it on the walk with its boom out over the kerb lane, and a concrete block
-hanging from its hook at drive-under clearance. They come from a pool of up to fifty valid frontages, picked to
+hanging from its hook at drive-under clearance. As you come up on one, the boom swings round over the lanes and the
+block comes up on the cable; a site you pass without a drop still works the load, and it all settles back once you
+are well clear. One approach in eight snaps the cable: the block falls, a wide cloud of dust rolls out over the
+lanes, and the two halves slide apart into a roadblock. `?cranes=24` sets how many sites stand at a launch, `?snap=1`
+so every approach drops the block (`?snap=0` for none). They come from a pool of up to fifty valid frontages, picked to
 spread across the city and to keep clear of the road works, and they carry no map or minimap markers. A red flatbed
 loaded with steel pipe is one of the city's ordinary cars: it drives the lanes, stops at the signals and turns at the
 junctions like any other truck — but only now and then: there is one of them, it drives its stint of a minute or

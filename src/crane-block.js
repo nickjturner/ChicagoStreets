@@ -100,19 +100,33 @@ export function blockRubbleGeom(rng = Math.random) {
 }
 
 /**
- * The dust puff where the block lands: grit and concrete dust thrown out from under it and along its long
- * axis, (`ux`, `uz`) being that axis in the world. Run through the shared drift smoke (effects.js).
+ * The dust cloud where the block lands: grit and concrete dust thrown out from under it along its long
+ * axis, (`ux`, `uz`) being that axis in the world, then a low ring that rolls out over the lanes and up
+ * the kerb. Run through the shared drift smoke (effects.js).
  */
 export function blockDust(effects, { x, y, z, ux, uz, len, rng = Math.random }) {
   const smoke = effects?.smoke;
   if (!smoke?.spawn) return;
-  for (let i = 0; i < 22; i++) {
-    const along = (rng() - 0.5) * len; // out along the block
-    const under = (rng() - 0.5) * BLOCK.D; // in under it (across the long axis)
-    const out = (rng() - 0.5) * 3.2;
+  // the thick of it: many small puffs lifting off the whole length of the break
+  for (let i = 0; i < 34; i++) {
+    const along = (rng() - 0.5) * (len + 3.6); // out along the block, and a little past both ends
+    const under = (rng() - 0.5) * (BLOCK.D + 2.6); // in under it (across the long axis)
+    const out = (rng() - 0.5) * 4.6;
     smoke.spawn(
-      x + ux * along - uz * under, y + 0.1 + rng() * 0.5, z + uz * along + ux * under,
-      ux * out, 0.6 + rng() * 1.6, uz * out, 0.4 + rng() * 0.5,
+      x + ux * along - uz * under, y + 0.15 + rng() * 1.2, z + uz * along + ux * under,
+      ux * out, 1.0 + rng() * 2.6, uz * out, 0.42 + rng() * 0.72, 1.7 + rng() * 1.2,
+    );
+  }
+  // the wave: a low ring of dust running out from under the block in every direction
+  for (let i = 0; i < 26; i++) {
+    const a = (i / 26) * Math.PI * 2 + rng() * 0.24;
+    const ca = Math.cos(a), sa = Math.sin(a);
+    const r = len / 2 + 0.6 + rng() * 3.6;
+    const speed = 2.4 + rng() * 2.8;
+    smoke.spawn(
+      x + (ux * ca - uz * sa) * r, y + 0.2 + rng() * 0.6, z + (uz * ca + ux * sa) * r,
+      (ux * ca - uz * sa) * speed, 0.3 + rng() * 1.0, (uz * ca + ux * sa) * speed,
+      0.3 + rng() * 0.5, 1.9 + rng() * 1.0,
     );
   }
 }

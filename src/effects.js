@@ -129,7 +129,7 @@ export class Sparks {
 }
 
 export class Smoke {
-  constructor(scene, max = 220) {
+  constructor(scene, max = 340) {
     const geo = new THREE.IcosahedronGeometry(1, 0);
     this.mesh = new THREE.InstancedMesh(geo, toon(PALETTE.smoke), max);
     this.mesh.frustumCulled = false;
@@ -147,10 +147,10 @@ export class Smoke {
     for (let i = 0; i < max; i++) this.mesh.setMatrixAt(i, this._zero);
   }
 
-  spawn(x, y, z, vx, vy, vz, size) {
+  spawn(x, y, z, vx, vy, vz, size, life = 0.9 + Math.random() * 0.6) {
     const p = this.items[this.next];
     this.next = (this.next + 1) % this.max;
-    Object.assign(p, { x, y, z, vx, vy, vz, size, age: 0, life: 0.9 + Math.random() * 0.6, rot: Math.random() * 6.28 });
+    Object.assign(p, { x, y, z, vx, vy, vz, size, age: 0, life, rot: Math.random() * 6.28 });
   }
 
   update(dt) {
