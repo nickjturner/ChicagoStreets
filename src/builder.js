@@ -1,7 +1,7 @@
 // builder.js — batches static geometry into one merged mesh per material colour (mergeGeometries).
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { toonVC, toonFacade, toonSurface, toonLitVC, lightPoolVC, unlitVC, grateMaterial, fogSilhouetteMaterial } from './materials.js';
+import { toonVC, toonFacade, toonSurface, toonLitVC, lightPoolVC, unlitVC, grateMaterial, fogSilhouetteMaterial, toonFoliageVC, treeShadowMaterial } from './materials.js';
 import { drapeGeometry, groundAt } from './terrain.js';
 import { Polyline } from './path.js';
 
@@ -52,13 +52,15 @@ export class StaticBuilder {
     for (let i = n0; i < b.pos.length; i += 9) b.size.push(size);
   }
 
-  bucket(color, { cast = true, receive = true, offset = 0, facade = false, glow = false, grate = false, surface = null, sunk = false, lit = null, pool = false, mass = false } = {}) {
-    const key = `${color}|${cast}|${receive}|${offset}|${facade}|${glow}|${grate}|${surface}|${sunk}|${lit}|${pool}|${mass}`;
+  bucket(color, { cast = true, receive = true, offset = 0, facade = false, glow = false, grate = false, surface = null, sunk = false, lit = null, pool = false, mass = false, foliage = false, treeShadow = false } = {}) {
+    const key = `${color}|${cast}|${receive}|${offset}|${facade}|${glow}|${grate}|${surface}|${sunk}|${lit}|${pool}|${mass}|${foliage}|${treeShadow}`;
     let b = this.buckets.get(key);
     if (!b) {
       // lit = glow colour after dark (toonLit); pool = additive ground light pool (night only); mass = lots of
-      // little pieces that read together as one patch from afar (flower-bed blooms): never cut for size
-      b = { color, cast: cast && !glow && !grate && !pool, receive: receive && !pool, offset, facade, glow, grate, surface, sunk, lit, pool, mass, pos: [], nrm: [], geos: [] };
+      // little pieces that read together as one patch from afar (flower-bed blooms): never cut for size;
+      // foliage = tree canopies (flat shaded, and marked in the alpha for the comic filters); treeShadow = the
+      // soft dark patch on the ground under a tree
+      b = { color, cast: cast && !glow && !grate && !pool, receive: receive && !pool, offset, facade, glow, grate, surface, sunk, lit, pool, mass, foliage, treeShadow, pos: [], nrm: [], geos: [] };
       this.buckets.set(key, b);
     }
     return b;
@@ -549,6 +551,8 @@ function classOf(b, hasPid, classes) {
   else if (b.lit) { key = `lit|${offset}`; make = () => toonLitVC({ offset }); keep = true; glows = true; }
   else if (b.glow) { key = 'glow'; make = () => unlitVC(); keep = true; }
   else if (b.grate) { key = `grate|${color}`; make = () => grateMaterial(color); vc = false; silhouette = false; }
+  else if (b.treeShadow) { key = 'treeShadow'; make = () => treeShadowMaterial(); vc = false; silhouette = false; }
+  else if (b.foliage) { key = 'foliage'; make = () => toonFoliageVC(); }
   else if (facade) { key = 'facade'; make = () => toonFacade(); }
   else if (surface) { key = `surface|${surface}|${offset}`; make = () => toonSurface(surface, { offset }); }
   else { key = `toon|${offset}`; make = () => toonVC({ offset }); }

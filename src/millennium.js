@@ -11,6 +11,7 @@
 // Everything is static geometry in the shared builder; only the skaters move.
 import * as THREE from 'three';
 import { GEO, place } from './builder.js';
+import { treeAt, treeRng } from './trees.js';
 import { PALETTE } from './materials.js';
 import { vehicleMaterial } from './materials.js';
 import { SLAB_H, inRing, mulberry32 } from './mapData.js';
@@ -582,9 +583,7 @@ function trees({ B, world, surface }) {
     [190, 520], [228, 522],
   ];
   spots.forEach(([x, z], i) => {
-    const r = 1.7 + ((i * 37) % 10) / 12, h = r * 2, y = surface.heightAt(x, z);
-    B.box(x - 0.18, y, z - 0.18, x + 0.18, y + h + 0.6, z + 0.18, PALETTE.trunk);
-    B.geometry(GEO.ico, place(x, y + h + r * 0.8, z, r, r * 1.05, r, (i * 1.7) % 6.28), i % 3 ? PALETTE.leaf : PALETTE.leaf2);
+    treeAt(B, x, z, surface.heightAt(x, z), treeRng(i + 1));
     world.addCircle(x, z, 0.4);
   });
 }

@@ -8,6 +8,7 @@
 //
 // Everything is merged static geometry in the toon palette (jets and lamp heads glow at night); no lights.
 import { GEO, place } from './builder.js';
+import { treeAt, treeRng } from './trees.js';
 import { PALETTE } from './materials.js';
 import { SLAB_H } from './mapData.js';
 
@@ -260,9 +261,7 @@ export function buildBuckingham(ctx) {
     !(Math.abs(z - fz) < 9 && (x < px0 + 2 || x > px1 - 2)) && !(Math.abs(x - fx) < 11 && z < PZ0 + 2) && !inside(x, z, plaza) &&
     x > A.x0 + 1.5 && x < A.x1 - 1.5 && z > A.z0 + 1.5 && z < A.z1 - 1.5;
   trees.filter(clearOfPaths).forEach(([x, z], i) => {
-    const r = 2.2 + ((i * 37) % 10) / 9, h = r * 1.9;
-    B.box(x - 0.2, Y0, z - 0.2, x + 0.2, Y0 + h + 0.6, z + 0.2, PALETTE.trunk);
-    B.geometry(GEO.ico, place(x, Y0 + h + r * 0.8, z, r, r * 1.05, r, (i * 1.7) % 6.28), i % 3 ? PALETTE.leaf2 : PALETTE.leaf);
+    treeAt(B, x, z, Y0, treeRng(i + 1), { scale: 1.2 }); // (the fountain's grounds carry the larger trees)
     world.addCircle(x, z, 0.45);
   });
 

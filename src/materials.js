@@ -18,6 +18,8 @@ export const PALETTE = {
   grass: '#9da830',
   leaf: '#9fb63a',
   leaf2: '#7fa232',
+  leafShade: '#5f7d26', // the shaded lower boughs of a canopy
+  leafSun: '#bcd35c', // its sunlit crown
   pine: '#86a83a',
   trunk: '#6b4a3a',
   laneYellow: '#e3c24a',
@@ -407,6 +409,58 @@ export function unlitVC() {
   return m;
 }
 
+let foliageMat = null;
+/**
+ * Tree canopies and bushes (trees.js): the city's vertex-coloured toon with flat shading, so every facet of
+ * a low-poly canopy catches the sun on its own and the shape turns in the light instead of reading as a
+ * flat disc. It also writes a marker in the colour target's alpha (0.25 = foliage); the comic filters read
+ * it to step their ink off the leaves. Blending is off, so that marker lands as written.
+ */
+export function toonFoliageVC() {
+  if (foliageMat) return foliageMat;
+  // (the facets come from the builder: geometry() re-normalises every triangle flat, so each face of a canopy
+  // catches the sun on its own — MeshToonMaterial has no flatShading flag of its own)
+  const m = (foliageMat = new THREE.MeshToonMaterial({ color: '#ffffff', gradientMap: getGradientMap(), vertexColors: true }));
+  m.blending = THREE.NoBlending;
+  m.onBeforeCompile = (sh) => {
+    srgbVertexColors(sh);
+    sh.fragmentShader = sh.fragmentShader.replace(
+      '#include <opaque_fragment>',
+      '#include <opaque_fragment>\n\tgl_FragColor.a = 0.25; // (comic.js: this pixel is foliage)',
+    );
+  };
+  m.customProgramCacheKey = () => 'cjs2-foliage-vc';
+  return m;
+}
+
+// --- the soft dark patch under a tree: one merged transparent mesh for the whole city -------------------
+let treeShadowTex = null;
+function treeShadowTexture() {
+  if (treeShadowTex) return treeShadowTex;
+  const S = 64, c = document.createElement('canvas');
+  c.width = c.height = S;
+  const ctx = c.getContext('2d');
+  const img = ctx.createImageData(S, S);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const u = (x + 0.5) / S * 2 - 1, v = (y + 0.5) / S * 2 - 1;
+    const a = Math.max(0, 1 - Math.hypot(u, v)) ** 1.5; // solid centre, soft round rim
+    const g = Math.round(a * 255);
+    img.data.set([g, g, g, 255], (y * S + x) * 4); // (an alphaMap reads the green channel)
+  }
+  ctx.putImageData(img, 0, 0);
+  treeShadowTex = new THREE.CanvasTexture(c);
+  return treeShadowTex;
+}
+
+let treeShadowMat = null;
+/** The ground contact patch under a tree (trees.js emits the circles): transparent, no depth write. */
+export function treeShadowMaterial() {
+  return (treeShadowMat ??= new THREE.MeshBasicMaterial({
+    color: '#2a2440', alphaMap: treeShadowTexture(), transparent: true, opacity: 0.45, depthWrite: false,
+    polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
+  }));
+}
+
 const litVCCache = new Map();
 /** toonLit() for the static city: the colour and the after-dark glow per vertex (`glow`: sRGB bytes, like the colour). */
 export function toonLitVC({ offset = 0 } = {}) {
@@ -455,8 +509,7 @@ export function lightPoolVC() {
   return m;
 }
 
-let silhouetteMat = null;
-/**
+let silhouetteMat = null;/**
  * Past the fog's far end everything is drawn flat fog colour, so a map square lost in the fog is drawn as one
  * unlit mesh of its tall parts in that colour (draw-distance.js keeps it the fog's colour): the same outline
  * against the sky, one draw call instead of one per material.

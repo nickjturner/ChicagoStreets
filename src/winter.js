@@ -29,6 +29,7 @@ export function applyWinterLook(families) {
     grass: SNOW, sidewalk: '#e4e6ee', plaza: '#e8eaf1', path: '#eceef4', curb: '#f4f5fa',
     asphalt: SLUSH, asphaltDark: '#a2a4b9',
     leaf: '#c3cfb6', leaf2: '#adbea0', pine: '#7f9f74', // frosted greenery
+    leafShade: '#9aad91', leafSun: '#d5dfc9',
   });
   surfaceRemap.lawn = 'snow';
   surfaceRemap.paving = 'snow';

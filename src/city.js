@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { StaticBuilder, GEO, place } from './builder.js';
+import { treeAt } from './trees.js';
 import { buildLandmarks } from './landmarks.js';
 import { buildGrantParkSouth, GRANT_PARK_SOUTH, COURTS } from './museum-campus.js';
 import { buildRails } from './rails.js';
@@ -1123,12 +1124,7 @@ function buildFurniture(ctx) {
     !(map.plazas ?? []).some((p) => inPoly(x, z, p)) && !map.water.some((w) => inPoly(x, z, w)) && !trunks.near(x, z, MIN_GAP);
   let i = 0;
   const tree = (x, z) => {
-    const r = 1.5 + rng() * 1.0;
-    const y = ctx.surface.heightAt(x, z);
-    const h = r * 2.0;
-    B.box(x - 0.17, y, z - 0.17, x + 0.17, y + h + 0.6, z + 0.17, PALETTE.trunk);
-    if (rng() < 0.22) B.geometry(GEO.cone6, place(x, y + h + r * 1.3, z, r, r * 3, r, i), PALETTE.pine);
-    else B.geometry(GEO.ico, place(x, y + h + r * 0.8, z, r, r * 1.05, r, (i * 1.7) % 6.28), i % 3 ? PALETTE.leaf : PALETTE.leaf2);
+    treeAt(B, x, z, ctx.surface.heightAt(x, z), rng);
     world.addCircle(x, z, 0.4);
     trunks.add(x, z);
     i++;
