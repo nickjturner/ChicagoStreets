@@ -1245,12 +1245,14 @@ export class PlayerCar {
     const J = (-(1 + E) * rel) / (1 / MP + 1 / MA);
     this.vel.x += (J / MP) * nx;
     this.vel.y += (J / MP) * nz;
+    // the contact's offset across the car: `side` turns it into the way the hit pushes the tail
+    const hfx = Math.sin(this.heading), hfz = Math.cos(this.heading);
+    const hx = hfx * off, hz = hfz * off, side = hz * nx - hx * nz;
     if (-rel > 2.5) {
-      const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
-      const ox = fx * off, oz = fz * off;
-      this.angVel += Math.max(-1.4, Math.min(1.4, 0.028 * (oz * nx - ox * nz) * -rel * Math.min(1, MA) * Math.min(1, (0.4 * MA) / MP)));
+      this.angVel += Math.max(-1.4, Math.min(1.4, 0.028 * side * -rel * Math.min(1, MA) * Math.min(1, (0.4 * MA) / MP)));
     }
     this.impact = Math.max(this.impact, -rel);
+    if (-rel > 0.4 && Math.abs(side) > 1e-4) this.hitDir = side > 0 ? 1 : -1; // (a race reads it to fishtail or spin the right way)
     if (traffic.onPlayerHit?.(car, hitSpeed, -rel)) return; // a takedown stops the suspect dead instead (a race's squad car rides it out)
     traffic.impulse(car, (-J / MA) * nx, (-J / MA) * nz, px, pz, -rel);
   }
@@ -1279,13 +1281,14 @@ export class PlayerCar {
     // grazing contacts keep their speed and slide; only square-on hits scrub it
     const squareness = Math.min(1, -vn / speed);
     this.vel.multiplyScalar(1 - 0.3 * squareness * Math.min(1, -vn / 14));
+    const hfx = Math.sin(this.heading), hfz = Math.cos(this.heading);
+    const hx = hfx * off, hz = hfz * off, side = hz * nx - hx * nz; // which way the hit pushes the tail
     if (-vn > 2.5) {
       // small yaw kick that turns the car along the wall instead of pinning it
-      const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
-      const px = fx * off, pz = fz * off;
-      this.angVel += Math.max(-1.4, Math.min(1.4, 0.028 * (pz * nx - px * nz) * -vn));
+      this.angVel += Math.max(-1.4, Math.min(1.4, 0.028 * side * -vn));
     }
     this.impact = Math.max(this.impact, -vn);
+    if (-vn > 0.4 && Math.abs(side) > 1e-4) this.hitDir = side > 0 ? 1 : -1;
     if (car && traffic) traffic.bump(car, -nx * -vn * 0.35, -nz * -vn * 0.35);
   }
 
