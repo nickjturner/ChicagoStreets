@@ -975,7 +975,9 @@ export class TrafficSystem {
         if (o.kerb && this.goesBy(car, o)) continue; // eased out far enough to go by it
         consider(o.pos.x, o.pos.z, o.half, o.elev ?? 0);
       }
-      consider(player.pos.x, player.pos.z, player.half, player.elev ?? 0);
+      // a pursuing cruiser on the lanes for a moment never counts the player as an obstacle: it is lining
+      // them up to ram, not queueing behind them (ai-pilot.js does the same on its whiskers)
+      if (!(car.cop && car.hunting)) consider(player.pos.x, player.pos.z, player.half, player.elev ?? 0);
       if (gapWait != null) { // held for a gap a few metres back (room to pull out), not stuck: it never ghosts through
         target = Math.min(target, Math.sqrt(2 * 6 * Math.max(0, gapWait - 9)));
         if (car.speed < 0.5) car.waiting = true;
@@ -1000,7 +1002,9 @@ export class TrafficSystem {
     car.passOff = Math.abs(pn) < 0.01 && !car.passWant ? 0 : pn;
 
     const was = car.speed;
-    if (car.speed < target) car.speed = Math.min(target, car.speed + (car.accel ?? 6.5) * dt);
+    // a pursuit launch (a cruiser off its stakeout, race-police.js) pulls harder for its first few seconds
+    const acc = (car.accel ?? 6.5) * (car.launch > 0 ? (car.launchMul ?? 1) : 1);
+    if (car.speed < target) car.speed = Math.min(target, car.speed + acc * dt);
     else car.speed = Math.max(target, car.speed - (car.brakeRate ?? 18) * dt);
     // brake lights while slowing or held at a stop (queues at red lights glow red after dark)
     car.model.brake.visible = car.speed < was - 1e-3 || car.speed < 0.3;

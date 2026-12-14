@@ -31,7 +31,7 @@
 //     Wildcard brakes late and now and then runs wide.
 //   • The police (race-police.js): win Race 2 and the word goes out that street racers are about. Races 1–2 have
 //     none. From Race 3 cruisers are stationed along the course (where is for you to find out): drive by one and
-//     it comes after you, a touch slower than you flat out, one at a time. From Race 5 they stand in pairs, two
+//     it comes after you, a touch quicker than you flat out, one at a time. From Race 5 they stand in pairs, two
 //     may chase at once, and 1–2 roadblocks wait 150–220 m up the line from the last checkpoint and the finish,
 //     with a gap left on one side and blue sawhorses across the face. Two police hits bust you: the first only
 //     steps the tail out (sparks and a hard jolt), the second spins you out and the race and the streak end.

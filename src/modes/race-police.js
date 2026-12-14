@@ -17,6 +17,9 @@
 // a line of blue sawhorses along just in front of them, all the same length and set out roughly, so they lap and
 // gap a little. Every cruiser's lightbar runs red / blue (ambient.js), the sawhorses scatter on contact, the
 // cruisers stay solid, and the race's own AI rivals see and brake for the lot of them like any other parked car.
+// A pursuer that closes on you does not queue behind you: inside ~10 m it commits to a ram or a PIT at a rear
+// quarter panel (or a side-swipe when it is already alongside, Races 5+), carrying 5–10 mph of closing speed
+// through the contact, then drops back 1–2 car lengths for ~2.8 s before it sets up the next one.
 import * as THREE from 'three';
 import { buildCarModel, PartBuilder } from '../car.js';
 import { vehicleMaterial } from '../materials.js';
@@ -26,10 +29,11 @@ import { Polyline, angleDiff } from '../path.js';
 // --- tuning ------------------------------------------------------------------------------------------------
 const CFG = {
   trigger: 42, // m: pass a stationed cruiser this close and it comes after you
-  pace: 0.97, // a pursuer's top speed, as a share of your car's own (a touch under it)
+  pace: 1.06, // a pursuer's top speed, as a share of your car's own (a marginal advantage: it closes on straights)
+  accel: 24, // m/s² a cruiser pulls at (it was 19: it reaches highway speed in a few seconds now)
+  launch: { mul: 1.4, time: 3.5 }, // pursuit launch: this share of its pull, for this long off the stakeout
   turn: 21, // m/s it takes corners at
   hitMin: 2, // m/s of closing speed that counts as a hit (a scrape doesn't)
-  backOff: 1.6, // s a cruiser drops back after landing a hit (one hit, not a string of them)
   giveUp: 320, // m: further back than this, it gives up
   lostT: 7, // s well back (lostD) and out of sight: it gives up
   lostD: 140,
@@ -39,6 +43,32 @@ const CFG = {
   pinSpeed: 6.7, // m/s (≈15 mph): held under this by a cruiser, the pin clock runs
   pinTime: 2.5, // s pinned and it's a bust
   pinRange: 9, // m a hunting cruiser must be within to count as pinning you
+};
+// Pursuit handling: the faster a cruiser runs, the harder it leans on its brakes, steering and side grip, so
+// it holds a tight line through a city turn instead of ploughing wide. Each figure is the extra share added
+// at `span` m/s (0 at `from` m/s): grounded as a chase-spec car getting more out of its tyres and brakes.
+const PURSUIT = {
+  from: 8, // m/s: the scaling starts here
+  span: 34, // m/s: … and is fully in by this speed
+  brake: 0.3, // extra share of braking force
+  grip: 0.35, // extra share of lateral grip
+  steer: 0.25, // extra share of steering torque
+  damp: 0.5, // extra anti-fishtail damping of a sideways slide
+  look: 0.2, // extra m of lookahead for every m/s (it turns in earlier the quicker it runs)
+  flank: 3.0, // m off your line the second cruiser of a pair runs, so the pair straddles you
+};
+// The strike: a pursuer's deliberate ram / PIT, and the cooldown after it lands one.
+const STRIKE = {
+  range: 10, // m: a pursuer this close commits to a strike
+  reach: 13, // m: still committed this far out (it never abandons a strike half-way)
+  surge: [2.2, 4.5], // m/s over your speed (≈5–10 mph) held through the contact
+  quarter: 0.55, // share of your car's half-width out to the rear quarter panel it aims at
+  back: 0.55, // share of your car's half-length back from centre: the rear quarter, not the boot lid
+  swipe: 5, // races from this one on: a cruiser alongside you side-swipes instead
+  flank: 3.2, // m alongside you that counts as flanked (a side-swipe)
+  cooldown: 2.8, // s it drops back after landing a hit (2.5–3 s)
+  dropBack: 9, // m behind you it settles at during that cooldown (1–2 car lengths)
+  standOff: 6, // m/s it gives away while dropping back
 };
 // Roadblocks (Race 5+): 150–220 m up the ideal line from a late gate, on a straight, shared out evenly across it.
 const BLOCK = {
@@ -75,8 +105,9 @@ export const policeFor = (n) => ({
 });
 
 export class RacePolice {
-  constructor({ traffic, player, hud, rig, input, distancesTo, pilot }) {
+  constructor({ traffic, player, hud, rig, input, distancesTo, pilot, strike = null }) {
     Object.assign(this, { traffic, player, hud, rig, input, distancesTo, pilot });
+    this.strikeCfg = { ...STRIKE, ...(strike ?? {}) }; // (tuned per session if a mode passes its own)
     this.cops = [];
     this.blocks = []; // roadblocks: { cars, horses }
     this.stations = []; // where the cruisers are stationed (for spacing roadblocks)
@@ -139,9 +170,10 @@ export class RacePolice {
   station(p) {
     const T = this.traffic;
     const car = T.addAmbientVehicle('police', '#1b1c22', null, {
-      at: { edge: p.edge, dir: p.dir, lane: p.lane, s: p.s }, speed: 0, cruise: this.top(), accel: 19, mass: 1.6,
+      at: { edge: p.edge, dir: p.dir, lane: p.lane, s: p.s }, speed: 0, cruise: this.top(), accel: CFG.accel, mass: 1.6,
       racer: true, cop: true, hold: true, hunting: false, brakeRate: 30, turnV: CFG.turn, baseTurn: CFG.turn, wander: 0, goal: null,
       siren: 'wail', sirenOn: false, chased: true,
+      pursuit: { ...PURSUIT }, launch: 0, launchMul: CFG.launch.mul, flank: 0, // (the chase setup: see PURSUIT)
     });
     if (!car) return null;
     this.lightbar?.(car.model, 'police');
@@ -363,9 +395,15 @@ export class RacePolice {
   }
 
   // --- the chase ---------------------------------------------------------------------------------------------
-  /** A pursuer's top speed: a touch under your car's own. */
+  /** A pursuer's top speed: a marginal advantage over your car's own base top speed (CFG.pace). */
   top() {
     return (this.player.phys?.maxSpeed ?? 44) * CFG.pace;
+  }
+
+  /** Where a cruiser sits relative to you: + on your right, − on your left. */
+  sideOf(c) {
+    const P = this.player, fx = Math.sin(P.heading), fz = Math.cos(P.heading);
+    return -(c.pos.x - P.pos.x) * fz + (c.pos.z - P.pos.z) * fx;
   }
 
   /** How many cruisers are after you right now (the active pursuit cap is checked against it). */
@@ -384,6 +422,12 @@ export class RacePolice {
     car.lost = 0;
     car.goal = this.refreshGoal(true);
     car.nextFresh = false;
+    // pursuit launch: off a standstill at the kerb it floors it for the first few seconds
+    car.launch = CFG.launch.time;
+    // in a pair the second cruiser flanks: it takes the side of your car the other one is not on, so they
+    // straddle you (behind and beside) instead of running nose to tail into each other
+    const other = this.cops.find((c) => c !== car && c.hunting && c.path);
+    car.flank = other ? (this.sideOf(other) >= 0 ? -1 : 1) : 0;
   }
 
   /** A racer passed a station: send it — and its pair, while there's room under the cap. Extra cars stay idle. */
@@ -437,9 +481,20 @@ export class RacePolice {
       }
       if (!racing || this.busted) { this.standDown(c); continue; }
       hunting++;
-      // flat out a touch under your top speed; dropping back for a moment after landing a hit
-      c.backOff = Math.max(0, (c.backOff ?? 0) - dt);
-      c.cruise = c.backOff > 0 ? Math.max(6, Math.abs(P.speed) - 6) : top;
+      if (c.launch > 0) c.launch = Math.max(0, c.launch - dt); // (pursuit launch, ai-pilot.js / traffic.js)
+      // the strike: close, commit to the ram / PIT, then drop back for a moment after it lands one
+      const st = this.state(c), SC = this.strikeCfg;
+      if (st.t > 0) st.t = Math.max(0, st.t - dt);
+      if (st.phase === 'backoff' && st.t <= 0) st.phase = 'close'; // cooldown over: set up again
+      if (st.phase === 'strike' && d > SC.reach) st.phase = 'close'; // (lost the line to you)
+      // only from behind or alongside: a cruiser that has got ahead of you comes back round, it never PITs you backwards
+      const aheadP = (c.pos.x - P.pos.x) * Math.sin(P.heading) + (c.pos.z - P.pos.z) * Math.cos(P.heading);
+      if (st.phase === 'close' && d < SC.range && aheadP < (P.half ?? 2.2)) this.arm(c, st);
+      c.ramming = st.phase === 'strike';
+      // flat out a touch under your top speed; surging over yours once it's committed; easing off while it
+      // drops back, so it settles a car length or two behind you rather than grinding your bumper
+      c.cruise = st.phase === 'backoff' ? Math.max(6, Math.abs(P.speed) - SC.standOff)
+        : c.ramming ? Math.max(top, Math.abs(P.speed) + st.surge) : top;
       // well back and out of sight for a while: it's lost you
       c.lost = d > CFG.lostD && !T.sight?.sees(c.pos.x, c.pos.z, { r: 4 }) ? (c.lost ?? 0) + dt : 0;
       if (d > CFG.giveUp || c.lost > CFG.lostT) {
@@ -468,19 +523,57 @@ export class RacePolice {
     }
   }
 
+  /** A pursuer's strike state: lining you up, committed to the hit, or dropping back after one. */
+  state(c) {
+    return c.strike ?? (c.strike = { phase: 'close', t: 0, side: 1, swipe: false, surge: this.strikeCfg.surge[0] });
+  }
+
+  /**
+   * Commit to the next strike: the rear quarter panel on the pursuer's own side of you (a side-swipe instead
+   * if it's already alongside, Races 5+), and the closing surge it will carry into the contact.
+   */
+  arm(c, st) {
+    const P = this.player, SC = this.strikeCfg;
+    const fx = Math.sin(P.heading), fz = Math.cos(P.heading);
+    const dx = P.pos.x - c.pos.x, dz = P.pos.z - c.pos.z;
+    const ahead = dx * fx + dz * fz, side = dx * -fz + dz * fx; // (where it sits relative to you: + = your right)
+    st.phase = 'strike';
+    st.swipe = this.cfg.n >= SC.swipe && ahead > -1.5 && ahead < 4 && Math.abs(side) < SC.flank;
+    st.side = Math.abs(side) < 0.8 ? (Math.random() < 0.5 ? 1 : -1) : Math.sign(side);
+    st.surge = SC.surge[0] + Math.random() * (SC.surge[1] - SC.surge[0]);
+    st.t = 0;
+  }
+
   /**
    * Where a pursuer's driver heads (ai-pilot.js): where you'll be by the time it gets there (closer in, right
-   * at you), with the road distances to the junction ahead of you for when there's no clear run.
+   * at you). Striking, it aims past your rear quarter panel; dropping back, it aims a car length or two behind
+   * you; with the road distances to the junction ahead of you for when there's no clear run.
    */
   aim(c) {
-    const P = this.player, d = Math.hypot(P.pos.x - c.pos.x, P.pos.z - c.pos.z);
+    const P = this.player, SC = this.strikeCfg, st = c.strike;
+    const fx = Math.sin(P.heading), fz = Math.cos(P.heading), rx = -fz, rz = fx; // (your right)
+    const d = Math.hypot(P.pos.x - c.pos.x, P.pos.z - c.pos.z), fl = (c.flank ?? 0) * PURSUIT.flank;
+    if (st?.phase === 'backoff') { // a car length or two back, setting up again
+      const back = (P.half ?? 2.2) + SC.dropBack;
+      return { x: P.pos.x - fx * back + rx * fl + P.vel.x * 0.25, z: P.pos.z - fz * back + rz * fl + P.vel.y * 0.25, dist: this.goal?.dist };
+    }
+    if (st?.phase === 'strike') { // the rear quarter (a PIT), or your flank if it's alongside you
+      const hw = (P.model?.width ?? 2.0) / 2, t = Math.min(0.35, d / Math.max(14, c.speed || 14));
+      const back = (P.half ?? 2.2) * (st.swipe ? 0.15 : SC.back);
+      const lat = st.side * (st.swipe ? hw : hw * SC.quarter);
+      return { x: P.pos.x - fx * back + rx * lat + P.vel.x * t, z: P.pos.z - fz * back + rz * lat + P.vel.y * t, dist: this.goal?.dist };
+    }
     const v = c.knock ? Math.hypot(c.knock.vx, c.knock.vz) : c.speed, t = d < 14 ? 0.15 : Math.min(1.4, d / Math.max(12, v));
-    return { x: P.pos.x + P.vel.x * t, z: P.pos.z + P.vel.y * t, dist: this.goal?.dist };
+    // the flanking cruiser of a pair runs off your line, a little to one side and a touch behind
+    const back = fl ? 1.2 : 0;
+    return { x: P.pos.x - fx * back + rx * fl + P.vel.x * t, z: P.pos.z - fz * back + rz * fl + P.vel.y * t, dist: this.goal?.dist };
   }
 
   /** Busted (it pulls up by you, lights and siren going) or the race is over (it pulls up, siren off). */
   standDown(c) {
     c.hunting = false;
+    c.ramming = false;
+    c.strike = null;
     c.goal = null;
     c.cruise = 0;
     c.sirenOn = this.busted;
@@ -489,6 +582,8 @@ export class RacePolice {
   /** Lost you: siren off, it drives on and leaves once it's out of sight. */
   giveUp(c) {
     c.hunting = false;
+    c.ramming = false;
+    c.strike = null;
     c.gone = true;
     c.goal = null;
     c.sirenOn = false;
@@ -506,15 +601,19 @@ export class RacePolice {
   /**
    * The player and squad car `car` touched (car.js → traffic.onPlayerHit), closing at `closing` m/s. True if
    * it's one of ours (it takes no shove: a heavy squad car rides it out). A roadblock cruiser is a crash, not
-   * a takedown. Bumping a stationed one sets it off; a pursuer's hit lands one of the two, then it backs off.
+   * a takedown. Bumping a stationed one sets it off; a pursuer's hit lands one of the two, then it drops back
+   * for the strike cooldown (1–2 car lengths) before it sets up another ram / PIT.
    */
   hit(car, closing) {
     if (!car.cop) return false;
     if (car.roadblock) return true; // a cruiser stood across the road: solid, but it never counts as a hit
     if (car.hold) { this.trigger(car); return true; }
     if (!car.hunting || this.busted || closing < CFG.hitMin || this.cool > 0) return true;
-    this.cool = CFG.backOff;
-    car.backOff = CFG.backOff;
+    this.cool = this.strikeCfg.cooldown;
+    const st = this.state(car);
+    st.phase = 'backoff';
+    st.t = this.strikeCfg.cooldown;
+    car.ramming = false;
     this.hits++;
     if (this.hits >= this.limit) this.bust(car);
     else this.scare(car);

@@ -245,7 +245,7 @@ export class Pilot {
     // steer for the junction, turning in early onto the street beyond it (the lookahead): every corner cut.
     // The lookahead grows with speed — at 40 m/s it turns in for a junction 40 m off, not 10 — so a fast car
     // starts its turn early and smoothly instead of arriving at the corner pointing the wrong way.
-    const L = this.tune.lookaheadBase + v * this.tune.lookaheadSpeed;
+    const L = this.tune.lookaheadBase + v * this.tune.lookaheadSpeed + v * (car.pursuit?.look ?? 0);
     ai.ax = n1.x;
     ai.az = n1.z;
     let ox = 0, oz = 0;
@@ -328,7 +328,9 @@ export class Pilot {
       if ((ai.trafficRelief ?? 0) > 0.5 && !o.racer && !o.cop && !o.parked && Math.hypot(this.v.x, this.v.z) < 12) continue;
       obs.push({ x: dx, z: dz, vx: this.v.x, vz: this.v.z, r: (o.half ?? 2.2) > 3 ? 3 : 2.4 });
     }
-    const P = T.player, hunting = car.cop && car.hunting; // (a squad car after the player drives right at them)
+    // a squad car after the player never sees the player as an obstacle: it drives right at them, and brakes
+    // only for what it can't get round (a building, a civilian, a roadblock)
+    const P = T.player, hunting = car.cop && car.hunting;
     if (P && !hunting && Math.abs((P.elev ?? 0) - elev) < 2) obs.push({ x: P.pos.x - x, z: P.pos.z - z, vx: P.vel.x, vz: P.vel.y, r: 2.4 });
     let best = null;
     const side = ai.side || 1; // (the side it went round last is tried first: no dithering)
@@ -389,14 +391,20 @@ export class Pilot {
       k.w *= Math.exp(-1.6 * dt);
       return;
     }
-    const top = Math.max(0, car.cruise ?? 20), A = car.accel ?? 20;
+    const top = Math.max(0, car.cruise ?? 20), ram = !!car.ramming; // (a cruiser committed to a strike)
+    // pursuit launch: a cruiser off a stakeout pulls harder for the first few seconds (race-police.js)
+    const A = (car.accel ?? 20) * (car.launch > 0 ? (car.launchMul ?? 1) : 1);
     // a boosted car carries its speed multiplier: brakes, side grip and steering scale with it, so the turn it
     // could make at its own pace is the turn it makes at 1.4×, and it never overshoots a corner it could hold
     const mul = Math.max(0.85, Math.min(1.5, car.speedMul ?? (car.base ? (car.cruise ?? car.base) / car.base : 1)));
-    const B = (car.brakeRate ?? 28) * mul, LAT = this.tune.latGrip * this.tune.gripMul * mul, S = ai.style ?? STYLE;
+    // a pursuit cruiser is set up for a chase: the faster it runs, the harder it leans on its brakes, steering
+    // and side grip (car.pursuit, race-police.js), so it holds a tight line at speed instead of running wide
+    const pf = car.pursuit, fast = pf ? clamp01((Math.abs(vF) - pf.from) / pf.span) : 0;
+    const B = (car.brakeRate ?? 28) * mul * (1 + fast * (pf?.brake ?? 0));
+    const LAT = this.tune.latGrip * this.tune.gripMul * mul * (1 + fast * (pf?.grip ?? 0)), S = ai.style ?? STYLE;
     let want = car.finished || car.hold ? 0 : top;
     // the corner at the junction ahead: down to its corner speed in time (a late braker keeps less margin)
-    if (ai.cornerA > 0.25) {
+    if (!ram && ai.cornerA > 0.25) {
       const vc = top + ((car.turnV ?? 18) - top) * clamp01((ai.cornerA - 0.25) / 1.2);
       want = Math.min(want, Math.sqrt(vc * vc + 2 * B * this.tune.cornerBrake * (S.brake ?? 1) * Math.max(0, ai.cornerD - 5)));
     }
@@ -404,11 +412,14 @@ export class Pilot {
     // swings round
     want = Math.min(want, Math.sqrt(2 * B * 0.85 * Math.max(0, Math.min(ai.clear, (ai.nose ?? 99) + 1) - 2.5)) + 2);
     const dh = wrap(ai.head - k.yaw);
-    want *= 1 - 0.55 * clamp01((Math.abs(dh) - 0.3) / 1.2);
+    // a strike keeps its throttle down through the contact: it steers at your quarter panel, it does not lift off it
+    want *= 1 - (ram ? 0.2 : 0.55) * clamp01((Math.abs(dh) - 0.3) / 1.2);
     // slow enough to turn onto what it's steering for, so it never ends up circling round it: the radius that
     // reaches a point d ahead at bearing b is d / (2 sin b)
     const ta = Math.abs(wrap(Math.atan2(ai.ax - k.x, ai.az - k.z) - k.yaw)), da = Math.hypot(ai.ax - k.x, ai.az - k.z);
-    if (ta > 0.12) want = Math.min(want, Math.max(5, Math.sqrt(LAT * 0.85 * Math.max(1.5, da / (2 * Math.sin(Math.min(ta, Math.PI / 2)))))));
+    // (not on a strike: it is not turning onto a corner, it is driving into your quarter panel, and it keeps
+    // its foot down into the contact rather than easing off just before it)
+    if (!ram && ta > 0.12) want = Math.min(want, Math.max(5, Math.sqrt(LAT * 0.85 * Math.max(1.5, da / (2 * Math.sin(Math.min(ta, Math.PI / 2)))))));
     // nose up to something and its line well round to the side: a three-point turn, now
     if (!(ai.rev > 0) && (ai.nose ?? 99) < 3 && Math.abs(dh) > 0.9 && Math.abs(vF) < 3 && want > 0) { ai.rev = 0.9; ai.stuck = 0; }
     // wedged (a wall, a car it can't shift): back out, swinging round, then go again
@@ -426,10 +437,10 @@ export class Pilot {
     // anti-fishtail: a sideways slide bleeds away faster the harder it slides, so a kerb, a wall graze or a nudge
     // in the side sorts itself out in a fraction of a second instead of turning into a spin
     const slip = Math.abs(vL);
-    vL *= Math.exp(-(this.tune.slipDamp + this.tune.fishtail * Math.min(2, slip / 6)) * dt);
+    vL *= Math.exp(-(this.tune.slipDamp + this.tune.fishtail * Math.min(2, slip / 6)) * (1 + fast * (pf?.damp ?? 0)) * dt);
     // steer for its line, as hard as the grip allows at this speed (and a car barely moving barely turns)
     const sp = Math.abs(vF), wMax = Math.min(this.tune.yawMax, LAT / Math.max(4, sp), sp / 3.5 + 0.05);
-    const wT = Math.max(-wMax, Math.min(wMax, dh * this.tune.steerGain * mul * (S.steer ?? 1))); // (backing out, the nose still swings toward its line)
+    const wT = Math.max(-wMax, Math.min(wMax, dh * this.tune.steerGain * mul * (1 + fast * (pf?.steer ?? 0)) * (S.steer ?? 1))); // (backing out, the nose still swings toward its line)
     k.w += (wT - k.w) * Math.min(1, dt * this.tune.steerRate);
     if (slip > 2) k.w *= Math.exp(-this.tune.yawRecover * Math.min(1, slip / 6) * dt); // (a sliding nose gathers back in)
     k.vx = fx * vF + rx * vL;
