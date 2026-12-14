@@ -21,7 +21,9 @@
 // quarter panel (or a side-swipe when it is already alongside, Races 5+), carrying 5–10 mph of closing speed
 // through the contact, then drops back 1–2 car lengths for ~2.8 s before it sets up the next one. On the way in
 // it brakes for the contact rather than arriving flat out, and once it is committed its speed is capped at
-// yours plus the surge, so it always makes ground on you and never blows past a slow car.
+// yours plus the surge, so it always makes ground on you and never blows past a slow car. Its top speed is a
+// touch over yours up close, but while it is more than 20 m back it gets a big lift — about 1.25× your speed —
+// so a pursuit that has dropped back closes the gap quickly instead of trailing you home.
 import * as THREE from 'three';
 import { buildCarModel, PartBuilder } from '../car.js';
 import { vehicleMaterial } from '../materials.js';
@@ -32,6 +34,8 @@ import { Polyline, angleDiff } from '../path.js';
 const CFG = {
   trigger: 42, // m: pass a stationed cruiser this close and it comes after you
   pace: 1.06, // a pursuer's top speed, as a share of your car's own (a marginal advantage: it closes on straights)
+  farGap: 20, // m: further back than this, its top speed is lifted (it runs the gap down quickly)
+  farPace: 1.25, // …to this share of your car's own top speed, while it is still more than farGap m away
   accel: 24, // m/s² a cruiser pulls at (it was 19: it reaches highway speed in a few seconds now)
   launch: { mul: 1.4, time: 3.5 }, // pursuit launch: this share of its pull, for this long off the stakeout
   turn: 21, // m/s it takes corners at
@@ -398,9 +402,12 @@ export class RacePolice {
   }
 
   // --- the chase ---------------------------------------------------------------------------------------------
-  /** A pursuer's top speed: a marginal advantage over your car's own base top speed (CFG.pace). */
-  top() {
-    return (this.player.phys?.maxSpeed ?? 44) * CFG.pace;
+  /**
+   * A pursuer's top speed: a marginal advantage over your car's own base top speed (CFG.pace), or, while it is
+   * still more than CFG.farGap m back, a big one (CFG.farPace, about 1.25×) so it closes on you.
+   */
+  top(far = false) {
+    return (this.player.phys?.maxSpeed ?? 44) * (far ? CFG.farPace : CFG.pace);
   }
 
   /** Where a cruiser sits relative to you: + on your right, − on your left. */
@@ -466,7 +473,7 @@ export class RacePolice {
     else if (this.started) { this.started = false; this.removeBlocks(); } // (over: the roadblocks come away)
     if (racing) this.breakHorses(dt);
     if (!this.cops.length) return;
-    const P = this.player, T = this.traffic, top = this.top();
+    const P = this.player, T = this.traffic, top = this.top(), farTop = this.top(true);
     this.cool = Math.max(0, this.cool - dt);
     // boxed in and held under ~15 mph by cruisers: that's a bust too (Races 5+, where they hunt in pairs)
     if (racing && !this.busted && this.cfg.blocks) this.pinned(dt);
@@ -499,10 +506,11 @@ export class RacePolice {
       // surge through the contact (so it can never blow past a slow car), and easing off while it drops back, so
       // it settles a car length or two behind you rather than grinding your bumper.
       const pv = Math.abs(P.speed), arrive = pv + SC.surge[0], behind = aheadP < (P.half ?? 2.2);
+      const cap = d > CFG.farGap ? farTop : top; // (well back it is allowed about 1.25× your speed, to close)
       c.cruise = st.phase === 'backoff' ? Math.max(6, pv - SC.standOff)
         : c.ramming ? pv + st.surge
         : !behind ? arrive
-        : Math.min(top, Math.max(arrive, Math.sqrt(arrive * arrive + 2 * SC.brake * Math.max(0, d - SC.range))));
+        : Math.min(cap, Math.max(arrive, Math.sqrt(arrive * arrive + 2 * SC.brake * Math.max(0, d - SC.range))));
       // well back and out of sight for a while: it's lost you
       c.lost = d > CFG.lostD && !T.sight?.sees(c.pos.x, c.pos.z, { r: 4 }) ? (c.lost ?? 0) + dt : 0;
       if (d > CFG.giveUp || c.lost > CFG.lostT) {
