@@ -127,13 +127,17 @@ flush against the wall, a crane beside it on the walk with its boom out over the
 hanging from its hook at drive-under clearance. They come from a pool of up to fifty valid frontages, picked to
 spread across the city and to keep clear of the road works, and they carry no map or minimap markers. A red flatbed
 loaded with steel pipe is one of the city's ordinary cars: it drives the lanes, stops at the signals and turns at the
-junctions like any other truck. Its nine to twelve lengths of pipe are strapped down until something hits it hard —
-your car, or a fast police cruiser or racer — at 15 mph or more; gentle bumper taps do nothing. Then the straps snap,
+junctions like any other truck — and there is one of them, on the road only half the time: a loaded truck drives a
+stint, then leaves out of sight for as long. Its nine to twelve lengths of pipe are strapped down until something
+hits it hard — your car, or a fast police cruiser or racer — at 15 mph or more; gentle bumper taps do nothing. Then the straps snap,
 the stakes on both sides fold down, and the pipes come off toward the rear and the sides while the truck brakes to a
 stop with its hazards blinking. It's live physics: the pipes bounce, roll and cross, pile up against the kerbs, and hit
 whatever is there: they bounce off buildings, lamp posts and traffic lights, and parked cars and the traffic get
-shoved, and so does your car; a hit at speed is a crash, and a car can push a pipe out of its way. Traffic brakes for
-the pile, and the whole spill packs away once you have driven well clear.
+shoved, and so does your car; a hit at speed is a crash, and a car can push a pipe out of its way. Now and then a
+loaded truck loses its load on its own: when one comes up ahead of you it rolls the dice once, and one time in ten
+the tyres let go — a screech, a short skid across its lane leaving dark tyre marks, then the pipes come off as
+before, the truck slewing to a crooked stop with its hazards blinking and the driver out beside the cab looking at
+the mess. Traffic brakes for the pile, and the whole spill is taken away once you have driven well clear.
 
 **Ambient emergencies:** the city has trouble of its own, always set up out of sight so you come across it: two
 cars crashed across a street, now and then a T-bone with one driven into the side of the other, their hazards

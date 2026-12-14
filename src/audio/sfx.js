@@ -317,6 +317,23 @@ export class Sfx {
     for (const k of [0.24, 0.3, 0.37]) eng.hit(out, t + k, { gain: 0.07 * v, decay: 0.08, freq: 1500 + Math.random() * 600, q: 2.2 }); // stakes down
   }
 
+  /**
+   * Tyres scrubbing in a short, hard skid (pipe-spill.js's flatbed): a band of bright noise for the scrub with a
+   * thin squeal riding over it, the note dropping as the tyres dig in. `distance` in metres.
+   */
+  tireScreech(distance = 0) {
+    const eng = this.eng;
+    if (!eng.ready) return;
+    const v = Math.max(0, Math.min(1, 1 - distance / 260));
+    if (v <= 0.03) return;
+    const out = eng.sfx, t = eng.now + 0.01;
+    for (let i = 0; i < 7; i++) { // the scrub: overlapping bands of noise, fading as the truck slows
+      eng.hit(out, t + i * 0.055, { gain: 0.1 * v * (1 - i * 0.1), decay: 0.1, freq: 2600 - i * 180 + Math.random() * 240, q: 3.2 });
+    }
+    eng.tone(out, t, 1180, 0.4, { type: 'triangle', gain: 0.05 * v, attack: 0.02, release: 0.3, glideTo: 760 }); // the squeal
+    eng.tone(out, t + 0.02, 1770, 0.38, { type: 'sine', gain: 0.035 * v, attack: 0.02, release: 0.28, glideTo: 1120 });
+  }
+
   /** One more pipe settling on the road: a short bright ring. */
   pipeKnock(distance = 0) {
     const eng = this.eng;
