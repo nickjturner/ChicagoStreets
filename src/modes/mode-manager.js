@@ -26,7 +26,7 @@ export class ModeManager {
     Object.assign(this, { player, traffic, hud });
     const pilot = (this.pilot = new Pilot({ traffic, city, map })); // the free driver: a race's rivals and squad cars, the pursuit's suspect
     this.police = new PolicePursuit({ traffic, hud, map, scene, player, camera, city, pilot });
-    this.fire = new FireDispatch({ traffic, hud, map, scene, player, camera, city, rig });
+    this.fire = new FireDispatch({ traffic, hud, map, scene, player, camera, city, rig, input });
     this.race = new StreetRace({ traffic, hud, map, scene, player, camera, rig, input, city, pilot });
     this.medevac = new Medevac({ traffic, hud, map, scene, player, camera, city, input });
     this.taxi = new TaxiDriver({ traffic, hud, map, scene, player, camera, city, input });

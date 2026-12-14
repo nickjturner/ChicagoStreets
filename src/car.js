@@ -954,6 +954,7 @@ export class PlayerCar {
     this.flightPitch = 0;
     this.elev = 0; // height of the raised deck we're driving on (0 = street level)
     this.deck = null;
+    this.locked = false; // stabilizers down (Fire Dispatch turret mode): the truck holds where it stopped
     this._deckQ = [];
     this._slope = { x: 0, z: 0 };
   }
@@ -1065,6 +1066,7 @@ export class PlayerCar {
   }
 
   update(dt, input, traffic) {
+    if (this.locked) { this.hold(dt); return; }
     const steps = Math.max(1, Math.ceil(dt / (1 / 120)));
     const h = dt / steps;
     this.impact = 0;
@@ -1099,6 +1101,20 @@ export class PlayerCar {
     this.emitEffects(dt, input);
     // brake lights while slowing on the brake or the handbrake (not while reversing on S)
     this.model.brake.visible = (input.brake && this.speed > 0.5) || (input.handbrake && Math.abs(this.speed) > 1);
+  }
+
+  /** Stabilizers down: the truck stays put (brake lights on) until the mission lets it go. */
+  hold(dt) {
+    this.vel.set(0, 0);
+    this.speed = 0;
+    this.slip = 0;
+    this.angVel = 0;
+    this.steer = 0;
+    this.drifting = false;
+    this.impact = 0;
+    this.updateContact(dt);
+    this.updateVisual(dt);
+    this.model.brake.visible = true;
   }
 
   step(dt, input, traffic) {

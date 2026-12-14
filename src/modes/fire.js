@@ -1,18 +1,31 @@
 // fire.js — Fire Dispatch: the player drives the CFD engine through a 5-alarm shift. Each alarm is a call
 // to a fire that escalates through the shift, and each has its own "out of control" clock — time to work a
 // fire that size plus time to get there, by how far off it is (a typical call comes out at the figure shown):
-//   • Alarms 1 & 2 — a dumpster or car fire at a Loop intersection: one hotspot, 20–30% of a tank, ~45 s.
-//   • Alarm 3 — a building fire: two hotspots up the front of the corner building, half a tank, ~60 s.
-//   • Alarm 4 — a bigger building fire: three hotspots on a taller building, three quarters of a tank, ~75 s.
-//   • Alarm 5 — a landmark fire (a building from a curated pool): hotspots spread round its walls, the
-//     whole tank, ~90 s.
+//   • Alarms 1 & 2 — a dumpster or car fire at a Loop intersection: one hotspot, 25% of a tank, ~45 s.
+//   • Alarm 3 — a storefront fire: two hotspots up the front of the corner building, flanked by parked
+//     cars that the heat ignites one by one if it is left alone, ~70% of a tank, ~60 s.
+//   • Alarm 4 — a bigger building fire: three hotspots on a taller building that spread to neighbouring
+//     sections and parked cars, ~a full tank, ~75 s.
+//   • Alarm 5 — a landmark fire (a building from a curated pool): five hotspots spread round its walls,
+//     ~130% of a tank (so it cannot be done in one tank), and a point that was put out slowly re-ignites
+//     while others still burn, ~90 s.
+//
+// TURRET MODE. Stop the engine inside a fire zone (under 3 mph, within DEPLOY_R of a burning point) and the
+// stabilizers go down: the truck locks and the roof deck gun becomes a 360° water cannon. A / D or the
+// arrow keys turn it (with a little acceleration, a crisp stop) and the stream plays on whatever burning
+// point it is on — water only goes while it is on one. On a touch screen the right half of the screen is
+// an invisible rotary wheel: drag round the touch anchor and the cannon follows the finger. The turret
+// lets go by itself when every point in the encounter is out, or when the tank runs dry; hold the brake
+// (or tap DRIVE on a touch screen) to let go early and reposition.
+//
+// Water comes from the city's own hydrants — no run back to the firehouse. Pull up alongside one (under
+// 15 mph, within REFILL_R) and the tank fills fast, or smash one at speed for an emergency +35% splash
+// (that hydrant then rests for 45 s). Under 60% the nearby hydrants show on the maps in blue.
+//
 // The call is announced ("DISPATCH: 3 alarm fire at Wacker and Lake"; the fifth names the landmark) and the
-// firehouses' dispatch lights flash. Pull up within range and slow down and the roof deck gun swings round
-// and sprays the nearest hotspot; water drains with the knockdown, by the size of the fire. Between alarms
-// there's a 30 s gap (the firehouses flash on the map) to get back to one and refill — pulling into any
-// firehouse's bay fills the tank instantly. After the fifth, back to a firehouse ends the shift with the
-// full score; a fire burning out of control first ends it there, scored on the alarms put out so far, and
-// it's back to the nearest firehouse all the same — pulling in starts the next shift.
+// firehouses' dispatch lights flash. Between alarms there's a 30 s gap. After the fifth the shift scores
+// with the full bonus; a fire burning out of control first ends it there, scored on the alarms put out so
+// far, and it's back to the nearest firehouse all the same — pulling in starts the next shift.
 //
 // Everything is emissive / flat: flames, smoke and water are pooled instanced low-poly pieces (three draw
 // calls in all), the lightbar and station lights are lamp tags and an unlit material. No lights.
@@ -21,6 +34,7 @@ import { BOUNDARY_CLEAR } from '../traffic.js';
 import { lampLevels, getGradientMap } from '../materials.js';
 import { inRing } from '../mapData.js';
 import { buildCarModel } from '../car.js';
+import { Polyline, angleDiff } from '../path.js';
 import { groundAt } from '../terrain.js';
 import { dumpsterModel } from '../dumpster.js';
 
@@ -29,27 +43,40 @@ import { dumpsterModel } from '../dumpster.js';
  * seconds its clock allows to work it — the drive there is added on by distance (TRAVEL).
  */
 const SHIFT = [
-  { kind: 'small', hot: 1, water: [0.2, 0.3], work: 20 },
-  { kind: 'small', hot: 1, water: [0.2, 0.3], work: 20 },
-  { kind: 'building', hot: 2, water: [0.5, 0.5], work: 35, minH: 8 },
-  { kind: 'building', hot: 3, water: [0.75, 0.75], work: 50, minH: 14, big: true },
-  { kind: 'landmark', hot: 4, water: [1, 1], work: 45 },
+  { kind: 'small', hot: 1, water: [0.25, 0.25], work: 20 },
+  { kind: 'small', hot: 1, water: [0.25, 0.25], work: 20 },
+  { kind: 'storefront', hot: 2, water: [0.7, 0.72], work: 45, minH: 8, cars: 3, spread: 9 },
+  { kind: 'building', hot: 3, water: [0.95, 1], work: 60, minH: 14, big: true, cars: 2, sections: 2, spread: 7 },
+  { kind: 'landmark', hot: 5, water: [1.3, 1.3], work: 90, reignite: 26 },
 ];
 // Alarm 5's pool: real buildings only (no fountains, sculptures, open parks or firehouses)
 const LANDMARK_POOL = [
   ['Willis Tower', 'willis'], ['Board of Trade', 'cbot'], ['Chicago Theatre', 'theatre'], ["Macy's on State", 'macys'],
   ['Harold Washington Library', 'library'], ['Civic Opera House', 'opera'], ['Art Institute', 'artinst'], ['Merchandise Mart', 'mart'],
   ['Water Tower', 'watertower'], ['Hancock Center', 'hancock'], ['Dearborn Station', 'dearborn'], ['Field Museum', 'field'],
-  ['Shedd Aquarium', 'shedd'], ['Adler Planetarium', 'adler'],
-];
+  ['Adler Planetarium', 'adler'],
+]; // (no Shedd Aquarium: its walls stand ~95 m back from the nearest street, so no deck gun can reach them)
 const GAP = 30; // s between alarms (time to refill)
 const FIRST = 4; // s to a shift's first alarm
 const END_CARD = 7; // s the end-of-shift card shows
 const TRAVEL = 15; // m of distance (as the crow flies) per second on a call's clock — the streets and corners included
+const PARKED_COLS = ['#3b3638', '#2f4a6e', '#6b4a2a', '#4a4a52', '#7a2b2b', '#2f5a4a'];
 const SPRAY_RANGE = 30; // m from the truck to a hotspot
-const SPRAY_SPEED = 4; // m/s: slow enough to work the gun
-const KNOCKDOWN = 2.5; // s of spraying to put a hotspot out
-const REFILL_R = 14; // m from a firehouse bay
+const KNOCKDOWN = 2.5; // s of the stream on a point to put it out
+const DEPLOY_R = 25; // m from a burning point: close enough to set the stabilizers down
+const ARRIVED_R = 35; // m from the fire: the route line is done (nearly there, better to see the fire)
+const DEPLOY_SPEED = 3 / 2.2369363; // 3 mph in m/s
+const TURRET_TURN = 2.6; // rad/s: full speed of the cannon's turn (~150°/s)
+const TURRET_ACCEL = 12; // rad/s²: how quickly the turn winds on
+const TURRET_BRAKE = 16; // /s: and how crisply it stops when the key is let go
+const HIT_SLOP = 2.2; // m of lateral slop on the water stream (a wide stream, not a laser)
+const REFILL_R = 6; // m from a hydrant to fill the tank
+const REFILL_SPEED = 15 / 2.2369363; // 15 mph in m/s: slow enough to take water on
+const REFILL_RATE = 0.34; // share of a tank per second alongside a hydrant
+const SPLASH_GAIN = 0.35; // an emergency splash off a hydrant smashed at speed
+const SPLASH_SPEED = 8; // m/s (~18 mph): fast enough to burst a hydrant
+const SPLASH_COOLDOWN = 45; // s before that hydrant's splash is ready again
+const BAY_R = 14; // m from a firehouse bay (the shift's restart, not a refill)
 const ALARM_PTS = 1000, SECOND_PTS = 20, SHIFT_BONUS = 5000; // per alarm number · per second left on its clock · the full shift
 const STORE = 'cs-fire-best';
 const N_FLAME = 150, N_SMOKE = 90, N_WATER = 44;
@@ -67,8 +94,8 @@ const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vect
 const _up = new THREE.Vector3(0, 1, 0), _dir = new THREE.Vector3();
 
 export class FireDispatch {
-  constructor({ traffic, hud, map, scene, player, camera, city, rig }) {
-    Object.assign(this, { traffic, hud, map, scene, player, camera, city, rig });
+  constructor({ traffic, hud, map, scene, player, camera, city, rig, input }) {
+    Object.assign(this, { traffic, hud, map, scene, player, camera, city, rig, input });
     this.active = false;
     this.siren = false; // lights on (a live call): traffic pulls over
     this.state = 'idle'; // wait (next alarm soon) · fire (one burning) · return (shift's done: back to a firehouse) · done (end card)
@@ -77,6 +104,11 @@ export class FireDispatch {
     this.clock = 0;
     this.alert = 0; // seconds of flashing station lights left (a call coming in)
     this.fire = null;
+    this.deployed = false; // stabilizers down: the 360° turret is in charge, not the wheel
+    this.turretYaw = 0; // the cannon's bearing relative to the truck's heading
+    this.turretVel = 0; // its turn rate (keys), rad/s
+    this.stream = null; // the burning point the water stream is on, or null
+    this.rearmAt = 0; // clock time the stabilizers may set themselves down again
     // Loop intersections with two named streets: where calls come in
     const loop = map.elevated.corners;
     this.calls = [];
@@ -105,25 +137,28 @@ export class FireDispatch {
         scene.add(lamp);
       }
     }
-    // the refill zone on the ground in front of every bay: one instanced ring, one material (one draw call
-    // for all the firehouses), shown only while the shift is on
-    this.zoneMat = new THREE.MeshBasicMaterial({
-      color: '#4aa8ff', transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false,
-      polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
-    });
-    const zoneGeo = new THREE.RingGeometry(REFILL_R * 0.88, REFILL_R, 48).rotateX(-Math.PI / 2);
-    this.zones = new THREE.InstancedMesh(zoneGeo, this.zoneMat, Math.max(1, this.stations.length));
-    this.zones.name = 'fire-refill-zones';
-    this.zones.frustumCulled = false;
-    this.zones.count = this.stations.length;
-    this.stations.forEach((st, i) => {
-      const [x, z] = st.bay;
-      _m.makeTranslation(x, groundAt(x, z) + 0.06, z);
-      this.zones.setMatrixAt(i, _m);
-    });
-    this.zones.instanceMatrix.needsUpdate = true;
-    this.zones.visible = false;
-    scene.add(this.zones);
+    // every hydrant in the city is a refill point (props.js owns them: they smash and quietly reset there),
+    // and each one keeps its own emergency-splash cooldown
+    this.hydrants = (city.props?.props ?? []).filter((p) => p.kind === 'hydrant');
+    this.hydCd = new Map(); // hydrant → clock time its emergency splash is ready again
+    this.refillAcc = 0;
+    this.atHydrant = null;
+    // the turret's aim furniture: a 360° ring round the truck and a reticle where the stream lands
+    this.ringMat = new THREE.MeshBasicMaterial({ color: '#39d6ff', transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false });
+    this.deployRing = new THREE.Mesh(new THREE.RingGeometry(5.3, 5.65, 56).rotateX(-Math.PI / 2), this.ringMat);
+    this.deployRing.name = 'fire-turret-ring';
+    this.aimDot = new THREE.Mesh(new THREE.RingGeometry(0.85, 1.15, 24).rotateX(-Math.PI / 2), this.ringMat.clone());
+    this.aimDot.name = 'fire-turret-reticle';
+    this.deployRing.visible = this.aimDot.visible = false;
+    scene.add(this.deployRing, this.aimDot);
+    // the touch screen's way out of turret mode (a keyboard player holds the brake instead)
+    this.releaseBtn = document.createElement('button');
+    this.releaseBtn.type = 'button';
+    this.releaseBtn.className = 'fire-release';
+    this.releaseBtn.textContent = 'DRIVE';
+    this.releaseBtn.setAttribute('aria-label', 'Release the stabilizers and drive');
+    this.releaseBtn.addEventListener('click', (e) => { e.stopPropagation(); this.release(); });
+    document.body.appendChild(this.releaseBtn);
     // pooled particles: flames (unlit cones), smoke (toon puffs), water (unlit streaks)
     const inst = (geo, mat, n, name) => {
       const m = new THREE.InstancedMesh(geo, mat, n);
@@ -151,7 +186,6 @@ export class FireDispatch {
     this.tank = 1;
     // parked outside the nearest firehouse, on the street
     this.teleportToStation();
-    this.zones.visible = true;
     this.newShift();
   }
 
@@ -167,12 +201,12 @@ export class FireDispatch {
   stop() {
     this.active = false;
     this.siren = false;
+    this.release();
     this.clearFire();
     this.state = 'idle';
     lampLevels.polR.value = lampLevels.polW.value = 0;
     this.lightMat.color.set('#4a1414');
     this.alert = 0;
-    this.zones.visible = false;
     for (const m of [this.flames, this.smoke, this.water]) m.count = 0;
     this.hud.toast(null);
     this.hud.card(null);
@@ -223,13 +257,16 @@ export class FireDispatch {
       if (list.length < 8) list = byDist.slice(0, 8);
       for (let k = 0; k < 16 && list.length && !fire; k++) {
         const call = list[Math.floor(Math.random() * list.length)].c;
-        fire = A.kind === 'building' ? this.buildingFire(call, A) : Math.random() < 0.5 ? this.dumpsterFire(call) : this.carFire(call);
+        const walled = A.kind === 'building' || A.kind === 'storefront';
+        fire = walled ? this.buildingFire(call, A) : Math.random() < 0.5 ? this.dumpsterFire(call) : this.carFire(call);
         if (fire) { fire.label = call.label; this.lastCall = call; }
       }
     }
     if (!fire) { this.timer = 2; return; } // nowhere suitable this time: try again in a moment
     this.fire = fire;
     fire.cost = A.water[0] + Math.random() * (A.water[1] - A.water[0]); // of a full tank, for the whole fire
+    // each point takes a share of that — spread points included, so a fire that spreads pays for them
+    fire.nodeCost = fire.cost / Math.max(1, fire.hot.length + (fire.latent?.length ?? 0));
     // its clock: time to work a fire that size, plus the drive there by how far off it is (to the next 5 s)
     fire.limit = fire.left = Math.ceil((A.work + Math.hypot(fire.x - p.x, fire.z - p.z) / TRAVEL) / 5) * 5;
     this.state = 'fire';
@@ -275,7 +312,109 @@ export class FireDispatch {
       hot.push(this.hotspot({ ax: cx - best.tx * w / 2, az: cz - best.tz * w / 2, bx: cx + best.tx * w / 2, bz: cz + best.tz * w / 2, y0, y1, nx: best.nx, nz: best.nz }, y0 + 2.6, A.big ? 1.55 : 1.3, cx, cz));
     }
     const m = hot.reduce((a, h) => [a[0] + h.x / hot.length, a[1] + h.z / hot.length], [0, 0]);
-    return { kind: 'building', x: m[0], z: m[1], hot, meshes: [], cols: [] };
+    const fire = {
+      kind: A.kind, x: m[0], z: m[1], hot, latent: [], meshes: [], cols: [],
+      spreadDelay: A.spread ?? 0, spreadT: 0, reignite: A.reignite ?? 0,
+    };
+    if (A.cars) this.addParkedSpread(fire, A.cars);
+    if (A.sections) this.addSectionSpread(fire, A.sections);
+    return fire;
+  }
+
+  /**
+   * Parked cars along the kerb near a fire, as latent spread points: the car is there from the start
+   * (stationary, solid, in the way) and the heat ignites it if the fire is left alone. Never a moving car.
+   */
+  addParkedSpread(f, n) {
+    let added = 0;
+    for (const c of this.curbPicks(f.x, f.z, 7, 24)) {
+      if (added >= n) break;
+      if (this.city.world.hits(c.x, c.z, 1.6)) continue;
+      let clash = false;
+      for (const h of [...f.hot, ...f.latent]) if (Math.hypot(h.x - c.x, h.z - c.z) < 6) { clash = true; break; }
+      if (clash) continue;
+      const car = buildCarModel('sedan', PARKED_COLS[added % PARKED_COLS.length]);
+      car.beam.visible = false;
+      car.root.position.set(c.x, groundAt(c.x, c.z) + 0.08, c.z);
+      car.root.rotation.y = Math.atan2(c.ux, c.uz);
+      this.scene.add(car.root);
+      f.meshes.push(car.root);
+      f.cols.push(this.city.world.addCircle(c.x, c.z, 1.6));
+      const h = this.hotspot({ x: c.x, z: c.z, r: 1.3, y0: 1.0, y1: 1.9 }, 1.4, 0.9, c.x, c.z);
+      h.intensity = 0;
+      h.out = 0;
+      h.label = 'HEAT IGNITED A PARKED CAR';
+      f.latent.push(h);
+      added++;
+    }
+  }
+
+  /** Kerb points along the streets near (x, z), nearest first: { x, z, ux, uz, d } (facing along the street). */
+  curbPicks(x, z, minD, maxD) {
+    const out = [];
+    for (const e of this.map.edges) {
+      if (e.minor || e.closed || e.bridge || e.len < 25) continue;
+      const A = this.map.nodes[e.a], N = this.map.nodes[e.b];
+      let near = false;
+      for (const [px, pz] of e.pts) if (Math.hypot(px - x, pz - z) < maxD + 12) { near = true; break; }
+      if (!near) continue; // (only the blocks round the fire)
+      const pl = new Polyline(e.pts.flat());
+      for (let s = (A.clear || 0) + 5; s <= e.len - (N.clear || 0) - 5; s += 5) {
+        const t = {};
+        pl.sample(s, t);
+        const d = Math.hypot(t.x - x, t.z - z);
+        if (d < minD || d > maxD) continue;
+        const side = (x - t.x) * -t.dz + (z - t.z) * t.dx >= 0 ? 1 : -1; // the kerb on the fire's side
+        const off = side * ((this.map.curbAt?.(e, side, t.x, t.z) ?? e.w / 2) + 0.35);
+        out.push({ x: t.x - t.dz * off, z: t.z + t.dx * off, ux: t.dx, uz: t.dz, d });
+      }
+    }
+    out.sort((a, b) => a.d - b.d);
+    const keep = []; // keep them apart, so they read as separate parking spots
+    for (const c of out) if (!keep.some((q) => Math.hypot(q.x - c.x, q.z - c.z) < 7)) keep.push(c);
+    return keep;
+  }
+
+  /** Neighbouring building sections near a fire, latently burning: the heat takes them one by one. */
+  addSectionSpread(f, n) {
+    let added = 0;
+    for (const ang of [0.6, 2.2, 3.9, 5.5]) {
+      if (added >= n) break;
+      const h = this.sectionHot(f.x + Math.sin(ang) * 18, f.z + Math.cos(ang) * 18, 8, f);
+      if (!h) continue;
+      h.intensity = 0;
+      h.out = 0;
+      h.label = 'FIRE SPREAD TO THE NEXT BUILDING SECTION';
+      f.latent.push(h);
+      added++;
+    }
+  }
+
+  /** A stretch of the nearest outside wall to (x, z) that isn't already one of the fire's own points. */
+  sectionHot(x, z, minH, f) {
+    let best = null, bd = 24;
+    for (const b of this.map.buildings) {
+      if (b.m || (b.H ?? 0) < minH) continue;
+      const r = b.o;
+      for (let i = 0; i < r.length; i++) {
+        const [ax, az] = r[i], [bx, bz] = r[(i + 1) % r.length], L = Math.hypot(bx - ax, bz - az);
+        if (L < 10) continue;
+        const dx = bx - ax, dz = bz - az;
+        const t = Math.max(0.2, Math.min(0.8, ((x - ax) * dx + (z - az) * dz) / (L * L)));
+        const px = ax + dx * t, pz = az + dz * t, d = Math.hypot(px - x, pz - z);
+        if (d >= bd) continue;
+        if (f.hot.some((h) => Math.hypot(h.x - px, h.z - pz) < 9)) continue;
+        if (f.latent.some((h) => Math.hypot(h.x - px, h.z - pz) < 9)) continue;
+        let nx = dz / L, nz = -dx / L;
+        if ((px - x) * nx + (pz - z) * nz < 0) { nx = -nx; nz = -nz; } // facing the fire
+        bd = d;
+        best = { px, pz, nx, nz, tx: dx / L, tz: dz / L, H: b.H };
+      }
+    }
+    if (!best) return null;
+    const w = 6, y0 = 0.8, y1 = Math.min(y0 + 5.5, best.H * 0.75);
+    const cx = best.px + best.nx * 0.4, cz = best.pz + best.nz * 0.4;
+    return this.hotspot({ ax: cx - best.tx * w / 2, az: cz - best.tz * w / 2, bx: cx + best.tx * w / 2, bz: cz + best.tz * w / 2, y0, y1, nx: best.nx, nz: best.nz }, y0 + 2.6, 1.3, cx, cz);
   }
 
   /** A curbside spot a few metres down one of the call's streets, past the junction (null if blocked). */
@@ -310,7 +449,7 @@ export class FireDispatch {
     car.root.rotation.z = 0.05;
     this.scene.add(car.root);
     const col = this.city.world.addCircle(c.x, c.z, 1.6);
-    return { kind: 'car', x: c.x, z: c.z, hot: [this.hotspot({ x: c.x, z: c.z, r: 1.3, y0: 1.0, y1: 1.9 }, 1.4, 0.9, c.x, c.z)], meshes: [car.root], cols: [col] };
+    return { kind: 'car', x: c.x, z: c.z, hot: [this.hotspot({ x: c.x, z: c.z, r: 1.3, y0: 1.0, y1: 1.9 }, 1.4, 0.9, c.x, c.z)], latent: [], spreadDelay: 0, reignite: 0, meshes: [car.root], cols: [col] };
   }
 
   /** A dumpster ablaze at the curb, lid flung open. */
@@ -324,7 +463,7 @@ export class FireDispatch {
     bin.name = 'burning-dumpster';
     this.scene.add(bin);
     const col = this.city.world.addCircle(c.x, c.z, 1.2);
-    return { kind: 'dumpster', x: c.x, z: c.z, hot: [this.hotspot({ x: c.x, z: c.z, r: 0.8, y0: 1.2, y1: 1.6 }, 1.5, 0.85, c.x, c.z)], meshes: [bin], cols: [col] };
+    return { kind: 'dumpster', x: c.x, z: c.z, hot: [this.hotspot({ x: c.x, z: c.z, r: 0.8, y0: 1.2, y1: 1.6 }, 1.5, 0.85, c.x, c.z)], latent: [], spreadDelay: 0, reignite: 0, meshes: [bin], cols: [col] };
   }
 
   /**
@@ -427,7 +566,7 @@ export class FireDispatch {
       return this.hotspot({ ax: cx - c.tx * w / 2, az: cz - c.tz * w / 2, bx: cx + c.tx * w / 2, bz: cz + c.tz * w / 2, y0, y1, nx: c.nx, nz: c.nz }, y0 + 2.6, 1.6, cx, cz);
     });
     const m = hot.reduce((a, h) => [a[0] + h.x / hot.length, a[1] + h.z / hot.length], [0, 0]);
-    return { kind: 'landmark', label: name, x: m[0], z: m[1], hot, meshes: [], cols: [] };
+    return { kind: 'landmark', label: name, x: m[0], z: m[1], hot, latent: [], spreadDelay: 0, spreadT: 0, reignite: A.reignite ?? 0, meshes: [], cols: [] };
   }
 
   clearFire() {
@@ -447,55 +586,233 @@ export class FireDispatch {
     const t = (this.clock * 3) % 1, on = this.siren;
     lampLevels.polR.value = on && t < 0.5 ? (t % 0.25 < 0.15 ? 1 : 0.1) : 0.06;
     lampLevels.polW.value = on && t >= 0.5 ? (t % 0.25 < 0.15 ? 1 : 0.1) : 0.06;
-    // the firehouses' dispatch lights flash when a call comes in, and whenever it's time to go for water
+    // the firehouses' dispatch lights flash when a call comes in
     if (this.alert > 0) this.alert -= dt;
-    this.lightMat.color.set(this.alert > 0 || this.stationsCalling() ? ((this.clock * 4) % 1 < 0.5 ? '#ff2a2a' : '#5a1616') : '#4a1414');
+    this.lightMat.color.set(this.alert > 0 ? ((this.clock * 4) % 1 < 0.5 ? '#ff2a2a' : '#5a1616') : '#4a1414');
     const P = this.player;
-    // any firehouse bay: an instant full tank — and back at one after a shift, the end of it (all five out)
-    // or the start of the next (it ended with a fire out of control)
-    const st = this.nearestStation(), atBay = st && Math.hypot(st.bay[0] - P.pos.x, st.bay[1] - P.pos.z) < REFILL_R;
-    // (the shift's card shows first: after a failed shift the engine is already back at the bay)
-    if (this.state === 'return' && atBay && this.clock >= (this.cardUntil ?? 0)) { this.tank = 1; if (this.shiftOver) this.newShift(); else this.endShift(true); }
-    else if (atBay && this.tank < 0.995 && this.state !== 'done') {
-      this.tank = 1;
-      this.emptyWarned = false;
-      this.hud.toast('TANK REFILLED', 2000, 'caught');
-    }
+    // water comes from the hydrants now: a firehouse bay only restarts the shift after a failed one
+    const st = this.nearestStation(), atBay = st && Math.hypot(st.bay[0] - P.pos.x, st.bay[1] - P.pos.z) < BAY_R;
+    if (this.state === 'return' && atBay && this.clock >= (this.cardUntil ?? 0)) { this.tank = 1; this.newShift(); }
     if (this.state === 'wait' && (this.timer -= dt) <= 0) this.dispatch();
     else if (this.state === 'done' && (this.timer -= dt) <= 0) this.newShift();
     let spraying = false;
     const f = this.fire;
     this.aimAt = null;
+    this.stream = null;
     if (this.state === 'fire' && f) {
       f.left -= dt;
-      // the deck gun works the nearest hotspot still burning
-      let h = null, d = Infinity;
-      for (const q of f.hot) if (q.intensity > 0) { const dq = this.distTo(q); if (dq < d) { d = dq; h = q; } }
-      this.aimAt = h;
-      if (h && d < SPRAY_RANGE && Math.abs(P.speed) < SPRAY_SPEED && this.tank > 0) {
-        spraying = true;
-        if (this.aimed) { // once the gun is on target: knock it down, the water going with it
-          const k = Math.min(h.intensity, dt / KNOCKDOWN);
-          h.intensity -= k;
-          this.tank = Math.max(0, this.tank - (f.cost / f.hot.length) * k * 0.995); // (a full tank always just does the finale)
-          if (this.tank <= 0 && !this.emptyWarned) { this.emptyWarned = true; this.hud.toast('TANK EMPTY — REFILL AT A FIRE STATION', 3500, 'dispatch'); }
-          if (h.intensity <= 1e-4) { h.intensity = 0; this.steamBurst(h); }
+      // the nearest point still burning (the maps and the guidance follow it)
+      let near = null, nd = Infinity;
+      for (const q of f.hot) if (q.intensity > 0) { const dq = this.distTo(q); if (dq < nd) { nd = dq; near = q; } }
+      this.aimAt = near;
+      this.updateTurret(dt, near, nd);
+      // the cannon runs the whole time the turret is down: water goes whether it is on a fire or not
+      // (that is the aim: a stream played off target is water wasted)
+      spraying = this.deployed && this.tank > 0;
+      this.stream = spraying ? this.streamHit() : null;
+      this.sprayAt = spraying ? this.sprayPoint() : null;
+      if (spraying) {
+        const rate = (f.nodeCost ?? f.cost / f.hot.length) / KNOCKDOWN; // share of a tank per second
+        this.tank = Math.max(0, this.tank - rate * dt);
+        if (this.stream) { // the stream is on a point: the point goes down (steam where it lands)
+          f.spreadT = 0;
+          const k = Math.min(this.stream.intensity, dt / KNOCKDOWN);
+          this.stream.intensity -= k;
+          if (this.stream.intensity <= 1e-4) { this.stream.intensity = 0; this.stream.out = 0; this.steamBurst(this.stream); }
         }
+        if (this.tank <= 0 && !this.emptyWarned) { this.emptyWarned = true; this.hud.toast('TANK EMPTY — REFILL AT A HYDRANT', 3500, 'dispatch'); }
       }
-      if (f.hot.every((q) => q.intensity <= 0)) this.extinguished(f);
-      else if (f.left <= 0) this.endShift(false);
-    }
-    this.zoneMat.opacity = this.stationsCalling() ? 0.4 + 0.3 * Math.abs(Math.sin(this.clock * 3)) : 0.5;
+      if (this.state === 'fire') { // (a release on an empty tank does not end the call)
+        this.spreadFire(dt, f);
+        const out = f.hot.every((q) => q.intensity <= 0) && !f.latent.length;
+        if (out) this.extinguished(f);
+        else if (f.left <= 0) this.endShift(false);
+      }
+    } else if (this.deployed) this.release(); // the fire is gone (or the shift is over)
+    this.updateHydrants(dt);
     this.spraying = spraying; // (the hose's water sound)
-    this.aimTurret(spraying, dt);
+    this.aimTurret(dt);
     this.updateParticles(dt, spraying);
     this.hudUpdate();
   }
 
-  /** Every hotspot out: score the alarm, then the gap before the next (or, after the fifth, home). */
+  // --- the 360° turret ------------------------------------------------------------------------------------
+  /**
+   * Stabilizers down inside a fire zone, the cannon on the keys (or the touch wheel) and the stream on
+   * whatever burning point it is on. Lets go on its own when the fire is out or the tank is dry, and on
+   * the brake (or the DRIVE button) any time before that.
+   */
+  updateTurret(dt, near, nd) {
+    const f = this.fire, input = this.input, P = this.player;
+    if (!this.deployed) {
+      const ready = f && near && nd < DEPLOY_R && this.tank > 0.02 && this.clock >= this.rearmAt &&
+        !input.throttle && !input.brake && Math.abs(P.speed) < DEPLOY_SPEED;
+      if (ready) this.deploy();
+      return;
+    }
+    // the brake held (or the DRIVE button, straight to release()): let go and reposition. So does the
+    // throttle: a hose running beside a hydrant must not hold the truck there, so pulling away breaks
+    // the turret mode and drives off until the player stops again.
+    if (input.brakeAxis > 0.05) this.brakeHold = (this.brakeHold ?? 0) + dt; else this.brakeHold = 0;
+    if (input.throttleAxis > 0.05 || (this.brakeHold ?? 0) > 0.3 || this.tank <= 0 || (f.hot.every((q) => q.intensity <= 0) && !f.latent.length)) {
+      this.release();
+      return;
+    }
+    // keyboard: A / left turns left, D / right turns right — a little acceleration, a crisp stop
+    const dir = (input.has('KeyA', 'ArrowLeft') ? 1 : 0) - (input.has('KeyD', 'ArrowRight') ? 1 : 0);
+    this.turretVel += (dir * TURRET_TURN - this.turretVel) * Math.min(1, dt * TURRET_ACCEL);
+    if (!dir) this.turretVel *= Math.exp(-dt * TURRET_BRAKE);
+    this.turretYaw += this.turretVel * dt;
+    // touch: the spin wheel's angle adds straight on (a thumb drag is a direct turn, no inertia)
+    const wheel = input.touch.turret;
+    this.turretYaw += angleDiff(this._wheelPrev ?? wheel, wheel);
+    this._wheelPrev = wheel;
+    this.turretYaw = Math.atan2(Math.sin(this.turretYaw), Math.cos(this.turretYaw));
+  }
+
+  deploy() {
+    if (this.deployed) return;
+    this.deployed = true;
+    this.brakeHold = 0;
+    this.turretVel = 0;
+    this.turretYaw = this.player.model.turret?.rotation.y ?? 0;
+    this._wheelPrev = this.input.touch.turret;
+    this.player.locked = true; // the truck holds where it stopped
+    this.input.turretMode = true; // the right touch zone becomes the spin wheel
+    this.releaseBtn.classList.add('show');
+    this.deployRing.visible = this.aimDot.visible = true;
+    this.hud.toast('STABILIZERS DOWN · 360° TURRET', 2400, 'mode');
+  }
+
+  /**
+   * Let go of turret mode: the truck drives again, the cannon swings back to stowed. Called by the fire
+   * going out, the tank running dry, the brake held, the DRIVE button, or the mode ending.
+   */
+  release() {
+    if (!this.deployed) return;
+    this.deployed = false;
+    this.brakeHold = 0;
+    this.rearmAt = this.clock + 1.4; // (not straight back down while the player gets going)
+    this.player.locked = false;
+    this.input.turretMode = false;
+    this.releaseBtn.classList.remove('show');
+    this.deployRing.visible = this.aimDot.visible = false;
+  }
+
+  /** Where the stream lands: the burning point it is on, or the ground it plays on when it misses. */
+  sprayPoint() {
+    if (this.stream) return { x: this.stream.x, y: this.stream.y + this.stream.aimY, z: this.stream.z, hit: true };
+    const p = this.player.pos, b = this.player.heading + this.turretYaw, d = SPRAY_RANGE * 0.55;
+    const x = p.x + Math.sin(b) * d, z = p.z + Math.cos(b) * d;
+    return { x, y: groundAt(x, z) + 0.25, z, hit: false };
+  }
+
+  /**
+   * The burning point the water stream is on, or null. The stream runs out along the cannon's bearing: a
+   * point inside SPRAY_RANGE and within the stream's width of that line takes water.
+   */
+  streamHit() {
+    const f = this.fire;
+    if (!f) return null;
+    const p = this.player.pos, bearing = this.player.heading + this.turretYaw;
+    let best = null, miss = Infinity;
+    for (const h of f.hot) {
+      if (h.intensity <= 0) continue;
+      const dx = h.x - p.x, dz = h.z - p.z, d = Math.hypot(dx, dz);
+      if (d > SPRAY_RANGE || d < 1.5) continue;
+      const off = angleDiff(bearing, Math.atan2(dx, dz));
+      if (Math.abs(off) >= Math.PI / 2) continue; // behind the cannon: the stream cannot bend back
+      const lateral = Math.sin(off) * d; // m off the stream's line at the point's range
+      if (lateral > Math.max(HIT_SLOP, (h.size ?? 1) * 1.6)) continue;
+      if (lateral < miss) { miss = lateral; best = h; }
+    }
+    return best;
+  }
+
+  /** Heat left alone: the next parked car (or neighbouring section) catches, and a finale point creeps back. */
+  spreadFire(dt, f) {
+    if (f.spreadDelay && f.latent.length && !this.stream) {
+      f.spreadT = (f.spreadT ?? 0) + dt;
+      if (f.spreadT >= f.spreadDelay) {
+        f.spreadT = 0;
+        const h = f.latent.shift();
+        h.intensity = 1;
+        h.out = 0;
+        f.hot.push(h);
+        this.hud.toast(h.label ?? 'THE FIRE IS SPREADING', 2600, 'lost');
+        this.hud.cue('fail');
+      }
+    }
+    if (f.reignite) for (const h of f.hot) {
+      if (h.intensity > 0) continue;
+      h.out = (h.out ?? 0) + dt;
+      if (h.out >= f.reignite && f.hot.some((q) => q.intensity > 0)) {
+        h.intensity = 0.55;
+        h.out = 0;
+        this.hud.toast('A FIRE POINT RE-IGNITED', 2000, 'lost');
+        this.hud.cue('fail');
+      }
+    }
+  }
+
+  // --- hydrants -------------------------------------------------------------------------------------------
+  /** To a hydrant alongside for water (under 15 mph, within REFILL_R), or through one at speed for a splash. */
+  updateHydrants(dt) {
+    const p = this.player.pos, speed = Math.abs(this.player.speed), was = this.refilling;
+    this.atHydrant = null;
+    this.refilling = false;
+    if (!this.hydrants.length) return;
+    // smashing one at speed: an instant splash of water, then that hydrant rests
+    if (speed > SPLASH_SPEED && this.tank < 0.999) for (const h of this.hydrants) {
+      if (!h.smashed || (this.hydCd.get(h) ?? 0) > this.clock) continue;
+      if (Math.hypot(h.x - p.x, h.z - p.z) > 12) continue;
+      this.hydCd.set(h, this.clock + SPLASH_COOLDOWN);
+      this.tank = Math.min(1, this.tank + SPLASH_GAIN);
+      this.emptyWarned = false;
+      this.hud.toast('HYDRANT BURST · +35% WATER', 1800, 'caught');
+      this.hud.cue('splash');
+    }
+    // alongside one, slow: the tank fills fast, with a jet of water over the truck
+    let best = null, bd = REFILL_R;
+    for (const h of this.hydrants) {
+      if (h.smashed || (this.hydCd.get(h) ?? 0) > this.clock) continue;
+      const d = Math.hypot(h.x - p.x, h.z - p.z);
+      if (d < bd) { bd = d; best = h; }
+    }
+    if (!best || this.tank >= 0.999 || speed > REFILL_SPEED) return;
+    this.atHydrant = best;
+    if (!was) { this.hud.toast('HYDRANT · TANK FILLING', 1600, 'caught'); this.hud.cue('splash'); }
+    this.refilling = true;
+    this.tank = Math.min(1, this.tank + REFILL_RATE * dt);
+    this.emptyWarned = false;
+    // the cue: water thrown from the hydrant up over the truck
+    const fx = Math.sin(this.player.heading), fz = Math.cos(this.player.heading);
+    for (this.refillAcc += dt * 34; this.refillAcc >= 1; this.refillAcc--) {
+      const q = this.wp.find((w) => w.age >= w.life);
+      if (!q) break;
+      const T = 0.5, g = 9.8, sx = best.x, sy = best.y + 0.8, sz = best.z;
+      const tx = p.x + fx * (Math.random() - 0.5) * 5, ty = p.y + 2.6, tz = p.z + fz * (Math.random() - 0.5) * 5;
+      Object.assign(q, { age: 0, life: T, x: sx, y: sy, z: sz, vx: (tx - sx) / T, vy: (ty - sy + 0.5 * g * T * T) / T, vz: (tz - sz) / T });
+    }
+  }
+
+  /** The nearest hydrant to the player, or null. */
+  nearestHydrant() {
+    const p = this.player.pos;
+    let best = null, bd = Infinity;
+    for (const h of this.hydrants) {
+      if (h.smashed) continue;
+      const d = Math.hypot(h.x - p.x, h.z - p.z);
+      if (d < bd) { bd = d; best = h; }
+    }
+    return best;
+  }
+
+  /** Every hotspot out: score the alarm, then the gap before the next (or, after the fifth, the shift's end). */
   extinguished(f) {
     const n = this.alarm + 1, gain = ALARM_PTS * n + SECOND_PTS * Math.max(0, Math.ceil(f.left));
     this.score += gain;
+    this.release(); // the fire is out: the stabilizers come up, the wheel is yours again
     this.clearFire();
     this.alarm++;
     if (this.alarm < SHIFT.length) {
@@ -504,8 +821,8 @@ export class FireDispatch {
       this.gap = true;
       this.timer = GAP;
     } else {
-      this.hud.toast(`ALL 5 ALARMS OUT · +${pts(gain)} — RETURN TO A FIRE STATION`, 3800, 'caught');
-      this.state = 'return';
+      this.hud.toast(`ALL 5 ALARMS OUT · +${pts(gain)}`, 2600, 'caught');
+      this.endShift(true);
     }
   }
 
@@ -516,6 +833,7 @@ export class FireDispatch {
    */
   endShift(complete) {
     const failed = this.alarm + 1;
+    this.release();
     this.clearFire();
     if (complete) this.score += SHIFT_BONUS;
     const best0 = this.best(), record = this.score > best0;
@@ -530,9 +848,9 @@ export class FireDispatch {
     else { this.state = 'return'; this.shiftOver = true; }
   }
 
-  /** Time to go for water: the refill gap between alarms, an empty tank on a call, or the shift's done. */
-  stationsCalling() {
-    return (this.state === 'wait' && this.gap) || this.state === 'return' || (this.state === 'fire' && this.tank <= 0);
+  /** Under 60% of a tank: the hydrants near you go blue on the maps (and a dry tank points you at one). */
+  lowWater() {
+    return this.tank < 0.6;
   }
 
   distTo(h) {
@@ -543,16 +861,24 @@ export class FireDispatch {
     return Math.hypot(p.x - e.ax - dx * t, p.z - e.az - dz * t);
   }
 
-  /** Swing the deck gun towards the hotspot while spraying, otherwise back to stowed. */
-  aimTurret(on, dt) {
-    const m = this.player.model, tur = m.turret;
+  /** The cannon follows the turret yaw while deployed; stowed (swung back to straight ahead) otherwise. */
+  aimTurret(dt) {
+    const tur = this.player.model.turret;
     if (!tur) return;
-    let want = 0;
-    const h = this.aimAt;
-    if (on && h) want = Math.atan2(h.x - this.player.pos.x, h.z - this.player.pos.z) - this.player.heading;
-    const cur = tur.rotation.y, d = Math.atan2(Math.sin(want - cur), Math.cos(want - cur));
-    tur.rotation.y = cur + d * Math.min(1, dt * (on ? 6 : 2.5));
-    this.aimed = on && Math.abs(d) < 0.35;
+    if (this.deployed) tur.rotation.y = this.turretYaw;
+    else {
+      const cur = tur.rotation.y;
+      tur.rotation.y = cur + angleDiff(cur, 0) * Math.min(1, dt * 2.5);
+    }
+    // the reticle: a ring round the truck and a dot where the stream lands (orange over a fire)
+    const p = this.player.pos, on = this.deployed, hit = on ? this.stream : null;
+    this.deployRing.visible = this.aimDot.visible = on;
+    if (!on) return;
+    this.deployRing.position.set(p.x, groundAt(p.x, p.z) + 0.07, p.z);
+    const a = this.sprayAt ?? this.sprayPoint();
+    this.aimDot.position.set(a.x, groundAt(a.x, a.z) + 0.09, a.z);
+    this.aimDot.material.color.set(hit ? '#ff7a1a' : '#39d6ff');
+    this.ringMat.opacity = hit ? 0.4 : 0.55;
   }
 
   hudUpdate() {
@@ -561,37 +887,49 @@ export class FireDispatch {
     const n = Math.min(SHIFT.length, this.alarm + 1);
     if (this.state === 'fire' && this.fire) {
       const s = Math.max(0, Math.ceil(this.fire.left));
-      this.hud.setMission({ timer: clock(s), urgent: s <= 10, tank: `ALARM ${n}/5`, ...water });
+      const label = this.deployed ? `TURRET · ALARM ${n}/5` : this.tank <= 0 ? 'FIND A HYDRANT' : `ALARM ${n}/5`;
+      this.hud.setMission({ timer: clock(s), urgent: s <= 10, tank: label, stack: !!this.deployed, ...water });
     } else if (this.state === 'wait') {
       this.hud.setMission({ timer: this.gap ? clock(Math.max(0, Math.ceil(this.timer))) : null, tank: `NEXT: ALARM ${n}/5`, ...water });
     } else if (this.state === 'return') this.hud.setMission({ timer: null, tank: 'RETURN TO A FIRE STATION', ...water });
     else this.hud.setMission({ timer: null, tank: 'SHIFT COMPLETE', ...water });
   }
 
-  /** GPS guidance: on dispatch, straight to the fire that is burning. */
+  /** GPS guidance: on dispatch, straight to the fire — and gone once the truck is there (ARRIVED_R). */
   gps() {
     if (!this.active || this.state !== 'fire' || !this.fire) return null;
-    return { x: this.fire.x, z: this.fire.z };
+    const f = this.fire;
+    const d = Math.min(...f.hot.map((q) => this.distTo(q)));
+    return d > ARRIVED_R ? { x: f.x, z: f.z } : null;
   }
 
-  /** On a call, or back to a firehouse for water: a drop may fire. Waiting for the next alarm: it may not. */
+  /** On a call: a drop may fire. Waiting for the next alarm: it may not. */
   onTask() {
-    return this.active && (this.state === 'fire' || this.state === 'return');
+    return this.active && this.state === 'fire';
   }
 
-  /** Minimap objective: the hotspot to work (the nearest still burning), or a firehouse when it's time for water. */
+  /** Minimap objective: the point to work, or a hydrant when the tank is dry. */
   target() {
     if (!this.active) return null;
-    if (this.state === 'return' || (this.state === 'fire' && this.tank <= 0)) { const st = this.nearestStation(); return st ? { x: st.bay[0], z: st.bay[1], kind: 'station' } : null; }
-    if (this.state === 'fire' && this.fire) { const h = this.aimAt ?? this.fire; return { x: h.x, z: h.z, kind: 'fire' }; }
+    if (this.state === 'fire' && this.fire) {
+      if (this.tank <= 0) { const h = this.nearestHydrant(); if (h) return { x: h.x, z: h.z, kind: 'water' }; }
+      const h = this.aimAt ?? this.fire;
+      return { x: h.x, z: h.z, kind: 'fire' };
+    }
     return null;
   }
 
-  /** The firehouses on the minimap / big map: blue dots, flashing when it's time to go for water. */
+  /** Under 60% of a tank: the hydrants within reach, blue on the minimap and the big map. */
   blips() {
-    if (!this.active) return null;
-    const flash = this.stationsCalling();
-    return this.stations.map((st) => ({ x: st.bay[0], z: st.bay[1], kind: 'station', flash }));
+    if (!this.active || !this.lowWater()) return null;
+    const p = this.player.pos;
+    return this.hydrants
+      .filter((h) => !h.smashed)
+      .map((h) => ({ h, d: Math.hypot(h.x - p.x, h.z - p.z) }))
+      .filter((q) => q.d < 170)
+      .sort((a, b) => a.d - b.d)
+      .slice(0, 8)
+      .map((q) => ({ x: q.h.x, z: q.h.z, kind: 'water' }));
   }
 
   // --- particles ------------------------------------------------------------------------------------------
@@ -628,8 +966,12 @@ export class FireDispatch {
         const [x, y, z] = this.emitPoint(h);
         Object.assign(p, { age: 0, life: 0.45 + Math.random() * 0.45, x, y, z, vy: 1.6 + Math.random() * 1.6, size: h.size * (0.7 + Math.random() * 0.6), spin: Math.random() * 6, I });
       }
-      for (h.spawnS = (h.spawnS ?? 0) + dt * 9 * share * (0.35 + 0.65 * I); h.spawnS >= 1; h.spawnS--) this.emitSmoke(h, spraying && h === this.aimAt && Math.random() < 0.5);
+      for (h.spawnS = (h.spawnS ?? 0) + dt * 9 * share * (0.35 + 0.65 * I); h.spawnS >= 1; h.spawnS--) this.emitSmoke(h);
     }
+    // the tell that the stream has connected: a hard white burst of steam off the point it is on
+    // (water played on bare street makes no steam at all)
+    const hit = spraying ? this.stream : null;
+    if (hit) for (hit.steamF = (hit.steamF ?? 0) + dt * 26; hit.steamF >= 1; hit.steamF--) this.emitSmoke(hit, true);
     // flames
     let n = 0;
     for (const p of this.fp) {
@@ -665,11 +1007,11 @@ export class FireDispatch {
     this.smoke.count = n;
     this.smoke.instanceMatrix.needsUpdate = true;
     if (this.smoke.instanceColor) this.smoke.instanceColor.needsUpdate = true;
-    // water: streaks on a ballistic arc from the nozzle to the hotspot
-    const m = this.player.model, h = this.aimAt;
-    if (spraying && h && m.turret && this.aimed) {
+    // water: streaks on a ballistic arc from the nozzle to wherever the stream lands (fire or bare street)
+    const m = this.player.model, h = this.sprayAt;
+    if (spraying && h && m.turret) {
       const from = m.turret.localToWorld(_p.copy(m.nozzle));
-      const tx = h.x, ty = h.y + h.aimY, tz = h.z, T = 0.85, g = 9.8;
+      const tx = h.x, ty = h.y, tz = h.z, T = 0.85, g = 9.8;
       const vx = (tx - from.x) / T, vy = (ty - from.y + 0.5 * g * T * T) / T, vz = (tz - from.z) / T;
       for (this.spawnW += dt * 52; this.spawnW >= 1; this.spawnW--) {
         const p = this.wp.find((q) => q.age >= q.life);

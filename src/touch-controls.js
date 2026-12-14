@@ -4,6 +4,9 @@
 // pedals never interfere. Values ease back to neutral when a thumb lifts. Feeds Input.touch, which
 // merges with the keyboard, so desktop play is untouched.
 //
+// Fire Dispatch's turret mode (input.turretMode) turns the right half into an invisible rotary spin
+// wheel: dragging round the touch anchor turns the roof cannon, its angle added up in touch.turret.
+//
 // Phones play landscape only: we try to lock the orientation, and in portrait a minimal
 // "Rotate to landscape" card covers the game and driving input is paused.
 
@@ -19,6 +22,7 @@ export class TouchControls {
     this.mobile = isTouchDevice();
     this.steerTouch = null; // { id, x0, x }
     this.pedalTouch = null; // { id, y0, y }
+    this.spinTouch = null; // the turret wheel: { id, ax, ay, a }
     this.target = { steer: 0, throttle: 0, brake: 0 };
     this.locked = false;
 
@@ -69,18 +73,21 @@ export class TouchControls {
     if (this.input.blocked) return;
     for (const t of e.changedTouches) {
       if (t.clientX >= window.innerWidth / 2) { // right thumb steers, left thumb works the pedals
-        if (!this.steerTouch) this.steerTouch = { id: t.identifier, x0: t.clientX, x: t.clientX };
+        if (this.input.turretMode) { // … or spins the turret round the touch anchor
+          if (!this.spinTouch) this.spinTouch = { id: t.identifier, ax: t.clientX, ay: t.clientY, a: null };
+        } else if (!this.steerTouch) this.steerTouch = { id: t.identifier, x0: t.clientX, x: t.clientX };
       } else if (!this.pedalTouch) this.pedalTouch = { id: t.identifier, y0: t.clientY, y: t.clientY };
     }
   }
 
   move(e) {
-    if (!this.steerTouch && !this.pedalTouch) return;
+    if (!this.steerTouch && !this.pedalTouch && !this.spinTouch) return;
     e.preventDefault();
     const steerMax = Math.max(60, Math.min(140, window.innerWidth * 0.11));
     const pedalMax = Math.max(55, Math.min(120, window.innerHeight * 0.16));
     for (const t of e.changedTouches) {
-      const s = this.steerTouch, p = this.pedalTouch;
+      const s = this.steerTouch, p = this.pedalTouch, w = this.spinTouch;
+      if (w && t.identifier === w.id) { this.spin(t.clientX, t.clientY); continue; }
       if (s && t.identifier === s.id) {
         s.x = t.clientX;
         // dragging past full lock drags the origin along, so reversing direction responds at once
@@ -94,15 +101,31 @@ export class TouchControls {
     }
   }
 
+  /**
+   * The rotary spin wheel: the finger's angle round the anchor (or the middle of the right half, close
+   * in) is added up in touch.turret. Clockwise on screen turns the cannon clockwise.
+   */
+  spin(x, y) {
+    const w = this.spinTouch;
+    let ax = w.ax, ay = w.ay;
+    if (Math.hypot(x - ax, y - ay) < 24) { ax = window.innerWidth * 0.75; ay = window.innerHeight * 0.5; }
+    const a = Math.atan2(x - ax, y - ay);
+    if (w.a == null) { w.a = a; return; }
+    const d = Math.atan2(Math.sin(a - w.a), Math.cos(a - w.a));
+    this.input.touch.turret += d;
+    w.a = a;
+  }
+
   end(e) {
     for (const t of e.changedTouches) {
       if (this.steerTouch?.id === t.identifier) this.steerTouch = null;
       if (this.pedalTouch?.id === t.identifier) this.pedalTouch = null;
+      if (this.spinTouch?.id === t.identifier) this.spinTouch = null;
     }
   }
 
   release() {
-    this.steerTouch = this.pedalTouch = null;
+    this.steerTouch = this.pedalTouch = this.spinTouch = null;
   }
 
   /** Per frame: map the drags to steering / pedals and ease Input.touch towards them. */
@@ -115,7 +138,8 @@ export class TouchControls {
     };
     const T = this.target;
     // steer: +1 = left (the car's convention), so dragging left (dx < 0) steers left
-    T.steer = this.steerTouch ? -axis(this.steerTouch.x - this.steerTouch.x0, steerMax) : 0;
+    // (turret mode: the right half is the spin wheel, so there is no steering to read)
+    T.steer = this.steerTouch && !this.input.turretMode ? -axis(this.steerTouch.x - this.steerTouch.x0, steerMax) : 0;
     const pedal = this.pedalTouch ? -axis(this.pedalTouch.y - this.pedalTouch.y0, pedalMax) : 0; // up = +
     T.throttle = Math.max(0, pedal);
     T.brake = Math.max(0, -pedal);

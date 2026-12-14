@@ -1101,6 +1101,42 @@ body:has(#car-select.show) #hud {
 .touch-device .hud-nos.show {
   display: block;
 }
+/* Fire Dispatch's turret mode: the touch screen's way out (a keyboard player holds the brake) */
+.fire-release {
+  position: fixed;
+  left: calc(18px + env(safe-area-inset-left));
+  bottom: 150px;
+  z-index: 4;
+  display: none;
+  min-width: 112px;
+  height: 56px;
+  padding: 0 20px;
+  border: 3px solid #fff;
+  border-radius: 999px;
+  background: rgba(74, 45, 125, 0.9);
+  box-shadow: 0 4px 0 var(--purple), 0 6px 14px rgba(20, 8, 40, 0.35);
+  color: #ffd84a;
+  font: inherit;
+  font-size: 20px;
+  letter-spacing: 0.08em;
+  pointer-events: auto;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.fire-release:active {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 var(--purple), 0 2px 6px rgba(20, 8, 40, 0.3);
+}
+.touch-device .fire-release.show {
+  display: block;
+}
+@media (max-height: 520px) {
+  .fire-release {
+    bottom: 100px;
+    height: 50px;
+    font-size: 17px;
+  }
+}
 .hud-mission.urgent .hud-mission-timer {
   color: #ff5a4a;
   animation: mission-pulse 0.5s ease-in-out infinite alternate;

@@ -53,6 +53,7 @@ function targetColor(kind, pulse) {
   const on = pulse > 0.5;
   switch (kind) {
     case 'fire': return on ? '#ff7a1a' : '#ffd23f';
+    case 'water': return on ? '#39d6ff' : '#ffffff';
     case 'station': return on ? '#ffffff' : '#ff3b4a';
     case 'finish': return on ? '#ffe14a' : '#1d1d24';
     case 'checkpoint': return on ? '#39d6ff' : '#ffffff';
@@ -528,8 +529,8 @@ export class HUD {
         continue;
       }
       g.beginPath();
-      g.arc(X(p.x), Z(p.z), (p.kind === 'sight' ? 6 + pulse * 2 : done || station ? 6 : 4.5) * d, 0, Math.PI * 2);
-      g.fillStyle = station ? (p.flash && pulse > 0.5 ? '#ffffff' : STATION_BLUE) : done ? '#3ddc84' : p.kind === 'sight' ? (pulse > 0.5 ? '#ff4fd8' : '#ffffff') : '#ffd23f';
+      g.arc(X(p.x), Z(p.z), (p.kind === 'sight' ? 6 + pulse * 2 : done || station ? 6 : p.kind === 'water' ? 5.5 : 4.5) * d, 0, Math.PI * 2);
+      g.fillStyle = p.kind === 'water' ? '#39d6ff' : station ? (p.flash && pulse > 0.5 ? '#ffffff' : STATION_BLUE) : done ? '#3ddc84' : p.kind === 'sight' ? (pulse > 0.5 ? '#ff4fd8' : '#ffffff') : '#ffd23f';
       g.strokeStyle = '#1d1d24';
       g.lineWidth = 2 * d;
       g.fill();
@@ -824,6 +825,16 @@ export class HUD {
         g.stroke();
         continue;
       }
+      if (p.kind === 'water') { // a hydrant to refill at (blue, white rim)
+        g.beginPath();
+        g.arc(bx, bz, r * 0.8, 0, Math.PI * 2);
+        g.fillStyle = '#39d6ff';
+        g.strokeStyle = '#ffffff';
+        g.lineWidth = 3;
+        g.fill();
+        g.stroke();
+        continue;
+      }
       if (p.kind === 'station') {
         const lit = p.flash && flash;
         g.beginPath();
@@ -903,7 +914,7 @@ export class HUD {
       for (const p of s.blips ?? []) {
         if (p.kind === 'sightDone' || (p.kind === 'station' && !p.flash)) continue; // (firehouses: only when they're calling you in)
         if (p.kind === 'police' && !p.hunting) continue; // (a squad car on the rim only once it's after you)
-        edge(p.x, p.z, p.kind === 'police' ? (flash ? COP_RED : COP_BLUE) : p.kind === 'station' ? (flash ? '#ffffff' : STATION_BLUE) : p.kind === 'sight' ? (flash ? '#ff4fd8' : '#ffffff') : '#ffd23f');
+        edge(p.x, p.z, p.kind === 'police' ? (flash ? COP_RED : COP_BLUE) : p.kind === 'water' ? '#39d6ff' : p.kind === 'station' ? (flash ? '#ffffff' : STATION_BLUE) : p.kind === 'sight' ? (flash ? '#ff4fd8' : '#ffffff') : '#ffd23f');
       }
       for (const c of s.traffic) if (c.racer && !c.cop && c.path) edge(c.pos.x, c.pos.z, c.color ?? '#ffffff');
       if (s.preview) edge(s.preview.x, s.preview.z, 'rgba(170,200,215,0.85)'); // the race's next-next checkpoint

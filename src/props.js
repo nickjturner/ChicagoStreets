@@ -243,6 +243,20 @@ class Particles {
 }
 
 // --- the system ----------------------------------------------------------------------------------------
+/** The buildings Fire Dispatch's fifth alarm can burn: their streets always get a few hydrants (below). */
+const FIRE_LANDMARKS = new Set(['willis', 'cbot', 'theatre', 'macys', 'library', 'opera', 'artinst', 'mart', 'watertower', 'hancock', 'dearborn', 'field', 'adler']);
+/** Distance from (x, z) to the nearest edge of a landmark's outline rings. */
+function ringDist(x, z, rings) {
+  let best = Infinity;
+  for (const r of rings) for (let i = 0; i < r.length; i++) {
+    const [ax, az] = r[i], [bx, bz] = r[(i + 1) % r.length];
+    const dx = bx - ax, dz = bz - az;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+    best = Math.min(best, Math.hypot(x - ax - dx * t, z - az - dz * t));
+  }
+  return best;
+}
+
 export function buildProps(ctx) {
   const { map, world } = ctx;
   const rng = mulberry32(31337);
@@ -418,6 +432,46 @@ export function buildProps(ctx) {
         } else if (r < 0.02) put('hydrant', ...curb(0.75));
         else if (r < 0.04) put('trash', ...curb(1.25));
       }
+    }
+  }
+  // Fire Dispatch's finale landmarks: two or three hydrants on the curbs round each one, about 35–50 m
+  // from its walls (or the nearest kerb it has at all, for a museum set back on its lawn), so the dash
+  // for water mid-finale is always short. Every hydrant is a prop: it fills the tank, and it smashes.
+  for (const lm of map.landmarks ?? []) {
+    if (!FIRE_LANDMARKS.has(lm.kind)) continue;
+    const rings = lm.outlines?.length ? lm.outlines : lm.footprint?.length ? lm.footprint
+      : lm.size ? [[[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [lm.x + (a * lm.size) / 2, lm.z + (b * lm.size) / 2])] : [];
+    if (!rings.length) continue;
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const r of rings) for (const [x, z] of r) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+    // every curb point round it, with how far that point stands from its walls
+    const cands = [];
+    for (const e of map.edges) {
+      if (e.minor || e.closed || e.bridge || e.len < 30) continue;
+      const A = map.nodes[e.a], N = map.nodes[e.b];
+      let near = false;
+      for (const [x, z] of e.pts) if (x > x0 - 140 && x < x1 + 140 && z > z0 - 140 && z < z1 + 140) { near = true; break; }
+      if (!near) continue;
+      const pl = new Polyline(e.pts.flat());
+      for (let s = (A.clear || 0) + 5; s <= e.len - (N.clear || 0) - 5; s += 5) {
+        pl.sample(s, t);
+        const rot = Math.atan2(t.dx, t.dz);
+        for (const side of [-1, 1]) {
+          const off = side * ((map.curbAt?.(e, side, t.x, t.z) ?? e.w / 2) + 0.75);
+          const x = t.x - t.dz * off, z = t.z + t.dx * off, d = ringDist(x, z, rings);
+          if (d >= 26 && d <= 135) cands.push({ x, z, rot, d });
+        }
+      }
+    }
+    // the 35–50 m band first, then the nearest kerbs it does have (never right against the wall)
+    const outOfBand = (d) => (d < 35 ? 35 - d : d > 50 ? d - 50 : 0);
+    cands.sort((a, b) => outOfBand(a.d) - outOfBand(b.d));
+    const got = [];
+    for (const c of cands) {
+      if (got.length >= 3) break;
+      if (got.some((q) => Math.hypot(q.x - c.x, q.z - c.z) < 22)) continue;
+      if (!put('hydrant', c.x, c.z, c.rot)) continue;
+      got.push(c);
     }
   }
   // extra news boxes under the 'L' stations
