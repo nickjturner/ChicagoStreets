@@ -15,8 +15,9 @@
 // finish junction is a checkered box, the checks running right out to glowing checkered
 // posts on the sidewalk corners (you can arrive from any direction) — except at Buckingham Fountain,
 // where the box sits on the plaza beside the fountain and the racers come off Columbus Drive up the walk
-// to it. Rivals over the line roll on through the box and pull up past it (at Buckingham: at the back of
-// it), leaving the way in clear. The next race sets itself up a few seconds after the line, never
+// to it, and at the Wrigley Building, where it fills the gap between the two towers on their east
+// (Michigan Ave) frontage and the racers come in off the avenue. Rivals over the line roll on through the
+// box and pull up past it (at Buckingham: at the back of it), leaving the way in clear. The next race sets itself up a few seconds after the line, never
 // starting or finishing where the last one did.
 //   • Rubber-banding in tiers on the gap keeps the pack together. Close behind (15–60 m) a rival presses
 //     gently (1.05–1.1×); far behind (over 60 m, and from anywhere behind once it's out of shot) it gets a
@@ -48,6 +49,7 @@ import { BOUNDARY_CLEAR } from '../traffic.js';
 import { PartBuilder, LAMP, setUnderglowNight, PHYS } from '../car.js';
 import { vehicleMaterial, lampLevels } from '../materials.js';
 import { groundAt } from '../terrain.js';
+import { SLAB_H } from '../mapData.js';
 import { Polyline } from '../path.js';
 import { RacePolice, policeFor } from './race-police.js';
 import { Pilot } from '../ai-pilot.js';
@@ -132,6 +134,28 @@ const shuffle = (a) => { const out = a.slice(); for (let i = out.length - 1; i >
 const _p = {};
 const _sp = {}; // (a point on the course's ideal line)
 
+/**
+ * The Wrigley Building's race finish: on the paving in the gap between the two towers, on their east
+ * (Michigan Ave) frontage. The mouth of the gap is the closest pair of corners on that frontage — the north
+ * tower's south-east corner and the south tower's north-east corner — and the checkered box covers the
+ * middle of it. `u` points in off the avenue (the walk in from the junction at the curb, and the gate's axis).
+ */
+function wrigleyFinish(lm) {
+  const rings = lm.outlines ?? [];
+  if (rings.length < 2) return null;
+  const east = rings.map((r) => r.filter(([x]) => x > lm.x)); // (the Michigan Ave frontage: the eastern corners)
+  if (!east[0].length || !east[1].length) return null;
+  let a = null, b = null, bd = Infinity;
+  for (const p of east[0]) for (const q of east[1]) {
+    const d = (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2;
+    if (d < bd) { bd = d; a = p; b = q; }
+  }
+  const x = (a[0] + b[0]) / 2, z = (a[1] + b[1]) / 2; // the middle of the gap's mouth
+  const entry = { x: x + 23, z: z + 1 }; // (the curb out in front, on the avenue)
+  const L = Math.hypot(entry.x - x, entry.z - z) || 1;
+  return { x, z, y: SLAB_H + 0.02, ux: (x - entry.x) / L, uz: (z - entry.z) / L, half: 5, walk: 4, entry };
+}
+
 /** The NOS flame: twin blue cones out of the exhausts (unlit, additive), pointing back (−z) from z = 0. */
 function makeFlame() {
   const g = new THREE.Group();
@@ -189,8 +213,8 @@ export class StreetRace {
     for (const [label, kind] of LANDMARKS) {
       const l = map.landmarks.find((q) => q.kind === kind || q.id === kind);
       if (!l) continue;
-      const fin = kind === 'buckingham' ? map.buckingham?.finish : null;
-      if (fin) { // a finish on the plaza by the fountain: race to the junction at the walk, then up it
+      const fin = kind === 'buckingham' ? map.buckingham?.finish : kind === 'wrigley' ? wrigleyFinish(l) : null;
+      if (fin) { // an off-road finish (the fountain's plaza, the gap between the Wrigley twins): race to the junction in front of it, then in
         let best = null, bd = 60;
         for (const n of hubs) { const d = Math.hypot(n.x - fin.entry.x, n.z - fin.entry.z); if (d < bd) { bd = d; best = n; } }
         if (best) { spots.push({ label, node: best, landmark: true, at: fin }); continue; }
