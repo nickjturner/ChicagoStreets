@@ -19,14 +19,16 @@
 // (Michigan Ave) frontage and the racers come in off the avenue. Rivals over the line roll on through the
 // box and pull up past it (at Buckingham: at the back of it), leaving the way in clear. The next race sets itself up a few seconds after the line, never
 // starting or finishing where the last one did.
-//   • Rubber-banding in tiers on the gap keeps the pack together. Close behind (15–60 m) a rival presses
-//     gently (1.05–1.1×); far behind (over 60 m, and from anywhere behind once it's out of shot) it gets a
-//     strong pull (1.3–1.5×, and it may run past your own top speed out of shot), quicker corners and the best
-//     line every time — out of shot and behind it also holds the ideal line and ignores slow traffic, so it
-//     closes cleanly instead of queueing in distant traffic. Well ahead (over 50 m) it is held a little under
-//     its pace (0.95–0.98×), so one mistake is recoverable. Each win trims the easing. In Race 1 they launch
-//     off the grid a touch softer than your own car can for the first few seconds, so a clean start gets you
-//     away in front.
+//   • The leash (tow-rope.js) keeps the pack together, two ways, however you get there — a shortcut, a plaza,
+//     the wrong way down a one-way. A rival BEHIND is towed up: pressed from 8 m, blended to 1.05× your own
+//     speed by 28 m, pulled at up to 1.3× beyond that until it is back on the boundary, quicker through the
+//     corners and on the best line every time; out of shot it also holds the ideal line and ignores slow
+//     traffic. More than 45 m back AND out of shot it may ignore the one-way signs until it closes to 35 m. A
+//     rival AHEAD is held down: eased to 0.92× your own speed from 25 m to 32 m up the road, the front-runner on
+//     a looser 0.95× from 40 m, so there is always a leader in sight and one crash is never an uncatchable gap.
+//     Each win trims the help. A NOS shot, a clean drift exit, or a rival or cruiser hitting traffic pauses the
+//     tow for 4.2 s. In Race 1 they launch off the grid a touch softer than your own car can for the first few
+//     seconds, so a clean start gets you away in front.
 //   • Each colour is a fixed personality (read at a glance): the blue Technician drives the clean, optimal
 //     line with smooth turns; the red Bruiser defends the inside line and leans on you side by side; the green
 //     Wildcard brakes late and now and then runs wide.
@@ -54,6 +56,7 @@ import { Polyline } from '../path.js';
 import { RacePolice, policeFor } from './race-police.js';
 import { IMPACT_MAJOR, MPH } from './collisions.js';
 import { Pilot } from '../ai-pilot.js';
+import { TOW, TowRope } from '../tow-rope.js';
 
 // curated race points: intersections (start or checkpoint) and landmarks (finish, at the nearest junction)
 const CROSSINGS = [
@@ -104,24 +107,18 @@ const level = (n) => ({
   wander: Math.max(0.35, 1 - n * 0.12), // rivals take the best line more often
   launch: n ? 0 : 0.85, // Race 1: off the grid the rivals accelerate at this share of what your car can (0 = their own full pace)
 });
-// the rubber band, in three tiers on the gap: nothing inside closeIn m; a light press from closeIn to closeOut;
-// a strong pull from closeOut out, and from anywhere behind once it's out of shot (and a cap on a leading rival)
+// the race's own share of the leash (the leash figures themselves are in tow-rope.js, shared with the police):
+// what a rival does out of shot and behind, over and above the target speed
 const BAND = {
-  closeIn: 15, // m behind you: closer than this it gets no help at all
-  closeOut: 60, // m: the light tier ends and the strong one begins
-  farOut: 100, // m: from here back it's the full strong boost
-  closeBoost: 1.08, // 15–60 m behind: a light press, 1.08×
-  farBoost: 1.35, // far behind: the strong pull (race level raises it to 1.4+, never over 1.5)
-  aheadIn: 30, // m ahead before it eases at all
-  aheadOut: 56, // m ahead: the full ease, 0.96× (0.95 with a streak)
-  aheadCap: 0.96, // a rival well ahead of you is held at this share of its pace
-  camCap: 1.3, // out of shot a boosted rival may run this much over your own top speed to close in
-  accelShare: 0.9, // how much of its boost goes into acceleration as well
-  turnShare: 12, // m/s of extra corner speed per 1.0 of boost
-  ease: 0.45, // how fast the band is eased in (the pace never jumps)
+  camCap: 1.3, // out of shot a towed rival may run this much over your own top speed to close in
+  nearCap: 1.15, // …and in shot this much: a towed rival must be able to make ground on you, or the tow does nothing
+  accelShare: 1.2, // how much of its boost goes into acceleration as well (none at all while it is ahead)
+  turnShare: 18, // m/s of extra corner speed per 1.0 of boost
   lineBias: 0.55, // out of shot and behind: how hard it bends onto its ideal line
   relief: 1, // …and how far it ignores slow traffic (0–1)
+  nearRelief: 0.65, // a rival far behind IN shot leans on slow traffic too (past the pilot's 0.5 threshold)
 };
+const RANK_T = 0.25; // s between looks at the field (positions, and the leash on every rival)
 const ALERT_T = 3.5; // s the police alert holds the grid before the course map and the countdown
 const KEEP_CLEAR = 180; // m kept clear around a gate: about two Loop blocks, so no drop on the run in
 const LAUNCH_T = 5, LAUNCH_FADE = 2; // s after GO the softer launch holds, then s it takes to come up to full pace
@@ -194,7 +191,8 @@ export class StreetRace {
     this.state = 'idle';
     this.rivals = [];
     this.pilot = pilot ?? new Pilot({ traffic, city, map }); // (the rivals' and the squad cars' driver: off the lanes)
-    this.police = new RacePolice({ traffic, player, hud, rig, input, distancesTo: (id) => this.distancesTo(id), pilot: this.pilot });
+    this.tow = new TowRope(); // (the elastic leash: shared with the police, so one breakaway frees you of both)
+    this.police = new RacePolice({ traffic, player, hud, rig, input, distancesTo: (id) => this.distancesTo(id), pilot: this.pilot, tow: this.tow });
     const prior = traffic.onPlayerHit; // (Police Pursuit's takedowns)
     traffic.onPlayerHit = (car, speed, closing) => (car.cop ? this.police.hit(car, closing ?? 0) : prior?.(car, speed, closing) ?? false);
     this.checks = [];
@@ -587,6 +585,7 @@ export class StreetRace {
     this.elapsed = 0;
     this.rankClock = 0;
     this.ranks = [];
+    this.tow.reset(); // (a new race: every leash and grace back to stock)
   }
 
   /**
@@ -753,6 +752,7 @@ export class StreetRace {
         this.finishers.push(r);
       }
       if (this.state === 'race') { this.raceExtras(dt); this.takeHits(); }
+      this.tow.tick(dt); // (the breakaway timers)
       this.police.update(dt, this.state === 'race');
       if (this.state === 'race' && this.police.busted) { // spun out, smoking: the race and the streak are over
         this.state = 'done';
@@ -774,11 +774,13 @@ export class StreetRace {
         this.lateFor = (this.lateFor ?? 0) + dt;
         if (this.lateFor > 40) { this.hud.cue('fail'); this.state = 'done'; this.next = 5; this.playerPlace = 4; this.endRace(4); }
       } else this.lateFor = 0;
-      // positions and the rubber band
+      // positions and the leash on the field
       if ((this.rankClock -= dt) <= 0) {
-        this.rankClock = 0.25;
-        // road distance from a point to the goal of one distance map (the car's nearest junction, plus its distance)
-        const rem = (x, z, dist) => {
+        this.rankClock = RANK_T;
+        // route-independent progress: the road distance from a point to a gate — its nearest junction, plus that
+        // junction's shortest road distance to the gate — with the straight line as the fallback (off the grid,
+        // behind a building, or a map with no way through): a shortcut can't fake progress and a detour can't hide it
+        const rem = (x, z, dist, gx, gz) => {
           let best = Infinity;
           for (const n of this.map.nodes) {
             const dx = n.x - x, dz = n.z - z;
@@ -786,58 +788,73 @@ export class StreetRace {
             const dd = dist[n.id];
             if (dd != null) best = Math.min(best, Math.hypot(dx, dz) + dd);
           }
-          return best;
+          return Number.isFinite(best) ? best : Math.hypot(gx - x, gz - z);
         };
         // a car's leg: 0 and 1 run to the checkpoints, 2 runs to the checker (the last leg's map is the finish)
         const legDist = (leg) => this.goals[Math.min(leg, this.goals.length - 1)].dist;
         const cleared = this.checks.reduce((n, c) => n + (c.passed ? 1 : 0), 0); // checkpoints the player has cleared
+        const gate = this.nextCheck()?.node ?? this.goal.at; // the gate the player is running to
+        const pDist = legDist(cleared);
         const field = [
-          { who: 'player', done: cleared, next: rem(P.pos.x, P.pos.z, legDist(cleared)) },
+          { who: 'player', done: cleared, next: rem(P.pos.x, P.pos.z, pDist, gate.x, gate.z) },
           ...this.rivals.map((r) => ({
             who: r,
             done: Math.min(r.leg ?? 0, 2),
-            next: r.path ? rem(r.pos.x, r.pos.z, legDist(r.leg ?? 0)) : Infinity,
+            next: r.path ? rem(r.pos.x, r.pos.z, legDist(r.leg ?? 0), gate.x, gate.z) : Infinity,
+            goal: r.path ? rem(r.pos.x, r.pos.z, pDist, gate.x, gate.z) : Infinity, // (measured to the player's own gate)
           })),
         ];
-        // the rubber band, in tiers on the gap and on whether it's in shot: a light press close behind, a strong
-        // pull far behind — and anywhere behind out of shot, where it may run past your own top speed, bends onto
-        // the ideal line and no longer brakes for slow traffic — and a top speed held a little under its pace well
-        // ahead, so nobody breaks away and no gap is hopeless.
-        // (measured as progress along the course — legs done, and how far into the one under way — not road
-        // distance to the finish, which a course doubling back over the river would get backwards)
-        const legs = this.course.legs, progress = (f) => {
-          let p = 0;
-          for (let i = 0; i < f.done; i++) p += legs[i];
-          return p + Math.max(0, (legs[f.done] ?? 0) - Math.min(f.next, 1e5));
-        };
-        const youAt = progress(field[0]), lv = this.lv;
-        const farBoost = Math.min(1.5, BAND.farBoost + lv.push * 0.01); // (a longer streak pulls a little harder)
-        const aheadCap = Math.max(0.95, BAND.aheadCap - (9 - lv.ease) * 0.002);
+        field[0].goal = field[0].next;
+        // the leash (tow-rope.js), on each rival's remaining distance to the gate and its straight-line distance
+        // from you: progressDelta > 0 means it is nearer the gate than you, so it is ahead, whichever streets
+        // either of you took
+        const lv = this.lv, PV = Math.max(0, Math.abs(P.speed));
+        const aheadSpec = { ...TOW.ahead, pace: Math.max(0.88, TOW.ahead.pace - lv.push * 0.004) }; // (a streak trims the help)
+        const leaderSpec = { ...TOW.leader, pace: Math.max(0.9, TOW.leader.pace - lv.push * 0.004) };
+        const rearSpec = { ...TOW.rival, farPace: Math.min(1.35, TOW.rival.farPace + lv.push * 0.01) };
+        // the front-runner: the rival nearest the gate the player is running to. It gets the looser forward leash,
+        // so there is always a clear leader in sight to hunt down
+        let leader = null, leadBest = Infinity;
+        for (const f of field) if (f.who !== 'player' && !f.who.finished && f.goal < leadBest) { leadBest = f.goal; leader = f.who; }
         for (const f of field) if (f.who !== 'player' && !f.who.finished) {
-          const w = f.who, gap = progress(f) - youAt, behind = -gap; // (gap > 0: the rival is ahead)
+          const w = f.who;
+          const dist = Math.hypot(w.pos.x - P.pos.x, w.pos.z - P.pos.z); // (world distance: shortcuts and all)
+          const delta = field[0].goal - f.goal; // > 0: it is nearer the gate than you, so it is ahead
           const seen = this.traffic.sight?.sees(w.pos.x, w.pos.z, { r: 3 }) ?? true;
-          let mul = 1, bias = 0; // bias: how far out of shot and behind it is (onto the line, through traffic)
-          if (gap < 0) {
-            // the close tier presses gently (1.05–1.1×); the far tier pulls hard (1.3–1.5×), and a rival out of
-            // shot and behind gets the strong pull from closer in — nobody is left stranded, in shot or out
-            const near = smoothstep(BAND.closeIn, BAND.closeOut, behind);
-            const far = Math.max(smoothstep(BAND.closeOut, BAND.farOut, behind), seen ? 0 : smoothstep(BAND.closeIn, BAND.closeOut, behind));
-            mul = 1 + (BAND.closeBoost - 1) * near + (farBoost - BAND.closeBoost) * far;
-            bias = seen ? 0 : far;
-          } else if (gap > BAND.aheadIn) {
-            // ahead of you: its top speed is held a little under its pace, so one mistake stays recoverable
-            mul = Math.max(0.93, 1 - (1 - aheadCap) * smoothstep(BAND.aheadIn, BAND.aheadOut, gap) * (seen ? 1 : 1.6));
+          // a rival that just hit traffic, a wall or a roadblock: its catch-up pauses for a few seconds
+          this.tow.watch(w, w.knock ? Math.hypot(w.knock.vx, w.knock.vz) : Math.abs(w.speed ?? 0), RANK_T);
+          const ahead = delta > 0;
+          // world distance and the road-distance gap, whichever is the bigger trail: a cut down a one-way street
+          // reads as the trail it is, not as a rival glued to your bumper
+          const trail = Math.max(-delta, 0, dist);
+          let mul, bias = 0; // bias: how far out of shot and behind it is (onto the line, through slow traffic)
+          if (ahead) {
+            // ahead: eased down to 0.92× your own speed from 25 m to 32 m up the road (0.95× for the front-runner,
+            // on its 40 m leash), and given no boost on top — it can only break away as fast as you let it
+            mul = this.tow.lead(w, delta, w === leader ? leaderSpec : aheadSpec, RANK_T);
+          } else {
+            // behind: the tow-rope. Pressed gently from 8 m, blended to 1.05× by 28 m, pulled at up to 1.3× past it
+            mul = this.tow.rear(w, trail, rearSpec, RANK_T);
+            bias = seen ? 0 : smoothstep(TOW.rival.near, TOW.rival.max, trail);
           }
-          w.bandMul = (w.bandMul ?? 1) + (mul - (w.bandMul ?? 1)) * BAND.ease; // eased in: the pace never jumps
-          const cap = RIVAL_MAX * (seen ? 1 : BAND.camCap); // (in shot it never outruns your own top speed)
-          w.cruise = Math.max(12, Math.min(cap, w.base * w.bandMul));
-          w.speedMul = Math.max(0.9, Math.min(1.45, w.cruise / Math.max(8, w.base))); // (ai-pilot scales handling by it)
-          w.turnV = w.baseTurn + Math.max(0, w.bandMul - 1) * BAND.turnShare; // quicker through the corners behind
-          w.wander = w.bandMul > 1.02 ? 0 : w.baseWander ?? w.wander; // behind, it takes the best line every time
-          if (!this.launching) w.accel = w.fullAccel * (1 + (w.bandMul - 1) * BAND.accelShare);
-          if (w.ai) { // out of shot and behind: onto the ideal line, and blind to slow traffic
-            w.ai.trafficRelief = bias * BAND.relief;
+          w.bandMul = mul; // (eased in tow-rope.js: the pace never jumps)
+          const ref = Math.max(PV, w.base * (ahead ? 0.6 : 0.45)); // (a stopped player never stops the field)
+          // a rival behind is allowed past your own top speed to close on you — a touch in shot, more out of shot;
+          // a rival ahead is held down by its own multiplier (0.92× of your speed), so it can't break away
+          const cap = (P.phys?.maxSpeed ?? RIVAL_MAX) * (seen ? BAND.nearCap : BAND.camCap);
+          w.cruise = Math.max(12, Math.min(cap, ref * mul));
+          w.speedMul = Math.max(0.85, Math.min(1.45, w.cruise / Math.max(8, w.base))); // (ai-pilot scales handling by it)
+          w.turnV = w.baseTurn + Math.max(0, mul - 1) * BAND.turnShare; // quicker through the corners behind
+          w.wander = mul > 1.02 ? 0 : w.baseWander ?? w.wander; // behind, it takes the best line every time
+          if (!this.launching) w.accel = w.fullAccel * (mul > 1 ? 1 + (mul - 1) * BAND.accelShare : 1); // (no boost, no NOS, while ahead)
+          if (w.ai) {
+            // out of shot and behind: onto the ideal line, and blind to slow traffic. Far behind IN shot it leans
+            // on slow traffic as well (shoving it aside rather than queueing a block back behind it)
+            w.ai.trafficRelief = seen ? BAND.nearRelief * smoothstep(rearSpec.max, rearSpec.max + 40, trail) : bias * BAND.relief;
             w.ai.lineBias = (w.ai.lineBase ?? 0) + bias * BAND.lineBias;
+            // a long way back and out of shot (a one-way cut you took): its wayfinder may ignore the one-way
+            // signs until it is back close (or back in shot), so it is never trapped in a multi-block detour
+            w.ai.bypass = this.tow.bypassOn(w, trail, seen) ? 1 : 0;
           }
         }
         // over the line first, then more checkpoints cleared, then the closer to the next checkpoint
@@ -980,7 +997,13 @@ export class StreetRace {
     X.clock += dt;
     // a held drift (≥ 0.4 s) pays out as a hard exit when you straighten up — longer drift, longer kick
     if (Math.abs(P.slip) > 3 && sp > 9) X.drift += dt;
-    else { if (X.drift > 0.4) X.exit = Math.min(2.6, 0.7 + X.drift * 0.7); X.drift = 0; }
+    else {
+      // a held drift (0.4 s) is the exit kick; only a longer, deliberate one (0.8 s) earns the breakaway — a
+      // fishtail off a wall must never hand out the same grace as a corner taken well
+      if (X.drift > 0.4) X.exit = Math.min(2.6, 0.7 + X.drift * 0.7);
+      if (X.drift > 0.8) this.tow.breakaway();
+      X.drift = 0;
+    }
     X.exit = Math.max(0, X.exit - dt);
     // the slipstream: tucked in right behind a car going our way
     X.draft = false;
@@ -1000,6 +1023,7 @@ export class StreetRace {
     if (((press && !X.nosHeld) || tap) && !X.nosUsed) {
       X.nosUsed = true;
       X.nos = NOS_T;
+      this.tow.breakaway(); // (a NOS shot earns real room: the tow pauses for a few seconds)
       this.hud.cue('nos', NOS_T);
       this.hud.showNos(false);
       this.rig?.addShake?.(0.5);

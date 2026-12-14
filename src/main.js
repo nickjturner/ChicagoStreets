@@ -31,6 +31,7 @@ import { segmentHitsBox } from './collision.js';
 import { IMPACT_MAJOR, IMPACT_TOUCH } from './modes/collisions.js';
 import { GameAudio } from './audio/index.js';
 import { MODES } from './modes/mode-manager.js';
+import { TOW } from './tow-rope.js';
 
 // the splash page (index.html) stays up until the city is built, then fades away
 let loading = document.getElementById('loading');
@@ -464,5 +465,5 @@ async function start() {
   window.addEventListener('orientationchange', syncPause);
 
   // Dev handle for debugging / automated checks.
-  if (import.meta.env.DEV) window.__chicago = { THREE, map, city, player, traffic, train, boats, rig, renderer, input, scene, groundAt, tod, modes, carSelect, freeStats, audio, touch, syncPause, craneSites: city.craneSites, pipeSpill, bridgeLift, ambient, roadWorks: city.roadWorks, drawDistance, sight };
+  if (import.meta.env.DEV) window.__chicago = { THREE, map, city, player, traffic, train, boats, rig, renderer, input, scene, groundAt, tod, modes, carSelect, freeStats, audio, touch, syncPause, craneSites: city.craneSites, pipeSpill, bridgeLift, ambient, roadWorks: city.roadWorks, drawDistance, sight, tow: TOW }; // (tow: the leash on the field — edit it live)
 }

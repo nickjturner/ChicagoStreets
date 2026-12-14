@@ -94,7 +94,7 @@ export class Pilot {
     car.style = style ?? car.style ?? null;
     car.ai = {
       pilot: this, target, wantFree, swerve, style: car.style, spline, lineBias: car.style?.line ?? 0, lineBase: car.style?.line ?? 0,
-      trafficRelief: 0, wideOff: 0, cornerKey: null, splS: null,
+      trafficRelief: 0, bypass: 0, wideOff: 0, cornerKey: null, splS: null,
       swerveOff: 0, swerveT: 0, navT: 0, lookT: 0, ax: car.pos.x, az: car.pos.z, head: null, clear: 99, side: 1, cornerA: 0, cornerD: 99, stuck: 0, rev: 0, revs: 0, railHold: 0, moving: 0,
     };
   }
@@ -201,16 +201,23 @@ export class Pilot {
     const x = k.x, z = k.z, v = Math.hypot(k.vx, k.vz);
     if (ai.wantFree && !ai.wantFree(car)) { this.toRail(car, k, 1); return; } // (its owner wants it back on the lanes)
     const tg = ai.target?.(car);
-    // going nowhere (circling some awkward spot): the lanes know the way through, so take them for a while
+    // going nowhere (circling some awkward spot): the lanes know the way through, so take them for a while —
+    // unless it is on a one-way bypass (`ai.bypass`, tow-rope.js), where the lanes are the long way round itself
     const an = ai.anchor ?? (ai.anchor = { x, z, t: 0 });
     an.t += NAV_T;
     if (Math.hypot(x - an.x, z - an.z) > STALL_D || car.finished || car.hold || (car.cruise ?? 0) < 6) Object.assign(an, { x, z, t: 0 });
-    else if (an.t > STALL_T) { Object.assign(an, { x, z, t: 0 }); this.toRail(car, k, 8); if (!car.knock) return; }
+    else if (an.t > STALL_T) {
+      Object.assign(an, { x, z, t: 0 });
+      if (!(ai.bypass > 0)) { this.toRail(car, k, 8); if (!car.knock) return; }
+    }
     // … or a rival no closer to its checkpoint for a good while (round and round it): the same
     if (tg && !car.cop && !car.finished) {
       const dT = Math.hypot(tg.x - x, tg.z - z), key = `${Math.round(tg.x)},${Math.round(tg.z)}`;
       if (ai.tgKey !== key || dT < ai.bestT - 10) { ai.tgKey = key; ai.bestT = dT; ai.progT = 0; }
-      else if ((ai.progT += NAV_T) > 10) { ai.bestT = dT; ai.progT = 0; this.toRail(car, k, 8); if (!car.knock) return; }
+      else if ((ai.progT += NAV_T) > 10) {
+        ai.bestT = dT; ai.progT = 0;
+        if (!(ai.bypass > 0)) { this.toRail(car, k, 8); if (!car.knock) return; }
+      }
     }
     ai.cornerA = 0;
     ai.cornerD = 99;
