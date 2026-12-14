@@ -52,7 +52,7 @@ const LIFT_TILT = 28 * DEG; // looking down on a building we're driving through 
 //   pursuitRate             how quickly the framing and the tremor ease in and out (1/s).
 //   tremor                  m: the body's fine tremble with a cruiser on your bumper (0 turns it off).
 export const CHASE = {
-  pitch: 35, base: 42, trail: 7, maxPitch: 84, edgeMax: 88, skyPitch: 10, skyDrop: 2,
+  pitch: 35, base: 42, trail: 7, maxPitch: 84, edgeMax: 60, skyPitch: 10, skyDrop: 2,
   fovMin: 55, fovMax: 63, nosFov: 2, fovRate: 2.5,
   lookAhead: 4, lookFull: 0.75, speedShake: 0.045, speedShakeOn: 31.3, // (70 mph)
   closeAt: 0.22, closeFull: 11.2, elasticMax: 0.07, nosStretchT: 1.5, elasticRate: 6, brakeOn: 3, brakeFull: 10,
@@ -67,8 +67,10 @@ export const CHASE_MOBILE = { ...CHASE, base: 30, trail: 4, closeAt: 0.16, fovMi
 const YAW_STEPS = [0, -14, 14, -28, 28, -42, 42, -56, 56, -70, 70].map((d) => d * DEG);
 const PITCH_STEPS = [0, 7, 14, 21, 29].map((d) => d * DEG);
 const PITCH_COST = 0.8; // per radian, relative to yaw — tilting up reads gentler than swinging
-// Beside the boundary wall the camera goes (nearly) straight down: it starts rising WALL_FAR m out and is
-// at edgeMax from WALL_NEAR m in, whichever way the car faces (user: "as vertical as you can").
+// Near the model's edge the view turns in toward the city — the edge and the void past it fall behind the
+// camera — and rises no further than edgeMax. It starts turning and rising WALL_FAR m out and is at both from
+// WALL_NEAR m in, whichever way the car faces (user: "raise it to a maximum of 60 degrees, but turn it in
+// towards the city instead of fixing behind the hero car").
 const WALL_FAR = 80, WALL_NEAR = 12;
 // The camera body is kept CLEAR m off a wall it would cross (the near plane is 1 m, so the wall never opens
 // up), and never comes closer than CAM_MIN m to the look-at point to get there.
@@ -147,12 +149,13 @@ export class CameraRig {
     this.ceilings = []; // tall structures the car can drive under (the Old Post Office over the Eisenhower)
     this.liftPitch = 0; // extra downward tilt while lifted over one
     this.bounds = null; // the model's edges (main.js): near them the camera looks down more, keeping the void out of frame
-    this.wallDist = null; // (x, z) → metres to the boundary wall (main.js): beside it the camera looks straight down
+    this.wallDist = null; // (x, z) → metres to the boundary wall (main.js): beside it the view turns inward
     this.input = null; // the driving input (main.js): hands on the controls end the parked orbit
     this.focus = null; // {x, z} a sight to frame (the tour bus's photo stop), set each frame by main.js
     // the camera body never flies higher above the car than VIEW_CEILING allows for (NOS stretch included)
     this.hMax = this.cfg.base * (1 + this.cfg.elasticMax + this.cfg.pursuitPull) * Math.sin(this.cfg.edgeMax * DEG);
-    this.edgePitch = 0;
+    this.edgePitch = 0; // extra pitch near the model's edge (never past edgeMax)
+    this.edgeYaw = 0; // rad: near the model's edge, how far the view has turned in toward the city
     this.baseYaw = Math.PI;
     this.yawVel = 0; // rad/s: the heading spring's velocity (it overshoots slightly as it catches up)
     this._yawAcc = 0; // s banked for the spring's fixed 1/240 s steps
@@ -244,6 +247,7 @@ export class CameraRig {
     this.posed = 0;
     this.arm = this._armGoal = 1;
     this.open = this._openGoal = this.orbit = this.pose = this.poseT = this.swing = this.idleT = this.lift = 0;
+    this.edgePitch = this.edgeYaw = 0;
     this.pursuit = null; // (main.js sets it again next frame): a snap starts from the normal framing
     this.pursuitOn = false;
     this.pursuitW = this.tremor = 0;
@@ -478,6 +482,33 @@ export class CameraRig {
     return need;
   }
 
+  /** Metres from (x, z) to the model's edge: the boundary wall where there is one, else the map's own edge. */
+  _edgeDist(x, z) {
+    let d = this.wallDist ? this.wallDist(x, z) : Infinity;
+    const b = this.bounds;
+    if (b) d = Math.min(d, x - b.minX, b.maxX - x, z - b.minZ, b.maxZ - z);
+    return d;
+  }
+
+  /**
+   * Near the model's edge the view turns in toward the city, so the edge and the void past it fall behind the
+   * camera instead of being kept out of frame by a near-vertical rise. The turn eases in over WALL_FAR m and is
+   * complete from WALL_NEAR m in; "in" is the way the edge distance grows, whichever side of the map it is.
+   */
+  _edgeYaw() {
+    if (this.posed > 0.35) return 0; // (a sight to frame keeps the heading it was posed with)
+    const x = this.target.x, z = this.target.z, d = this._edgeDist(x, z);
+    if (!(d < WALL_FAR)) return 0;
+    const s = Math.max(0, Math.min(1, (WALL_FAR - d) / (WALL_FAR - WALL_NEAR)));
+    const want = s * s * (3 - 2 * s);
+    const h = 6; // (m: a central difference of the edge distance gives the way in)
+    const gx = this._edgeDist(x + h, z) - this._edgeDist(x - h, z);
+    const gz = this._edgeDist(x, z + h) - this._edgeDist(x, z - h);
+    if (Math.hypot(gx, gz) < 1e-3) return 0;
+    const here = this.baseYaw + this.swingEff + this.avoid.yaw;
+    return angleDiff(here, Math.atan2(gx, gz)) * want;
+  }
+
   /**
    * Extra pitch so the top of the frame stops short of the model's edge (the plinth lip is 8 m beyond the
    * map bounds; past it is empty space). Checks the view's centre line and its two sides. Far off, the haze
@@ -496,7 +527,7 @@ export class CameraRig {
       D = Math.min(D, t * Math.cos(off));
     }
     const p0 = this.cfg.pitch * DEG + this.modePitchEff + this.avoid.pitch + this.liftPitch;
-    // close to the wall: towards straight down, smoothly
+    // close to the wall: up toward edgeMax, smoothly
     let wall = 0;
     if (this.wallDist) {
       const s = Math.max(0, Math.min(1, (WALL_FAR - this.wallDist(tx, tz)) / (WALL_FAR - WALL_NEAR)));
@@ -506,7 +537,8 @@ export class CameraRig {
     // and always enough that the top of the frame stops short of the model's edge (allowing for the trail,
     // which lowers the real angle a little at speed)
     const slack = EDGE_SLACK * Math.max(0, (D - EDGE_HAZE) / (EDGE_GONE - EDGE_HAZE));
-    const half = (this.fov / 2) * DEG, pMax = this.cfg.maxPitch * DEG, trail = this.cfg.trail * Math.min(1, this.speed / PHYS.maxSpeed);
+    // (never past edgeMax: the turn inward handles the rest, so the old rise to near-vertical is gone)
+    const half = (this.fov / 2) * DEG, pMax = Math.min(this.cfg.maxPitch, this.cfg.edgeMax) * DEG, trail = this.cfg.trail * Math.min(1, this.speed / PHYS.maxSpeed);
     const dist = this.viewDist * this.avoid.dist;
     for (let p = p0; p <= pMax + 1e-6; p += 1.5 * DEG) {
       const V = dist * Math.sin(p), H = dist * Math.cos(p) + trail;
@@ -515,7 +547,7 @@ export class CameraRig {
       const edge = Math.atan2(V, H + D);
       if (edge <= VOID_OK || Math.atan2(V, H) - half >= edge - slack) return Math.max(wall, p - p0);
     }
-    return Math.max(wall, pMax - p0);
+    return Math.max(0, wall, pMax - p0);
   }
 
   /**
@@ -704,7 +736,11 @@ export class CameraRig {
     this.avoid.dist += (this.goal.dist - this.avoid.dist) * ka;
     this.arm += (this._armGoal - this.arm) * ka;
 
-    this.yaw = this.baseYaw + this.swingEff + this.avoid.yaw;
+    // near the model's edge: turn the view in toward the city (the edge falls behind the camera), then rise —
+    // up to edgeMax only — where the frame would still show past it
+    const ey = this._edgeYaw();
+    this.edgeYaw += angleDiff(this.edgeYaw, ey) * k(ey !== 0 ? 2.4 : 1.6);
+    this.yaw = this.baseYaw + this.swingEff + this.avoid.yaw + this.edgeYaw;
     const ep = this._edgePitch(); // near the model's edge: rise and look down, so the frame stays on the model
     this.edgePitch += (ep - this.edgePitch) * k(ep > this.edgePitch ? 3 : 1.4);
     this.pitch = Math.min(Math.max(this.cfg.maxPitch, this.cfg.edgeMax) * DEG, this.cfg.pitch * DEG + this.modePitchEff + this.avoid.pitch + this.liftPitch + this.edgePitch);

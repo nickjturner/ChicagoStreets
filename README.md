@@ -212,7 +212,7 @@ lanes end there too, north of Oak St: just short of the wall, a 15 m (50 ft) gap
 U-turn into the southbound lanes. Past the embankment, the city carries on
 for about a block to the model's frame. The 'L' legs carry on too: each climbs over the freight line, runs out
 across the blocks beyond and stops at the frame like a cut-away. The trains run on past it, rolling off the model car
-by car, and come back in from out of sight. Near the edge the camera rises, and right beside the wall it looks almost straight down.
+by car, and come back in from out of sight. Near the edge the camera rises to at most 60°, and it turns in toward the city.
 
 **Millennium Park** stands on raised levels, as the real park sits over the rail yards and garages. A 1.6 m
 paved deck sits inside a concrete retaining wall along Michigan Ave, with stairs and gentle ramps you can drive
