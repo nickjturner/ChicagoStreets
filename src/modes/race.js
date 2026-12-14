@@ -52,7 +52,7 @@ import { groundAt } from '../terrain.js';
 import { SLAB_H } from '../mapData.js';
 import { Polyline } from '../path.js';
 import { RacePolice, policeFor } from './race-police.js';
-import { IMPACT_MAJOR, IMPACT_TOUCH } from './collisions.js';
+import { IMPACT_MAJOR, MPH } from './collisions.js';
 import { Pilot } from '../ai-pilot.js';
 
 // curated race points: intersections (start or checkpoint) and landmarks (finish, at the nearest junction)
@@ -126,12 +126,15 @@ const ALERT_T = 3.5; // s the police alert holds the grid before the course map 
 const KEEP_CLEAR = 180; // m kept clear around a gate: about two Loop blocks, so no drop on the run in
 const LAUNCH_T = 5, LAUNCH_FADE = 2; // s after GO the softer launch holds, then s it takes to come up to full pace
 const NOS_T = 3.9; // s of NOS
-// knocks cost you control: a scrape steps the tail out, a hard hit can spin the car right round
+// knocks cost you control: a hit over 65 mph can spin the car right round, a lesser hit only fishtails it
 const HIT = {
-  tail: 0.7, // s of fishtail after a scrape (under 15 mph): the tail drifts out and the tyres let go a little
-  hard: 1.5, // s of windmilling after a hard hit (15 mph or more) that doesn't spin you
-  spin: 0.45, // chance a hard hit spins you out instead (40–50%: sometimes, never always)
+  floor: IMPACT_MAJOR, // m/s (15 mph): a lighter knock than this costs nothing — you only lose control on a real hit
+  huge: 65 * MPH, // m/s (65 mph): at or above this a hit can spin you out
+  tail: 0.7, // s of fishtail after a hit of 15–65 mph: the tail drifts out and the tyres let go a little
+  big: 1.1, // s of fishtail after a hit over 65 mph that doesn't spin you
+  spin: 0.1, // chance a hit over 65 mph spins you out instead (one in ten)
   spinT: 2.2, // s a spin-out lasts, sliding to near enough a stop
+  spinGap: 15, // s with no spin-out possible after one (so a bad patch never pins you twice)
   cooldown: 0.9, // s before another knock can take the car again (a scrape along a wall is one hit)
 };
 const POST_OUT = 1.6; // m the corner posts (and the checks) reach past the junction, out on the sidewalk corners
@@ -563,7 +566,7 @@ export class StreetRace {
     this.police.setup(course, n);
     this.hud.toast(`RACE ${n}${n > 1 ? ` · STREAK ${n - 1}` : ''}: ${this.label}`, 3600, 'dispatch');
     // a full NOS bottle (held keys don't fire it on the grid)
-    this.extras = { drift: 0, exit: 0, draft: false, nos: 0, nosUsed: false, nosHeld: true, clock: 0, lastHit: -9 };
+    this.extras = { drift: 0, exit: 0, draft: false, nos: 0, nosUsed: false, nosHeld: true, clock: 0, lastHit: -9, lastSpin: -99 };
     this.calm();
     this.hud.showNos(true);
     // after the second win (or back on a streak that has them out): the police alert first, holding the grid
@@ -1014,21 +1017,25 @@ export class StreetRace {
 
   /**
    * A knock on the way round costs control (this frame's `player.impact`, the closing speed of the worst hit):
-   * a scrape under 15 mph steps the tail out and the tyres let go a moment — a fishtail you can gather up;
-   * a hard hit at 15 mph or more winds the car further round, and 45% of the time spins it right out, the way
-   * the hit pushed it. One knock at a time: `cooldown` before the next can take the car.
+   *   • under 15 mph — nothing, so a scrape costs you no control at all;
+   *   • 15–65 mph — the tail steps out and the tyres let go a moment: a fishtail you can gather up;
+   *   • over 65 mph — a fishtail, and one hit in ten spins the car right out the way it pushed it, with at
+   *     least `spinGap` s before the next spin-out is possible.
+   * One knock at a time: `cooldown` before the next can take the car.
    */
   takeHits() {
     const P = this.player, X = this.extras, imp = P.impact;
-    if (!(imp >= IMPACT_TOUCH) || X.clock - X.lastHit < HIT.cooldown) return;
+    if (!(imp >= HIT.floor) || X.clock - X.lastHit < HIT.cooldown) return;
     X.lastHit = X.clock;
     const dir = P.hitDir ?? (Math.random() < 0.5 ? -1 : 1); // (no side known: either way)
-    if (imp >= IMPACT_MAJOR) {
-      if (Math.random() < HIT.spin) { P.spinOut?.(dir, HIT.spinT); this.rig?.addShake?.(1.1); }
-      else { P.kick?.(dir, HIT.hard); this.rig?.addShake?.(0.7); }
-    } else {
-      P.kick?.(dir, HIT.tail);
+    const huge = imp >= HIT.huge;
+    if (huge && X.clock - X.lastSpin >= HIT.spinGap && Math.random() < HIT.spin) {
+      X.lastSpin = X.clock;
+      P.spinOut?.(dir, HIT.spinT);
+      this.rig?.addShake?.(1.1);
+      return;
     }
+    P.kick?.(dir, huge ? HIT.big : HIT.tail);
   }
 
   /** The blue NOS flame out of the exhausts, flickering, fading as the bottle empties. */
