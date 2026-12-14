@@ -1253,7 +1253,7 @@ export class PlayerCar {
     }
     this.impact = Math.max(this.impact, -rel);
     if (-rel > 0.4 && Math.abs(side) > 1e-4) this.hitDir = side > 0 ? 1 : -1; // (a race reads it to fishtail or spin the right way)
-    if (traffic.onPlayerHit?.(car, hitSpeed, -rel)) return; // a takedown stops the suspect dead instead (a race's squad car rides it out)
+    if (traffic.onPlayerHit?.(car, hitSpeed, -rel, px, pz)) return; // a takedown stops the suspect dead instead (a race's squad car rides it out)
     traffic.impulse(car, (-J / MA) * nx, (-J / MA) * nz, px, pz, -rel);
   }
 

@@ -220,7 +220,7 @@ export class StreetRace {
     this.tow = new TowRope(); // (the elastic leash: shared with the police, so one breakaway frees you of both)
     this.police = new RacePolice({ traffic, player, hud, rig, input, distancesTo: (id) => this.distancesTo(id), pilot: this.pilot, tow: this.tow });
     const prior = traffic.onPlayerHit; // (Police Pursuit's takedowns)
-    traffic.onPlayerHit = (car, speed, closing) => (car.cop ? this.police.hit(car, closing ?? 0) : prior?.(car, speed, closing) ?? false);
+    traffic.onPlayerHit = (car, speed, closing, px, pz) => (car.cop ? this.police.hit(car, closing ?? 0) : prior?.(car, speed, closing, px, pz) ?? false);
     this.checks = [];
     this.gate = null;
     this.spots = this.resolveSpots();

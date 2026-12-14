@@ -1,6 +1,8 @@
 // police.js — Police Pursuit: dispatch picks a random Loop intersection and car colour, the suspect
-// potters along the lanes like traffic until it's on screen with the cruiser, then flees, and ramming it at
-// 15 mph or more pulls it over. Fleeing, it drives like a getaway driver (ai-pilot.js, the street race's
+// potters along the lanes like traffic until it's on screen with the cruiser, then flees. A ram at 15 mph or
+// more is a takedown: a hit square on its tail only makes it fishtail (its driver gathers it up), while one on
+// its side or its nose spins it out if it is moving — and once the spin stops, it's busted. Fleeing, it drives
+// like a getaway driver (ai-pilot.js, the street race's
 // free driver): off the lanes, for a bolt-hole a few blocks off that it's nearer than you are, on the far
 // side from you, by roads that keep clear of the cruiser (re-planned as you close in or cut it off) —
 // cutting corners across sidewalks and plazas, the wrong way down one-ways, threading through the traffic,
@@ -27,6 +29,9 @@ import { inRing } from '../mapData.js';
 import { hitTier } from './collisions.js';
 
 const TAKEDOWN = 15 / 2.237; // 15 mph in m/s
+const SPIN_MIN = 2; // m/s: a suspect going slower than this is not moving, so it cannot be spun out
+const SPIN_T = 1.3; // s a spun-out suspect turns and slides before it comes to rest and is busted
+const SPIN_W = 3.4; // rad/s it spins away from the hit
 const nextCallDelay = () => 5 + Math.random() * 10; // seconds from a catch / lost suspect to the next call
 const CATCH_T = 30; // s to catch the suspect, from reaching the scene; after that it gets away once out of sight
 const ON_SCENE = 150; // m from where the car was stolen that counts as reaching the scene
@@ -191,8 +196,11 @@ export class PolicePursuit {
     this.timer = 2; // nothing suitable this time: try again shortly
   }
 
-  /** Called by the player car on contact with any traffic car. True = takedown (no knock impulse). */
-  onHit(car, speed) {
+  /**
+   * Called by the player car on contact with any traffic car, with the contact point (px, pz). True = the
+   * pursuit takes the hit (no knock impulse); false = the usual bump and shove.
+   */
+  onHit(car, speed, closing = 0, px = 0, pz = 0) {
     if (!this.active) return false;
     if (car !== this.suspect) {
       // collateral: a real hit into other traffic during a live chase (not a scrape), once per car per moment
@@ -204,15 +212,73 @@ export class PolicePursuit {
       }
       return false;
     }
-    if (car.caught) return true; // already pulled over: it stays put
-    if (speed < TAKEDOWN) return false;
+    if (car.caught || car.spinning) return true; // pulled over, or already spinning out: it rides the hit out
+    if (speed < TAKEDOWN) return false; // under 15 mph: a bump, not a takedown
+    // where the hit landed: square on its tail it fishtails, on its side or its nose it spins out
+    if (this.hitZone(car, px, pz) === 'back') { this.fishtail(car, px, pz); return false; } // (the shove still lands: no bust)
+    if (this.moving(car) < SPIN_MIN) return false; // standing still: nothing to spin, so it just takes the shove
+    this.spinOut(car, px, pz);
+    return false; // (the usual shove sets it spinning: spinStep takes over from here)
+  }
+
+  /** Which part of the suspect took the hit, from the contact point (px, pz): 'back', 'front' or 'side'. */
+  hitZone(car, px, pz) {
+    const yaw = car.yaw ?? car.model.root.rotation.y;
+    const dx = px - car.pos.x, dz = pz - car.pos.z;
+    const along = dx * Math.sin(yaw) + dz * Math.cos(yaw); // + = toward its nose
+    const across = Math.abs(dx * Math.cos(yaw) - dz * Math.sin(yaw)), half = car.half ?? 2.4;
+    if (along < -half * 0.4 && across < half * 0.55) return 'back'; // square on the tail
+    if (along > half * 0.3) return 'front';
+    return 'side';
+  }
+
+  /** How fast the suspect is really going, m/s: its slide while it drives free, its lane speed otherwise. */
+  moving(car) {
+    const k = car.knock;
+    return k ? Math.hypot(k.vx, k.vz) : car.speed;
+  }
+
+  /**
+   * A hit square on the suspect's tail: the back end steps out and its driver gathers it up — never a bust.
+   * The usual shove lands this frame (onHit returns false); the kick goes in on the next one.
+   */
+  fishtail(car, px, pz) {
+    const yaw = car.yaw ?? car.model.root.rotation.y, dir = Math.cos(yaw) * (px - car.pos.x) - Math.sin(yaw) * (pz - car.pos.z) >= 0 ? -1 : 1;
+    car.fishtail = { dir, t: 0.6, done: false };
+  }
+
+  /** A hit on its side or nose at 15 mph or more: it spins out away from the hit, then it's busted. */
+  spinOut(car, px, pz) {
+    const yaw = car.yaw ?? car.model.root.rotation.y, dir = Math.cos(yaw) * (px - car.pos.x) - Math.sin(yaw) * (pz - car.pos.z) >= 0 ? -1 : 1;
+    car.spinning = { t: SPIN_T, dir, applied: false };
+  }
+
+  /**
+   * A frame of a spin-out: the first one turns the shove into the spin and takes the car off its driver, then
+   * the tyres scrub the slide off and the spin runs out. When it has come to rest, it's busted.
+   */
+  spinStep(s, dt) {
+    const sp = s.spinning, k = s.knock;
+    this.marker.visible = false;
+    if (k && !sp.applied) {
+      sp.applied = true;
+      k.drive = false; // the driver has lost it: from here it slides free (traffic.js) and turns on its tyres
+      k.t = 0; // (a fresh slide: none of the age of the knock it was driving with)
+      k.still = 0;
+      k.w = sp.dir * SPIN_W;
+    }
+    if ((sp.t -= dt) <= 0) this.pullOver(s);
+  }
+
+  /** It has stopped spinning: the driver is busted and the car is towed away a moment later. */
+  pullOver(car) {
+    car.spinning = null;
     car.caught = true;
-    car.knock = null;
+    car.knock = null; // (it stays where the spin left it, brake lights on, till it's towed)
     car.speed = 0;
     this.bust();
     this.nextCall = nextCallDelay();
-    this.timer = Math.min(3.2, this.nextCall - 0.5); // let it sit there a moment, then tow it away
-    return true;
+    this.timer = Math.min(3.2, this.nextCall - 0.5);
   }
 
   /** A bust: intercept time × streak multiplier, less collateral; the streak and the record move on. */
@@ -296,7 +362,7 @@ export class PolicePursuit {
   update(dt) {
     this.clock += dt;
     // lightbar: alternating red / blue double flashes — only while there's a live call to answer
-    this.siren = this.active && !!this.suspect && !this.suspect.caught;
+    this.siren = this.active && !!this.suspect && !this.suspect.caught && !this.suspect.spinning; // (a spin-out is a bust)
     const t = (this.clock * 3.2) % 2, ph = t % 1, on = this.siren && (ph < 0.2 || (ph > 0.32 && ph < 0.52));
     lampLevels.polR.value = t < 1 && on ? 1 : 0.06;
     lampLevels.polB.value = t >= 1 && on ? 1 : 0.06;
@@ -321,7 +387,18 @@ export class PolicePursuit {
     }
 
     const s = this.suspect;
-    if (s) {
+    if (s?.spinning) this.spinStep(s, dt); // spun out: it turns, slides and stops, and then it's busted
+    else if (s) {
+      // a hit square on its tail (onHit): the back end steps out and its driver gathers it up — never a bust
+      if (s.fishtail) {
+        const f = s.fishtail;
+        if (!f.done && s.knock) {
+          s.knock.w += f.dir * 2.2;
+          if (s.knock.drive) s.knock.stun = Math.max(s.knock.stun ?? 0, 0.5); // (its driver needs a moment to catch it)
+          f.done = true;
+        }
+        if ((f.t -= dt) <= 0) s.fishtail = null;
+      }
       this.marker.visible = !s.caught && !!s.path;
       if (s.model.root.visible) this.marker.position.set(s.model.root.position.x, s.model.root.position.y + 4.2 + Math.sin(this.clock * 4) * 0.25, s.model.root.position.z);
       this.marker.rotation.y += dt * 2;
@@ -429,12 +506,13 @@ export class PolicePursuit {
 
   /** A live suspect to chase: a drop may fire. Waiting on the radio for a call: it may not. */
   onTask() {
-    return this.active && !!(this.suspect && this.suspect.path && !this.suspect.caught);
+    const s = this.suspect;
+    return this.active && !!(s && s.path && !s.caught && !s.spinning);
   }
 
   /** Suspect position for the minimap (null when there is none to chase). */
   target() {
     const s = this.suspect;
-    return s && s.path && !s.caught ? s.pos : null;
+    return s && s.path && !s.caught && !s.spinning ? s.pos : null;
   }
 }
