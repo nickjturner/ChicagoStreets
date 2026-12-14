@@ -1464,15 +1464,31 @@ export class PlayerCar {
       } else this.trails[i] = null;
     }
     if (skidding || burnout) {
+      // A hard slide makes the thickest plume; plain braking (no slip, no handbrake) only a light puff
+      const hardSlide = this.drifting || Math.abs(this.slip) > 3.2 || input.handbrake;
+      // Many small, short-lived puffs that overlap into one cloud: fewer gaps than big balls
+      const rate = burnout && !skidding ? 0.04 : hardSlide ? 0.03 : 0.07;
+      const base = hardSlide ? 0.36 : 0.24;
       this.smokeClock -= dt;
       while (this.smokeClock < 0) {
-        this.smokeClock += burnout && !skidding ? 0.07 : 0.04;
+        this.smokeClock += rate;
         for (const s of [-1, 1]) {
-          const x = this.pos.x + fx * wz + rx * wx * s, z = this.pos.z + fz * wz + rz * wx * s;
+          const jx = (Math.random() - 0.5) * 0.5, jz = (Math.random() - 0.5) * 0.5;
+          const x = this.pos.x + fx * wz + rx * wx * s + jx, z = this.pos.z + fz * wz + rz * wx * s + jz;
           this.effects.smoke.spawn(
-            x, this.pos.y + 0.4, z,
-            -this.vel.x * 0.15 + (Math.random() - 0.5) * 2, 0.8 + Math.random(), -this.vel.y * 0.15 + (Math.random() - 0.5) * 2,
-            0.55 + Math.random() * 0.5
+            x, this.pos.y + 0.35, z,
+            -this.vel.x * 0.1 + (Math.random() - 0.5) * 1.2, 0.3 + Math.random() * 0.5, -this.vel.y * 0.1 + (Math.random() - 0.5) * 1.2,
+            base + Math.random() * 0.24,
+            hardSlide ? 0.55 + Math.random() * 0.3 : 0.45 + Math.random() * 0.2
+          );
+        }
+        // puffs along the rear axle fill the gap between the two wheels
+        for (let f = 0; f < 2; f++) {
+          this.effects.smoke.spawn(
+            this.pos.x + fx * wz + (Math.random() - 0.5) * 0.9, this.pos.y + 0.3, this.pos.z + fz * wz + (Math.random() - 0.5) * 0.9,
+            -this.vel.x * 0.1 + (Math.random() - 0.5) * 1.1, 0.3 + Math.random() * 0.5, -this.vel.y * 0.1 + (Math.random() - 0.5) * 1.1,
+            base * 0.85 + Math.random() * 0.2,
+            hardSlide ? 0.5 + Math.random() * 0.28 : 0.4 + Math.random() * 0.2
           );
         }
       }

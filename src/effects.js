@@ -129,7 +129,7 @@ export class Sparks {
 }
 
 export class Smoke {
-  constructor(scene, max = 340) {
+  constructor(scene, max = 420) {
     const geo = new THREE.IcosahedronGeometry(1, 0);
     this.mesh = new THREE.InstancedMesh(geo, toon(PALETTE.smoke), max);
     this.mesh.frustumCulled = false;
@@ -177,7 +177,8 @@ export class Smoke {
       const s = p.size * (0.5 + t * 1.4) * Math.max(0, grow);
       _e.set(p.rot, p.rot * 0.7 + t, 0);
       _q.setFromEuler(_e);
-      _m.compose(_p.set(p.x, p.y, p.z), _q, _s.set(s, s, s));
+      // squashed and slightly wider than tall, so near puffs merge into one cloud instead of reading as balls
+      _m.compose(_p.set(p.x, p.y, p.z), _q, _s.set(s * 1.15, s * 0.72, s * 1.15));
       this.mesh.setMatrixAt(i, _m);
     }
     this.mesh.instanceMatrix.needsUpdate = true;
