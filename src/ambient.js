@@ -136,6 +136,7 @@ export class AmbientEvents {
     this.blue = new THREE.MeshBasicMaterial({ color: '#3a7dff', transparent: true, opacity: 1 });
     this.white = new THREE.MeshBasicMaterial({ color: '#fff6e2', transparent: true, opacity: 1 });
     this.amber = new THREE.MeshBasicMaterial({ color: '#ffb02e', transparent: true, opacity: 1 });
+    this.dark = new THREE.MeshBasicMaterial({ color: '#14161e' }); // a roadblock's lens plate: opaque, so a flash reads on and off
     this.barGeo = new THREE.BoxGeometry(1, 1, 1); // (scaled to each lamp)
     this.hazardGeo = new THREE.BoxGeometry(0.3, 0.15, 0.1);
     // the breakdown's warning triangle: a red reflector standing on its foot (apex up), shared by every one
@@ -1034,9 +1035,11 @@ export class AmbientEvents {
   /**
    * A flashing lightbar over a vehicle's own bar, in its real colours: unlit boxes on the shared flashing
    * materials — red / blue across a squad car's, red / white across a CFD ambulance's or engine's (the
-   * ambulance's module corner lamps red) — and a glow either side.
+   * ambulance's module corner lamps red) — and a glow either side. `strong` gives a roadblock a bigger, raised
+   * bar on a dark plate: the plate hides the model's own steady lenses, so the red / blue reads clearly on and
+   * off, by day as well as by night.
    */
-  lightbar(model, kind) {
+  lightbar(model, kind, strong = false) {
     const B = BARS[kind] ?? BARS.police, [w, h, d] = B.size;
     const other = kind === 'police' ? this.blue : this.white, otherHalo = kind === 'police' ? this.haloBlue : this.haloWhite;
     const lamp = (x, y, z, sx, sy, sz, mat) => {
@@ -1045,12 +1048,19 @@ export class AmbientEvents {
       m.scale.set(sx, sy, sz);
       model.root.add(m);
     };
-    B.xs.forEach((x, i) => lamp(x, B.y, B.z, w, h, d, i % 2 ? other : this.red));
+    if (strong) {
+      const y = B.y + 0.24; // a raised bar over a plate that hides the model's own lenses
+      lamp(0, B.y, B.z, 1.7, 0.26, 0.5, this.dark);
+      lamp(-0.44, y, B.z, 0.84, 0.22, 0.48, this.red);
+      lamp(0.44, y, B.z, 0.84, 0.22, 0.48, other);
+    } else {
+      B.xs.forEach((x, i) => lamp(x, B.y, B.z, w, h, d, i % 2 ? other : this.red));
+    }
     for (const [y, z] of B.corners ?? []) for (const sx of [-1, 1]) lamp(sx * (model.width / 2 - 0.12), y, z, 0.26, 0.18, 0.26, this.red);
     for (const sx of [-1, 1]) {
       const halo = new THREE.Sprite(sx < 0 ? this.haloRed : otherHalo);
-      halo.position.set(sx * 0.5, B.y + 0.15, B.z);
-      halo.scale.setScalar(kind === 'police' ? 2.6 : 3.2);
+      halo.position.set(sx * (strong ? 0.44 : 0.5), B.y + (strong ? 0.36 : 0.15), B.z);
+      halo.scale.setScalar(strong ? 2.8 : kind === 'police' ? 2.6 : 3.2);
       halo.renderOrder = 3;
       model.root.add(halo);
     }

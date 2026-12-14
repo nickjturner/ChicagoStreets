@@ -207,7 +207,7 @@ async function start() {
   const pipeSpill = new PipeSpill({ map, city, traffic });
   scene.add(pipeSpill.group);
   pipeSpill.audio = audio; // the straps' crack and the pipes' clangs
-  modes.race.police.lightbar = (model, kind) => ambient.lightbar(model, kind); // a street race's squad cars flash like the city's
+      modes.race.police.lightbar = (model, kind, strong) => ambient.lightbar(model, kind, strong); // a street race's squad cars flash like the city's (a roadblock's bar bigger)
   // every dynamic event out in the city right now — the ambient ones, this session's road works, the flatbed's
   // spill, a lifting bridge — as markers for the radar and the ?events panel (event-log.js). The construction
   // sites are permanent scenery and carry no markers.

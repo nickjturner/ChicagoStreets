@@ -13,9 +13,10 @@
 // way down one-ways, otherwise the quickest way round the block, ramming you. Two police hits bust you: the
 // first only scares you (sparks, a hard jolt, the tail steps out — car.kick), the second spins you out. Held
 // under ~15 mph by a cruiser for PIN_T s and it's a bust too (Races 5+, where you can be boxed in). A roadblock
-// is a line of cruisers angled across the closed part of a straight, with a car-and-a-half gap left on one side
-// and blue wooden sawhorses across the face: the sawhorses scatter on contact, the cruisers stay solid, and the
-// race's own AI rivals see and brake for the lot of them like any other parked car.
+// is the cruisers standing square across the street and spread evenly kerb to kerb — the width sets how many — with
+// a line of blue sawhorses along just in front of them, all the same length and set out roughly, so they lap and
+// gap a little. Every cruiser's lightbar runs red / blue (ambient.js), the sawhorses scatter on contact, the
+// cruisers stay solid, and the race's own AI rivals see and brake for the lot of them like any other parked car.
 import * as THREE from 'three';
 import { buildCarModel, PartBuilder } from '../car.js';
 import { vehicleMaterial } from '../materials.js';
@@ -39,21 +40,21 @@ const CFG = {
   pinTime: 2.5, // s pinned and it's a bust
   pinRange: 9, // m a hunting cruiser must be within to count as pinning you
 };
-// Roadblocks (Race 5+): 150–220 m up the ideal line from a late gate, on a straight, with a gap you can take.
+// Roadblocks (Race 5+): 150–220 m up the ideal line from a late gate, on a straight, shared out evenly across it.
 const BLOCK = {
   lead: [150, 220], // m ahead of the gate it guards
   straight: 60, // m of straight road needed before it (never round a blind turn into it)
   turn: 0.3, // rad: the most the road may bend over that approach and a little beyond
-  gap: 1.5, // × car width: the clear escape gap left on one side
-  cars: 3, // cruisers angled across the closed part at most (fitted to the road)
-  horses: 3, // blue sawhorses across the closed face (destructible)
-  angle: 0.5, // rad off square that the cruisers sit at, so the road reads as closed
-  echelon: 2.6, // m each cruiser in the row sits back along the road from the one before
+  carW: 2.05, // m: a cruiser's width
+  cars: 5, // cruisers across the street at most
+  slot: 2.0, // m of street aimed at between two cruisers, so the width sets how many there are
+  horses: 10, // sawhorses across the street at most (destructible)
+  horseW: 2.4, // m: every sawhorse is cut to the same length
+  face: 3.0, // m in front of the cruisers where the sawhorses stand
   clear: 2.6, // m the middle of the road must be clear of buildings, for the block to fit
-  carW: 2.05, // m: a cruiser's width (the gap is measured in these)
   junction: 16, // m: keep it clear of a junction's mouth at either end
   tries: 20, // leads tried between the nearest and furthest, before that gate is given up
-  minW: 10, // m: a road at least this wide, so two cruisers and the gap fit
+  minW: 10, // m: a road at least this wide, so a cruiser and a sawhorse both fit
 };
 // Where along the course each station sits (shares of its length): kept to the middles of the legs, clear of
 // the checkpoint (about halfway) and the run into a gate.
@@ -196,69 +197,91 @@ export class RacePolice {
   /**
    * Where a roadblock fits at arc length `s` of the course line: on a proper street, on a stretch that runs
    * straight for BLOCK.straight m coming in (and a little beyond) and clear of a junction mouth, so it can be
-   * seen and read in time. Null if it doesn't fit there.
+   * seen and read in time. Null if it doesn't fit there. The spot is the middle of the street itself, not the
+   * course line: the line can run down one side of a wide street, and the wall has to start at the kerb.
    */
   blockSpot(course, line, s) {
-    const T = this.traffic, a = {}, b = {};
+    const T = this.traffic, a = {}, b = {}, l = {};
     line.sample(s, a);
     if (!Number.isFinite(a.x + a.z + a.dx + a.dz)) return null;
-    const e = this.streetAt(course, a.x, a.z);
-    if (!e || e.closed || e.len < 40 || e.w < BLOCK.minW) return null;
-    const h0 = Math.atan2(a.dx, a.dz);
+    const hit = this.streetAt(course, a.x, a.z);
+    if (!hit) return null;
+    const e = hit.edge;
+    if (e.closed || e.len < 40 || e.w < BLOCK.minW) return null;
+    // the street's own centreline: the block is built about it, so the row starts at a real kerb
+    hit.line.sample(hit.s, l);
+    const flip = l.dx * a.dx + l.dz * a.dz < 0 ? -1 : 1; // (the street may run either way along the course)
+    const cx = l.x, cz = l.z, h0 = Math.atan2(l.dx * flip, l.dz * flip);
     // a blind 90° turn just before it? the approach (and the gap beyond) must run straight
     for (let o = -BLOCK.straight; o <= 30; o += 10) {
       line.sample(Math.max(0, Math.min(line.length, s + o)), b);
       if (Math.abs(angleDiff(h0, Math.atan2(b.dx, b.dz))) > BLOCK.turn) return null;
     }
     // clear of the junction's mouth at either end (a block in the middle of a crossing is unfair)
-    for (const n of T.nodes) if ((n.x - a.x) ** 2 + (n.z - a.z) ** 2 < BLOCK.junction ** 2) return null;
+    for (const n of T.nodes) if ((n.x - cx) ** 2 + (n.z - cz) ** 2 < BLOCK.junction ** 2) return null;
     // the road itself, not a spot behind a building or a row of parked cars
-    if (T.city?.world?.hits(a.x, a.z, BLOCK.clear)) return null;
-    if (Math.hypot(a.x - course.start.node.x, a.z - course.start.node.z) < 220) return null;
-    if (this.stations.some((p) => Math.hypot(p.x - a.x, p.z - a.z) < 90)) return null;
-    return { x: a.x, z: a.z, ux: Math.sin(h0), uz: Math.cos(h0), w: e.w };
+    if (T.city?.world?.hits(cx, cz, BLOCK.clear)) return null;
+    if (Math.hypot(cx - course.start.node.x, cz - course.start.node.z) < 220) return null;
+    if (this.stations.some((p) => Math.hypot(p.x - cx, p.z - cz) < 90)) return null;
+    return { x: cx, z: cz, ux: Math.sin(h0), uz: Math.cos(h0), w: e.w };
   }
 
-  /** The course street nearest (x, z): its edge (for the carriageway width), or null if none is within 10 m. */
+  /** The course street nearest (x, z): its edge, its own centreline, and the arc length on it nearest the spot. */
   streetAt(course, x, z) {
-    const T = this.traffic, a = {};
+    const a = {};
     let best = null, bd = 100; // (10 m squared)
     for (const st of course.steps) {
       const e = st.d.edge;
       if (e.closed || e.minor || this.pilot.rails.has(e)) continue;
-      const path = T.lanePath(e, st.d.dir, 0), step = Math.max(6, path.length / 8);
-      for (let q = 0; q <= path.length; q += step) {
-        path.sample(q, a);
+      const line = new Polyline(e.pts.flat());
+      for (let q = 0; q <= line.length; q += 6) {
+        line.sample(q, a);
         const d = (a.x - x) ** 2 + (a.z - z) ** 2;
-        if (d < bd) { bd = d; best = e; }
+        if (d < bd) { bd = d; best = { edge: e, line, s: q }; }
       }
     }
     return best;
   }
 
-  /** Park the cruisers angled across the closed part, a car-and-a-half gap clear on the right, sawhorses on the face. */
+  /**
+   * A roadblock as the police lay one out: the cruisers parked nose to tail along one diagonal from the left
+   * kerb to a car-and-a-half gap at the right kerb, noses back at the racer, so the row lies across the street
+   * with no slot to thread; blue sawhorses across the face of it, and an orange cone line in front of them.
+   */
+  /**
+   * The cruisers square across the road and spread evenly kerb to kerb (the width sets how many), and a line of
+   * sawhorses along in front of them: all the same length, set out by eye, so they lap a little in places and
+   * leave a little in others — a block thrown up in a hurry, not laid out to the millimetre.
+   */
   buildBlock({ x, z, ux, uz, w }) {
     const rx = -uz, rz = ux; // across the road (to the right of travel)
-    const gap = BLOCK.gap * BLOCK.carW, half = w / 2;
-    const gapC = half - gap / 2 - 1.1; // the escape gap, on the right
-    const closed1 = gapC - gap / 2 - 1.0, closed0 = -half + 1.1;
-    const span = Math.max(3, closed1 - closed0);
-    const yaw = Math.atan2(ux, uz), across = yaw + Math.PI / 2;
+    const len = this.cruiserLen();
+    const n = Math.max(1, Math.min(BLOCK.cars, Math.round(w / (len + BLOCK.slot)))); // about a car per 7 m of street
+    const yaw = Math.atan2(rx, rz); // square across the road, nose to the right kerb
     const cars = [];
-    // an echelon: each cruiser sits a little further back along the road than the one before, so a diagonal
-    // row closes the road without the bodies fouling each other
-    const n = Math.max(2, Math.min(BLOCK.cars, Math.round(span / BLOCK.echelon)));
     for (let i = 0; i < n; i++) {
-      const off = closed0 + span * ((i + 0.5) / n), along = (i - (n - 1) / 2) * BLOCK.echelon;
-      cars.push(this.parkCruiser(x + rx * off + ux * along, z + rz * off + uz * along, yaw + BLOCK.angle));
+      const a = -w / 2 + (w / n) * (i + 0.5); // spread evenly, kerb to kerb
+      cars.push(this.parkCruiser(x + rx * a, z + rz * a, yaw));
     }
+    const across = Math.atan2(ux, uz); // boards square across the street, not down it
+    const nh = Math.max(2, Math.min(BLOCK.horses, Math.round(w / BLOCK.horseW)));
     const horses = [];
-    for (let i = 0; i < BLOCK.horses; i++) {
-      const t = BLOCK.horses < 2 ? 0.5 : i / (BLOCK.horses - 1);
-      const off = closed0 + 0.7 + (span - 1.4) * t;
-      horses.push(this.sawhorse(x + rx * off - ux * 2.8, z + rz * off - uz * 2.8, across));
+    for (let i = 0; i < nh; i++) {
+      const a = -w / 2 + (w / nh) * (i + 0.5) + (Math.random() - 0.5) * 0.6; // (set out by eye)
+      const f = BLOCK.face + (Math.random() - 0.5) * 0.7;
+      horses.push(this.sawhorse(x + rx * a - ux * f, z + rz * a - uz * f, across + (Math.random() - 0.5) * 0.16, BLOCK.horseW));
     }
-    this.blocks.push({ cars, horses, x, z, ux, uz, w, gap, gapC });
+    this.blocks.push({ cars, horses, x, z, ux, uz, w, gap: w / n - len });
+  }
+
+  /** A cruiser's length, once (the block is spread out from it). */
+  cruiserLen() {
+    if (!this.carLen) {
+      const model = buildCarModel('police', '#1b1c22');
+      this.carLen = model.length;
+      model.built.geometry.dispose(); // (a body built only to be measured)
+    }
+    return this.carLen;
   }
 
   /** A squad car stood across the road: solid, lit, and never driven (it is the block). */
@@ -269,7 +292,7 @@ export class RacePolice {
     model.root.rotation.order = 'YXZ';
     model.root.rotation.y = yaw;
     T.scene.add(model.root);
-    this.lightbar?.(model, 'police');
+    this.lightbar?.(model, 'police', true); // (a raised bar on a dark plate, so the red / blue reads on and off)
     const offsets = [1.45, 0, -1.45], fx = Math.sin(yaw), fz = Math.cos(yaw), r = 1.12;
     const car = {
       id: 'race-block', kind: 'police', parked: true, cop: true, roadblock: true, model, half: model.length / 2,
@@ -281,13 +304,15 @@ export class RacePolice {
     return car;
   }
 
-  /** A blue wooden sawhorse: breakable street furniture that only ever slows a racer down. */
-  sawhorse(x, z, yaw) {
+  /** A blue wooden sawhorse, `span` m wide (its share of the street): breakable, and it only slows a racer down. */
+  sawhorse(x, z, yaw, span) {
     const BLUE = '#2f5fb8', WHITE = '#f4f4f0', pb = new PartBuilder();
-    for (const sx of [-0.95, 0.95]) for (const sz of [-0.3, 0.3]) pb.box(sx, 0.45, sz, 0.11, 0.9, 0.11, BLUE); // legs
-    for (const sx of [-0.95, 0.95]) pb.box(sx, 0.07, 0, 0.16, 0.14, 0.9, BLUE); // feet
-    pb.box(0, 0.92, 0, 2.4, 0.3, 0.09, BLUE); // the board
-    pb.box(0, 0.92, 0.06, 2.4, 0.09, 0.02, WHITE); // a white stripe down it
+    const board = Math.max(1.2, span - 0.1), leg = board / 2 - 0.3;
+    for (const sx of [-leg, leg]) for (const sz of [-0.3, 0.3]) pb.box(sx, 0.45, sz, 0.11, 0.9, 0.11, BLUE); // legs
+    for (const sx of [-leg, leg]) pb.box(sx, 0.07, 0, 0.16, 0.14, 0.9, BLUE); // feet
+    pb.box(0, 0.92, 0, board, 0.34, 0.16, BLUE); // the board
+    pb.box(0, 0.92, 0.09, board, 0.1, 0.02, WHITE); // a white stripe down it
+    pb.box(0, 1.11, 0, board, 0.05, 0.22, WHITE); // (a white cap, so it reads from above as well as from the road)
     const mesh = new THREE.Mesh(pb.build().geometry, vehicleMaterial());
     mesh.name = 'race-sawhorse';
     mesh.position.set(x, groundAt(x, z), z);
@@ -295,7 +320,7 @@ export class RacePolice {
     mesh.castShadow = true;
     this.traffic.scene.add(mesh);
     const collider = this.traffic.city?.world?.addCircle(x, z, 0.9, { sawhorse: true }) ?? null;
-    return { x, z, mesh, collider, broken: false };
+    return { x, z, mesh, collider, broken: false, reach: 2.4 };
   }
 
   /** Sawhorses scatter when a car reaches them (the cruisers stay solid): the block can be clipped, not driven through. */
@@ -308,7 +333,7 @@ export class RacePolice {
       if (h.broken) continue;
       for (const c of [P, ...rivals]) {
         const sp = c === P ? Math.abs(P.speed) : Math.hypot(c.knock?.vx ?? 0, c.knock?.vz ?? 0) || c.speed || 0;
-        if (sp < 1.5 || Math.hypot(c.pos.x - h.x, c.pos.z - h.z) > 2.4) continue;
+        if (sp < 1.5 || Math.hypot(c.pos.x - h.x, c.pos.z - h.z) > h.reach) continue;
         this.breakHorse(h);
         break;
       }
