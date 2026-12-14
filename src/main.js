@@ -389,6 +389,7 @@ async function start() {
     city.glints.update(dt);
 
     rig.focus = modes.mission?.camFocus?.() ?? null; // a sight to swing round and frame (the tour's photo stop)
+    rig.pursuit = modes.race?.police?.cameraAim?.() ?? null; // a street race's nearest cruiser after you (chase framing)
     rig.update(dt, player);
     camera.updateMatrixWorld();
     drawDistance.update(camera, renderer.domElement.height, scene.fog);

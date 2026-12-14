@@ -1,26 +1,67 @@
-// cameraRig.js — CJS2-style high-angle chase camera, flown like a camera helicopter: steep tilt, wide-ish
-// lens; its body is damped toward the ideal spot behind the car (so it trails a little at speed and swings
-// wide through corners, showing off a slide), the look-at point and heading follow a touch more lazily, it
-// shakes on hard hits — and it swings around or tilts up when a building would block the line of sight.
+// cameraRig.js — CJS2-style high-angle chase camera, flown like a camera helicopter: steep tilt, a lens that
+// opens up with speed; its heading is a damped spring, not a lock to the car's nose, so it swings wide through an
+// intersection and settles back behind the car with a slight overshoot; its follow distance sits closer at a
+// standstill and eases back to the baseline as speed builds (with a short stretch as NOS lights, so the car
+// never shrinks away down a street), while its body is damped toward that spot (so it trails a little at
+// speed, showing off a slide). The look-at point
+// follows a touch more lazily, it shakes on hard hits — it swings around or tilts up when a building would
+// block the line of sight, and its body is pulled in short of any wall it would otherwise swing through.
+// In a street race, with a cruiser on your tail, it also pulls back a little and tips its look-at point toward
+// your rear (partway out to the cruiser), so the lights and bumpers stay in the lower frame; a cruiser right on
+// the bumper adds a fine, sustained tremble to the body. Both ease in as it closes and out as it drops back.
 // Three framing moods blend in on top: up to speed on a wide, straight road it sinks and tilts up to frame
 // the skyline; parked a few seconds, hands off, it drifts down and in for a close, low look at the car, panned
 // round to whichever side has the most room; and given a sight to frame (the tour bus's photo stop) it comes
 // round low behind the bus and tilts up to look straight at the sight over it.
-// All smoothing is exponential (1 - e^(-k·dt)), so it feels the same at 60 Hz and 120 Hz+.
+// Most smoothing is exponential (1 - e^(-k·dt)), and the heading spring runs on fixed 1/240 s steps, so it
+// all feels the same at 60 Hz and 120 Hz+.
 import * as THREE from 'three';
-import { lerpAngle, angleDiff } from './path.js';
+import { angleDiff } from './path.js';
 import { segmentHitsBox } from './collision.js';
 import { PHYS } from './car.js';
 
 const DEG = Math.PI / 180;
 const LIFT_TILT = 28 * DEG; // looking down on a building we're driving through (plan view of its roof)
-// pull = extra distance at top speed (kept subtle: the diorama stays close); trail = how far the camera body
-// lags behind its ideal spot at top speed (the helicopter's lag — it also pulls the view back a little).
-// skyPitch / skyDrop: on an open road the camera tilts up by this many degrees and sinks this many metres.
-export const CHASE = { pitch: 35, base: 42, pull: 2.5, trail: 7, fov: 55, maxPitch: 84, edgeMax: 88, skyPitch: 10, skyDrop: 2 }; // 35°, the phones' angle (user: lower the desktop to match mobile)
+// trail = how far the camera body lags behind its ideal spot at top speed (the helicopter's lag — it also
+// pulls the view back a little). skyPitch / skyDrop: on an open road the camera tilts up by this many degrees
+// and sinks this many metres.
+// Chase-helicopter tuning (read live every frame — in dev, change window.__chicago.rig.cfg in the console):
+//   yawSpring / yawDamping  heading spring stiffness (rad/s² per rad) and rotational damping (1/s). Lower
+//                           stiffness or damping = a wider, lazier swing through turns; more damping = tighter.
+//   closeAt / closeFull     at a standstill the camera sits closeAt × `base` closer to the car (a heavier, lower
+//                           street-level view); that ease returns to the baseline by closeFull m/s (25 mph).
+//   elasticMax / nosStretchT
+//                           NOS: the extra share of `base` held for the first nosStretchT s of a burst, then it
+//                           settles back to the baseline (it is not held for the whole burst).
+//   elasticRate             how quickly the NOS stretch eases in and out (1/s).
+//   brakeOn / brakeFull     deceleration (m/s², positive) where the lens starts / finishes dropping its NOS
+//                           kick under hard braking.
+//   fovMin / fovMax         the lens at rest / at top speed (degrees). Kept narrow: town speeds sit near
+//                           fovMin, and even top speed opens the blocks only a little.
+//   nosFov                  extra degrees while NOS fires (eased in and out; dropped under hard braking).
+//   fovRate                 how quickly the lens eases toward that (1/s).
+//   lookAhead / lookFull    m the look-at point moves further ahead along the way the car is going, reaching
+//                           that at lookFull × top speed: the car sits lower in the frame, more road in view.
+//   speedShake / speedShakeOn
+//                           m of fine, fast body vibration above speedShakeOn m/s (70 mph), growing to top speed.
+//   pursuitPull             race mode: share of `base` added to the follow distance while a cruiser is after you.
+//   pursuitLook             0…1: how far the look-at point shifts toward your rear / the nearest cruiser.
+//   pursuitNear / pursuitFar
+//                           m: closer than near, the pursuit framing comes in; beyond far it lets go (the gap
+//                           between holds it, so it never flickers); pursuitClose m: inside this the tremor grows.
+//   pursuitRate             how quickly the framing and the tremor ease in and out (1/s).
+//   tremor                  m: the body's fine tremble with a cruiser on your bumper (0 turns it off).
+export const CHASE = {
+  pitch: 35, base: 42, trail: 7, maxPitch: 84, edgeMax: 88, skyPitch: 10, skyDrop: 2,
+  fovMin: 55, fovMax: 63, nosFov: 2, fovRate: 2.5,
+  lookAhead: 4, lookFull: 0.75, speedShake: 0.045, speedShakeOn: 31.3, // (70 mph)
+  closeAt: 0.22, closeFull: 11.2, elasticMax: 0.07, nosStretchT: 1.5, elasticRate: 6, brakeOn: 3, brakeFull: 10,
+  pursuitPull: 0.2, pursuitLook: 0.4, pursuitNear: 30, pursuitFar: 35, pursuitClose: 12, pursuitRate: 2.2, tremor: 0.06,
+  yawSpring: 22, yawDamping: 8,
+}; // 35°, the phones' angle (user: lower the desktop to match mobile)
 // Phones in landscape: the short, wide screen makes the desktop framing feel distant, so sit closer and
 // slightly tighter. (Still well under VIEW_CEILING, which assumes the desktop rig.)
-export const CHASE_MOBILE = { ...CHASE, base: 30, trail: 4, fov: 50, skyPitch: 12, skyDrop: 1.5 }; // phones: closer (user); less trail, as the low angle shows far more for it; a touch more open-road tilt for the narrower lens
+export const CHASE_MOBILE = { ...CHASE, base: 30, trail: 4, closeAt: 0.16, fovMin: 52, fovMax: 60, nosFov: 2, skyPitch: 12, skyDrop: 1.5 }; // phones: closer (user); less trail, as the low angle shows far more for it; a touch more open-road tilt for the narrower lens
 
 // View adjustments tried when the car is hidden, cheapest first (yaw swing vs. tilting up).
 const YAW_STEPS = [0, -14, 14, -28, 28, -42, 42, -56, 56, -70, 70].map((d) => d * DEG);
@@ -29,15 +70,21 @@ const PITCH_COST = 0.8; // per radian, relative to yaw — tilting up reads gent
 // Beside the boundary wall the camera goes (nearly) straight down: it starts rising WALL_FAR m out and is
 // at edgeMax from WALL_NEAR m in, whichever way the car faces (user: "as vertical as you can").
 const WALL_FAR = 80, WALL_NEAR = 12;
+// The camera body is kept CLEAR m off a wall it would cross (the near plane is 1 m, so the wall never opens
+// up), and never comes closer than CAM_MIN m to the look-at point to get there.
+const CLEAR = 1.2, CAM_MIN = 5;
+// The pursuit tremor's frequency (Hz): fast enough to read as a shiver through the body, slow enough that a
+// 60 Hz frame still shows it as movement rather than noise. Its size is CHASE.tremor.
+const TREMOR_HZ = 14;
 // The model's edge melts into the fog: closer than EDGE_HAZE m it must stay out of frame; from there to
 // EDGE_GONE m the top of the frame may show progressively more beyond it (up to EDGE_SLACK above it).
 const EDGE_HAZE = 650, EDGE_GONE = 1400, EDGE_SLACK = 6 * DEG;
 // A low camera (the parked orbit, the photo pose) sees the model's edge as a sliver right on the horizon:
 // up to VOID_OK below it, that's fine to show.
 const VOID_OK = 0.5 * DEG;
-// Follow stiffnesses (per second): the camera body, then the look-at point and heading a little lazier, so
-// the view swings wide through turns before settling back behind the car.
-const FOLLOW = { pos: 6.5, aim: 4.0, yaw: 4.0 };
+// Follow stiffnesses (per second): the camera body and the look-at point. The heading is a spring instead
+// (CHASE.yawSpring / yawDamping), so it swings wide through turns before settling back behind the car.
+const FOLLOW = { pos: 6.5, aim: 4.0 };
 const LEAD = 0.42, LEAD_MAX = 17; // look-at point ahead of the car: s per (m/s), metres (the aim's lag eats ~0.25 s of it)
 const TO_VEL = 0.5; // how far the lead leans from the car's nose toward where it's actually travelling
 // Open road: up to speed on a wide, straight stretch the camera sinks a little and tilts up (cfg.skyPitch /
@@ -80,13 +127,13 @@ const smooth01 = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
  *  so the rig feeds the car's velocity forward by the difference and frames identically at 60 Hz or 144 Hz. */
 const settle = (k, dt) => dt / Math.expm1(k * dt);
 
-// Highest point the chase camera's body ever reaches, plus margins: at top speed (max pull-back) looking
-// straight down beside the boundary wall, on a raised deck, with the Loop's ground relief and shake. The rig
-// never flies higher (the parked orbit and the crane-ups are held under it), so no roof above this is ever
-// seen from above and roof detail up there is never built. (The open-road tilt lets the top of the frame
-// look slightly upward, but only at walls: a roof can't be seen from below.)
+// Highest point the chase camera's body ever reaches, plus margins: at full NOS stretch and with the pursuit
+// framing out in race mode, looking straight down beside the boundary wall, on a raised deck, with the Loop's
+// ground relief and shake. The rig never flies higher (the parked orbit and the crane-ups are held under it), so
+// no roof above this is ever seen from above and roof detail up there is never built. (The open-road tilt lets
+// the top of the frame look slightly upward, but only at walls: a roof can't be seen from below.)
 export const VIEW_CEILING =
-  (CHASE.base + CHASE.pull) * Math.sin(Math.max(CHASE.pitch * DEG + PITCH_STEPS[PITCH_STEPS.length - 1], CHASE.edgeMax * DEG)) + 7 + 4 + 1;
+  CHASE.base * (1 + CHASE.elasticMax + CHASE.pursuitPull) * Math.sin(Math.max(CHASE.pitch * DEG + PITCH_STEPS[PITCH_STEPS.length - 1], CHASE.edgeMax * DEG)) + 7 + 4 + 1;
 
 export class CameraRig {
   /**
@@ -103,11 +150,25 @@ export class CameraRig {
     this.wallDist = null; // (x, z) → metres to the boundary wall (main.js): beside it the camera looks straight down
     this.input = null; // the driving input (main.js): hands on the controls end the parked orbit
     this.focus = null; // {x, z} a sight to frame (the tour bus's photo stop), set each frame by main.js
-    // the camera body never flies higher above the car than VIEW_CEILING allows for
-    this.hMax = (this.cfg.base + this.cfg.pull) * Math.sin(this.cfg.edgeMax * DEG);
+    // the camera body never flies higher above the car than VIEW_CEILING allows for (NOS stretch included)
+    this.hMax = this.cfg.base * (1 + this.cfg.elasticMax + this.cfg.pursuitPull) * Math.sin(this.cfg.edgeMax * DEG);
     this.edgePitch = 0;
     this.baseYaw = Math.PI;
+    this.yawVel = 0; // rad/s: the heading spring's velocity (it overshoots slightly as it catches up)
+    this._yawAcc = 0; // s banked for the spring's fixed 1/240 s steps
     this.yaw = Math.PI;
+    this.accel = 0; // m/s²: smoothed longitudinal acceleration, from the car's own forward speed (the lens uses it)
+    this._prevSpeed = 0;
+    this.elastic = 0; // NOS stretch on the follow distance (0…elasticMax), eased in and out
+    this.nosT = 0; // s left of the stretch (the first moment of a NOS burst)
+    this._wasNos = false;
+    this.vib = 0; // m: the high-speed chassis micro-shake's amplitude this frame
+    this.fov = this.cfg.fovMin; // degrees: the lens, eased between fovMin and fovMax (+ nosFov) with speed
+    this.pursuit = null; // { x, z }: the nearest cruiser after you (main.js, race mode); null when clear
+    this.pursuitOn = false; // held between pursuitNear and pursuitFar, so the framing never flickers
+    this.pursuitW = 0; // 0…1: how much pursuit framing is applied
+    this.tremor = 0; // m: the body's fine tremble with a cruiser on your bumper
+    this._tremorPhase = 0; // rad
     this.pitch = this.cfg.pitch * DEG;
     this.dist = this.cfg.base;
     this.target = new THREE.Vector3(); // the look-at point
@@ -149,6 +210,8 @@ export class CameraRig {
     this.modeDist = 0;
     this._lead = new THREE.Vector3();
     this._cam = new THREE.Vector3();
+    this._pAim = new THREE.Vector3(); // (the pursuit framing's look-at: your rear, partway out to the cruiser)
+    this._pC = new THREE.Vector3(); // (the cruiser's spot)
     this._pts = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
   }
 
@@ -169,12 +232,21 @@ export class CameraRig {
 
   snap(car) {
     this.baseYaw = this.desiredYaw(car);
+    this.yawVel = 0;
+    this.accel = this.elastic = 0;
+    this.nosT = 0;
+    this._wasNos = false;
+    this.vib = 0;
+    this._prevSpeed = car.speed ?? 0;
     this.avoid.yaw = this.avoid.pitch = this.goal.yaw = this.goal.pitch = 0;
     this.avoid.dist = this.goal.dist = 1;
     this._wasOrbiting = false;
     this.posed = 0;
     this.arm = this._armGoal = 1;
     this.open = this._openGoal = this.orbit = this.pose = this.poseT = this.swing = this.idleT = this.lift = 0;
+    this.pursuit = null; // (main.js sets it again next frame): a snap starts from the normal framing
+    this.pursuitOn = false;
+    this.pursuitW = this.tremor = 0;
     this._probeT = 0;
     this.target.copy(car.pos);
     this.update(0, car, true);
@@ -335,7 +407,7 @@ export class CameraRig {
     const f = this.focus;
     if (f) {
       const ax = f.x - car.pos.x, az = f.z - car.pos.z, d = Math.hypot(ax, az);
-      const half = (cfg.fov / 2) * DEG, deck = (car.half ?? 2.2) * 0.4, hc = POSE.height, mid = f.y ?? 5;
+      const half = (this.fov / 2) * DEG, deck = (car.half ?? 2.2) * 0.4, hc = POSE.height, mid = f.y ?? 5;
       let back = (car.half ?? 2.2) * 2.2 + POSE.back;
       // a tall sight close by: back off until its top (twice its middle) and the bus both fit in the frame
       while (back < POSE.maxBack && Math.atan2(mid * 2 - hc, d + back) + Math.atan2(hc - deck, back) > 2 * (half - POSE.margin)) back += 2;
@@ -434,7 +506,7 @@ export class CameraRig {
     // and always enough that the top of the frame stops short of the model's edge (allowing for the trail,
     // which lowers the real angle a little at speed)
     const slack = EDGE_SLACK * Math.max(0, (D - EDGE_HAZE) / (EDGE_GONE - EDGE_HAZE));
-    const half = (this.cfg.fov / 2) * DEG, pMax = this.cfg.maxPitch * DEG, trail = this.cfg.trail * Math.min(1, this.speed / PHYS.maxSpeed);
+    const half = (this.fov / 2) * DEG, pMax = this.cfg.maxPitch * DEG, trail = this.cfg.trail * Math.min(1, this.speed / PHYS.maxSpeed);
     const dist = this.viewDist * this.avoid.dist;
     for (let p = p0; p <= pMax + 1e-6; p += 1.5 * DEG) {
       const V = dist * Math.sin(p), H = dist * Math.cos(p) + trail;
@@ -472,10 +544,90 @@ export class CameraRig {
     this.modePitchEff = Math.atan2(c.y - this.view.y, flat) - this.cfg.pitch * DEG;
   }
 
+  /** Where the segment a → a + d first enters `box`, as a fraction 0…1 (Infinity if it misses). */
+  _enter(ax, ay, az, dx, dy, dz, b) {
+    let t0 = 0, t1 = 1, ta, tb, s;
+    if (Math.abs(dx) < 1e-9) { if (ax < b.minX || ax > b.maxX) return Infinity; } else {
+      ta = (b.minX - ax) / dx; tb = (b.maxX - ax) / dx;
+      if (ta > tb) { s = ta; ta = tb; tb = s; }
+      if (ta > t0) t0 = ta;
+      if (tb < t1) t1 = tb;
+      if (t0 > t1) return Infinity;
+    }
+    if (Math.abs(dy) < 1e-9) { if (ay < b.minY || ay > b.maxY) return Infinity; } else {
+      ta = (b.minY - ay) / dy; tb = (b.maxY - ay) / dy;
+      if (ta > tb) { s = ta; ta = tb; tb = s; }
+      if (ta > t0) t0 = ta;
+      if (tb < t1) t1 = tb;
+      if (t0 > t1) return Infinity;
+    }
+    if (Math.abs(dz) < 1e-9) { if (az < b.minZ || az > b.maxZ) return Infinity; } else {
+      ta = (b.minZ - az) / dz; tb = (b.maxZ - az) / dz;
+      if (ta > tb) { s = ta; ta = tb; tb = s; }
+      if (ta > t0) t0 = ta;
+      if (tb < t1) t1 = tb;
+      if (t0 > t1) return Infinity;
+    }
+    return t0;
+  }
+
+  /**
+   * Keep the camera body out of the buildings. The view solver only steps in when the car itself is hidden;
+   * the wide swing through a turn, the trail at speed and the elastic stretch can all drag the body through a
+   * wall while the car stays in view. So a hard limit on top: the line from the look-at point to the body must
+   * cross no building — if it does, the body is pulled in along that line to just short of the first wall.
+   * It comes in at once (no frame is spent inside one) and eases back out through the body's own damping.
+   */
+  _keepClear() {
+    const v = this.view, p = this.pos;
+    const dx = p.x - v.x, dy = p.y - v.y, dz = p.z - v.z, dist = Math.hypot(dx, dy, dz);
+    if (dist < 1e-3) return;
+    const minX = Math.min(v.x, p.x), maxX = Math.max(v.x, p.x);
+    const minY = Math.min(v.y, p.y), maxY = Math.max(v.y, p.y);
+    const minZ = Math.min(v.z, p.z), maxZ = Math.max(v.z, p.z);
+    let t = 1;
+    for (const o of this.occluders) {
+      if (o.maxX < minX || o.minX > maxX || o.maxY < minY || o.minY > maxY || o.maxZ < minZ || o.minZ > maxZ) continue;
+      const h = this._enter(v.x, v.y, v.z, dx, dy, dz, o);
+      if (h > 0 && h < t) t = h;
+    }
+    if (t >= 1) return;
+    const room = Math.max(CAM_MIN, t * dist - CLEAR);
+    if (room >= dist) return;
+    const s = room / dist;
+    p.set(v.x + dx * s, v.y + dy * s, v.z + dz * s);
+  }
+
+  /**
+   * Advance the heading spring toward `goal` on fixed 1/240 s steps (banked in `_yawAcc`), so the swing is
+   * the same at 30, 60 or 144 Hz. Slightly underdamped, it trails the goal through a turn — swinging wide of
+   * the car — then catches up with a small overshoot; `yawSpring` (stiffness) and `yawDamping` set how wide
+   * and how quick it does that.
+   */
+  _springYaw(goal, dt, instant) {
+    if (instant) { this.baseYaw = goal; this.yawVel = this._yawAcc = 0; return; }
+    if (!(dt > 0)) return;
+    const cfg = this.cfg, h = 1 / 240;
+    this._yawAcc = Math.min(this._yawAcc + dt, 0.1); // (never bank a stall-sized burst)
+    while (this._yawAcc >= h) {
+      const err = angleDiff(this.baseYaw, goal); // (where we are → the goal: the spring pulls toward it)
+      this.yawVel += (cfg.yawSpring * err - cfg.yawDamping * this.yawVel) * h;
+      this.baseYaw += this.yawVel * h;
+      this._yawAcc -= h;
+    }
+  }
+
   update(dt, car, instant = false) {
     const k = (rate) => (instant ? 1 : 1 - Math.exp(-rate * dt));
 
+    const cfg = this.cfg;
     const speed = (this.speed = Math.hypot(car.vel.x, car.vel.y));
+    // Longitudinal acceleration (signed, along the car's nose), smoothed: the lens drops its NOS kick when the
+    // driver brakes hard. The car's forward speed is already stepped this frame, so its frame-to-frame change
+    // is the measure. (forward only: backing up is not braking hard)
+    const raw = instant || !(dt > 0) || car.speed <= 0.1 ? 0 : (car.speed - this._prevSpeed) / dt;
+    this._prevSpeed = car.speed;
+    this.accel += (Math.max(-40, Math.min(40, raw)) - this.accel) * k(8);
     const lift = this._ceilingLift(car);
     this._moods(dt, car, k, lift > 0);
     // the look-at point: ahead of the car along its nose, leaning toward where it's really travelling (the
@@ -486,20 +638,63 @@ export class CameraRig {
       const fx = Math.sin(car.heading), fz = Math.cos(car.heading), vx = car.vel.x / speed, vz = car.vel.y / speed, along = vx * fx + vz * fz;
       this._lead.set(fx * along * (1 - TO_VEL) + vx * TO_VEL, 0, fz * along * (1 - TO_VEL) + vz * TO_VEL);
       this._lead.setLength(Math.min(speed * LEAD, LEAD_MAX));
+      // and, at speed, a little further ahead along the way it is really going: the car sits slightly lower in
+      // the frame with more road in view (eased in by lookFull × top speed; never enough to lose the car)
+      const ahead = cfg.lookAhead * smooth01(speed / Math.max(1e-3, cfg.lookFull * PHYS.maxSpeed));
+      this._lead.x += vx * ahead;
+      this._lead.z += vz * ahead;
     }
     const kt = k(FOLLOW.aim), fa = instant || dt <= 0 ? 0 : settle(FOLLOW.aim, dt) - 1 / FOLLOW.aim; // (lag exactly v/k)
     this.target.x += (car.pos.x + this._lead.x + car.vel.x * fa - this.target.x) * kt;
     this.target.y += (car.pos.y + this.lift - this.target.y) * kt;
     this.target.z += (car.pos.z + this._lead.z + car.vel.y * fa - this.target.z) * kt;
-    // a subtle pull-back with speed (plus the moods: in a little on the open road, out for the orbit); under
-    // a building that spans the road, back along the view line until we're above its roof. Never higher than
-    // VIEW_CEILING allows for.
-    let want = this.cfg.base + this.cfg.pull * Math.min(1, speed / PHYS.maxSpeed) + this.modeDist;
+    // Race mode: a cruiser after you (main.js) pulls the framing back and tips the look-at point toward your
+    // rear, partway out to the nearest one, so its lights and bumpers stay in the lower frame. The near / far
+    // gap holds the framing between 30 and 35 m, so it cannot flicker on and off; it eases in and out at
+    // pursuitRate either way, and is back to normal a second or so after the pursuit ends.
+    const pur = this.pursuit;
+    const pd = pur ? Math.hypot(pur.x - car.pos.x, pur.z - car.pos.z) : Infinity;
+    if (pd < cfg.pursuitNear) this.pursuitOn = true;
+    else if (pd > cfg.pursuitFar) this.pursuitOn = false;
+    this.pursuitW += ((this.pursuitOn ? 1 : 0) - this.pursuitW) * k(cfg.pursuitRate);
+    // the tremor swells inside pursuitClose m: sustained while it is there, never a one-off knock
+    const tail = smooth01((cfg.pursuitClose - pd) / Math.max(1e-3, cfg.pursuitClose));
+    this.tremor += (cfg.tremor * tail * this.pursuitW - this.tremor) * k(cfg.pursuitRate * 1.6);
+    this.hMax = cfg.base * (1 + cfg.elasticMax + cfg.pursuitPull) * Math.sin(cfg.edgeMax * DEG); // (live tuning)
+    const down = smooth01((-this.accel - cfg.brakeOn) / Math.max(1e-3, cfg.brakeFull - cfg.brakeOn)); // (deceleration is −accel)
+    // NOS: a short, snappy stretch as the boost lights, then the camera settles back to the baseline distance
+    // (not held for the whole burst, so the car never shrinks away down the road).
+    const nos = !!car.nos && speed > 4;
+    if (nos && !this._wasNos) this.nosT = cfg.nosStretchT;
+    this._wasNos = nos;
+    if (!instant && dt > 0) this.nosT = Math.max(0, this.nosT - dt);
+    this.elastic += ((this.nosT > 0 ? cfg.elasticMax : 0) - this.elastic) * k(cfg.elasticRate);
+    // Dynamic lens: the resting view keeps a wide-ish, undistorted angle on the city; speed opens it toward
+    // fovMax (the square of the speed keeps a steady cruise steady), and a NOS burst adds nosFov on top —
+    // dropped again if the driver brakes hard. Eased at fovRate, so it never snaps.
+    const s = Math.min(1, speed / PHYS.maxSpeed);
+    const fovGoal = cfg.fovMin + (cfg.fovMax - cfg.fovMin) * s * s + (car.nos && speed > 4 && down < 0.5 ? cfg.nosFov : 0);
+    this.fov += (fovGoal - this.fov) * k(cfg.fovRate);
+    // Follow distance: close at a standstill (closeAt of `base`), easing back to the baseline by closeFull m/s,
+    // plus the short NOS stretch and the race-mode pursuit pull; the moods move it a little too (in on the open
+    // road, out for the parked orbit). Under a building that spans the road, back along the view line until
+    // we're above its roof. Never higher than VIEW_CEILING allows for.
+    // (the closeness is for the chase view only: the parked orbit and the posed shot set their own distance)
+    const near = cfg.closeAt * (1 - smooth01(speed / Math.max(1e-3, cfg.closeFull))) * (1 - this.orbit) * (1 - this.posed);
+    let want = cfg.base * (1 - near + this.elastic + cfg.pursuitPull * this.pursuitW) + this.modeDist;
     if (!lift && this.pitch > 0.1) want = Math.min(want, this.hMax / Math.sin(this.pitch));
     this.dist += (Math.max(want, lift) - this.dist) * k(lift ? 4 : 1.8);
     this.liftPitch += ((lift ? LIFT_TILT : 0) - this.liftPitch) * k(lift ? 4 : 2.2);
     this._frame(car);
-    this.baseYaw = lerpAngle(this.baseYaw, this.desiredYaw(car), k(FOLLOW.yaw));
+    // the look-at point shifts toward your rear, partway out to the cruiser: its lights and bumpers come into
+    // the lower frame while the car stays in shot (and the body, set off that point, draws back with it)
+    if (this.pursuitW > 1e-3 && pur) {
+      const half = car.half ?? 2.2, fx = Math.sin(car.heading), fz = Math.cos(car.heading);
+      this._pAim.set(car.pos.x - fx * (half + 5), car.pos.y + 1.1, car.pos.z - fz * (half + 5))
+        .lerp(this._pC.set(pur.x, car.pos.y + 1.1, pur.z), 0.45);
+      this.view.lerp(this._pAim, cfg.pursuitLook * this.pursuitW * (1 - this.posed));
+    }
+    this._springYaw(this.desiredYaw(car), dt, instant);
 
     this._chooseView(dt, car);
     const returning = this.goal.yaw === 0 && this.goal.pitch === 0 && this.goal.dist === 1;
@@ -514,8 +709,8 @@ export class CameraRig {
     this.edgePitch += (ep - this.edgePitch) * k(ep > this.edgePitch ? 3 : 1.4);
     this.pitch = Math.min(Math.max(this.cfg.maxPitch, this.cfg.edgeMax) * DEG, this.cfg.pitch * DEG + this.modePitchEff + this.avoid.pitch + this.liftPitch + this.edgePitch);
     const cam = this.camera;
-    if (cam.fov !== this.cfg.fov) {
-      cam.fov = this.cfg.fov;
+    if (cam.fov !== this.fov) {
+      cam.fov = this.fov;
       cam.updateProjectionMatrix();
     }
     // the camera body: damped toward the ideal spot in world space, so it lags through turns (swinging wide
@@ -530,6 +725,7 @@ export class CameraRig {
       this.pos.y += (this._ideal.y - this.pos.y) * kp;
       this.pos.z += (this._ideal.z + car.vel.y * ff - this.pos.z) * kp;
     }
+    this._keepClear(); // never inside a building, whatever the swing, the trail or the stretch does
     this._lag.subVectors(this.pos, this._ideal);
     cam.position.copy(this.pos);
     if (this.shake > 0.001) {
@@ -538,6 +734,24 @@ export class CameraRig {
       cam.position.y += (Math.random() - 0.5) * s;
       cam.position.z += (Math.random() - 0.5) * s;
       this.shake *= Math.exp(-7 * dt);
+    }
+    // the pursuit tremor: a fast, sustained shiver on the body while a cruiser is on your bumper (world space:
+    // it reads on the car and the street alike; the phase is fixed to real time, so 60 Hz and 144 Hz match)
+    this._tremorPhase = (this._tremorPhase + dt * Math.PI * 2 * TREMOR_HZ) % (Math.PI * 2);
+    if (this.tremor > 1e-4) {
+      const a = this.tremor, ph = this._tremorPhase;
+      cam.position.x += Math.sin(ph) * a;
+      cam.position.y += Math.sin(ph * 1.61 + 1.3) * a * 0.8;
+      cam.position.z += Math.cos(ph * 0.83 + 0.6) * a;
+    }
+    // speed micro-shake: above 70 mph the chassis buzzes, a fine fast vibration that grows toward top speed, so
+    // speed is felt in the body instead of bought with a wider lens
+    this.vib = cfg.speedShake * smooth01((speed - cfg.speedShakeOn) / Math.max(1e-3, PHYS.maxSpeed - cfg.speedShakeOn));
+    if (this.vib > 1e-5) {
+      const ph = this._tremorPhase, a = this.vib;
+      cam.position.x += Math.sin(ph * 1.21 + 0.9) * a;
+      cam.position.y += Math.sin(ph * 1.63 + 2.4) * a * 0.7;
+      cam.position.z += Math.cos(ph * 1.37 + 0.3) * a * 0.8;
     }
     cam.lookAt(this.view);
   }

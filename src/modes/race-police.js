@@ -423,6 +423,25 @@ export class RacePolice {
     return n;
   }
 
+  /**
+   * The nearest cruiser that is after you, for the chase camera: { dist, x, z } (null when the pursuit is off,
+   * you're busted, or nothing is hunting). Kept wider than the camera's own 30 m band, so its framing eases
+   * out on its own before the cruiser drops out of the picture.
+   */
+  cameraAim() {
+    if (!this.racing || this.busted) return null;
+    const P = this.player;
+    let best = null, bd = 60;
+    for (const c of this.cops) {
+      if (!c.hunting || !c.path) continue;
+      const d = Math.hypot(c.pos.x - P.pos.x, c.pos.z - P.pos.z);
+      if (d >= bd) continue;
+      bd = d;
+      best = { dist: d, x: c.pos.x, z: c.pos.z };
+    }
+    return best;
+  }
+
   /** You went by: lights, siren, and it pulls out after you. */
   release(car) {
     car.hold = false;
