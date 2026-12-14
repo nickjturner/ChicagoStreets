@@ -423,13 +423,17 @@ function crownFountain({ B, world, surface }, basin, cb) {
     }
     // the inner (pool-facing) screen: a giant face, softly glowing after dark
     const fz = tz - s * (hd + 0.03), n = [0, 0, -s];
-    const q = (x0, y1, x1, y2, c, lit) => B.face([x + x0, y0 + y1, fz], [x + x1, y0 + y1, fz], [x + x1, y0 + y2, fz], [x + x0, y0 + y2, fz], n, c, { lit });
+    // (each feature stands `d` in front of the skin, toward the pool, so the two never fight over one plane)
+    const q = (x0, y1, x1, y2, c, lit, d = 0) => {
+      const z = fz - s * d;
+      B.face([x + x0, y0 + y1, z], [x + x1, y0 + y1, z], [x + x1, y0 + y2, z], [x + x0, y0 + y2, z], n, c, { lit });
+    };
     q(-2.9, 2.6, 2.9, 13.8, s < 0 ? '#d9a27c' : '#9a6a4c', s < 0 ? '#f3c29c' : '#c08a66');
-    q(-2.9, 12.4, 2.9, 13.8, '#3b2e2a', '#5a4640'); // hair
-    q(-1.7, 9.6, -0.6, 10.4, '#2b2b2e', '#3b3b40');
-    q(0.6, 9.6, 1.7, 10.4, '#2b2b2e', '#3b3b40');
-    q(-0.35, 7.4, 0.35, 9.2, s < 0 ? '#c88f6c' : '#86593e', s < 0 ? '#e4b08c' : '#a87452'); // nose
-    q(-0.6, 5.4, 0.6, 6.4, '#5a2a2e', '#7a3a3e'); // the open mouth
+    q(-2.9, 12.4, 2.9, 13.8, '#3b2e2a', '#5a4640', 0.01); // hair
+    q(-1.7, 9.6, -0.6, 10.4, '#2b2b2e', '#3b3b40', 0.02);
+    q(0.6, 9.6, 1.7, 10.4, '#2b2b2e', '#3b3b40', 0.02);
+    q(-0.35, 7.4, 0.35, 9.2, s < 0 ? '#c88f6c' : '#86593e', s < 0 ? '#e4b08c' : '#a87452', 0.02); // nose
+    q(-0.6, 5.4, 0.6, 6.4, '#5a2a2e', '#7a3a3e', 0.02); // the open mouth
     // ... spouting an arc of water into the pool
     const mz = fz - s * 0.05;
     let px = x, py = y0 + 5.9, pz = mz;
