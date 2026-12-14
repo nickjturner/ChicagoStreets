@@ -365,6 +365,22 @@ export class Sfx {
     }
   }
 
+  /**
+   * A harbor horn from the sailboat flotilla coming down the river: a low, warm blast with a fifth over it,
+   * swelling and falling away. `distance` in metres: the horns carry a long way, so they fade slowly.
+   */
+  boatHorn(distance = 0) {
+    const eng = this.eng;
+    if (!eng.ready) return;
+    const v = Math.max(0, Math.min(1, 1 - distance / 900));
+    if (v <= 0.04) return;
+    const out = eng.sfx, t = eng.now + 0.02;
+    for (const [f, g] of [[98, 0.1], [147, 0.055], [196, 0.03]]) {
+      eng.tone(out, t, f, 1.7, { type: 'triangle', gain: g * v, attack: 0.16, release: 1.3 });
+      eng.tone(out, t, f * 1.007, 1.7, { type: 'sine', gain: g * 0.55 * v, attack: 0.2, release: 1.2 });
+    }
+  }
+
   /** A car going into the river: a heavy slap of water, a hiss of spray and a few sinking bubbles. */
   splash() {
     const eng = this.eng;

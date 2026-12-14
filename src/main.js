@@ -209,8 +209,9 @@ async function start() {
   ['live', 'dawn', 'noon', 'dusk', 'night'].forEach((m, i) => input.on(`Digit${i}`, () => tod.set(m)));
   // game modes: Free Drive ↔ Police Pursuit (M, or the corner button)
   const modes = new ModeManager({ player, traffic, hud, map, scene, camera, city, rig, input });
-  // a bridge lift fires on a live leg of a mission and in Free Drive, but never while a race is running
+  // the flotilla's hourly roll runs on a live leg of a mission and in Free Drive, but never during a race
   bridgeLift.canFire = () => modes.onTask && modes.id !== 'race';
+  // debug / inspector: __chicago.bridgeLift.trigger('in') runs a wave now, .tuning holds every value
   bridgeLift.avoidOf = () => modes.keepClear;
   // ambient emergency and traffic events: crashes, police chases, a building fire, an ambulance or fire engine on a run,
   // a traffic stop, a medical call, a breakdown, a garbage truck at a dumpster — all atmospheric, none of them scored or tied to a mission
@@ -228,9 +229,9 @@ async function start() {
   const cityEvents = () => {
     const out = ambient.markers();
     for (const s of city.roadWorks?.sites ?? []) out.push({ kind: 'works', x: s.x, z: s.z, street: s.edge.name ?? 'alley' });
-    const lift = bridgeLift.marker(), spill = pipeSpill.marker();
+    const spill = pipeSpill.marker();
     if (spill) out.push(spill);
-    if (lift) out.push(lift);
+    for (const m of bridgeLift.markers()) out.push(m); // every bridge that is warning, lifting or open
     return out;
   };
   const eventPanel = new EventPanel(cityEvents);
@@ -367,7 +368,7 @@ async function start() {
     ambient.update(dt);
     if (rDown != null && !rDone && input.has('KeyR') && performance.now() - rDown > 420) { rDone = true; player.resetToRoad(map); }
     player.update(dt, input, traffic);
-    bridgeLift.update(dt, player); // a lifting bridge: its leaves, the jump and the splash
+    bridgeLift.update(dt, player, tod.hour, !!tod.anim); // the flotilla wave: hourly roll, boats, leaves, the jump
     pipeSpill.update(dt, player); // the flatbed's spilled pipes (live pipes shove the car: before the hit shake below)
     // hit feedback: a Major hit (15 mph or more) shakes the camera hard, a Minor one under 15 mph lightly
     if (player.impact >= IMPACT_MAJOR) rig.addShake(Math.min(1.2, 0.3 + (player.impact - IMPACT_MAJOR) * 0.06));
@@ -422,7 +423,7 @@ async function start() {
       camYaw: rig.yaw,
       traffic: traffic.cars,
       train: train.positions(),
-      boats: boats.positions(),
+      boats: [...boats.positions(), ...bridgeLift.boatPositions()], // the river's own boats + the flotilla
       clock: tod.label,
       target: modes.target,
       route: modes.route, // the GPS route line (off for the police, the tour bus and the race)

@@ -948,6 +948,7 @@ export class PlayerCar {
     this.rampAt = null; // a lifting bridge's leaf under (x, z) (bridge-lift.js), or null
     this.onWater = null; // is (x, z) over the river? (bridge-lift.js)
     this.splash = null; // the river took the car (bridge-lift.js splashes and respawns it)
+    this.rampBoost = null; // launch boost off a rising bascule leaf (bridge-lift.js), 0 / none otherwise
     this.flying = false; // off a bridge ramp: ballistic until a deck is under us or the river takes us
     this.vy = 0;
     this._climb = 0;
@@ -1083,7 +1084,9 @@ export class PlayerCar {
       const climb = Math.max(-25, Math.min(25, (this.pos.y - yBefore) / Math.max(dt, 1e-4)));
       if (yBefore - this.pos.y > 0.65 && Math.abs(this.speed) > 2) {
         this.flying = true;
-        this.vy = Math.max(0, this._climb); // the climb we had while the wheels were still on the leaf
+        // the climb we had while the wheels were still on the leaf, plus the small high-speed kick off a
+        // rising bascule leaf (bridge-lift.js decides when: a fast car on a jumpable ramp angle)
+        this.vy = Math.max(0, this._climb) * (1 + (this.rampBoost?.() ?? 0));
         this.flightPitch = this.groundPitch ?? 0;
         this.pos.y = yBefore;
       }

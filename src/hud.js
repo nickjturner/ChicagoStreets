@@ -27,6 +27,11 @@ const EVENT_MARK = {
   block: { shape: 'sq', fill: '#b9b5c0' }, // the concrete block a crane drops
   spill: { shape: 'sq', fill: '#e2574c' },
   bridge: { shape: 'sq', fill: '#39d6ff' },
+  // a river bridge wave: amber flashing before it lifts, red flashing while it moves, cyan once it stands
+  // open (so an active flotilla walks down the river on the maps)
+  bridgeWarn: { shape: 'sq', fill: '#ffd23f', alt: '#ff2f38' },
+  bridgeLift: { shape: 'sq', fill: '#ff2f38', alt: '#ffffff' },
+  bridgeOpen: { shape: 'sq', fill: '#39d6ff' },
 };
 /** One event mark centred on (x, y), `r` across from its middle, outlined `lw` wide (upright on the canvas). */
 function eventMark(g, kind, x, y, r, lw, flash) {
