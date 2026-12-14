@@ -1660,7 +1660,13 @@ export class EasterEggs {
     for (const h of stalls) merge(pb, stall(h.style, rng), h.x - pic.x, 0, h.z - pic.z, h.rot);
     for (const t of trees) merge(pb, lightTree(rng), t.x - pic.x, 0, t.z - pic.z, rng() * 6);
     if (big) merge(pb, tree(), big.x - pic.x, 0, big.z - pic.z);
-    for (const p of people) merge(pb, spectator(rng), p.x - pic.x, 0, p.z - pic.z, rng() * Math.PI * 2);
+    // the shoppers bob and shift on their own beat (the dancers' vertex shader, as at the Taste of Chicago),
+    // so the market moves like a crowd and not a row of statues
+    for (const p of people) {
+      dance(pb, spectator(rng), p.x - pic.x, 0, p.z - pic.z, rng() * Math.PI * 2, {
+        phase: rng() * 6.28, bounce: 0.02 + rng() * 0.035, sway: 0.03 + rng() * 0.04, freq: 0.55 + rng() * 0.35,
+      });
+    }
     // crowd barriers just inside the block's curb edge, all the way round (gaps for walkers only)
     const fence = [];
     const run = (ax, az, bx, bz) => {
