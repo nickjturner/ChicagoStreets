@@ -62,6 +62,72 @@ export class SkidMarks {
   }
 }
 
+/** Hot sparks off a police hit: short bright streaks that arc, bounce and fade (one instanced draw call). */
+export class Sparks {
+  constructor(scene, max = 90) {
+    const geo = new THREE.BoxGeometry(0.055, 0.055, 1); // (stretched along its own flight)
+    geo.translate(0, 0, 0.5);
+    const mat = new THREE.MeshBasicMaterial({
+      color: '#ffd27a', transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false,
+    });
+    this.mesh = new THREE.InstancedMesh(geo, mat, max);
+    this.mesh.frustumCulled = false;
+    this.mesh.name = 'sparks';
+    scene.add(this.mesh);
+    this.max = max;
+    this.items = Array.from({ length: max }, () => ({ life: 0, age: 1, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 }));
+    this.next = 0;
+    this._m = new THREE.Matrix4();
+    this._q = new THREE.Quaternion();
+    this._p = new THREE.Vector3();
+    this._s = new THREE.Vector3();
+    this._d = new THREE.Vector3();
+    this._fw = new THREE.Vector3(0, 0, 1);
+    this._zero = new THREE.Matrix4().makeScale(0, 0, 0);
+    for (let i = 0; i < max; i++) this.mesh.setMatrixAt(i, this._zero);
+  }
+
+  /** A burst at a point, thrown off to the side `dir` (±1) and back along the hit. */
+  burst(x, y, z, dir = 1, n = 16) {
+    for (let i = 0; i < n; i++) {
+      const p = this.items[this.next];
+      this.next = (this.next + 1) % this.max;
+      const side = dir * (0.8 + Math.random() * 3.6);
+      Object.assign(p, {
+        x, y, z, vx: side, vy: 1.2 + Math.random() * 3.4, vz: (Math.random() * 2 - 1) * 2.6,
+        age: 0, life: 0.26 + Math.random() * 0.34,
+      });
+    }
+  }
+
+  update(dt) {
+    const { _m, _q, _p, _s, _d, _fw } = this;
+    for (let i = 0; i < this.max; i++) {
+      const p = this.items[i];
+      if (p.age >= p.life) {
+        if (p.life > 0) {
+          this.mesh.setMatrixAt(i, this._zero);
+          p.life = 0;
+        }
+        continue;
+      }
+      p.age += dt;
+      p.vy -= 9.8 * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.z += p.vz * dt;
+      if (p.y < 0.06) { p.y = 0.06; p.vy = Math.abs(p.vy) * 0.3; p.vx *= 0.55; p.vz *= 0.55; }
+      const sp = Math.hypot(p.vx, p.vy, p.vz) || 1;
+      _d.set(p.vx / sp, p.vy / sp, p.vz / sp);
+      _q.setFromUnitVectors(_fw, _d);
+      const fade = Math.max(0.15, 1 - p.age / p.life);
+      _m.compose(_p.set(p.x, p.y, p.z), _q, _s.set(fade, fade, 0.2 + sp * 0.035));
+      this.mesh.setMatrixAt(i, _m);
+    }
+    this.mesh.instanceMatrix.needsUpdate = true;
+  }
+}
+
 export class Smoke {
   constructor(scene, max = 220) {
     const geo = new THREE.IcosahedronGeometry(1, 0);

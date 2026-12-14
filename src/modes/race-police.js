@@ -1,38 +1,90 @@
-// race-police.js — Street Race's police, from Race 3. After your second straight win the police have been told
-// street racers are out (race.js puts the word up), and from then on every course has squad cars stationed at
-// the curb at points along it, facing the way the race runs, lights going: two in Race 3, three in Race 4,
-// four from Race 5 — where, isn't shown: a squad car only comes up on the maps once it's after you, and the
-// only words on screen are SHOOK OFF THE POLICE and BUSTED. Drive by one and its siren starts and it comes
-// after you, a touch slower than your own top speed — a clean run shakes it, but a corner taken slow, a crash
-// or a jam of traffic lets it catch you. It drives with purpose (ai-pilot.js): no lanes, no rules — straight at
-// where you'll be whenever it has a clear run, across sidewalks and plazas and the wrong way down one-ways,
-// otherwise the quickest way round the block, steering round the buildings, the poles and the traffic and
-// ramming you. In Races 3 and 4 the second hit busts you, from Race 5 the first: the car spins out, smoke
-// pours from under the bonnet, and the race (and the streak) is over. A squad car that falls well back and out
-// of sight gives up and drives off.
-const TRIGGER = 42; // m: drive by a stationed squad car this close and it comes after you
-const PACE = 0.97; // a pursuer's top speed, as a share of your car's own (a touch under it)
-const TURN = 21; // m/s it takes corners at
-const HIT_MIN = 2; // m/s of closing speed that counts as a hit (a scrape doesn't)
-const BACK_OFF = 1.6; // s a squad car drops back after landing a hit (one hit, not a string of them)
-const GIVE_UP = 320; // m: further back than this, it gives up
-const LOST_T = 7; // s well back (LOST_D) and out of sight: it gives up
-const LOST_D = 140;
-const GAP = 150; // m at least between two stations
-const LEAD = 1.2; // s: a pursuer heads for the junction you'll be at about this far ahead
-// where along the course they stand (shares of its length), kept to the middles of the legs — the checkpoint
-// sits at about halfway, and the run into a gate stays clear
-const SPREAD = { 2: [0.47, 0.82], 3: [0.17, 0.5, 0.83], 4: [0.15, 0.43, 0.6, 0.86] };
+// race-police.js — Street Race's police, escalating with the race. After your second straight win the police
+// have been told street racers are out (race.js puts the word up), and from Race 3 every course has squad cars
+// stationed at the curb at points along it, facing the way the race runs, lights going. Where, isn't shown: a
+// squad car only comes up on the maps once it's after you, and the only words on screen are a police hit,
+// SHOOK OFF THE POLICE and BUSTED.
+//   Races 1–2: no police at all — no stations, no chases, no roadblocks.
+//   Races 3–4: single cruisers at two spots along the course; one at a time comes after you (the pursuit cap).
+//   Races 5+:   pairs of cruisers at two spots, up to two after you at once, and 1–2 roadblocks 150–220 m up
+//               the ideal line from the last checkpoint and the finish.
+// A station's siren starts and it comes after you when a racer passes within TRIGGER m — up to the cap, so a
+// pair comes together when there's room and the rest stay idle. It drives with purpose (ai-pilot.js): no lanes,
+// no rules — straight at where you'll be whenever it has a clear run, across sidewalks and plazas and the wrong
+// way down one-ways, otherwise the quickest way round the block, ramming you. Two police hits bust you: the
+// first only scares you (sparks, a hard jolt, the tail steps out — car.kick), the second spins you out. Held
+// under ~15 mph by a cruiser for PIN_T s and it's a bust too (Races 5+, where you can be boxed in). A roadblock
+// is a line of cruisers angled across the closed part of a straight, with a car-and-a-half gap left on one side
+// and blue wooden sawhorses across the face: the sawhorses scatter on contact, the cruisers stay solid, and the
+// race's own AI rivals see and brake for the lot of them like any other parked car.
+import * as THREE from 'three';
+import { buildCarModel, PartBuilder } from '../car.js';
+import { vehicleMaterial } from '../materials.js';
+import { groundAt } from '../terrain.js';
+import { Polyline, angleDiff } from '../path.js';
 
-/** Race n's police: how many squad cars are stationed on the course (none before Race 3), and the hits that bust you. */
-export const policeFor = (n) => ({ stations: n >= 5 ? 4 : n === 4 ? 3 : n === 3 ? 2 : 0, bust: n >= 5 ? 1 : 2 });
+// --- tuning ------------------------------------------------------------------------------------------------
+const CFG = {
+  trigger: 42, // m: pass a stationed cruiser this close and it comes after you
+  pace: 0.97, // a pursuer's top speed, as a share of your car's own (a touch under it)
+  turn: 21, // m/s it takes corners at
+  hitMin: 2, // m/s of closing speed that counts as a hit (a scrape doesn't)
+  backOff: 1.6, // s a cruiser drops back after landing a hit (one hit, not a string of them)
+  giveUp: 320, // m: further back than this, it gives up
+  lostT: 7, // s well back (lostD) and out of sight: it gives up
+  lostD: 140,
+  gap: 150, // m at least between two stations
+  lead: 1.2, // s: a pursuer heads for the junction you'll be at about this far ahead
+  pairGap: 7.6, // m between the two cars of a stationed pair, nose to tail at the kerb
+  pinSpeed: 6.7, // m/s (≈15 mph): held under this by a cruiser, the pin clock runs
+  pinTime: 2.5, // s pinned and it's a bust
+  pinRange: 9, // m a hunting cruiser must be within to count as pinning you
+};
+// Roadblocks (Race 5+): 150–220 m up the ideal line from a late gate, on a straight, with a gap you can take.
+const BLOCK = {
+  lead: [150, 220], // m ahead of the gate it guards
+  straight: 60, // m of straight road needed before it (never round a blind turn into it)
+  turn: 0.3, // rad: the most the road may bend over that approach and a little beyond
+  gap: 1.5, // × car width: the clear escape gap left on one side
+  cars: 3, // cruisers angled across the closed part at most (fitted to the road)
+  horses: 3, // blue sawhorses across the closed face (destructible)
+  angle: 0.5, // rad off square that the cruisers sit at, so the road reads as closed
+  echelon: 2.6, // m each cruiser in the row sits back along the road from the one before
+  clear: 2.6, // m the middle of the road must be clear of buildings, for the block to fit
+  carW: 2.05, // m: a cruiser's width (the gap is measured in these)
+  junction: 16, // m: keep it clear of a junction's mouth at either end
+  tries: 20, // leads tried between the nearest and furthest, before that gate is given up
+  minW: 10, // m: a road at least this wide, so two cruisers and the gap fit
+};
+// Where along the course each station sits (shares of its length): kept to the middles of the legs, clear of
+// the checkpoint (about halfway) and the run into a gate.
+const SPREAD = { solo: [0.47, 0.82], pair: [0.26, 0.64] };
+
+/**
+ * Race n's police (1-based): the cruisers stationed along the course (none before Race 3), whether they are
+ * stationed in pairs (Race 5+), the most that may be after you at once, the roadblocks (Race 5+), and the
+ * police hits that bust you (two, all the way: the first only scares you).
+ */
+export const policeFor = (n) => ({
+  n,
+  stations: n < 3 ? 0 : n >= 5 ? 4 : 2, // cruisers stationed along the route
+  pairs: n >= 5, // two to a spot, nose to tail
+  active: n < 3 ? 0 : n >= 5 ? 2 : 1, // the active pursuit cap
+  blocks: n >= 5 ? 2 : 0, // roadblocks (as many as the course fits)
+  hits: 2, // police hits that bust you
+});
 
 export class RacePolice {
   constructor({ traffic, player, hud, rig, input, distancesTo, pilot }) {
     Object.assign(this, { traffic, player, hud, rig, input, distancesTo, pilot });
     this.cops = [];
-    this.limit = 2;
+    this.blocks = []; // roadblocks: { cars, horses }
+    this.stations = []; // where the cruisers are stationed (for spacing roadblocks)
+    this.limit = 2; // police hits that bust you
+    this.cap = 0; // the active pursuit cap
+    this.cfg = policeFor(0);
     this.hits = 0;
+    this.pinT = 0; // s held under ~15 mph by a cruiser
+    this.started = false; // the race has been under way (so a finish can take the roadblocks away)
     this.busted = false;
     this.locked = false; // we hold the controls (a bust)
     this.racing = false;
@@ -42,16 +94,18 @@ export class RacePolice {
     this.lightbar = null; // (main.js: ambient.js's flashing lightbar)
   }
 
-  /** Station Race n's squad cars along the course's route (course.steps, race.js). */
+  /** Station Race n's squad cars along the course's route (course.steps), and Race 5+'s roadblocks. */
   setup(course, n) {
     this.clear();
-    const { stations, bust } = policeFor(n);
-    this.limit = bust;
-    if (!stations || !course.steps?.length) return;
+    const cfg = (this.cfg = policeFor(n));
+    this.limit = cfg.hits;
+    this.cap = cfg.active;
+    this.course = course;
+    if (!cfg.stations || !course?.steps?.length) return;
     const T = this.traffic, total = course.routeLen, a = {};
     const start = course.start.node, gates = [...course.checks.map((c) => c.node), course.fin.at ?? course.fin.node];
     const spots = [];
-    for (const share of SPREAD[stations] ?? SPREAD[4]) {
+    for (const share of SPREAD[cfg.pairs ? 'pair' : 'solo']) {
       const want = total * share;
       const mid = (st) => Math.abs(st.s0 + st.d.edge.len / 2 - want);
       const order = course.steps.slice().sort((p, q) => mid(p) - mid(q));
@@ -64,13 +118,20 @@ export class RacePolice {
         path.sample(s, a);
         if (Math.hypot(a.x - start.x, a.z - start.z) < 170) continue; // not in sight of the grid
         if (gates.some((g) => Math.hypot(a.x - g.x, a.z - g.z) < 110)) continue; // the run into a gate stays clear
-        if (spots.some((p) => Math.hypot(a.x - p.x, a.z - p.z) < GAP)) continue;
+        if (spots.some((p) => Math.hypot(a.x - p.x, a.z - p.z) < CFG.gap)) continue;
         if (T.wallDist?.(a.x, a.z) < 30) continue;
         spots.push({ x: a.x, z: a.z, edge: e, dir, lane, s });
         break;
       }
     }
-    for (const p of spots) this.station(p);
+    this.stations = spots;
+    for (const p of spots) {
+      const lead = this.station(p);
+      if (!lead || !cfg.pairs) continue;
+      const mate = this.station({ ...p, s: Math.max(8, p.s - CFG.pairGap) }); // (a pair: both come at once)
+      if (mate) { lead.mate = mate; mate.mate = lead; }
+    }
+    if (cfg.blocks) this.buildBlocks(course, cfg.blocks);
   }
 
   /** A squad car pulled in at the curb, lights going, waiting. */
@@ -78,10 +139,10 @@ export class RacePolice {
     const T = this.traffic;
     const car = T.addAmbientVehicle('police', '#1b1c22', null, {
       at: { edge: p.edge, dir: p.dir, lane: p.lane, s: p.s }, speed: 0, cruise: this.top(), accel: 19, mass: 1.6,
-      racer: true, cop: true, hold: true, hunting: false, brakeRate: 30, turnV: TURN, baseTurn: TURN, wander: 0, goal: null,
+      racer: true, cop: true, hold: true, hunting: false, brakeRate: 30, turnV: CFG.turn, baseTurn: CFG.turn, wander: 0, goal: null,
       siren: 'wail', sirenOn: false, chased: true,
     });
-    if (!car) return;
+    if (!car) return null;
     this.lightbar?.(car.model, 'police');
     this.pilot.attach(car, (c) => this.aim(c)); // (it drives free once it's after you)
     // in at the curb, clear of the traffic going by (its lane is where it pulls out to)
@@ -92,11 +153,201 @@ export class RacePolice {
     car.pos.x += car.bump.x; // (the traffic sees where it really sits)
     car.pos.z += car.bump.z;
     this.cops.push(car);
+    return car;
   }
 
+  // --- roadblocks (Race 5+) ----------------------------------------------------------------------------------
+  /** Race 5+: a roadblock up the ideal line from the last checkpoint and the finish, on a straight. */
+  buildBlocks(course, want) {
+    const line = new Polyline((course.line ?? []).flat());
+    if (line.length < 260) return;
+    const gates = [course.checks[course.checks.length - 1]?.node, course.fin.node].filter(Boolean);
+    const used = [];
+    let placed = 0;
+    for (const gate of gates) {
+      if (placed >= want) break;
+      const sg = this.lineS(line, gate.x, gate.z);
+      if (sg == null) continue;
+      for (let i = 0; i < BLOCK.tries; i++) { // (from nearest the gate back to furthest, so the first fit wins)
+        const lead = BLOCK.lead[0] + ((BLOCK.lead[1] - BLOCK.lead[0]) * i) / Math.max(1, BLOCK.tries - 1);
+        const s = sg - lead;
+        if (s < 90 || used.some((u) => Math.abs(u - s) < 130)) continue;
+        const spot = this.blockSpot(course, line, s);
+        if (!spot) continue;
+        this.buildBlock(spot);
+        used.push(s);
+        placed++;
+        break;
+      }
+    }
+  }
+
+  /** Arc length of the point of the course line nearest (x, z). */
+  lineS(line, x, z) {
+    let best = null, bd = Infinity;
+    for (let s = 0; s <= line.length; s += 4) {
+      line.sample(s, _p);
+      const d = (_p.x - x) ** 2 + (_p.z - z) ** 2;
+      if (d < bd) { bd = d; best = s; }
+    }
+    return bd < 400 ? best : null;
+  }
+
+  /**
+   * Where a roadblock fits at arc length `s` of the course line: on a proper street, on a stretch that runs
+   * straight for BLOCK.straight m coming in (and a little beyond) and clear of a junction mouth, so it can be
+   * seen and read in time. Null if it doesn't fit there.
+   */
+  blockSpot(course, line, s) {
+    const T = this.traffic, a = {}, b = {};
+    line.sample(s, a);
+    if (!Number.isFinite(a.x + a.z + a.dx + a.dz)) return null;
+    const e = this.streetAt(course, a.x, a.z);
+    if (!e || e.closed || e.len < 40 || e.w < BLOCK.minW) return null;
+    const h0 = Math.atan2(a.dx, a.dz);
+    // a blind 90° turn just before it? the approach (and the gap beyond) must run straight
+    for (let o = -BLOCK.straight; o <= 30; o += 10) {
+      line.sample(Math.max(0, Math.min(line.length, s + o)), b);
+      if (Math.abs(angleDiff(h0, Math.atan2(b.dx, b.dz))) > BLOCK.turn) return null;
+    }
+    // clear of the junction's mouth at either end (a block in the middle of a crossing is unfair)
+    for (const n of T.nodes) if ((n.x - a.x) ** 2 + (n.z - a.z) ** 2 < BLOCK.junction ** 2) return null;
+    // the road itself, not a spot behind a building or a row of parked cars
+    if (T.city?.world?.hits(a.x, a.z, BLOCK.clear)) return null;
+    if (Math.hypot(a.x - course.start.node.x, a.z - course.start.node.z) < 220) return null;
+    if (this.stations.some((p) => Math.hypot(p.x - a.x, p.z - a.z) < 90)) return null;
+    return { x: a.x, z: a.z, ux: Math.sin(h0), uz: Math.cos(h0), w: e.w };
+  }
+
+  /** The course street nearest (x, z): its edge (for the carriageway width), or null if none is within 10 m. */
+  streetAt(course, x, z) {
+    const T = this.traffic, a = {};
+    let best = null, bd = 100; // (10 m squared)
+    for (const st of course.steps) {
+      const e = st.d.edge;
+      if (e.closed || e.minor || this.pilot.rails.has(e)) continue;
+      const path = T.lanePath(e, st.d.dir, 0), step = Math.max(6, path.length / 8);
+      for (let q = 0; q <= path.length; q += step) {
+        path.sample(q, a);
+        const d = (a.x - x) ** 2 + (a.z - z) ** 2;
+        if (d < bd) { bd = d; best = e; }
+      }
+    }
+    return best;
+  }
+
+  /** Park the cruisers angled across the closed part, a car-and-a-half gap clear on the right, sawhorses on the face. */
+  buildBlock({ x, z, ux, uz, w }) {
+    const rx = -uz, rz = ux; // across the road (to the right of travel)
+    const gap = BLOCK.gap * BLOCK.carW, half = w / 2;
+    const gapC = half - gap / 2 - 1.1; // the escape gap, on the right
+    const closed1 = gapC - gap / 2 - 1.0, closed0 = -half + 1.1;
+    const span = Math.max(3, closed1 - closed0);
+    const yaw = Math.atan2(ux, uz), across = yaw + Math.PI / 2;
+    const cars = [];
+    // an echelon: each cruiser sits a little further back along the road than the one before, so a diagonal
+    // row closes the road without the bodies fouling each other
+    const n = Math.max(2, Math.min(BLOCK.cars, Math.round(span / BLOCK.echelon)));
+    for (let i = 0; i < n; i++) {
+      const off = closed0 + span * ((i + 0.5) / n), along = (i - (n - 1) / 2) * BLOCK.echelon;
+      cars.push(this.parkCruiser(x + rx * off + ux * along, z + rz * off + uz * along, yaw + BLOCK.angle));
+    }
+    const horses = [];
+    for (let i = 0; i < BLOCK.horses; i++) {
+      const t = BLOCK.horses < 2 ? 0.5 : i / (BLOCK.horses - 1);
+      const off = closed0 + 0.7 + (span - 1.4) * t;
+      horses.push(this.sawhorse(x + rx * off - ux * 2.8, z + rz * off - uz * 2.8, across));
+    }
+    this.blocks.push({ cars, horses, x, z, ux, uz, w, gap, gapC });
+  }
+
+  /** A squad car stood across the road: solid, lit, and never driven (it is the block). */
+  parkCruiser(x, z, yaw) {
+    const T = this.traffic;
+    const model = buildCarModel('police', '#1b1c22');
+    model.root.position.set(x, groundAt(x, z), z);
+    model.root.rotation.order = 'YXZ';
+    model.root.rotation.y = yaw;
+    T.scene.add(model.root);
+    this.lightbar?.(model, 'police');
+    const offsets = [1.45, 0, -1.45], fx = Math.sin(yaw), fz = Math.cos(yaw), r = 1.12;
+    const car = {
+      id: 'race-block', kind: 'police', parked: true, cop: true, roadblock: true, model, half: model.length / 2,
+      offsets, mass: 2.2, elev: 0, caught: false, path: null, speed: 0, yaw, siren: 'wail', sirenOn: true,
+      knock: null, soft: 0, pull: 0, dwell: 0, served: null, bump: { x: 0, z: 0, vx: 0, vz: 0 },
+      pos: { x, z, dx: fx, dz: fz }, circles: offsets.map((o) => ({ x: x + fx * o, z: z + fz * o, r })),
+    };
+    T.cars.push(car);
+    return car;
+  }
+
+  /** A blue wooden sawhorse: breakable street furniture that only ever slows a racer down. */
+  sawhorse(x, z, yaw) {
+    const BLUE = '#2f5fb8', WHITE = '#f4f4f0', pb = new PartBuilder();
+    for (const sx of [-0.95, 0.95]) for (const sz of [-0.3, 0.3]) pb.box(sx, 0.45, sz, 0.11, 0.9, 0.11, BLUE); // legs
+    for (const sx of [-0.95, 0.95]) pb.box(sx, 0.07, 0, 0.16, 0.14, 0.9, BLUE); // feet
+    pb.box(0, 0.92, 0, 2.4, 0.3, 0.09, BLUE); // the board
+    pb.box(0, 0.92, 0.06, 2.4, 0.09, 0.02, WHITE); // a white stripe down it
+    const mesh = new THREE.Mesh(pb.build().geometry, vehicleMaterial());
+    mesh.name = 'race-sawhorse';
+    mesh.position.set(x, groundAt(x, z), z);
+    mesh.rotation.y = yaw;
+    mesh.castShadow = true;
+    this.traffic.scene.add(mesh);
+    const collider = this.traffic.city?.world?.addCircle(x, z, 0.9, { sawhorse: true }) ?? null;
+    return { x, z, mesh, collider, broken: false };
+  }
+
+  /** Sawhorses scatter when a car reaches them (the cruisers stay solid): the block can be clipped, not driven through. */
+  breakHorses(dt) {
+    if (!this.blocks.length) return;
+    if ((this.horseClock = (this.horseClock ?? 0) - dt) > 0) return;
+    this.horseClock = 0.1;
+    const P = this.player, rivals = this.traffic.cars.filter((c) => c.racer && !c.finished);
+    for (const b of this.blocks) for (const h of b.horses) {
+      if (h.broken) continue;
+      for (const c of [P, ...rivals]) {
+        const sp = c === P ? Math.abs(P.speed) : Math.hypot(c.knock?.vx ?? 0, c.knock?.vz ?? 0) || c.speed || 0;
+        if (sp < 1.5 || Math.hypot(c.pos.x - h.x, c.pos.z - h.z) > 2.4) continue;
+        this.breakHorse(h);
+        break;
+      }
+    }
+  }
+
+  breakHorse(h) {
+    h.broken = true;
+    if (h.collider) this.traffic.city?.world?.remove(h.collider);
+    h.collider = null;
+    this.traffic.scene.remove(h.mesh);
+    h.mesh.geometry.dispose();
+    this.player.effects?.smoke?.spawn(h.x, 0.7, h.z, 0.5, 1.5, 0.4, 0.45);
+  }
+
+  /** Take every roadblock away: the cruisers out of the traffic and off the scene, the sawhorses and colliders too. */
+  removeBlocks() {
+    for (const b of this.blocks) {
+      for (const c of b.cars) this.traffic.removeSuspect(c);
+      for (const h of b.horses) {
+        if (h.collider) this.traffic.city?.world?.remove(h.collider);
+        h.collider = null;
+        if (!h.broken) { this.traffic.scene.remove(h.mesh); h.mesh.geometry.dispose(); }
+      }
+    }
+    this.blocks = [];
+  }
+
+  // --- the chase ---------------------------------------------------------------------------------------------
   /** A pursuer's top speed: a touch under your car's own. */
   top() {
-    return (this.player.phys?.maxSpeed ?? 44) * PACE;
+    return (this.player.phys?.maxSpeed ?? 44) * CFG.pace;
+  }
+
+  /** How many cruisers are after you right now (the active pursuit cap is checked against it). */
+  huntingCount() {
+    let n = 0;
+    for (const c of this.cops) if (c.hunting) n++;
+    return n;
   }
 
   /** You went by: lights, siren, and it pulls out after you. */
@@ -110,9 +361,18 @@ export class RacePolice {
     car.nextFresh = false;
   }
 
+  /** A racer passed a station: send it — and its pair, while there's room under the cap. Extra cars stay idle. */
+  trigger(car) {
+    if (!this.racing || this.busted) return;
+    let room = this.cap - this.huntingCount();
+    if (room <= 0) return;
+    this.release(car);
+    if (--room > 0 && car.mate?.hold && !car.mate.hunting) this.release(car.mate);
+  }
+
   /** The junction the player will reach about LEAD s from now, and the road distances to it (shared by every pursuer). */
   refreshGoal(force = false) {
-    const P = this.player, T = this.traffic, ax = P.pos.x + P.vel.x * LEAD, az = P.pos.z + P.vel.y * LEAD;
+    const P = this.player, T = this.traffic, ax = P.pos.x + P.vel.x * CFG.lead, az = P.pos.z + P.vel.y * CFG.lead;
     let best = null, bd = Infinity;
     for (const n of T.nodes) {
       const dx = n.x - ax, dz = n.z - az;
@@ -130,15 +390,20 @@ export class RacePolice {
   update(dt, racing) {
     this.racing = racing;
     if (this.busted) this.smoke(dt);
+    if (racing) this.started = true;
+    else if (this.started) { this.started = false; this.removeBlocks(); } // (over: the roadblocks come away)
+    if (racing) this.breakHorses(dt);
     if (!this.cops.length) return;
     const P = this.player, T = this.traffic, top = this.top();
     this.cool = Math.max(0, this.cool - dt);
+    // boxed in and held under ~15 mph by cruisers: that's a bust too (Races 5+, where they hunt in pairs)
+    if (racing && !this.busted && this.cfg.blocks) this.pinned(dt);
     let hunting = 0;
     for (const c of this.cops.slice()) {
       if (!c.path) continue;
       const d = Math.hypot(c.pos.x - P.pos.x, c.pos.z - P.pos.z);
       if (c.hold) {
-        if (racing && !this.busted && d < TRIGGER) this.release(c);
+        if (racing && !this.busted && d < CFG.trigger) this.trigger(c);
         continue;
       }
       if (!c.hunting) { // gave up and drove off: gone once it's out of sight
@@ -151,13 +416,31 @@ export class RacePolice {
       c.backOff = Math.max(0, (c.backOff ?? 0) - dt);
       c.cruise = c.backOff > 0 ? Math.max(6, Math.abs(P.speed) - 6) : top;
       // well back and out of sight for a while: it's lost you
-      c.lost = d > LOST_D && !T.sight?.sees(c.pos.x, c.pos.z, { r: 4 }) ? (c.lost ?? 0) + dt : 0;
-      if (d > GIVE_UP || c.lost > LOST_T) {
+      c.lost = d > CFG.lostD && !T.sight?.sees(c.pos.x, c.pos.z, { r: 4 }) ? (c.lost ?? 0) + dt : 0;
+      if (d > CFG.giveUp || c.lost > CFG.lostT) {
         this.giveUp(c);
         if (!--hunting && !this.cops.some((o) => o.hunting)) this.hud.toast('SHOOK OFF THE POLICE', 1800, 'caught');
       }
     }
     if (hunting && (this.goalClock -= dt) <= 0) { this.goalClock = 0.35; this.refreshGoal(); }
+  }
+
+  /** Held under pinSpeed m/s with a cruiser close: PIN_T s of it and you're boxed in and busted. */
+  pinned(dt) {
+    const P = this.player;
+    let near = null, bd = CFG.pinRange;
+    for (const c of this.cops) {
+      if (!c.hunting || !c.path) continue;
+      const d = Math.hypot(c.pos.x - P.pos.x, c.pos.z - P.pos.z);
+      if (d < bd) { bd = d; near = c; }
+    }
+    if (near && Math.abs(P.speed) < CFG.pinSpeed) {
+      if ((this.pinT += dt) > 0.05 && !this.pinWarned) { this.pinWarned = true; this.hud.toast('BOXED IN — GO!', 1400, 'lost'); }
+      if (this.pinT > CFG.pinTime) { this.pinT = 0; this.pinWarned = false; this.bust(near); }
+    } else {
+      this.pinT = 0;
+      this.pinWarned = false;
+    }
   }
 
   /**
@@ -197,26 +480,40 @@ export class RacePolice {
 
   /**
    * The player and squad car `car` touched (car.js → traffic.onPlayerHit), closing at `closing` m/s. True if
-   * it's one of ours (it takes no shove: a heavy squad car rides it out). Bumping a stationed one sets it off;
-   * a pursuer's hit counts, then it backs off a moment.
+   * it's one of ours (it takes no shove: a heavy squad car rides it out). A roadblock cruiser is a crash, not
+   * a takedown. Bumping a stationed one sets it off; a pursuer's hit lands one of the two, then it backs off.
    */
   hit(car, closing) {
     if (!car.cop) return false;
-    if (car.hold) { if (this.racing && !this.busted) this.release(car); return true; }
-    if (!car.hunting || this.busted || closing < HIT_MIN || this.cool > 0) return true;
-    this.cool = BACK_OFF;
-    car.backOff = BACK_OFF;
+    if (car.roadblock) return true; // a cruiser stood across the road: solid, but it never counts as a hit
+    if (car.hold) { this.trigger(car); return true; }
+    if (!car.hunting || this.busted || closing < CFG.hitMin || this.cool > 0) return true;
+    this.cool = CFG.backOff;
+    car.backOff = CFG.backOff;
     this.hits++;
-    this.rig?.addShake?.(0.5);
     if (this.hits >= this.limit) this.bust(car);
+    else this.scare(car);
     return true;
+  }
+
+  /** First police hit: sparks, a hard jolt and a moment of fishtail. Costly, readable, recoverable. */
+  scare(car) {
+    const P = this.player, fx = Math.sin(P.heading), fz = Math.cos(P.heading);
+    const side = -(car.pos.x - P.pos.x) * fz + (car.pos.z - P.pos.z) * fx; // + = hit from the right
+    const dir = side >= 0 ? -1 : 1;
+    P.kick?.(dir);
+    P.effects?.sparks?.burst((P.pos.x + car.pos.x) / 2, P.pos.y + 0.7, (P.pos.z + car.pos.z) / 2, -dir, 18);
+    this.rig?.addShake?.(1.0);
+    this.hud.cue?.('fail');
+    this.hud.toast('POLICE HIT — ONE MORE AND YOU’RE BUSTED', 2400, 'lost');
   }
 
   /** Busted: the car spins out away from the hit, the controls go dead and the bonnet smokes. */
   bust(car) {
     this.busted = true;
+    this.pinT = 0;
     const P = this.player, fx = Math.sin(P.heading), fz = Math.cos(P.heading);
-    const side = -(car.pos.x - P.pos.x) * fz + (car.pos.z - P.pos.z) * fx; // + = hit from the right
+    const side = car ? -(car.pos.x - P.pos.x) * fz + (car.pos.z - P.pos.z) * fx : 0; // + = hit from the right
     P.spinOut(side >= 0 ? -1 : 1);
     this.input.cutscene = true;
     this.locked = true;
@@ -239,10 +536,17 @@ export class RacePolice {
   clear() {
     for (const c of this.cops) this.traffic.removeSuspect(c);
     this.cops = [];
+    this.stations = [];
+    this.removeBlocks();
     if (this.locked) { this.input.cutscene = false; this.locked = false; }
     this.player.spin = null;
+    this.player.wobble = null;
     this.busted = false;
+    this.started = false;
     this.hits = 0;
+    this.pinT = 0;
+    this.pinWarned = false;
+    this.cap = 0;
     this.goal = null;
     this.cool = 0;
     this.racing = false;
@@ -253,9 +557,12 @@ export class RacePolice {
     return this.cops.filter((c) => c.path && c.hunting).map((c) => ({ x: c.pos.x, z: c.pos.z, kind: 'police', hunting: true }));
   }
 
-  /** The squad cars running their sirens (ambient.js places them in the mix). */
+  /** The squad cars running their sirens (ambient.js places them in the mix): pursuers and the roadblock. */
   sirenCars() {
-    return this.cops.filter((c) => c.sirenOn && c.path);
+    const out = this.cops.filter((c) => c.sirenOn && c.path);
+    for (const b of this.blocks) for (const c of b.cars) if (c.sirenOn) out.push(c);
+    return out;
   }
-
 }
+
+const _p = {};

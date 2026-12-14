@@ -974,6 +974,7 @@ export class PlayerCar {
     this.slip = 0;
     this.drifting = false;
     this.spin = null;
+    this.wobble = null;
     this.trails = [null, null];
     this.updateContact(0);
     this.syncModel();
@@ -987,6 +988,14 @@ export class PlayerCar {
     const v = Math.hypot(this.vel.x, this.vel.y);
     // (yaw: the way it was going — the camera holds that view while it spins, cameraRig.js)
     this.spin = { t: len, len, w: dir * (4.4 + Math.random() * 0.8), yaw: v > 2 ? Math.atan2(this.vel.x, this.vel.y) : this.heading };
+  }
+
+  /**
+   * A near spin-out (the first police hit): the tail steps out and the tyres lose most of their grip for
+   * `len` s, then the car gathers itself back. It costs speed, but it never takes the controls away.
+   */
+  kick(dir = 1, len = 1.1) {
+    this.wobble = { t: len, len, w: dir * (2.1 + Math.random() * 0.5) };
   }
 
   /** Snap onto the nearest real street, facing the legal (one-way aware) direction closest to `heading`. */
@@ -1125,7 +1134,11 @@ export class PlayerCar {
     // spinning out: next to no grip, and the slide scrubs the speed off
     const spin = this.spin?.t > 0 ? this.spin : null;
     if (spin) { spin.t -= dt; const f = Math.exp(-1.1 * dt); vF *= f; vL *= f; }
-    const grip = spin ? P.gripHandbrake * 0.35 : (hb ? P.gripHandbrake : this.drifting ? P.gripDrift : P.grip) * (scraping ? 0.3 : 1);
+    // a police hit steps the tail out for a moment and the tyres let go a little: recoverable, never a spin
+    const wob = this.wobble?.t > 0 ? this.wobble : null;
+    if (wob) { wob.t -= dt; vF *= Math.exp(-0.5 * dt); }
+    const baseGrip = hb ? P.gripHandbrake : this.drifting ? P.gripDrift : P.grip;
+    const grip = spin ? P.gripHandbrake * 0.35 : (wob ? Math.min(baseGrip, P.grip * 0.4) : baseGrip) * (scraping ? 0.3 : 1);
     const keep = Math.exp(-grip * dt);
     const lost = vL * (1 - keep);
     vL *= keep;
@@ -1139,6 +1152,7 @@ export class PlayerCar {
     if (hb) yawTarget *= 1.5;
     else if (this.drifting) yawTarget *= 1.25;
     if (spin) yawTarget = spin.w * Math.min(1, (spin.t / spin.len) * 1.6) * Math.min(1, 0.35 + Math.abs(vF) / 10); // (winding down as it stops)
+    if (wob) yawTarget += wob.w * Math.max(0, wob.t / wob.len); // (the hit steps the tail out; it winds off as the car recovers)
     this.angVel += (yawTarget - this.angVel) * Math.min(1, dt * (this.drifting ? 7.5 : 14));
     this.heading += this.angVel * dt;
     if (scraping && speedAbs > 2) {

@@ -18,16 +18,24 @@
 // to it. Rivals over the line roll on through the box and pull up past it (at Buckingham: at the back of
 // it), leaving the way in clear. The next race sets itself up a few seconds after the line, never
 // starting or finishing where the last one did.
-//   • Strong rubber-banding keeps the pack together. A rival that falls behind gets help that grows with the
-//     gap — a harder pull, quicker corners, the best line every time — and while it's out of shot and well
-//     back it may run past your own top speed to close in; in plain view it never goes quicker than your car
-//     can. A rival that gets well ahead eases right off (harder still out of shot), so a mistake never leaves
-//     you a hopeless gap. Each win trims the easing. In Race 1 they launch off the grid a touch softer than
-//     your own car can for the first few seconds, so a clean start gets you away in front.
-//   • The police (race-police.js): win Race 2 and the word goes out that street racers are about. From Race 3
-//     squad cars are stationed along the course (where is for you to find out); drive by one and it comes
-//     after you, a touch slower than you flat out. Two hits bust you in Races 3 and 4, one from Race 5: you spin out, the
-//     bonnet smokes, and the race and the streak are over.
+//   • Rubber-banding in tiers on the gap keeps the pack together. Close behind (15–60 m) a rival presses
+//     gently (1.05–1.1×); far behind (over 60 m, and from anywhere behind once it's out of shot) it gets a
+//     strong pull (1.3–1.5×, and it may run past your own top speed out of shot), quicker corners and the best
+//     line every time — out of shot and behind it also holds the ideal line and ignores slow traffic, so it
+//     closes cleanly instead of queueing in distant traffic. Well ahead (over 50 m) it is held a little under
+//     its pace (0.95–0.98×), so one mistake is recoverable. Each win trims the easing. In Race 1 they launch
+//     off the grid a touch softer than your own car can for the first few seconds, so a clean start gets you
+//     away in front.
+//   • Each colour is a fixed personality (read at a glance): the blue Technician drives the clean, optimal
+//     line with smooth turns; the red Bruiser defends the inside line and leans on you side by side; the green
+//     Wildcard brakes late and now and then runs wide.
+//   • The police (race-police.js): win Race 2 and the word goes out that street racers are about. Races 1–2 have
+//     none. From Race 3 cruisers are stationed along the course (where is for you to find out): drive by one and
+//     it comes after you, a touch slower than you flat out, one at a time. From Race 5 they stand in pairs, two
+//     may chase at once, and 1–2 roadblocks wait 150–220 m up the line from the last checkpoint and the finish,
+//     with a gap left on one side and blue sawhorses across the face. Two police hits bust you: the first only
+//     steps the tail out (sparks and a hard jolt), the second spins you out and the race and the streak end.
+//     Boxed in and held under 15 mph for 2.5 s in Races 5+, and that's a bust too.
 //   • Hold a drift and you come out of it accelerating extra hard; tuck in behind another car and the
 //     slipstream gives you stronger acceleration and a little more top speed. Nothing on screen — you feel it.
 //   • One NOS shot per race (Shift / N, or the touch NOS button): a blue flame out of the exhausts and a
@@ -59,10 +67,20 @@ const LANDMARKS = [
   ['the Board of Trade', 'cbot'], ['Harold Washington Library', 'library'], ['the Civic Opera House', 'opera'],
   ['the Wrigley Building', 'wrigley'], ['the Tribune Tower', 'tribune'], ['the Water Tower', 'watertower'],
 ];
+// --- rival personalities: a colour is a driving style, so you learn to read the paint ----------------------
+// Each personality is a driver's tuning (read by ai-pilot.js): `line` how hard it holds the course's ideal
+// line, `inside` m it shifts to the inside of a corner, `wide`/`wideMax` how often and how far it runs wide,
+// `brake` its corner braking margin (over 1 brakes earlier), `contact` how close it will run and touch (0–1),
+// `steer` a steering-smoothness scale.
+const PERSONAS = {
+  technician: { label: 'Technician', wander: 0.06, line: 0.45, inside: 0, wide: 0, wideMax: 0, brake: 1.08, contact: 0, steer: 0.92 }, // clean, optimal line, smooth turns
+  bruiser: { label: 'Bruiser', wander: 0.12, line: 0.2, inside: 2.6, wide: 0, wideMax: 0, brake: 0.98, contact: 0.7, steer: 1.05 }, // defends the inside, leans on you
+  wildcard: { label: 'Wildcard', wander: 0.18, line: 0.1, inside: 0, wide: 0.13, wideMax: 3.2, brake: 0.82, contact: 0.25, steer: 1.1 }, // brakes late, runs wide now and then
+};
 const RIVALS = [
-  { variant: 0, color: '#3f6fe0', cruise: 40, accel: 24, turnV: 22, wander: 0.18, name: 'BLUE' }, // blue boxy coupe, racing stripes
-  { variant: 1, color: '#e5283a', cruise: 41, accel: 25, turnV: 22.5, wander: 0.1, name: 'RED' }, // red fastback, shard graphics
-  { variant: 2, color: '#34cf6a', cruise: 42, accel: 26, turnV: 23, wander: 0.22, name: 'GREEN' }, // green winged coupe, purple graphics
+  { variant: 0, color: '#3f6fe0', cruise: 40.5, accel: 24.5, turnV: 28.5, persona: 'technician', name: 'BLUE' }, // blue boxy coupe: clean and quick
+  { variant: 1, color: '#e5283a', cruise: 40, accel: 25, turnV: 29, persona: 'bruiser', name: 'RED' }, // red fastback: defends, leans on you
+  { variant: 2, color: '#34cf6a', cruise: 41, accel: 26, turnV: 30, persona: 'wildcard', name: 'GREEN' }, // green winged coupe: late and loose
 ];
 const RIVAL_MAX = PHYS.maxSpeed; // m/s — no rival in shot ever goes quicker than the hero car's own top speed
 // the districts over the river: a checkpoint or finish up here puts the north side on the course
@@ -78,14 +96,29 @@ const level = (n) => ({
   cruise: Math.min(2.5, n * 0.4), // m/s on the rivals' cruise (capped at your own top speed)
   accel: Math.min(6, n * 0.9),
   turn: Math.min(5.5, n * 0.8), // m/s through corners: the real difficulty once they're at the cap
-  push: Math.min(8, 5 + n * 0.4), // the most a trailing rival is helped (m/s on its cruise and its corners)
-  ease: Math.max(3, 9 - n * 0.8), // the most a leading rival eases off for you (half as much again out of shot)
+  push: Math.min(8, 5 + n * 0.4), // how hard a trailing rival is helped: the far tier's boost, as 1.35 + push × 0.01
+  ease: Math.max(3, 9 - n * 0.8), // how hard a leading rival eases off: lowers the far cap of 0.96 toward 0.95
   wander: Math.max(0.35, 1 - n * 0.12), // rivals take the best line more often
   launch: n ? 0 : 0.85, // Race 1: off the grid the rivals accelerate at this share of what your car can (0 = their own full pace)
 });
-// the rubber band: no help or easing inside BAND_IN m of you, the full amount from BAND_FULL m
-const BAND_IN = 15, BAND_FULL = 150;
-const CATCH_UP = 8; // m/s past your top speed a rival far back may run, out of shot only
+// the rubber band, in three tiers on the gap: nothing inside closeIn m; a light press from closeIn to closeOut;
+// a strong pull from closeOut out, and from anywhere behind once it's out of shot (and a cap on a leading rival)
+const BAND = {
+  closeIn: 15, // m behind you: closer than this it gets no help at all
+  closeOut: 60, // m: the light tier ends and the strong one begins
+  farOut: 100, // m: from here back it's the full strong boost
+  closeBoost: 1.08, // 15–60 m behind: a light press, 1.08×
+  farBoost: 1.35, // far behind: the strong pull (race level raises it to 1.4+, never over 1.5)
+  aheadIn: 30, // m ahead before it eases at all
+  aheadOut: 56, // m ahead: the full ease, 0.96× (0.95 with a streak)
+  aheadCap: 0.96, // a rival well ahead of you is held at this share of its pace
+  camCap: 1.3, // out of shot a boosted rival may run this much over your own top speed to close in
+  accelShare: 0.9, // how much of its boost goes into acceleration as well
+  turnShare: 12, // m/s of extra corner speed per 1.0 of boost
+  ease: 0.45, // how fast the band is eased in (the pace never jumps)
+  lineBias: 0.55, // out of shot and behind: how hard it bends onto its ideal line
+  relief: 1, // …and how far it ignores slow traffic (0–1)
+};
 const ALERT_T = 3.5; // s the police alert holds the grid before the course map and the countdown
 const KEEP_CLEAR = 180; // m kept clear around a gate: about two Loop blocks, so no drop on the run in
 const LAUNCH_T = 5, LAUNCH_FADE = 2; // s after GO the softer launch holds, then s it takes to come up to full pace
@@ -97,6 +130,7 @@ const ORD = (n) => `${n}${n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th
 const smoothstep = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const shuffle = (a) => { const out = a.slice(); for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [out[i], out[j]] = [out[j], out[i]]; } return out; };
 const _p = {};
+const _sp = {}; // (a point on the course's ideal line)
 
 /** The NOS flame: twin blue cones out of the exhausts (unlit, additive), pointing back (−z) from z = 0. */
 function makeFlame() {
@@ -195,6 +229,41 @@ export class StreetRace {
     let d = cache.get(node.id);
     if (!d) { d = this.distancesTo(node.id); cache.set(node.id, d); }
     return d;
+  }
+
+  /** The course's own line (the ideal racing line), as a polyline — built once per course. */
+  courseSpline() {
+    if (this._splineFor !== this.course) {
+      this._splineFor = this.course;
+      this._spline = new Polyline((this.course?.line ?? []).flat());
+    }
+    return this._spline;
+  }
+
+  /** A point `ahead` m along the ideal line from the point of it nearest (x, z): null if the car is well off it. */
+  linePoint(car, x, z, ahead) {
+    const L = this.courseSpline(), ai = car.ai;
+    if (!L || L.length < 30 || !ai) return null;
+    let s = ai.splS;
+    if (s == null) { // first look: a coarse scan of the whole line
+      let bd = Infinity;
+      for (let q = 0; q <= L.length; q += 10) {
+        L.sample(q, _sp);
+        const d = (_sp.x - x) ** 2 + (_sp.z - z) ** 2;
+        if (d < bd) { bd = d; s = q; }
+      }
+    }
+    // then only around where it was: the line is followed, never jumped across
+    let bd = Infinity, best = s;
+    for (let q = Math.max(0, s - 45); q <= Math.min(L.length, s + 70); q += 3) {
+      L.sample(q, _sp);
+      const d = (_sp.x - x) ** 2 + (_sp.z - z) ** 2;
+      if (d < bd) { bd = d; best = q; }
+    }
+    if (bd > 900) return null; // (more than 30 m off the course: no bias now)
+    ai.splS = best;
+    L.sample(Math.min(L.length, best + ahead), _sp);
+    return { x: _sp.x, z: _sp.z };
   }
 
   /** The road from `fromNode` to `toNode` as a point list, with the junction each step reaches and the street it takes. */
@@ -437,14 +506,18 @@ export class StreetRace {
     this.checks = course.checks.map((c) => this.buildCheck(c));
     const L = (this.lv = level(this.streak ?? 0));
     this.rivals = RIVALS.map((r, i) => {
-      const car = T.addRacer({ ...r, cruise: Math.min(RIVAL_MAX, r.cruise + L.cruise), accel: r.accel + L.accel, turnV: r.turnV + L.turn, wander: r.wander * L.wander, edge: o.edge, dir: o.dir, lane: slots[i + 1][0], s: slots[i + 1][1], goal: this.goals[0] });
+      const pet = PERSONAS[r.persona];
+      const car = T.addRacer({ ...r, cruise: Math.min(RIVAL_MAX, r.cruise + L.cruise), accel: r.accel + L.accel, turnV: r.turnV + L.turn, wander: pet.wander * L.wander, edge: o.edge, dir: o.dir, lane: slots[i + 1][0], s: slots[i + 1][1], goal: this.goals[0] });
       car.leg = 0;
+      car.persona = r.persona; // (its colour's personality: Technician, Bruiser, Wildcard)
+      car.style = pet;
       return car;
     });
     for (const r of this.rivals) {
       r.fullAccel = r.accel; // (Race 1's soft launch eases them up to it)
       r.baseWander = r.wander;
-      this.pilot.attach(r, (c) => this.aim(c)); // off the grid and off the lanes at GO
+      // off the grid and off the lanes at GO, with its own personality and the course's ideal line to bend onto
+      this.pilot.attach(r, (c) => this.aim(c), { style: r.style, spline: (x, z, ahead) => this.linePoint(r, x, z, ahead) });
     }
     this.launching = L.launch > 0;
     // clear ordinary traffic off the grid
@@ -690,9 +763,10 @@ export class StreetRace {
             next: r.path ? rem(r.pos.x, r.pos.z, legDist(r.leg ?? 0)) : Infinity,
           })),
         ];
-        // the rubber band: help for a rival that has fallen behind and easing for one well ahead, both growing
-        // with the gap. In shot a rival never runs quicker than your own top speed; out of shot and far back it
-        // may (and one far ahead out of shot eases off harder), so nobody breaks away and no gap is hopeless.
+        // the rubber band, in tiers on the gap and on whether it's in shot: a light press close behind, a strong
+        // pull far behind — and anywhere behind out of shot, where it may run past your own top speed, bends onto
+        // the ideal line and no longer brakes for slow traffic — and a top speed held a little under its pace well
+        // ahead, so nobody breaks away and no gap is hopeless.
         // (measured as progress along the course — legs done, and how far into the one under way — not road
         // distance to the finish, which a course doubling back over the river would get backwards)
         const legs = this.course.legs, progress = (f) => {
@@ -701,17 +775,34 @@ export class StreetRace {
           return p + Math.max(0, (legs[f.done] ?? 0) - Math.min(f.next, 1e5));
         };
         const youAt = progress(field[0]), lv = this.lv;
+        const farBoost = Math.min(1.5, BAND.farBoost + lv.push * 0.01); // (a longer streak pulls a little harder)
+        const aheadCap = Math.max(0.95, BAND.aheadCap - (9 - lv.ease) * 0.002);
         for (const f of field) if (f.who !== 'player' && !f.who.finished) {
-          const lead = progress(f) - youAt; // >0: the rival is ahead
-          const w = f.who, seen = this.traffic.sight?.sees(w.pos.x, w.pos.z, { r: 3 }) ?? true;
-          const k = smoothstep(BAND_IN, BAND_FULL, Math.abs(lead));
-          const band = lead < 0 ? lv.push * k : -lv.ease * k * (seen ? 1 : 1.5);
-          w.band = (w.band ?? 0) + (band - (w.band ?? 0)) * 0.45; // eased in, so the pace never jumps
-          const cap = RIVAL_MAX + (seen ? 0 : CATCH_UP * smoothstep(60, 220, -lead));
-          w.cruise = Math.max(12, Math.min(cap, w.base + w.band));
-          w.turnV = (w.baseTurn ?? 20) + w.band * 0.6; // quicker through the corners behind, gentler ahead
-          if (!this.launching) w.accel = w.fullAccel + Math.max(0, w.band) * 1.5;
-          w.wander = w.band > 1 ? 0 : w.baseWander ?? w.wander; // behind, it takes the best line every time
+          const w = f.who, gap = progress(f) - youAt, behind = -gap; // (gap > 0: the rival is ahead)
+          const seen = this.traffic.sight?.sees(w.pos.x, w.pos.z, { r: 3 }) ?? true;
+          let mul = 1, bias = 0; // bias: how far out of shot and behind it is (onto the line, through traffic)
+          if (gap < 0) {
+            // the close tier presses gently (1.05–1.1×); the far tier pulls hard (1.3–1.5×), and a rival out of
+            // shot and behind gets the strong pull from closer in — nobody is left stranded, in shot or out
+            const near = smoothstep(BAND.closeIn, BAND.closeOut, behind);
+            const far = Math.max(smoothstep(BAND.closeOut, BAND.farOut, behind), seen ? 0 : smoothstep(BAND.closeIn, BAND.closeOut, behind));
+            mul = 1 + (BAND.closeBoost - 1) * near + (farBoost - BAND.closeBoost) * far;
+            bias = seen ? 0 : far;
+          } else if (gap > BAND.aheadIn) {
+            // ahead of you: its top speed is held a little under its pace, so one mistake stays recoverable
+            mul = Math.max(0.93, 1 - (1 - aheadCap) * smoothstep(BAND.aheadIn, BAND.aheadOut, gap) * (seen ? 1 : 1.6));
+          }
+          w.bandMul = (w.bandMul ?? 1) + (mul - (w.bandMul ?? 1)) * BAND.ease; // eased in: the pace never jumps
+          const cap = RIVAL_MAX * (seen ? 1 : BAND.camCap); // (in shot it never outruns your own top speed)
+          w.cruise = Math.max(12, Math.min(cap, w.base * w.bandMul));
+          w.speedMul = Math.max(0.9, Math.min(1.45, w.cruise / Math.max(8, w.base))); // (ai-pilot scales handling by it)
+          w.turnV = w.baseTurn + Math.max(0, w.bandMul - 1) * BAND.turnShare; // quicker through the corners behind
+          w.wander = w.bandMul > 1.02 ? 0 : w.baseWander ?? w.wander; // behind, it takes the best line every time
+          if (!this.launching) w.accel = w.fullAccel * (1 + (w.bandMul - 1) * BAND.accelShare);
+          if (w.ai) { // out of shot and behind: onto the ideal line, and blind to slow traffic
+            w.ai.trafficRelief = bias * BAND.relief;
+            w.ai.lineBias = (w.ai.lineBase ?? 0) + bias * BAND.lineBias;
+          }
         }
         // over the line first, then more checkpoints cleared, then the closer to the next checkpoint
         field.sort((a, b) => {

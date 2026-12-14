@@ -337,9 +337,14 @@ Once per race you get a **NOS** shot (Shift / N, or the NOS button on a phone): 
 hard shove for a couple of seconds. The checkpoint tops the bottle up, so a race has up to two shots; the last of
 them doesn't come back until the next race.
 
-Rivals are quick but never quicker than your own car: their top speed is capped at the hero car's, and the
-rubber-banding only eases them off when they're well ahead and helps them catch up when they're behind, so a race
-stays close without a breakaway or a hopeless gap.
+Rivals are quick but never quicker than your own car in plain view: their top speed is capped at the hero car's.
+The rubber-banding has three tiers. A rival close behind presses lightly; one far behind (or anywhere behind and
+out of shot) gets a strong pull, holds the ideal line and no longer brakes for slow traffic. A rival well ahead is
+held a little under its pace. So a race stays close without a breakaway or a hopeless gap.
+
+Each rival's colour is a fixed personality. The **blue** Technician drives the clean line with smooth turns. The
+**red** Bruiser defends the inside line and leans on you side by side. The **green** Wildcard brakes late and now
+and then runs wide.
 
 Racing is a **winning streak** challenge. Every win adds one to your streak, and each win makes the next race harder:
 quicker rivals, sharper through the corners, taking the best line more often, with less help from the rubber-banding.

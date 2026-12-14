@@ -12,7 +12,7 @@ import { TrafficSystem, Signals } from './traffic.js';
 import { LTrains } from './train.js';
 import { groundAt } from './terrain.js';
 import { Boats } from './boats.js';
-import { SkidMarks, Smoke } from './effects.js';
+import { SkidMarks, Smoke, Sparks } from './effects.js';
 import { CameraRig } from './cameraRig.js';
 import { DrawDistance } from './draw-distance.js';
 import { Sight } from './sight.js';
@@ -120,7 +120,7 @@ async function start() {
   const drawDistance = new DrawDistance(city.group, city.model); // what's under a pixel, or lost in the fog, isn't drawn
 
   const signals = new Signals();
-  const effects = { skids: new SkidMarks(scene), smoke: new Smoke(scene) };
+  const effects = { skids: new SkidMarks(scene), smoke: new Smoke(scene), sparks: new Sparks(scene) };
   city.craneSites.effects = effects; // dust when a block hits the road
   const player = new PlayerCar(scene, city, effects);
   // Start northbound on Dearborn by Daley Plaza, heading for the L, the river and Marina City.
@@ -384,6 +384,7 @@ async function start() {
     train.update(dt);
     boats.update(dt, { hour: tod.hour, player: player.pos }); // water taxis keep Chicago hours
     effects.smoke.update(dt);
+    effects.sparks.update(dt);
     effects.skids.flush();
     city.glints.update(dt);
 

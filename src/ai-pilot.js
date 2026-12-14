@@ -16,9 +16,28 @@ const CELL = 3; // m: the blocked-ground raster (the river, the riverwalk, a ram
 const NAV_T = 0.2; // s between looks at the route
 const LOOK_T = 0.066; // s between whisker sweeps
 const SEE = 140; // m: how far it looks for a clear run (to a junction, or to its target)
-const LAT = 15; // m/s²: the grip it corners on
-const GRIP = 7; // 1/s: how fast a sideways slide dies away
 const STALL_T = 7, STALL_D = 30; // s without getting this many m from where it was: it's going nowhere
+
+// --- handling, cornering and stability: every number a driver is tuned by ----------------------------------
+// A boosted car (rubber-banding now, NOS later) carries `speedMul`; its brakes, side grip and steering scale
+// with it, so the turning radius it could always take is the radius it still takes at 1.4× the speed.
+const TUNING = {
+  latGrip: 19.5, // m/s² of side grip at stock speed (1.3× the 15 it cornered on: real momentum through a 90°)
+  gripMul: 1, // (side grip and brakes scale with the speed multiplier by this much: 1 = in proportion)
+  steerGain: 3.2, // rad/s of yaw asked for per rad of heading error
+  steerRate: 8, // 1/s: how fast the yaw follows the wheel
+  yawMax: 2.8, // rad/s: the hardest it swings its nose round
+  slipDamp: 7, // 1/s: sideways speed bleeding away
+  fishtail: 1.6, // 1/s of extra damping per m/s of slide (anti-fishtail: a kerb or a nudge never becomes a spin)
+  yawRecover: 1.8, // 1/s: a sliding nose gathers itself back toward its line
+  cornerBrake: 0.8, // share of its braking used to make a corner (a personality scales it: late or early)
+  lookaheadBase: 12, // m: where it turns in for a junction at a standstill …
+  lookaheadSpeed: 0.75, // … plus this many m for every m/s it is going
+};
+// a driving personality (a rival's colour, race.js): line = how hard it holds the ideal line, inside = m it
+// shifts to the inside of a corner, wide/wideMax = how often and how far it runs wide, brake = corner braking
+// margin, contact = how close it will run and touch, steer = steering smoothness
+const STYLE = { line: 0, inside: 0, wide: 0, wideMax: 3, brake: 1, contact: 0, steer: 1 };
 const FANS = [0, 0.2, -0.2, 0.42, -0.42, 0.68, -0.68, 0.98, -0.98, 1.35, -1.35]; // rad either side of its line
 const BODY = 1.35; // m: the half-width it keeps clear on a whisker
 const RUN = 1.7; // m: … and on a clear run it'll commit to (room for the body to swing through a corner)
@@ -26,8 +45,9 @@ const clamp01 = (x) => Math.max(0, Math.min(1, x));
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 export class Pilot {
-  constructor({ traffic, city, map }) {
+  constructor({ traffic, city, map, tuning = null }) {
     Object.assign(this, { traffic, city, map });
+    this.tune = { ...TUNING, ...(tuning ?? {}) }; // (a mode may retune its drivers)
     this.world = city.world;
     this.res = {};
     this.obs = [];
@@ -67,10 +87,16 @@ export class Pilot {
   /**
    * Give `car` a driver; `target(car)` says where it's going: { x, z, dist } (dist: road distances to its goal).
    * Options: `wantFree(car)` — drive free only while this holds (on the lanes otherwise); `swerve` — metres it
-   * wanders either side of its line now and then (a desperate driver).
+   * wanders either side of its line now and then (a desperate driver); `style` — its driving personality;
+   * `spline(x, z, ahead)` — a point `ahead` m along its ideal line, which it bends onto as far as `lineBias`.
    */
-  attach(car, target, { wantFree = null, swerve = 0 } = {}) {
-    car.ai = { pilot: this, target, wantFree, swerve, swerveOff: 0, swerveT: 0, navT: 0, lookT: 0, ax: car.pos.x, az: car.pos.z, head: null, clear: 99, side: 1, cornerA: 0, cornerD: 99, stuck: 0, rev: 0, revs: 0, railHold: 0, moving: 0 };
+  attach(car, target, { wantFree = null, swerve = 0, style = null, spline = null } = {}) {
+    car.style = style ?? car.style ?? null;
+    car.ai = {
+      pilot: this, target, wantFree, swerve, style: car.style, spline, lineBias: car.style?.line ?? 0, lineBase: car.style?.line ?? 0,
+      trafficRelief: 0, wideOff: 0, cornerKey: null, splS: null,
+      swerveOff: 0, swerveT: 0, navT: 0, lookT: 0, ax: car.pos.x, az: car.pos.z, head: null, clear: 99, side: 1, cornerA: 0, cornerD: 99, stuck: 0, rev: 0, revs: 0, railHold: 0, moving: 0,
+    };
   }
 
   /**
@@ -190,7 +216,12 @@ export class Pilot {
     ai.cornerD = 99;
     if (!tg) { ai.ax = x + Math.sin(k.yaw) * 30; ai.az = z + Math.cos(k.yaw) * 30; return; }
     const dT = Math.hypot(tg.x - x, tg.z - z);
-    if (dT < SEE && this.clearLine(x, z, tg.x, tg.z)) { ai.ax = tg.x; ai.az = tg.z; ai.direct = true; this.swerveAim(ai); return; }
+    if (dT < SEE && this.clearLine(x, z, tg.x, tg.z)) {
+      ai.ax = tg.x; ai.az = tg.z; ai.direct = true;
+      this.lineAim(ai, x, z, Math.min(dT, 30));
+      this.swerveAim(ai);
+      return;
+    }
     ai.direct = false;
     const dist = tg.dist;
     if (!dist) { ai.ax = tg.x; ai.az = tg.z; return; }
@@ -211,14 +242,16 @@ export class Pilot {
     // a bridge, a raised road or a trench next: onto the rails for it — the street's own lane up to it, or
     // the bridge's itself once it's at the junction
     if (step && this.rails.has(step.edge) && d1 < 45 + v * 0.8 && this.railTo(car, k, n1, step, d1)) return;
-    // steer for the junction, turning in early onto the street beyond it (the lookahead): every corner cut
-    const L = 10 + v * 0.55;
+    // steer for the junction, turning in early onto the street beyond it (the lookahead): every corner cut.
+    // The lookahead grows with speed — at 40 m/s it turns in for a junction 40 m off, not 10 — so a fast car
+    // starts its turn early and smoothly instead of arriving at the corner pointing the wrong way.
+    const L = this.tune.lookaheadBase + v * this.tune.lookaheadSpeed;
     ai.ax = n1.x;
     ai.az = n1.z;
+    let ox = 0, oz = 0;
     if (step) {
       const pts = step.dir > 0 ? step.edge.pts : step.edge.pts.slice().reverse();
       // the street's heading out of the junction, a dozen metres on
-      let ox = 0, oz = 0;
       for (let i = 1; i < pts.length; i++) { ox = pts[i][0] - n1.x; oz = pts[i][1] - n1.z; if (Math.hypot(ox, oz) > 12) break; }
       const ol = Math.hypot(ox, oz) || 1;
       if (d1 > 1) ai.cornerA = Math.acos(Math.max(-1, Math.min(1, ((n1.x - x) * ox + (n1.z - z) * oz) / (d1 * ol))));
@@ -228,7 +261,43 @@ export class Pilot {
         if (this.clearLine(x, z, tx, tz)) { ai.ax = tx; ai.az = tz; }
       }
     }
+    this.lineAim(ai, x, z, L); // (a distant catch-up run bends gently onto its ideal line)
+    if (step) this.cornerLine(ai, n1, x, z, ox, oz); // (the bruiser's inside line, the wildcard running wide)
     this.swerveAim(ai);
+  }
+
+  /**
+   * Bend the aim toward its ideal line (its owner's course spline) by `lineBias` — gently, and only where the
+   * bent line is still clear. Nothing happens without a spline or a bias (cops, a plain driver).
+   */
+  lineAim(ai, x, z, ahead) {
+    const bias = ai.lineBias ?? 0;
+    if (!(bias > 0.02) || !ai.spline) return;
+    const p = ai.spline(x, z, ahead);
+    if (!p) return;
+    const ax = ai.ax + (p.x - ai.ax) * bias, az = ai.az + (p.z - ai.az) * bias;
+    if (this.clearLine(x, z, ax, az)) { ai.ax = ax; ai.az = az; }
+  }
+
+  /**
+   * A personality's line through the corner ahead: the bruiser shifts to the inside (to defend it), the wildcard
+   * now and then runs wide (late and loose). The shift is small, outward-safe and only taken where it's clear.
+   */
+  cornerLine(ai, n1, x, z, ox, oz) {
+    const S = ai.style;
+    if (!S || !(S.inside || S.wide)) return;
+    const cross = (n1.x - x) * oz - (n1.z - z) * ox; // (the way the turn goes)
+    const s = Math.abs(cross) > 1e-3 ? Math.sign(cross) : 0;
+    if (!s) return;
+    if (ai.cornerKey !== n1.id) { // a fresh corner: the wildcard rolls for a wide one
+      ai.cornerKey = n1.id;
+      ai.wideOff = S.wide > 0 && ai.cornerA > 0.35 && Math.random() < S.wide ? (S.wideMax ?? 3) : 0;
+    }
+    const off = s * ((S.inside ?? 0) - (ai.wideOff ?? 0));
+    if (!off) return;
+    const l = Math.hypot(ai.ax - x, ai.az - z) || 1, nx = (ai.ax - x) / l, nz = (ai.az - z) / l;
+    const tx = ai.ax - nz * off, tz = ai.az + nx * off;
+    if (this.clearLine(x, z, tx, tz)) { ai.ax = tx; ai.az = tz; }
   }
 
   /**
@@ -255,14 +324,18 @@ export class Pilot {
       if (dx * dx + dz * dz > (R + 16) ** 2) continue;
       T.velocityOf(o, this.v);
       if (!Number.isFinite(this.v.x + this.v.z + dx + dz)) continue; // (never let a bad number in)
+      // far back and out of shot it doesn't brake for slow traffic: it goes round it or shoves it aside
+      if ((ai.trafficRelief ?? 0) > 0.5 && !o.racer && !o.cop && !o.parked && Math.hypot(this.v.x, this.v.z) < 12) continue;
       obs.push({ x: dx, z: dz, vx: this.v.x, vz: this.v.z, r: (o.half ?? 2.2) > 3 ? 3 : 2.4 });
     }
     const P = T.player, hunting = car.cop && car.hunting; // (a squad car after the player drives right at them)
     if (P && !hunting && Math.abs((P.elev ?? 0) - elev) < 2) obs.push({ x: P.pos.x - x, z: P.pos.z - z, vx: P.vel.x, vz: P.vel.y, r: 2.4 });
     let best = null;
     const side = ai.side || 1; // (the side it went round last is tried first: no dithering)
+    // a bruiser runs closer than the rest; a distant catch-up run ignores a little more of what's ahead
+    const pad = 1.2 * Math.min(1, (ai.style?.contact ?? 0) + (ai.trafficRelief ?? 0));
     for (const f of FANS) {
-      const off = f * side, th = want + off, free = this.ray(x, z, th, need, v);
+      const off = f * side, th = want + off, free = this.ray(x, z, th, need, v, pad);
       if (free >= need - 0.5) { best = { th, free, off }; break; }
       const score = free - Math.abs(off) * 7;
       if (!best || score > best.score) best = { th, free, off, score };
@@ -271,18 +344,19 @@ export class Pilot {
     ai.clear = best.free;
     if (Math.abs(best.off) > 0.05) ai.side = Math.sign(best.off);
     // and straight off its nose, the way it's actually going while it swings round
-    ai.nose = Math.abs(wrap(best.th - k.yaw)) < 0.1 ? best.free : this.ray(x, z, k.yaw, Math.min(R, 30), v);
+    ai.nose = Math.abs(wrap(best.th - k.yaw)) < 0.1 ? best.free : this.ray(x, z, k.yaw, Math.min(R, 30), v, pad);
   }
 
   /** How far a car can get along heading `th` (out to R) before something's in the way. */
-  ray(x, z, th, R, v) {
+  ray(x, z, th, R, v, pad = 0) {
     const dx = Math.sin(th), dz = Math.cos(th);
+    const gap = 3 - Math.min(2, pad); // m short of the car ahead: closer for a driver willing to lean on it
     let lim = R;
     for (const o of this.obs) { // a car, where it will be by the time we're there
       const t = Math.min(1.5, Math.hypot(o.x, o.z) / Math.max(6, v)), px = o.x + o.vx * t, pz = o.z + o.vz * t;
       const along = px * dx + pz * dz;
       if (along < -1 || along > lim + 3 || Math.abs(px * dz - pz * dx) > o.r) continue;
-      lim = Math.min(lim, Math.max(0, along - 3));
+      lim = Math.min(lim, Math.max(0, along - gap));
     }
     for (let s = 2.5; s <= lim; s += 2.5) {
       const px = x + dx * s, pz = z + dz * s;
@@ -315,12 +389,16 @@ export class Pilot {
       k.w *= Math.exp(-1.6 * dt);
       return;
     }
-    const top = Math.max(0, car.cruise ?? 20), A = car.accel ?? 20, B = car.brakeRate ?? 28;
+    const top = Math.max(0, car.cruise ?? 20), A = car.accel ?? 20;
+    // a boosted car carries its speed multiplier: brakes, side grip and steering scale with it, so the turn it
+    // could make at its own pace is the turn it makes at 1.4×, and it never overshoots a corner it could hold
+    const mul = Math.max(0.85, Math.min(1.5, car.speedMul ?? (car.base ? (car.cruise ?? car.base) / car.base : 1)));
+    const B = (car.brakeRate ?? 28) * mul, LAT = this.tune.latGrip * this.tune.gripMul * mul, S = ai.style ?? STYLE;
     let want = car.finished || car.hold ? 0 : top;
-    // the corner at the junction ahead: down to its corner speed in time
+    // the corner at the junction ahead: down to its corner speed in time (a late braker keeps less margin)
     if (ai.cornerA > 0.25) {
       const vc = top + ((car.turnV ?? 18) - top) * clamp01((ai.cornerA - 0.25) / 1.2);
-      want = Math.min(want, Math.sqrt(vc * vc + 2 * B * 0.8 * Math.max(0, ai.cornerD - 5)));
+      want = Math.min(want, Math.sqrt(vc * vc + 2 * B * this.tune.cornerBrake * (S.brake ?? 1) * Math.max(0, ai.cornerD - 5)));
     }
     // what's in the way on the line it picked and off its nose (stopping short of it), and off the gas while it
     // swings round
@@ -345,11 +423,15 @@ export class Pilot {
     if (ai.revs > 3 && !this.traffic.sight?.sees(k.x, k.z, { r: 3 })) { ai.revs = 0; this.toRail(car, k); return; } // hopeless, out of sight: back on a lane
     if (vF < want) vF = Math.min(want, vF + (want < 0 ? B : A * Math.max(0.25, 1 - (vF / Math.max(top, 8)) ** 2)) * dt);
     else vF = Math.max(want, vF - B * dt);
-    vL *= Math.exp(-GRIP * dt);
+    // anti-fishtail: a sideways slide bleeds away faster the harder it slides, so a kerb, a wall graze or a nudge
+    // in the side sorts itself out in a fraction of a second instead of turning into a spin
+    const slip = Math.abs(vL);
+    vL *= Math.exp(-(this.tune.slipDamp + this.tune.fishtail * Math.min(2, slip / 6)) * dt);
     // steer for its line, as hard as the grip allows at this speed (and a car barely moving barely turns)
-    const sp = Math.abs(vF), wMax = Math.min(2.8, LAT / Math.max(4, sp), sp / 3.5 + 0.05);
-    const wT = Math.max(-wMax, Math.min(wMax, dh * 3.2)); // (backing out, the nose still swings toward its line)
-    k.w += (wT - k.w) * Math.min(1, dt * 8);
+    const sp = Math.abs(vF), wMax = Math.min(this.tune.yawMax, LAT / Math.max(4, sp), sp / 3.5 + 0.05);
+    const wT = Math.max(-wMax, Math.min(wMax, dh * this.tune.steerGain * mul * (S.steer ?? 1))); // (backing out, the nose still swings toward its line)
+    k.w += (wT - k.w) * Math.min(1, dt * this.tune.steerRate);
+    if (slip > 2) k.w *= Math.exp(-this.tune.yawRecover * Math.min(1, slip / 6) * dt); // (a sliding nose gathers back in)
     k.vx = fx * vF + rx * vL;
     k.vz = fz * vF + rz * vL;
     car.model.brake.visible = (vF > 1 && want < vF - 0.5) || sp < 0.3;
