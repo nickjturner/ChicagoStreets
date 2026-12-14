@@ -392,6 +392,9 @@ export class Pilot {
       return;
     }
     const top = Math.max(0, car.cruise ?? 20), ram = !!car.ramming; // (a cruiser committed to a strike)
+    // a pursuit with a clear run at its quarry is not cornering: it goes straight at the car, and does not slow to
+    // a turn radius for a point that is right there beside it (race-police.js)
+    const chase = ram || !!(car.cop && car.hunting && ai.direct);
     // pursuit launch: a cruiser off a stakeout pulls harder for the first few seconds (race-police.js)
     const A = (car.accel ?? 20) * (car.launch > 0 ? (car.launchMul ?? 1) : 1);
     // a boosted car carries its speed multiplier: brakes, side grip and steering scale with it, so the turn it
@@ -404,7 +407,7 @@ export class Pilot {
     const LAT = this.tune.latGrip * this.tune.gripMul * mul * (1 + fast * (pf?.grip ?? 0)), S = ai.style ?? STYLE;
     let want = car.finished || car.hold ? 0 : top;
     // the corner at the junction ahead: down to its corner speed in time (a late braker keeps less margin)
-    if (!ram && ai.cornerA > 0.25) {
+    if (!chase && ai.cornerA > 0.25) {
       const vc = top + ((car.turnV ?? 18) - top) * clamp01((ai.cornerA - 0.25) / 1.2);
       want = Math.min(want, Math.sqrt(vc * vc + 2 * B * this.tune.cornerBrake * (S.brake ?? 1) * Math.max(0, ai.cornerD - 5)));
     }
@@ -419,7 +422,7 @@ export class Pilot {
     const ta = Math.abs(wrap(Math.atan2(ai.ax - k.x, ai.az - k.z) - k.yaw)), da = Math.hypot(ai.ax - k.x, ai.az - k.z);
     // (not on a strike: it is not turning onto a corner, it is driving into your quarter panel, and it keeps
     // its foot down into the contact rather than easing off just before it)
-    if (!ram && ta > 0.12) want = Math.min(want, Math.max(5, Math.sqrt(LAT * 0.85 * Math.max(1.5, da / (2 * Math.sin(Math.min(ta, Math.PI / 2)))))));
+    if (!chase && ta > 0.12) want = Math.min(want, Math.max(5, Math.sqrt(LAT * 0.85 * Math.max(1.5, da / (2 * Math.sin(Math.min(ta, Math.PI / 2)))))));
     // nose up to something and its line well round to the side: a three-point turn, now
     if (!(ai.rev > 0) && (ai.nose ?? 99) < 3 && Math.abs(dh) > 0.9 && Math.abs(vF) < 3 && want > 0) { ai.rev = 0.9; ai.stuck = 0; }
     // wedged (a wall, a car it can't shift): back out, swinging round, then go again

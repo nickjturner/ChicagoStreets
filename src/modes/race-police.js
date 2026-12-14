@@ -17,9 +17,11 @@
 // a line of blue sawhorses along just in front of them, all the same length and set out roughly, so they lap and
 // gap a little. Every cruiser's lightbar runs red / blue (ambient.js), the sawhorses scatter on contact, the
 // cruisers stay solid, and the race's own AI rivals see and brake for the lot of them like any other parked car.
-// A pursuer that closes on you does not queue behind you: inside ~10 m it commits to a ram or a PIT at a rear
+// A pursuer that closes on you does not queue behind you: inside ~14 m it commits to a ram or a PIT at a rear
 // quarter panel (or a side-swipe when it is already alongside, Races 5+), carrying 5–10 mph of closing speed
-// through the contact, then drops back 1–2 car lengths for ~2.8 s before it sets up the next one.
+// through the contact, then drops back 1–2 car lengths for ~2.8 s before it sets up the next one. On the way in
+// it brakes for the contact rather than arriving flat out, and once it is committed its speed is capped at
+// yours plus the surge, so it always makes ground on you and never blows past a slow car.
 import * as THREE from 'three';
 import { buildCarModel, PartBuilder } from '../car.js';
 import { vehicleMaterial } from '../materials.js';
@@ -59,9 +61,10 @@ const PURSUIT = {
 };
 // The strike: a pursuer's deliberate ram / PIT, and the cooldown after it lands one.
 const STRIKE = {
-  range: 10, // m: a pursuer this close commits to a strike
-  reach: 13, // m: still committed this far out (it never abandons a strike half-way)
-  surge: [2.2, 4.5], // m/s over your speed (≈5–10 mph) held through the contact
+  range: 14, // m: a pursuer this close commits to a strike
+  reach: 22, // m: still committed this far out (it never abandons a strike half-way)
+  surge: [2.6, 4.5], // m/s over your speed (≈6–10 mph) held through the contact
+  brake: 24, // m/s² it plans its approach on: it is down to your speed plus the surge by the time it commits
   quarter: 0.55, // share of your car's half-width out to the rear quarter panel it aims at
   back: 0.55, // share of your car's half-length back from centre: the rear quarter, not the boot lid
   swipe: 5, // races from this one on: a cruiser alongside you side-swipes instead
@@ -491,10 +494,15 @@ export class RacePolice {
       const aheadP = (c.pos.x - P.pos.x) * Math.sin(P.heading) + (c.pos.z - P.pos.z) * Math.cos(P.heading);
       if (st.phase === 'close' && d < SC.range && aheadP < (P.half ?? 2.2)) this.arm(c, st);
       c.ramming = st.phase === 'strike';
-      // flat out a touch under your top speed; surging over yours once it's committed; easing off while it
-      // drops back, so it settles a car length or two behind you rather than grinding your bumper
-      c.cruise = st.phase === 'backoff' ? Math.max(6, Math.abs(P.speed) - SC.standOff)
-        : c.ramming ? Math.max(top, Math.abs(P.speed) + st.surge) : top;
+      // Speed, so that it always makes ground on you whatever pace you keep: flat out while it is well back,
+      // braking so it is down to your speed plus the surge by the time it commits, then capped at yours plus the
+      // surge through the contact (so it can never blow past a slow car), and easing off while it drops back, so
+      // it settles a car length or two behind you rather than grinding your bumper.
+      const pv = Math.abs(P.speed), arrive = pv + SC.surge[0], behind = aheadP < (P.half ?? 2.2);
+      c.cruise = st.phase === 'backoff' ? Math.max(6, pv - SC.standOff)
+        : c.ramming ? pv + st.surge
+        : !behind ? arrive
+        : Math.min(top, Math.max(arrive, Math.sqrt(arrive * arrive + 2 * SC.brake * Math.max(0, d - SC.range))));
       // well back and out of sight for a while: it's lost you
       c.lost = d > CFG.lostD && !T.sight?.sees(c.pos.x, c.pos.z, { r: 4 }) ? (c.lost ?? 0) + dt : 0;
       if (d > CFG.giveUp || c.lost > CFG.lostT) {
@@ -553,6 +561,15 @@ export class RacePolice {
     const P = this.player, SC = this.strikeCfg, st = c.strike;
     const fx = Math.sin(P.heading), fz = Math.cos(P.heading), rx = -fz, rz = fx; // (your right)
     const d = Math.hypot(P.pos.x - c.pos.x, P.pos.z - c.pos.z), fl = (c.flank ?? 0) * PURSUIT.flank;
+    if (!st || st.phase === 'close') {
+      // it has got ahead of you (you braked on it): come back round behind rather than sit beside you — it goes
+      // for the rear quarter, never PITs you backwards
+      const ahead = (c.pos.x - P.pos.x) * fx + (c.pos.z - P.pos.z) * fz;
+      if (ahead > (P.half ?? 2.2) + 1) {
+        const back = (P.half ?? 2.2) + SC.dropBack;
+        return { x: P.pos.x - fx * back + rx * fl, z: P.pos.z - fz * back + rz * fl, dist: this.goal?.dist };
+      }
+    }
     if (st?.phase === 'backoff') { // a car length or two back, setting up again
       const back = (P.half ?? 2.2) + SC.dropBack;
       return { x: P.pos.x - fx * back + rx * fl + P.vel.x * 0.25, z: P.pos.z - fz * back + rz * fl + P.vel.y * 0.25, dist: this.goal?.dist };
