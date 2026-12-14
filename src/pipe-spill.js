@@ -26,9 +26,10 @@
 // own small mesh (not the player's shared skid ring buffer), so they go with the spill: once the player is well
 // clear the whole lot is taken away — the truck, the driver, the skid marks and every pipe.
 //
-// There is one flatbed, and it is only out half the time: a loaded truck drives its stint of PRESENT seconds, then
-// (once the camera can't see it) it leaves the traffic for AWAY seconds before a fresh one joins somewhere near the
-// player. Half on, half off, so there are about half as many flatbeds about as before.
+// There is one flatbed, and most of the time there isn't: a loaded truck drives a stint of 60–120 s, then (once the
+// camera can't see it) it leaves the traffic for 240–360 s before a fresh one may rejoin, 200–400 m out round the
+// player and never on a shut stretch of road. When the cooldown runs out a coin toss decides each check, so it does
+// not always come back on the first one. It is out about one time in five.
 import * as THREE from 'three';
 import { PartBuilder, LAMP } from './car.js';
 import { vehicleMaterial, PALETTE } from './materials.js';
@@ -57,8 +58,13 @@ const APPROACH = 42; // m: how far ahead of the player that is rolled for
 const APPROACH_PER_MS = 0.9; // m of extra look-ahead for each m/s the player is going (so it unfolds in front of them)
 const SKID_TIME = 1.2; // s: the skid before the load lets go
 const SKID_PUSH = 4.6; // m/s: the sideways shove of the skid (off its line, across the lane)
-const PRESENT = 150; // s: a loaded flatbed's stint in the traffic
-const AWAY = 150; // s: then it is off the road this long, so one is about half the time (half as many as before)
+const PRESENT = [60, 120]; // s: a loaded flatbed's stint in the traffic, shortest and longest
+const AWAY = [240, 360]; // s: then it is off the road this long, so one is about one time in five
+const RETURN = 0.5; // chance that it comes back on each check once its away time is up
+const RETRY_GAP = 5; // s between those checks
+const BAND = [200, 400]; // m from the player that it rejoins in: too far to pop into shot, near enough to meet
+const CRANE_CLEAR = 60; // m: it never rejoins this close to a crane's drop zone
+const BLOCK_CLEAR = 25; // m: nor this close to an active roadblock band (a dropped block or a spill)
 
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E3 = new THREE.Euler(), P3 = new THREE.Vector3(), S3 = new THREE.Vector3();
 const mat = (x, y, z, sx = 1, sy = 1, sz = 1, ry = 0, rx = 0, rz = 0) => M.compose(P3.set(x, y, z), Q.setFromEuler(E3.set(rx, ry, rz, 'YXZ')), S3.set(sx, sy, sz));
@@ -216,7 +222,7 @@ export class PipeSpill {
     this.state = 'cruising';
     this.clock = 0;
     this.spawnT = 0;
-    this.duty = PRESENT; // s left of its stint on the road
+    this.duty = this.stint(); // s left of its stint on the road
     this.away = 0; // s left off the road
     // the truck itself: a normal traffic car, its load strapped down
     this.car = this.buildTruck();
@@ -300,12 +306,42 @@ export class PipeSpill {
     };
   }
 
-  /** Put the truck on a lane dMin–dMax m from the player (out of shot where possible), and into the traffic. */
-  spawnTruck(player, dMin = 30, dMax = 170) {
+  /** A fresh stint on the road, in seconds. */
+  stint() { return PRESENT[0] + this.rng() * (PRESENT[1] - PRESENT[0]); }
+
+  /** How long it stays off the road, in seconds. */
+  cooldown() { return AWAY[0] + this.rng() * (AWAY[1] - AWAY[0]); }
+
+  /**
+   * Is (x, z) clear of the places a road is shut — an active roadblock band (a dropped crane block, a spill's own
+   * pile) or a crane's drop zone — so the truck never rejoins the traffic into a jam or under a hanging block?
+   */
+  clearSpot(x, z) {
+    for (const o of this.traffic.obstacles ?? []) {
+      const ax = x - o.x, az = z - o.z;
+      const u = ax * o.ux + az * o.uz, v = -ax * o.uz + az * o.ux; // along the band, and across it
+      if (Math.abs(u) < o.hd + BLOCK_CLEAR && Math.abs(v) < o.hw + BLOCK_CLEAR) return false;
+    }
+    for (const rt of this.city?.craneSites?.group?.userData?.runtime ?? []) {
+      const s = rt.site;
+      if (Math.hypot(s.blockX - x, s.blockZ - z) < CRANE_CLEAR) return false;
+    }
+    return true;
+  }
+
+  /**
+   * Put the truck on a lane in the 200–400 m band round the player (out of shot where possible, and never on a
+   * shut stretch of road), and into the traffic.
+   */
+  spawnTruck(player) {
     const car = this.car;
     this.spawnT = SPAWN_GAP;
-    const ok = this.traffic.spawnNear(car, player.pos.x, player.pos.z, dMin, dMax)
-      || this.traffic.spawnNear(car, player.pos.x, player.pos.z, dMin, 280, false);
+    let ok = false;
+    for (let i = 0; i < 6 && !ok; i++) { // a few draws: a spot in a shut zone is thrown back
+      ok = this.traffic.spawnNear(car, player.pos.x, player.pos.z, BAND[0], BAND[1])
+        || this.traffic.spawnNear(car, player.pos.x, player.pos.z, BAND[0], BAND[1] * 1.3, false);
+      if (ok && !this.clearSpot(car.pos.x, car.pos.z)) { car.path = null; car.model.root.visible = false; ok = false; }
+    }
     if (!ok) return false;
     if (!this.traffic.cars.includes(car)) this.traffic.cars.push(car);
     car.model.root.visible = true;
@@ -314,7 +350,7 @@ export class PipeSpill {
     car.parked = false;
     car.hasRolledAutonomousSpill = false; // a fresh load gets its own roll of the dice
     this.state = 'cruising';
-    this.duty = PRESENT;
+    this.duty = this.stint();
     this.away = 0;
     return true;
   }
@@ -331,8 +367,8 @@ export class PipeSpill {
     car.knock = null;
     car.hasRolledAutonomousSpill = false;
     car.model.root.visible = false;
-    this.away = AWAY;
-    this.duty = PRESENT;
+    this.away = this.cooldown();
+    this.duty = this.stint();
     this.spawnT = 0;
     this.state = 'away';
   }
@@ -349,9 +385,11 @@ export class PipeSpill {
     const car = this.car;
     if (!car) return;
     if (!car.path) {
-      if (this.away > 0) { this.away -= dt; return; } // off the road: no flatbed about for now
+      if (this.away > 0) { this.away = Math.max(0, this.away - dt); return; } // off the road: no flatbed about for now
       if ((this.spawnT -= dt) > 0) return;
-      this.spawnTruck(player);
+      // its cooldown is over: a coin toss decides whether it comes back on this check, so it doesn't always
+      // reappear the moment the clock runs out
+      if (this.rng() >= RETURN || !this.spawnTruck(player)) this.spawnT = RETRY_GAP;
       return;
     }
     if (this.skid) { this.runSkid(dt); return; } // it is skidding in: the load lets go at the end of it
@@ -742,9 +780,9 @@ export class PipeSpill {
     this.state = 'cruising';
   }
 
-  /** Pack it away and put a fresh loaded flatbed into the traffic, out of the player's sight (or off the road a while). */
+  /** Pack it away and put a fresh loaded flatbed into the traffic, out of the player's sight. */
   reload(player) {
     this.pack();
-    this.spawnTruck(player, 110, 220);
+    this.spawnTruck(player);
   }
 }

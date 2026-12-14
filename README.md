@@ -127,10 +127,11 @@ flush against the wall, a crane beside it on the walk with its boom out over the
 hanging from its hook at drive-under clearance. They come from a pool of up to fifty valid frontages, picked to
 spread across the city and to keep clear of the road works, and they carry no map or minimap markers. A red flatbed
 loaded with steel pipe is one of the city's ordinary cars: it drives the lanes, stops at the signals and turns at the
-junctions like any other truck — and there is one of them, on the road only half the time: a loaded truck drives a
-stint, then leaves out of sight for as long. Its nine to twelve lengths of pipe are strapped down until something
-hits it hard — your car, or a fast police cruiser or racer — at 15 mph or more; gentle bumper taps do nothing. Then the straps snap,
-the stakes on both sides fold down, and the pipes come off toward the rear and the sides while the truck brakes to a
+junctions like any other truck — but only now and then: there is one of them, it drives its stint of a minute or
+two and then leaves out of sight for four to six minutes, and when it comes back it rejoins 200–400 m out round you,
+never on a stretch of road that is shut. Its nine to twelve lengths of pipe are strapped down until something hits it
+hard — your car, or a fast police cruiser or racer — at 15 mph or more; gentle bumper taps do nothing. Then the
+straps snap, the stakes on both sides fold down, and the pipes come off toward the rear and the sides while the truck brakes to a
 stop with its hazards blinking. It's live physics: the pipes bounce, roll and cross, pile up against the kerbs, and hit
 whatever is there: they bounce off buildings, lamp posts and traffic lights, and parked cars and the traffic get
 shoved, and so does your car; a hit at speed is a crash, and a car can push a pipe out of its way. Now and then a
