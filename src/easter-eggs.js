@@ -261,7 +261,7 @@ function singers() {
   const black = '#121217';
   const step = { bounce: 0.22, sway: 0.15, freq: 104 / 120 }; // a bob on every beat of their 104 BPM cue (music.js)
   // Elwood is the tall thin one; Jake is the short stocky one — a head and a bit shorter than his brother.
-  for (const [x, o] of [[-0.75, { scale: 1.2, hair: HAIR[2], skin: SKIN[1] }], [0.85, { scale: 1.0, wide: true, hair: HAIR[4], skin: SKIN[11] }]]) {
+  for (const [x, o] of [[-0.75, { scale: 1.2, hair: HAIR[2], skin: SKIN[1] }], [0.85, { scale: 1.0, wide: true, hair: HAIR[4], skin: SKIN[2] }]]) {
     const p = person({ ...suit, ...o });
     const k = o.scale ?? 1.12, sh = 1.6 * k, hw = 0.28 * k * (o.wide ? 1.12 : 1), hd = 0.28 * k; // as person() builds the head
     p.box(0, sh + 0.47 * k, 0, hw + 0.15, 0.035, hd + 0.15, black); // hat brim
