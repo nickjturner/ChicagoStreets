@@ -351,7 +351,7 @@ function hedgeLine(B, world, ax, az, bx, bz) {
   const w = 0.9;
   const x0 = Math.min(ax, bx) - w / 2, x1 = Math.max(ax, bx) + w / 2, z0 = Math.min(az, bz) - w / 2, z1 = Math.max(az, bz) + w / 2;
   B.box(x0, Y0, z0, x1, Y0 + 1.0, z1, HEDGE);
-  world.addBox(x0, z0, x1, z1);
+  world.addBox(x0, z0, x1, z1); // hedge blocks the car
 }
 
 /** Massed flowers inside a hedge: soil, then a grid of coloured clumps. */

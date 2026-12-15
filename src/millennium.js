@@ -541,7 +541,7 @@ function lurieGarden({ B, world, map }) {
   for (const [ax, az, bx, bz] of [[x0, z0, 360, z0 + 2.2], [372, z0, x1, z0 + 2.2], [x0, z0, x0 + 2.2, 470], [x0, 482, x0 + 2.2, z1]]) {
     B.box(ax, y, az, bx, y + 3.4, bz, C.hedge);
     B.box(ax + 0.2, y + 3.4, az + 0.2, bx - 0.2, y + 3.7, bz - 0.2, '#5a8a40', { cast: false });
-    world.addBox(ax, az, bx, bz);
+    world.addBox(ax, az, bx, bz); // hedge blocks the car
   }
   // the Seam: a diagonal boardwalk with a strip of water alongside
   const sx0 = 352, sz0 = z0 + 2, sx1 = 400, sz1 = z1;
@@ -558,7 +558,7 @@ function lurieGarden({ B, world, map }) {
       ? [[x0 + 4.5, za], [xd(za) - 3.4, za], [xd(zb) - 3.4, zb], [x0 + 4.5, zb]]
       : [[xd(za) + 5.4, za], [x1 - 3, za], [x1 - 3, zb], [xd(zb) + 5.4, zb]];
     B.extrude({ outer: ring, holes: [] }, y, y + 0.35, WINTER ? '#e6e9f1' : C.bed, '#c9bfa8');
-    world.addPolygon(ring);
+    world.addPolygon(ring); // kerbed garden bed stays solid
     map.parks.push({ outer: ring, holes: [], deck: true });
     // long soft drifts of perennials laid roughly along the boardwalk (not a grid)
     const xs = ring.map((p) => p[0]), zs = ring.map((p) => p[1]), rot = Math.atan2(ux, uz);

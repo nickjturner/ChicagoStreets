@@ -401,7 +401,7 @@ function campusGrounds(ctx, sf) {
   };
   const hedge = (x0, z0, x1, z1, h = 0.85) => {
     B.box(x0, Y, z0, x1, Y + h, z1, HEDGE);
-    world.addBox(x0, z0, x1, z1);
+    world.addBox(x0, z0, x1, z1); // hedge blocks the car
   };
   const bed = (x0, z0, x1, z1, grid = 2) => { // raised soil, a few low blooms
     B.box(x0, Y, z0, x1, Y + 0.16, z1, SOIL, { cast: false });
@@ -427,7 +427,7 @@ function campusGrounds(ctx, sf) {
   };
   const topiary = (x, z, y = Y) => {
     B.geometry(GEO.cone6, place(x, y + 1.1, z, 0.9, 2.2, 0.9), HEDGE);
-    world.addCircle(x, z, 0.6);
+    world.addCircle(x, z, 0.6); // topiary blocks the car
   };
   const balustrade = (x0, z0, x1, z1) => { // a stone parapet along a terrace edge
     B.box(x0, TY, z0, x1, TY + 0.8, z1, MARBLE_SH);
@@ -492,7 +492,7 @@ function campusGrounds(ctx, sf) {
     B.geometry(CYL12, place(fx, Y + 0.52, oz, 6, 0.06, 6, Math.PI / 12), SOIL, { cast: false });
     for (let k = 0; k < 18; k++) { const a = (k / 18) * Math.PI * 2, r = k % 2 ? 4.6 : 3.2; B.geometry(GEO.ico, place(fx + Math.cos(a) * r, Y + 0.78, oz + Math.sin(a) * r, 0.7, 0.45, 0.7), BLOOM[k % 4], { cast: false, mass: true }); }
     topiary(fx, oz, Y + 0.55);
-    world.addCircle(fx, oz, 6.7);
+    world.addCircle(fx, oz, 6.7); // stone-rimmed round garden stays solid
     for (let k = 0; k < 4; k++) { const a = Math.PI / 4 + (k * Math.PI) / 2; bench(fx + Math.cos(a) * 11, oz + Math.sin(a) * 11, -Math.cos(a), -Math.sin(a)); }
     keepClear.push({ x: fx, z: oz, r: 17 });
     // the Shedd's terrace before its steps, parapets on three sides, open to the walk from the round garden

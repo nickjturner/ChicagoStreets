@@ -892,7 +892,7 @@ const BUILDERS = {
       if (!surface || surface.heightAt(px, pz) < y0 - 0.2) continue; // only where the deck reaches
       B.box(px - 2, y0, pz - 9, px + 2, y0 + 0.55, pz + 9, '#cfc6b2');
       B.box(px - 1.7, y0 + 0.55, pz - 8.7, px + 1.7, y0 + 1.25, pz + 8.7, '#4f7f36');
-      world.addBox(px - 2, pz - 9, px + 2, pz + 9);
+      world.addBox(px - 2, pz - 9, px + 2, pz + 9); // concrete planter base stays solid
     }
     overheads.push({ minX: cx - W, maxX: cx + W, minY: y0 + 14, maxY: TOP + 3, minZ: L0, maxZ: L1 });
     keepClear.push({ x0: cx - W - 2, x1: cx + W + 2, z0: z0 - 2, z1: L1 + 2 }); // the Great Lawn stays open

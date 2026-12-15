@@ -1330,7 +1330,7 @@ function buildGardens(ctx) {
         else if (!WINTER) B.box(px - 0.45, y1, pz - 0.45, px + 0.45, y1 + 0.28, pz + 0.45, FLOWERS[drift], { cast: false, mass: true }); // (no flowers in January)
       }
     }
-    if (ringArea(g.outer) >= 25) world.addPolygon(g.outer);
+    // low garden beds: drive-through, no collider
   }
   // fountains / basins: stone rim, light water, jets on the fountains
   const rw = map.riverwalk?.polys ?? [];
