@@ -90,7 +90,7 @@ The **railways** are real OSM tracks, drawn as ballast, ties and rails:
 The other main lines climb to cross Roosevelt on a steel span, then curve onto the freight line's track at the edge,
 so they join the freight railway round the model. Yard tracks end at buffer stops.
 
-In Taxi Driver all three museums are destinations, and the Open Top Bus — Hop On, Hop Off tour calls at the Field Museum and the Shedd Aquarium. The South Side 'L' leaves the Loop at Wabash and
+In Taxi Driver all three museums are destinations, and the Open Top Bus — Hop On, Hop Off tour calls at the Field Museum and the Civic Opera House. The South Side 'L' leaves the Loop at Wabash and
 Van Buren and runs down the alley between State and Wabash, with a station at Roosevelt. The Green Line now runs
 through from the South Side to Lake St, one way, then back the other way on its next trip. Hand-made grade
 separations and lots like these live in the `SURFACE` / `DIVES` / `HOLD` / `LIDS` / `DIPS` / `JOINS` / `LOTS` tables in
@@ -280,7 +280,7 @@ visits and shown on the Car Selection Screen and on the end-of-shift card.
 The bus waits there, locked, while a group of sightseers climbs aboard, filling the top-deck seats one by one,
 and then a 3:00 clock starts. Ten landmarks show at once as flashing minimap markers and glowing magenta curb rings:
 Millennium Park, the Water Tower, the Art Institute, Willis Tower, Daley Plaza, the Merchandise Mart, Navy Pier,
-Buckingham Fountain, the Field Museum and the Shedd Aquarium. They're on the minimap (on its rim when out of range), the big map (Tab) and the street all the
+Buckingham Fountain, the Field Museum and the Civic Opera House. They're on the minimap (on its rim when out of range), the big map (Tab) and the street all the
 time, even before you board: magenta still to see, green once photographed. Pick your own route and order; the arrow
 only points you back to the Wrigley Building when the clock runs out. The double-decker is slow to pull away, heavy in the corners and
 shrugs off bumps with other cars. Stop in a ring for a Photo Op (camera flashes on the top deck) and that sight is ticked off, and the clock gets 30 more seconds.

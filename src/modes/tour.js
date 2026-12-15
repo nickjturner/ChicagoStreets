@@ -2,7 +2,7 @@
 // the Wrigley Building curb (a glowing gold zone): the bus is locked there while a group of sightseers climbs
 // aboard, filling the top-deck seats one by one, then a 3:00 clock starts. Ten landmarks — Millennium
 // Park, the Water Tower, the Art Institute, Willis Tower, Daley Plaza, the Merchandise Mart, Navy Pier,
-// Buckingham Fountain, the Field Museum and the Shedd Aquarium — all show at once as
+// Buckingham Fountain, the Field Museum and the Civic Opera House — all show at once as
 // flashing minimap markers and glowing magenta curb rings, in any order. Stop in an unvisited ring for a Photo
 // Op (about 3 s of camera flashes glinting on the top deck, the chase camera swinging round the side of the
 // bus to look over at the sight until you pull away) and it's ticked off for this run, winding the clock on. Each stop pays a tip based on how calm the drive was since the last stop: crashes and bumps cut it
@@ -27,11 +27,14 @@ const ZONE_R = 10; // m: the bus's middle inside a curb ring
 const SLOW = 5 / 2.237; // under 5 mph counts as stopped
 const BOARD_T = 2, PHOTO_T = 3, OFF_T = 1.4; // s (the photo op: long enough for the camera to come round and settle)
 // [label, landmark, the street its curb stop is on (default: the nearest), how high the camera aims at it (m;
-// default: the middle of its building, up to AIM_MAX)]
+// default: the middle of its building, up to AIM_MAX), and an optional spot [x, z] for the ring (default: the
+// curb lane `landmarkStop` finds)]
 const SIGHTS = [
   ['Millennium Park', 'bean', null, 5], ['the Water Tower', 'watertower'], ['the Art Institute', 'artinst'], ['Willis Tower', 'willis'],
   ['Daley Plaza', 'picasso', null, 8], ['the Merchandise Mart', 'mart'], ['Navy Pier', 'wheel', null, 28], ['Buckingham Fountain', 'buckingham', /Columbus/, 4],
-  ['the Field Museum', 'field', /Solidarity/], ['the Shedd Aquarium', 'shedd', /Solidarity/],
+  // Field Museum: on the Lake Shore Drive sidewalk round the bend, directly north of the north steps (the bus
+  // pulls in alongside)
+  ['the Field Museum', 'field', /Shore/, null, [768, 1250]], ['the Civic Opera House', 'opera'],
 ];
 const AIM_MAX = 30; // m: the camera looks no higher up a tall landmark than this (Willis Tower is 442 m)
 const TIP_MAX = 60, TIP_TIME = 2; // best tip for a perfectly calm stop, and the return tip per second left
@@ -53,9 +56,11 @@ export class OpenTour {
     this.depot = landmarkStop(map, decks, 'wrigley', 180, /Michigan/); // its Michigan Ave frontage, on the Wrigley side
     if (this.depot) this.depot.ring = this.makeRing('#ffc83a', 'tour-depot');
     this.sights = [];
-    for (const [label, kind, street, aim] of SIGHTS) {
+    for (const [label, kind, street, aim, at] of SIGHTS) {
       const stop = landmarkStop(map, decks, kind, 180, street); // Buckingham: on Columbus Dr at the walk in to the plaza
-      if (stop) this.sights.push({ label, ...stop, aim: aim ?? this.middleOf(stop.lx, stop.lz), ring: this.makeRing('#ff4fd8', `tour-sight-${kind}`) });
+      if (!stop) continue;
+      if (at) { stop.x = at[0]; stop.z = at[1]; } // a fixed ring spot (the Field Museum's sidewalk)
+      this.sights.push({ label, ...stop, aim: aim ?? this.middleOf(stop.lx, stop.lz), ring: this.makeRing('#ff4fd8', `tour-sight-${kind}`) });
     }
     // the riders: one instanced mesh of shirts, one of heads (shown by count; parented to the bus body on start)
     const toonMat = (c) => new THREE.MeshToonMaterial({ color: c, gradientMap: getGradientMap() });
@@ -88,7 +93,9 @@ export class OpenTour {
   }
 
   placeRing(stop) {
-    stop.ring.position.set(stop.x, groundAt(stop.x, stop.z) + 0.05, stop.z);
+    // (the ring rides up on a raised sidewalk, e.g. the Field Museum's stop beside Lake Shore Drive)
+    const y = groundAt(stop.x, stop.z) + Math.max(0, this.city.surface.heightAt(stop.x, stop.z)) + 0.05;
+    stop.ring.position.set(stop.x, y, stop.z);
   }
 
   // --- lifecycle ------------------------------------------------------------------------------------------
