@@ -15,7 +15,7 @@
 // glows are emissive lamp tags / unlit materials. Smoke is a tiny instanced pool. No lights.
 import * as THREE from 'three';
 import { BOUNDARY_CLEAR } from '../traffic.js';
-import { lampLevels, vehicleMaterial, getGradientMap } from '../materials.js';
+import { lampLevels, vehicleMaterial, getGradientMap, tagTier1 } from '../materials.js';
 import { SLAB_H } from '../mapData.js';
 import { buildCarModel, PartBuilder, LAMP, starOfLife } from '../car.js';
 import { person, HAIR, OUTFITS, pickSkin } from '../easter-eggs.js';
@@ -127,11 +127,11 @@ export class Medevac {
     const eb = new PartBuilder(), paint = { colors: { white: '#ffffff', red: '#e8262f', blue: '#2a66e0' }, rim: true, step: 0.035 };
     starOfLife(eb, [0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1], 1.14, paint);
     starOfLife(eb, [0, 0, 0], [-1, 0, 0], [0, 1, 0], [0, 0, -1], 1.14, paint);
-    this.beacon.add(new THREE.Mesh(eb.build().geometry, new THREE.MeshBasicMaterial({ vertexColors: true })));
+    this.beacon.add(new THREE.Mesh(eb.build().geometry, tagTier1(new THREE.MeshBasicMaterial({ vertexColors: true })))); // (the Star of Life beacon: Tier 1)
     this.beacon.visible = false;
     scene.add(this.beacon);
     // smoke for the crash scene (a tiny instanced pool)
-    this.smoke = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.7, 0), new THREE.MeshToonMaterial({ color: '#7a7682', gradientMap: getGradientMap() }), 14);
+    this.smoke = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.7, 0), tagTier1(new THREE.MeshToonMaterial({ color: '#7a7682', gradientMap: getGradientMap() })), 14); // (smoke: Tier 1)
     this.smoke.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.smoke.count = 0;
     this.smoke.frustumCulled = false;

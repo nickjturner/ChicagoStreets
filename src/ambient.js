@@ -47,7 +47,7 @@ import * as THREE from 'three';
 import { BOUNDARY_CLEAR } from './traffic.js';
 import { buildCarModel, PartBuilder } from './car.js';
 import { groundAt } from './terrain.js';
-import { lampLevels, vehicleMaterial } from './materials.js';
+import { lampLevels, vehicleMaterial, tagTier1 } from './materials.js';
 import { Polyline } from './path.js';
 import { SLAB_H } from './mapData.js';
 import { person, pickSkin, OUTFITS, HAIR } from './easter-eggs.js';
@@ -161,7 +161,8 @@ export class AmbientEvents {
     // pooled flames and water for the ambient building fire: two small instanced meshes, always allocated
     // once and drawn only while a fire is out (two draw calls)
     const inst = (geo, n, name) => {
-      const mesh = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ color: '#ffffff' }), n);
+      // the ambient fire's flames and water are active props: Tier 1, the same ink as in Filter 2
+      const mesh = new THREE.InstancedMesh(geo, tagTier1(new THREE.MeshBasicMaterial({ color: '#ffffff' })), n);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.frustumCulled = false;
       mesh.count = 0;

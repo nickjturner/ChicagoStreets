@@ -1,7 +1,7 @@
 // effects.js — flat tyre skid marks (ring buffer, one draw call) and puffy low-poly drift smoke
 // (instanced icosahedra, one draw call).
 import * as THREE from 'three';
-import { PALETTE, toon } from './materials.js';
+import { PALETTE, tagTier1, getGradientMap } from './materials.js';
 
 export class SkidMarks {
   constructor(scene, max = 4000) {
@@ -131,7 +131,7 @@ export class Sparks {
 export class Smoke {
   constructor(scene, max = 420) {
     const geo = new THREE.IcosahedronGeometry(1, 0);
-    this.mesh = new THREE.InstancedMesh(geo, toon(PALETTE.smoke), max);
+    this.mesh = new THREE.InstancedMesh(geo, tagTier1(new THREE.MeshToonMaterial({ color: PALETTE.smoke, gradientMap: getGradientMap() })), max); // (smoke: Tier 1, same ink as in Filter 2)
     this.mesh.frustumCulled = false;
     this.mesh.name = 'drift-smoke';
     scene.add(this.mesh);

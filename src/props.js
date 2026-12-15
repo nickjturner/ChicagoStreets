@@ -13,7 +13,7 @@
 import * as THREE from 'three';
 import { PartBuilder } from './car.js';
 import { GEO, place } from './builder.js';
-import { PALETTE, toon, toonThin } from './materials.js';
+import { PALETTE, toon, toonThin, toonTier1 } from './materials.js';
 import { CTA, SLAB_H, inRing, mulberry32 } from './mapData.js';
 import { Polyline } from './path.js';
 import { groundAt } from './terrain.js';
@@ -37,7 +37,7 @@ const cyl = (pb, x, y, z, r, h, color, seg = 8) => pushGeo(pb, new THREE.Cylinde
 
 const SILVER = '#c9ccd6', DARK = '#2a2c36';
 const MODELS = {
-  hydrant: { r: 0.32, h: 0.9, build(pb) { // Chicago red-and-silver
+  hydrant: { r: 0.32, h: 0.9, tier1: true, build(pb) { // Chicago red-and-silver (a fire-mode prop: Tier 1 in Filter 3)
     cyl(pb, 0, 0.04, 0, 0.24, 0.08, SILVER);
     cyl(pb, 0, 0.36, 0, 0.17, 0.56, '#d8323c');
     pb.box(0, 0.46, 0, 0.56, 0.13, 0.13, SILVER);
@@ -583,6 +583,7 @@ class PropSystem {
     this.world = ctx.world;
     const mat = toon('#ffffff', { vertexColors: true });
     const thinMat = toonThin('#ffffff', { vertexColors: true }); // (thin street furniture: light ink, see comic.js)
+    const tier1Mat = toonTier1('#ffffff', { vertexColors: true }); // (hydrants: Tier 1, a full crisp ink in Filter 3)
     this.types = {};
     this.props = [];
     this.grid = new Map();
@@ -590,7 +591,8 @@ class PropSystem {
     for (const [kind, list] of Object.entries(placed)) {
       if (!list.length) continue;
       const geo = modelGeometry(kind);
-      const mesh = new PropSet(geo, MODELS[kind].thin ? thinMat : mat, list, `props-${kind}`, list.some((it) => it.tint));
+      const own = MODELS[kind].tier1 ? tier1Mat : MODELS[kind].thin ? thinMat : mat;
+      const mesh = new PropSet(geo, own, list, `props-${kind}`, list.some((it) => it.tint));
       list.forEach((it, i) => {
         const y = groundAt(it.x, it.z) + SLAB_H;
         mesh.setMatrixAt(i, m.compose(p.set(it.x, y, it.z), q.setFromAxisAngle(up, it.rot), one));
@@ -608,7 +610,6 @@ class PropSystem {
       // kinds give each body its own material so it takes the smashed box's colour
       const centred = geo.clone().translate(0, -MODELS[kind].h / 2, 0);
       const tinted = !!MODELS[kind].tints;
-      const own = MODELS[kind].thin ? thinMat : mat;
       const pool = Array.from({ length: 8 }, () => {
         const b = new THREE.Mesh(centred, tinted ? toon('#ffffff', { vertexColors: true }).clone() : own);
         b.castShadow = true;

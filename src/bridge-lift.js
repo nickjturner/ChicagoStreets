@@ -17,7 +17,7 @@
 // ?flotillaBoats=5).
 import * as THREE from 'three';
 import { PartBuilder } from './car.js';
-import { vehicleMaterial } from './materials.js';
+import { vehicleMaterial, tagTier1 } from './materials.js';
 import { liftableBridges } from './bridges.js';
 import { WATER_Y, inPoly, mulberry32 } from './mapData.js';
 import { groundAt } from './terrain.js';
@@ -517,7 +517,7 @@ export class BridgeLift {
 
     // a red warning lamp on a post either side of the roadway at both approaches (no gate arms: the
     // lamps and the bell do the warning, and civilian traffic slows to a stop behind them)
-    e.lampMat = new THREE.MeshBasicMaterial({ color: 0x51110d });
+    e.lampMat = tagTier1(new THREE.MeshBasicMaterial({ color: 0x51110d })); // (the movable bridge's warning lamps: Tier 1)
     for (const s of [0, 1]) {
       const along = s === 0 ? c.hinge[0] - GATE_BACK : c.hinge[1] + GATE_BACK;
       const rot = c.rot + (s ? Math.PI : 0);

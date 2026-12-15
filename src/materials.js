@@ -60,6 +60,43 @@ export const PALETTE = {
   policeWhite: '#f4f6fb',
 };
 
+// --- the comic filters' material tags (comic.js) ---------------------------------------------------
+// The colour target's alpha carries one tag per pixel, so a filter can treat a whole category of
+// surface differently with no extra pass and no extra geometry. Filter 3 (?filter=3) reads them as its
+// three outline tiers:
+//   1     a normal surface (buildings, kerbs, road paint …): Tier 2, a subtle line that fades with distance
+//   0.94  Tier 1: vehicles, pedestrians, boats, movable bridges, active props — a full crisp line
+//   0.5   Tier 3: ground, water, snow (natural surfaces) — no line at all
+//   0.25  foliage (leaves, bushes) — Filter 3's own class: a light, soft charcoal edge, never Tier 1/2 ink
+//   0.06  Tier 2: thin street furniture (lamp posts, signal arms, signposts) — a light line
+// Each tag is read in its own narrow band (comic.js), so the alpha-blended things in the scene (skids,
+// the soft shadow under a tree) match none of them.
+export const THIN_TAG = 0.06;
+export const TIER1_TAG = 0.94;
+export const NATURAL_TAG = 0.5;
+const TIER1_MARK = `gl_FragColor.a = ${TIER1_TAG}; // (comic.js: Tier 1, full crisp ink)`;
+const NATURAL_MARK = `gl_FragColor.a = ${NATURAL_TAG}; // (comic.js: Tier 3, natural surface: no ink)`;
+const THIN_MARK = `gl_FragColor.a = ${THIN_TAG}; // (comic.js: this pixel is thin street furniture)`;
+
+/**
+ * Mark an opaque material as Tier 1: Filter 3 runs its Filter 2 pass on these pixels, so the object keeps
+ * the same ink, cel and contact shading in both filters. Use it for every part of a Tier 1 thing (flames,
+ * smoke, beacons, warning lamps, brake lights) that is not already on vehicleMaterial(). The material must
+ * be opaque (transparent overlays cannot carry the alpha tag).
+ */
+export function tagTier1(mat) {
+  mat.blending = THREE.NoBlending; // (the tier tag in the alpha lands as written)
+  const prev = mat.onBeforeCompile;
+  mat.onBeforeCompile = (sh, renderer) => {
+    prev?.call(mat, sh, renderer);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `#include <opaque_fragment>\n\t${TIER1_MARK}`);
+  };
+  const prevKey = mat.customProgramCacheKey?.bind(mat);
+  mat.customProgramCacheKey = () => `${prevKey ? prevKey() : mat.type}-tier1`;
+  mat.needsUpdate = true;
+  return mat;
+}
+
 // ---------------------------------------------------------------------------
 // Cel-shading ramp: 3 hard steps. Step 0 = sun contributes nothing, so faces turned away
 // from the sun read exactly like cast shadows (lavender ambient only) — as in CJS2.
@@ -208,8 +245,9 @@ export function parkedCarMaterial() {
   }));
 }
 
-function lampToonMaterial(key, extra = null) {
+function lampToonMaterial(key, extra = null, mark = TIER1_MARK) {
   const mat = new THREE.MeshToonMaterial({ color: '#ffffff', gradientMap: getGradientMap(), vertexColors: true });
+  mat.blending = THREE.NoBlending; // (the tier tag in the alpha lands as written)
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uHead = lampLevels.head;
     sh.uniforms.uTail = lampLevels.tail;
@@ -223,6 +261,7 @@ function lampToonMaterial(key, extra = null) {
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLamp = lamp;');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform float uHead;\nuniform float uTail;\nuniform float uPolR;\nuniform float uPolB;\nuniform float uPolW;\nuniform float uTop;\nuniform float uAmber;\nvarying float vLamp;')
+      .replace('#include <opaque_fragment>', `#include <opaque_fragment>\n\t${mark}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         float isHead = 1.0 - step( 0.5, abs( vLamp - 1.0 ) ), isTail = 1.0 - step( 0.5, abs( vLamp - 2.0 ) );
         float isSign = 1.0 - step( 0.5, abs( vLamp - 3.0 ) );
@@ -242,9 +281,7 @@ let thinLampMat = null;
 /** The twin-globe iron lamps (city.js): the vehicle toon, so their globes still glow after dark, marked as
  *  thin street furniture for the comic filters (see toonThinVC). */
 export function thinLampMaterial() {
-  return (thinLampMat ??= lampToonMaterial('cjs2-twin-lamp-thin-v1', (sh) => {
-    sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `#include <opaque_fragment>\n\t${THIN_MARK}`);
-  }));
+  return (thinLampMat ??= lampToonMaterial('cjs2-twin-lamp-thin-v1', null, THIN_MARK));
 }
 
 let muralMat = null;
@@ -265,8 +302,9 @@ export function muralMaterial() {
   return muralMat;
 }
 
-/** Brake-light overlay: unlit bright red, shown per car while it brakes (day or night). */
-export const brakeMaterial = new THREE.MeshBasicMaterial({ color: '#ff2b3f' });
+/** Brake-light overlay: unlit bright red, shown per car while it brakes (day or night). Tier 1, so its ink
+ *  stays the same in Filter 2 and Filter 3. */
+export const brakeMaterial = tagTier1(new THREE.MeshBasicMaterial({ color: '#ff2b3f' }));
 
 let beamMat = null;
 /** Headlight beam on the road ahead of a car: additive, warm, only after dark. */
@@ -442,11 +480,6 @@ export function toonFoliageVC() {
   return m;
 }
 
-// The alpha tags the comic filters (comic.js) read in the colour target: 1 = a normal surface,
-// 0.25 = foliage, 0.06 = thin street furniture (kept low: the alpha-blended things in the scene — smoke,
-// skids, the soft shadow under a tree — all land well above it, so none of them can be mistaken for a pole).
-export const THIN_TAG = 0.06;
-const THIN_MARK = `gl_FragColor.a = ${THIN_TAG}; // (comic.js: this pixel is thin street furniture)`;
 
 let thinMat = null;
 /**
@@ -464,6 +497,18 @@ export function toonThinVC() {
     sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `#include <opaque_fragment>\n\t${THIN_MARK}`);
   };
   m.customProgramCacheKey = () => 'cjs2-thin-vc';
+  return m;
+}
+
+let tier1Mat = null;
+/**
+ * toon() for the active props the player works with in a mode (hydrants): marked as Tier 1 in the colour
+ * target's alpha (0.94), so Filter 3 gives it the same full crisp ink as the vehicles.
+ */
+export function toonTier1(color, { vertexColors = false } = {}) {
+  if (tier1Mat && !vertexColors) return tier1Mat;
+  const m = tagTier1(new THREE.MeshToonMaterial({ color, gradientMap: getGradientMap(), vertexColors }));
+  if (!vertexColors) tier1Mat = m;
   return m;
 }
 
@@ -795,6 +840,7 @@ export function toonSurface(kind, { offset = 0 } = {}) {
   let m = surfaceCache.get(key);
   if (m) return m;
   m = new THREE.MeshToonMaterial({ color: '#ffffff', gradientMap: getGradientMap(), vertexColors: true });
+  m.blending = THREE.NoBlending; // (the Tier 3 tag in the alpha lands as written)
   if (offset !== 0) {
     m.polygonOffset = true;
     m.polygonOffsetFactor = offset;
@@ -810,7 +856,8 @@ export function toonSurface(kind, { offset = 0 } = {}) {
         vSurfN = normalize( mat3( modelMatrix ) * objectNormal );`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\n' + SURFACE_COMMON)
-      .replace('#include <color_fragment>', '#include <color_fragment>\n' + SURFACE_APPLY[kind]);
+      .replace('#include <color_fragment>', '#include <color_fragment>\n' + SURFACE_APPLY[kind])
+      .replace('#include <opaque_fragment>', `#include <opaque_fragment>\n\t${NATURAL_MARK}`);
   };
   m.customProgramCacheKey = () => `cjs2-surface-vc-${kind}`;
   surfaceCache.set(key, m);
@@ -846,6 +893,8 @@ export const beaconMaterials = {
   A: new THREE.MeshBasicMaterial({ color: BEACON_ON }),
   B: new THREE.MeshBasicMaterial({ color: BEACON_OFF }),
 };
+// (the CPD barricade beacons are active props: Tier 1, a full crisp ink in Filter 3)
+for (const m of Object.values(beaconMaterials)) tagTier1(m);
 export function updateBeacons(t) {
   const on = Math.floor(t * 2.4) % 2 === 0;
   beaconMaterials.A.color.set(on ? BEACON_ON : BEACON_OFF);

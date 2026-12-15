@@ -86,13 +86,17 @@ async function start() {
 
   // Comic filters, by the URL's ?filter=: 0 is off, 1 is the print look (thin ink on every edge), 2 is
   // semi-cel (ink kept for what is near the camera, lighter on the far walls, texture and contact shadows
-  // kept). 2 is the default when the parameter is absent or unknown. C toggles a filter on and off, and
-  // one extra full-screen pass runs while it is on. Looks are tuned in comic.uniforms (see PROFILES).
+  // kept), 3 is Filter 3 (the three-tier selective outline: crisp on vehicles, people, boats, movable
+  // bridges and active props; thinner and distance-faded on street structures and near buildings; a soft
+  // charcoal edge on foliage; none on roads, water and the distant skyline). 3 is the default when the
+  // parameter is absent or unknown. C toggles a filter on and off, F cycles all four, and one extra
+  // full-screen pass runs while it is on. Looks are tuned in comic.uniforms (see PROFILES).
   const filterParam = new URLSearchParams(location.search).get('filter');
-  const filterLevel = filterParam === null ? 2 : Number(filterParam);
-  const level = filterLevel === 0 || filterLevel === 1 ? filterLevel : 2;
+  const filterLevel = filterParam === null ? 3 : Number(filterParam);
+  const level = [0, 1, 2, 3].includes(filterLevel) ? filterLevel : 3;
   // (mobile: the ink is scaled to the small render height, so a pole or truss stays a clean line, not a smear)
-  const comic = new ComicFilter(renderer, { samples: mobile ? 2 : 4, profile: level === 1 ? 'ink' : 'semi', mobile });
+  const profile = level === 1 ? 'ink' : level === 3 ? 'filter3' : 'semi';
+  const comic = new ComicFilter(renderer, { samples: mobile ? 2 : 4, profile, mobile });
   comic.setEnabled(level !== 0);
   comic.setSize(window.innerWidth, window.innerHeight);
 
@@ -206,7 +210,12 @@ async function start() {
   const tod = new TimeOfDay({ scene, hemi, sun, sky });
   const winter = new Winter(scene); // (does nothing outside January–February)
   input.on('KeyT', () => tod.cycle());
-  input.on('KeyC', () => comic.toggle()); // comic look (print or semi-cel) on / off
+  input.on('KeyC', () => comic.toggle()); // comic look on / off
+  // F: cycle every look (0 → 1 ink → 2 semi-cel → 3 Filter 3), so all styles can be compared while you drive
+  input.on('KeyF', () => {
+    const n = comic.cycleFilter();
+    hud.toast({ 0: 'FILTER OFF', 1: 'FILTER 1 — INK', 2: 'FILTER 2 — SEMI-CEL', 3: 'FILTER 3 — OUTLINE TIERS' }[n]);
+  });
   ['live', 'dawn', 'noon', 'dusk', 'night'].forEach((m, i) => input.on(`Digit${i}`, () => tod.set(m)));
   // game modes: Free Drive ↔ Police Pursuit (M, or the corner button)
   const modes = new ModeManager({ player, traffic, hud, map, scene, camera, city, rig, input });

@@ -31,7 +31,7 @@
 // calls in all), the lightbar and station lights are lamp tags and an unlit material. No lights.
 import * as THREE from 'three';
 import { BOUNDARY_CLEAR } from '../traffic.js';
-import { lampLevels, getGradientMap } from '../materials.js';
+import { lampLevels, getGradientMap, tagTier1 } from '../materials.js';
 import { inRing } from '../mapData.js';
 import { buildCarModel } from '../car.js';
 import { Polyline, angleDiff } from '../path.js';
@@ -124,7 +124,7 @@ export class FireDispatch {
       const f = l.front;
       return { lm: l, f, bay: [f.x + f.nx * 7, f.z + f.nz * 7], name: l.name ?? 'the firehouse' };
     });
-    this.lightMat = new THREE.MeshBasicMaterial({ color: '#4a1414' });
+    this.lightMat = tagTier1(new THREE.MeshBasicMaterial({ color: '#4a1414' })); // (dispatch beacons: Tier 1)
     const lampGeo = new THREE.BoxGeometry(1.0, 0.65, 0.3);
     for (const st of this.stations) {
       const { f } = st;
@@ -170,9 +170,10 @@ export class FireDispatch {
       scene.add(m);
       return m;
     };
-    this.flames = inst(new THREE.ConeGeometry(0.5, 1.5, 5).translate(0, 0.75, 0), new THREE.MeshBasicMaterial({ color: '#ffffff' }), N_FLAME, 'fire-flames');
-    this.smoke = inst(new THREE.IcosahedronGeometry(1, 0), new THREE.MeshToonMaterial({ color: '#ffffff', gradientMap: getGradientMap() }), N_SMOKE, 'fire-smoke');
-    this.water = inst(new THREE.CylinderGeometry(0.11, 0.16, 1, 5).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#d4efff' }), N_WATER, 'fire-water');
+    // (flames, smoke and the water jet are all Tier 1: the same ink as in Filter 2)
+    this.flames = inst(new THREE.ConeGeometry(0.5, 1.5, 5).translate(0, 0.75, 0), tagTier1(new THREE.MeshBasicMaterial({ color: '#ffffff' })), N_FLAME, 'fire-flames');
+    this.smoke = inst(new THREE.IcosahedronGeometry(1, 0), tagTier1(new THREE.MeshToonMaterial({ color: '#ffffff', gradientMap: getGradientMap() })), N_SMOKE, 'fire-smoke');
+    this.water = inst(new THREE.CylinderGeometry(0.11, 0.16, 1, 5).rotateX(Math.PI / 2), tagTier1(new THREE.MeshBasicMaterial({ color: '#d4efff' })), N_WATER, 'fire-water');
     this.fp = Array.from({ length: N_FLAME }, () => ({ age: 1, life: 1, x: 0, y: 0, z: 0, vy: 0, size: 1, spin: 0 }));
     this.sp = Array.from({ length: N_SMOKE }, () => ({ age: 1, life: 1, x: 0, y: 0, z: 0, vy: 0, size: 1, steam: false }));
     this.wp = Array.from({ length: N_WATER }, () => ({ age: 1, life: 1, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 }));
