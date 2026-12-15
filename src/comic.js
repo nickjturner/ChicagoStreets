@@ -385,6 +385,9 @@ export const PROFILES = {
     // These values equal Filter 2's (uInk 0.72, ink colour #1a2030, uLine 0.75 via uTier1Line) so vehicles
     // read the same in Filter 2 and Filter 3.
     uTier1Ink: 0.72, uTier1Width: 1, uTier1Color: '#1a2030',
+    // Tier 1 on phones: a thinner line, capped so a tall phone target cannot make vehicles, bridges or
+    // active props look over-inked. Desktop keeps uTier1Width / the unclamped Filter 2 reach.
+    uTier1WidthMobile: 0.62, uTier1LineMaxMobile: 0.55,
     // Tier 2: lamp posts, signals, signs, close building edges: thinner, softer, and gone by 70 m
     uTier2Ink: 0.45, uTier2Width: 0.6, uTier2Soft: 0.03,
     uTier2FadeNear: 45, uTier2FadeFar: 70,
@@ -593,9 +596,16 @@ export class ComicFilter {
     const lo = p.lineMin ?? 0.2;
     const hi = (this.mobile && p.lineMaxMobile) || p.lineMax || 3;
     this.uniforms.uLine.value = Math.min(hi, Math.max(lo, p.uLine * scale * this.lineScale));
-    // Filter 3's Tier 1 uses Filter 2's exact line reach (same profile default, same height scale, no clamp),
-    // so a vehicle gets the same line weight in both filters at any screen size.
-    this.uniforms.uTier1Line.value = PROFILES['semi-cel'].uLine * scale * this.lineScale;
+    // Filter 3's Tier 1 follows Filter 2's line reach on desktop. On mobile it uses its own thinner
+    // multiplier and a tighter max clamp (PROFILES.filter3.uTier1WidthMobile / uTier1LineMaxMobile) so
+    // small viewports keep clean, fine ink lines.
+    let tier1Line = PROFILES['semi-cel'].uLine * scale * this.lineScale;
+    if (this.mobile) {
+      const width = p.uTier1WidthMobile ?? 1;
+      const max = p.uTier1LineMaxMobile ?? Infinity;
+      tier1Line = Math.min(max, Math.max(0.2, tier1Line * width));
+    }
+    this.uniforms.uTier1Line.value = tier1Line;
   }
 
   render(scene, camera) {
