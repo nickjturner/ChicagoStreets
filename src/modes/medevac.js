@@ -26,6 +26,7 @@ const PICKUP_R = 13; // m from the patient to stop and load
 const STOP_SPEED = 1.3; // m/s
 const DROP_R = 8; // m into the hospital bay
 const LOAD_T = 3.5; // s
+const LIE_HALF = 1.16; // m from a lying patient's feet to their mid-body (half the default figure's height)
 const SHIFT_CALLS = 5; // a shift: five call-outs, then the summary and a fresh shift
 const END_CARD = 8; // s the end-of-shift summary card shows
 const LOST_PENALTY = 600; // points off the shift score for a patient lost
@@ -657,9 +658,13 @@ export class Medevac {
     const pt = this.inc.patient;
     if (t >= t2) {
       const k = ease(clamp01((t - t2) / T.lift));
-      const sx = this.crew.position.x, sz = this.crew.position.z, sy = this.crew.position.y + 0.95;
+      const ry = lerp(pt.rotation.y, face, k);
+      // the figure's feet are its origin, and lying down its body runs along its local -z: shift it
+      // half a body forward so it lies centred on the stretcher, not hanging off the end
+      const sx = this.crew.position.x + Math.sin(ry) * LIE_HALF, sz = this.crew.position.z + Math.cos(ry) * LIE_HALF;
+      const sy = this.crew.position.y + 0.95;
       pt.position.set(lerp(qx, sx, k), lerp(this.patientY, sy, k), lerp(qz, sz, k));
-      pt.rotation.y = lerp(pt.rotation.y, face, k);
+      pt.rotation.y = ry;
       pt.visible = t < t4;
     }
     if (t >= this.loadTotal) {
@@ -736,9 +741,10 @@ export class Medevac {
     if (t >= t1 - 0.1) {
       const k = ease(clamp01((t - t1) / T.slide));
       const [ix, iz] = this.rear, iy = groundAt(ix, iz) + 0.95;
-      const sx = this.hcrew.position.x, sz = this.hcrew.position.z, sy = this.hcrew.position.y + 0.95;
+      const sx = this.hcrew.position.x + Math.sin(face) * LIE_HALF, sz = this.hcrew.position.z + Math.cos(face) * LIE_HALF;
+      const sy = this.hcrew.position.y + 0.95;
       pt.position.set(lerp(ix, sx, k), lerp(iy, sy, k), lerp(iz, sz, k));
-      pt.rotation.set(-Math.PI / 2, face, 0); // lying on the stretcher, along it
+      pt.rotation.set(-Math.PI / 2, face, 0); // lying on the stretcher, along it, centred
       pt.visible = t < t3 - 0.05;
     }
     if (t >= this.loadTotal) {
