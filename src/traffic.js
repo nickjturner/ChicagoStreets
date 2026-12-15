@@ -665,6 +665,7 @@ export class TrafficSystem {
     if (!car.knock) {
       const r = car.model.root;
       car.passOff = car.passV = 0; // (knocked out of a pass round a kerb stop: it comes back on a lane, not beside it)
+      car.skidTrail = null;
       car.knock = { x: r.position.x, z: r.position.z, yaw: car.yaw ?? Math.atan2(car.pos.dx, car.pos.dz), vx: car.pos.dx * car.speed, vz: car.pos.dz * car.speed, w: 0, t: 0, still: 0, roll: 0 };
       car.bump.x = car.bump.z = car.bump.vx = car.bump.vz = 0;
       car.speed = 0;
@@ -689,10 +690,10 @@ export class TrafficSystem {
       if (car.knock !== k) return; // (it went onto the rails)
     } else {
       if (car.agile && k.t > 6) { this.recoverAgile(car, k.x, k.z); return; } // pinned / still sliding: back in it
-      // sliding tyres scrub ~0.75 g off the motion; the spin decays as the car digs in
+      // sliding tyres scrub the motion off fast (a bus less so); the spin decays as the car digs in
       const sp = Math.hypot(k.vx, k.vz);
       if (sp > 1e-4) {
-        const dec = Math.min(sp, (car.bus ? 5.5 : 7.4) * dt);
+        const dec = Math.min(sp, (car.bus ? 6.5 : car.mass > 1.4 ? 10 : 12.5) * dt);
         k.vx -= (k.vx / sp) * dec;
         k.vz -= (k.vz / sp) * dec;
       }
@@ -776,6 +777,21 @@ export class TrafficSystem {
       car.circles[i].z = k.z + fz * car.offsets[i];
     }
     if (k.drive) return; // (its driver sorts itself out)
+    // scrubbing sideways: each rear wheel lays a dark mark along its path
+    const skidSp = Math.hypot(k.vx, k.vz);
+    if (skidSp > 2.5 && this.effects?.skids) {
+      const m = car.model, y = r.position.y + 0.03, cos = Math.cos(k.yaw), sin = Math.sin(k.yaw);
+      const trails = car.skidTrail ?? (car.skidTrail = [null, null]);
+      for (let i = 0; i < 2; i++) {
+        const s = i === 0 ? -1 : 1;
+        const x = k.x + cos * m.wheelX * s - sin * m.wheelZ, z = k.z - sin * m.wheelX * s - cos * m.wheelZ;
+        const t = trails[i];
+        if (t && Math.hypot(x - t.x, z - t.z) > 0.25) {
+          this.effects.skids.add(t.x, t.z, x, z, y, 0.3);
+          trails[i] = { x, z };
+        } else if (!t) trails[i] = { x, z };
+      }
+    } else car.skidTrail = null;
     // come to rest → pull back into a lane, or get recycled once the player has moved on
     if (Math.hypot(k.vx, k.vz) < 0.4 && Math.abs(k.w) < 0.25) k.still += dt;
     else k.still = 0;

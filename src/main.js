@@ -164,6 +164,7 @@ async function start() {
   }
 
   const traffic = new TrafficSystem(scene, map, signals);
+  traffic.effects = effects; // knocked cars leave skid marks on the road
   traffic.decks = city.decks;
   traffic.city = city; // collisions + surface heights for cars knocked loose
   traffic.setBusStops(city.busStops);
