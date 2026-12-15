@@ -22,9 +22,9 @@
 // grows a little with the player's speed, it rolls the dice once (hasRolledAutonomousSpill) and one time in ten the
 // tyres let go: a brake-and-screech, a short skid across its lane with the rear wheels leaving dark marks on the
 // asphalt, then the load comes off the bed exactly as a hard hit takes it, the truck slewing round to a crooked
-// stop with its hazards blinking and the driver out beside the cab looking at the mess. The marks are this module's
+// stop with its hazards blinking. The marks are this module's
 // own small mesh (not the player's shared skid ring buffer), so they go with the spill: once the player is well
-// clear the whole lot is taken away — the truck, the driver, the skid marks and every pipe.
+// clear the whole lot is taken away — the truck, the skid marks and every pipe.
 //
 // There is one flatbed, and most of the time there isn't: a loaded truck drives a stint of 60–120 s, then (once the
 // camera can't see it) it leaves the traffic for 240–360 s before a fresh one may rejoin, 200–400 m out round the
@@ -34,7 +34,7 @@ import * as THREE from 'three';
 import { PartBuilder, LAMP } from './car.js';
 import { vehicleMaterial, PALETTE } from './materials.js';
 import { groundAt } from './terrain.js';
-import { beam, geo, person, pickSkin, HAIR } from './easter-eggs.js';
+import { beam, geo } from './easter-eggs.js';
 import { logEvent } from './event-log.js';
 import { pipeGeom, PIPE_R } from './crane-drop.js';
 import { PipeSim, PIPE_CELL } from './pipe-physics.js';
@@ -50,7 +50,7 @@ const LOADS = { 9: [4, 3, 2], 10: [4, 3, 2, 1], 11: [4, 3, 4], 12: [4, 3, 4, 1] 
 const CAR_MASS = 0.67; // a sedan's mass in lengths of pipe (a length weighs about one and a half sedans)
 const TOPS = { car: 1.45, van: 2.3, bus: 3.0, tourbus: 3.0, fire: 2.8, garbage: 3.2, ambulance: 2.8, plow: 2.8, dumpster: 1.35 }; // m: roof heights
 const SPILL_HIT = IMPACT_MAJOR; // m/s: closing speed of a hit that bursts the load (15 mph: a Major hit)
-const CLEAR = 200; // m: drive this far off and the spill packs up (truck, driver, marks and pipes)
+const CLEAR = 200; // m: drive this far off and the spill packs up (truck, marks and pipes)
 const HAZARD_BLINK = 1.1; // Hz
 const SPAWN_GAP = 1; // s between tries to put the truck back on a lane
 const SELF_SPILL = 0.10; // a loaded truck that comes up ahead of the player skids its load off this often
@@ -569,40 +569,10 @@ export class PipeSpill {
     this.age = 0;
     this.bandT = 0;
     this.band();
-    this.addDriver();
     this.state = 'spilling';
     const pl = this.player?.pos;
     this.audio?.sfx?.strapSnap?.(pl ? Math.hypot(x - pl.x, z - pl.z) : 30);
     logEvent('spawn', 'spill', { street: car.edge?.name, x: Math.round(x), z: Math.round(z), pipes: this.pipes.length, cause });
-  }
-
-  /**
-   * The driver out beside the cab, looking over the load in the road: the shared toy figure in a hi-vis vest, on
-   * whichever side of the truck he can stand without a wall in the way, at the kerb's own height.
-   */
-  addDriver() {
-    const s = this.spot;
-    if (!s) return;
-    const cos = Math.cos(s.yaw), sin = Math.sin(s.yaw), out = TRUCK_W / 2 + 1.3;
-    let at = null;
-    for (const [lx, lz] of [[-out, 3.2], [out, 3.2], [-out, -1.4], [out, -1.4]]) {
-      const x = s.x + lx * cos + lz * sin, z = s.z - lx * sin + lz * cos;
-      if (this.city.world.hits(x, z, 0.35)) continue;
-      at = [x, z];
-      break;
-    }
-    if (!at) return;
-    const [x, z] = at;
-    const pb = person({ coat: '#d9a01e', legs: '#31343f', shirt: '#f4f2ec', shoes: '#23242b', skin: pickSkin(this.rng), hair: HAIR[(this.rng() * HAIR.length) | 0] });
-    pb.box(0, 1.28, 0.12, 0.58, 0.07, 0.03, '#f2f2ee'); // the vest's reflective bands
-    pb.box(0, 1.28, -0.12, 0.58, 0.07, 0.03, '#f2f2ee');
-    const mesh = new THREE.Mesh(pb.build().geometry, vehicleMaterial());
-    mesh.name = 'flatbed-driver';
-    mesh.castShadow = true;
-    mesh.position.set(x, groundAt(x, z) + (this.city.surface?.heightAt?.(x, z) ?? 0), z);
-    mesh.rotation.y = Math.atan2(s.x - x, s.z - z); // looking at the spill
-    this.group.add(mesh);
-    this.driver = mesh;
   }
 
   /** Every pipe's mesh where its body is. */
@@ -733,7 +703,7 @@ export class PipeSpill {
   }
 
   /**
-   * Pack the spill away: the pipes, the skid marks, the driver, the roadblock; the load back on the bed. The truck
+   * Pack the spill away: the pipes, the skid marks, the roadblock; the load back on the bed. The truck
    * stays where traffic put it until spawnTruck moves it on.
    */
   pack() {
@@ -747,11 +717,6 @@ export class PipeSpill {
     this.marks?.dispose(); // the skid marks (only a skid leaves any)
     this.marks = null;
     this.skid = null;
-    if (this.driver) {
-      this.group.remove(this.driver);
-      this.driver.geometry.dispose();
-      this.driver = null;
-    }
     this.sim = null;
     this.spot = null;
     this.edge = null;
