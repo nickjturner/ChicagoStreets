@@ -139,30 +139,40 @@ function prepareMap(d) {
     return 'THE LOOP';
   };
 
-  // Clark St runs clear from Polk St through to Roosevelt Rd. The bake leaves CPD sawhorses standing in
-  // its roadway just north of Roosevelt (where Clark dips under the Rock Island tracks), closing the
-  // street: drop every barricade on that stretch — no sawhorses, no collision polygon, no minimap dot.
-  const zPolk = d.streets?.Polk?.z, zRoo = d.streets?.Roosevelt?.z;
+  // CPD sawhorses that the bake leaves standing across a street's lanes stop cars dead. Drop them on the
+  // stretches that have to run clear: no sawhorses, no collision polygon, no minimap dot.
   let barricades = d.barricades ?? [], ramps = d.ramps;
-  if (zPolk != null && zRoo != null) {
-    const segs = [];
-    for (const e of edges) if (/\bClark\b/i.test(e.name ?? '')) for (let i = 1; i < e.pts.length; i++) segs.push([...e.pts[i - 1], ...e.pts[i]]);
-    const distTo = ([ax, az, bx, bz], x, z) => {
-      const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
-      return Math.hypot(x - ax - dx * t, z - az - dz * t);
-    };
-    const onClark = (b) => b.z > zPolk - 10 && b.z < zRoo + 10 && segs.some((s) => distTo(s, b.x, b.z) < 12);
+  const dropBarricades = (hit) => {
     const kept = [], remap = new Map();
     for (let i = 0; i < barricades.length; i++) {
-      if (onClark(barricades[i])) continue;
+      if (hit(barricades[i])) continue;
       remap.set(i, kept.length);
       kept.push(barricades[i]);
     }
-    if (kept.length !== barricades.length) {
-      barricades = kept;
-      ramps = d.ramps?.map((r) => (r.barricade != null && remap.has(r.barricade) ? { ...r, barricade: remap.get(r.barricade) } : r));
-    }
-  }
+    if (kept.length === barricades.length) return;
+    barricades = kept;
+    ramps = d.ramps?.map((r) => (r.barricade != null && remap.has(r.barricade) ? { ...r, barricade: remap.get(r.barricade) } : r));
+  };
+  const distTo = ([ax, az, bx, bz], x, z) => {
+    const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+    return Math.hypot(x - ax - dx * t, z - az - dz * t);
+  };
+  /** A barricade test for the stretch of edges whose name matches `re`, between z0 and z1. */
+  const onStreet = (re, z0, z1, near = 12) => {
+    const segs = [];
+    for (const e of edges) if (re.test(e.name ?? '')) for (let i = 1; i < e.pts.length; i++) segs.push([...e.pts[i - 1], ...e.pts[i]]);
+    return (b) => b.z > z0 && b.z < z1 && segs.some((s) => distTo(s, b.x, b.z) < near);
+  };
+  // Clark St runs clear from Polk St through to Roosevelt Rd. The bake leaves CPD sawhorses standing in
+  // its roadway just north of Roosevelt (where Clark dips under the Rock Island tracks), closing the street.
+  const zPolk = d.streets?.Polk?.z, zRoo = d.streets?.Roosevelt?.z;
+  if (zPolk != null && zRoo != null) dropBarricades(onStreet(/\bClark\b/i, zPolk - 10, zRoo + 10));
+  // Upper Columbus Dr runs clear from Randolph north to the bridge. The bake leaves sawhorses across its
+  // lanes where Lower Columbus surfaces at Randolph (south) and at the Upper Wacker junction by the bridge
+  // (north), and on the Lower Wacker ramp mouth beside the bridge at Columbus & Wacker: that one is 15 m
+  // off the Columbus centreline, hence the wider reach.
+  const zRandolph = d.streets?.Randolph?.z, zRiver = d.streets?.River?.z;
+  if (zRandolph != null && zRiver != null) dropBarricades(onStreet(/Columbus Dr/i, zRiver + 25, zRandolph + 45, 15));
 
   return { ...d, nodes, edges, adjacency, elevated, regionAt, barricades, ...(ramps ? { ramps } : {}) };
 }
