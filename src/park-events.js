@@ -702,7 +702,7 @@ function finishInstanced(m, shadow) {
  * and heads, each person bobbing and swaying on their own beat (per-instance timing for the dancer shader).
  * show(on) brings them out / sends them home.
  */
-function standingCrowd(spots, rng, { bounce = 0.14, sway = 0.1, freq = 1, armsUp = 0.35 } = {}) {
+export function standingCrowd(spots, rng, { bounce = 0.14, sway = 0.1, freq = 1, armsUp = 0.35 } = {}) {
   const legs = [[-0.11, 0.42, 0, 0.17, 0.84, 0.2], [0.11, 0.42, 0, 0.17, 0.84, 0.2], [0, 1.15, 0, 0.44, 0.62, 0.26]];
   const down = boxGeo([...legs, [-0.3, 1.12, 0, 0.13, 0.6, 0.16], [0.3, 1.12, 0, 0.13, 0.6, 0.16]]);
   const up = boxGeo([...legs, [-0.3, 1.12, 0, 0.13, 0.6, 0.16], [0.3, 1.78, 0.04, 0.13, 0.64, 0.16]]);

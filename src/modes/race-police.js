@@ -215,12 +215,17 @@ export class RacePolice {
   buildBlocks(course, want) {
     const line = new Polyline((course.line ?? []).flat());
     if (line.length < 260) return;
-    const gates = [course.checks[course.checks.length - 1]?.node, course.fin.node].filter(Boolean);
+    // The turnaround sits halfway round an out-and-back line and the finish sits back at the start, so
+    // read the turnaround on the outbound pass and the finish on the last (return) pass of the line.
+    const gates = [
+      { node: course.checks[course.checks.length - 1]?.node, preferEnd: false },
+      { node: course.fin.node, preferEnd: true },
+    ].filter((g) => g.node);
     const used = [];
     let placed = 0;
     for (const gate of gates) {
       if (placed >= want) break;
-      const sg = this.lineS(line, gate.x, gate.z);
+      const sg = this.lineS(line, gate.node.x, gate.node.z, gate.preferEnd);
       if (sg == null) continue;
       for (let i = 0; i < BLOCK.tries; i++) { // (from nearest the gate back to furthest, so the first fit wins)
         const lead = BLOCK.lead[0] + ((BLOCK.lead[1] - BLOCK.lead[0]) * i) / Math.max(1, BLOCK.tries - 1);
@@ -236,14 +241,17 @@ export class RacePolice {
     }
   }
 
-  /** Arc length of the point of the course line nearest (x, z). */
-  lineS(line, x, z) {
+  /** Arc length of the point of the course line nearest (x, z); `preferEnd` looks on the return half (finish). */
+  lineS(line, x, z, preferEnd = false) {
     let best = null, bd = Infinity;
-    for (let s = 0; s <= line.length; s += 4) {
+    const sample = (s) => {
       line.sample(s, _p);
       const d = (_p.x - x) ** 2 + (_p.z - z) ** 2;
       if (d < bd) { bd = d; best = s; }
-    }
+    };
+    const from = preferEnd ? line.length * 0.5 : 0;
+    for (let s = from; s < line.length; s += 4) sample(s);
+    sample(line.length);
     return bd < 400 ? best : null;
   }
 
@@ -274,7 +282,10 @@ export class RacePolice {
     for (const n of T.nodes) if ((n.x - cx) ** 2 + (n.z - cz) ** 2 < BLOCK.junction ** 2) return null;
     // the road itself, not a spot behind a building or a row of parked cars
     if (T.city?.world?.hits(cx, cz, BLOCK.clear)) return null;
-    if (Math.hypot(cx - course.start.node.x, cz - course.start.node.z) < 220) return null;
+    // Keep the grid's sightline clear on the outbound pass; on the return pass a roadblock may guard the
+    // finish back at the Start/Finish landmark.
+    const returnLeg = course.legS?.[1] != null ? s >= course.legS[1] : false;
+    if (!returnLeg && Math.hypot(cx - course.start.node.x, cz - course.start.node.z) < 220) return null;
     if (this.stations.some((p) => Math.hypot(p.x - cx, p.z - cz) < 90)) return null;
     return { x: cx, z: cz, ux: Math.sin(h0), uz: Math.cos(h0), w: e.w };
   }

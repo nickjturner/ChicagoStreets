@@ -719,8 +719,15 @@ export class HUD {
     g.textBaseline = 'middle';
     for (const m of r.marks) {
       const px = X(m.x), pz = Z(m.z);
-      if (m.kind === 'finish') {
-        const R = 13 * d, n = 4, sq = (R * 2) / n;
+      if (m.kind === 'finish' || m.kind === 'startfinish') {
+        const R = 13 * d, n = 4, sq = (R * 2) / n, combined = m.kind === 'startfinish';
+        if (combined) { // green start halo behind the checkered Start/Finish mark
+          g.beginPath();
+          g.arc(px, pz, R + 5 * d, 0, Math.PI * 2);
+          g.strokeStyle = '#3ddc84';
+          g.lineWidth = 4 * d;
+          g.stroke();
+        }
         g.save();
         g.beginPath();
         g.arc(px, pz, R, 0, Math.PI * 2);
@@ -732,13 +739,13 @@ export class HUD {
         g.restore();
         g.beginPath();
         g.arc(px, pz, R, 0, Math.PI * 2);
-        g.strokeStyle = '#ffffff';
+        g.strokeStyle = combined ? '#3ddc84' : '#ffffff';
         g.lineWidth = 3 * d;
         g.stroke();
       } else {
         g.beginPath();
         g.arc(px, pz, 13 * d, 0, Math.PI * 2);
-        g.fillStyle = m.kind === 'start' ? '#3ddc84' : '#39d6ff'; // a green start, a blue checkpoint, no letters
+        g.fillStyle = m.kind === 'start' ? '#3ddc84' : '#39d6ff'; // a green start, a blue turnaround, no letters
         g.strokeStyle = '#1d1d24';
         g.lineWidth = 3 * d;
         g.fill();
@@ -870,7 +877,7 @@ export class HUD {
       g.fill();
       g.stroke();
     }
-    // the street race's finish: a faded checkered dot in the world, always on the radar
+    // the street race's finish: a greyed checkered dot in the world, always on the radar
     if (s.finish) {
       const fx = s.finish.x - s.x, fz = s.finish.z - s.z, R = 8, sq = R;
       g.save();
@@ -878,15 +885,15 @@ export class HUD {
       g.beginPath();
       g.arc(fx, fz, R, 0, Math.PI * 2);
       g.clip();
-      g.fillStyle = '#1d1d24';
+      g.fillStyle = '#2f2f38';
       g.fillRect(fx - R, fz - R, R * 2, R * 2);
-      g.fillStyle = '#f4f4f0';
+      g.fillStyle = '#c4c4cc';
       for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) if ((i + j) % 2) g.fillRect(fx - R + i * sq, fz - R + j * sq, sq, sq);
       g.restore();
       g.beginPath();
       g.arc(fx, fz, R, 0, Math.PI * 2);
       g.lineWidth = 2.5;
-      g.strokeStyle = 'rgba(255,255,255,0.5)';
+      g.strokeStyle = 'rgba(220,220,228,0.55)';
       g.stroke();
     }
     // the street race's ghosted next checkpoint: a dim dashed ring in the world, under the markers
@@ -923,6 +930,30 @@ export class HUD {
       }
       for (const c of s.traffic) if (c.racer && !c.cop && c.path) edge(c.pos.x, c.pos.z, c.color ?? '#ffffff');
       if (s.preview) edge(s.preview.x, s.preview.z, 'rgba(170,200,215,0.85)'); // the race's next-next checkpoint
+      // the race's finish: keep a greyed checkered marker locked to the rim while it is out of range
+      if (s.finish) {
+        const dx = s.finish.x - s.x, dz = s.finish.z - s.z;
+        const px = (dx * ca - dz * sa) * scale, py = (dx * sa + dz * ca) * scale, d = Math.hypot(px, py);
+        if (d > half - 9 * this.dpr && d > 0) {
+          const r = 6.5 * this.dpr, rr = half - 2 * this.dpr - r, q = r; // sits just inside the radar rim
+          const x = half + (px / d) * rr, y = half + (py / d) * rr;
+          g.save();
+          g.globalAlpha = 0.68;
+          g.beginPath();
+          g.arc(x, y, r, 0, Math.PI * 2);
+          g.clip();
+          g.fillStyle = '#2f2f38';
+          g.fillRect(x - r, y - r, r * 2, r * 2);
+          g.fillStyle = '#c4c4cc';
+          for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) if ((i + j) % 2) g.fillRect(x - r + i * q, y - r + j * q, q, q);
+          g.restore();
+          g.beginPath();
+          g.arc(x, y, r, 0, Math.PI * 2);
+          g.lineWidth = 2 * this.dpr;
+          g.strokeStyle = 'rgba(220,220,228,0.7)';
+          g.stroke();
+        }
+      }
     }
 
     // mission target (suspect / fire / firehouse): a pulsing blip on the map while it's in range; out of

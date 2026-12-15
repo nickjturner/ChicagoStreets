@@ -61,16 +61,9 @@ import { RacePolice, policeFor } from './race-police.js';
 import { IMPACT_MAJOR, MPH } from './collisions.js';
 import { Pilot } from '../ai-pilot.js';
 import { TOW, TowRope } from '../tow-rope.js';
+import { RacePaddock, PADDOCK } from './race-paddock.js';
 
-// curated race points: intersections (start or checkpoint) and landmarks (finish, at the nearest junction)
-const CROSSINGS = [
-  ['State & Madison', 'State', 'Madison'], ['State & Lake', 'State', 'Lake'], ['State & Jackson', 'State', 'Jackson'],
-  ['Michigan & Randolph', 'Michigan', 'Randolph'], ['Michigan & Jackson', 'Michigan', 'Jackson'], ['Wacker & Wells', 'Wacker', 'Wells'],
-  ['LaSalle & Jackson', 'LaSalle', 'Jackson'], ['Dearborn & Washington', 'Dearborn', 'Washington'], ['Clark & Monroe', 'Clark', 'Monroe'],
-  ['Wabash & Van Buren', 'Wabash', 'Van Buren'], ['Franklin & Adams', 'Franklin', 'Adams'], ['Wells & Lake', 'Wells', 'Lake'],
-  ['Clark & Lake', 'Clark', 'Lake'], ['LaSalle & Madison', 'LaSalle', 'Madison'], ['Wabash & Randolph', 'Wabash', 'Randolph'],
-  ['Union Station', 'Canal', 'Adams'],
-];
+// curated race landmarks (the Start/Finish and Turnaround candidates, filtered to the playable map bounds in resolveSpots)
 const LANDMARKS = [
   ['Daley Plaza', 'picasso'], ['Millennium Park', 'bean'], ['Willis Tower', 'willis'], ['the Art Institute', 'artinst'],
   ['the Chicago Theatre', 'theatre'], ['Buckingham Fountain', 'buckingham'], ['the Merchandise Mart', 'mart'],
@@ -98,10 +91,25 @@ const NORTH = new Set(['RIVER NORTH', 'STREETERVILLE', 'NEAR NORTH SIDE', 'GOLD 
 const CAREER_KEY = 'cs-race-career'; // the persistent career: the rolling window, the streak, the all-time best
 const OLD_BEST_KEY = 'cs-race-streak'; // (the old best-streak keys: read once, to carry an old career over)
 const OLD_CURRENT_KEY = 'cs-race-current';
-const PACE = 20; // m/s the legs are timed at
-const LEG_MIN = PACE * 60, LEG_MAX = PACE * 90; // m: each leg 60–90 s long
-const CP_R = 22; // m: a rival is through a checkpoint gate within this of its junction
+const PACE = 20; // m/s the route pairing is measured at
+// Out-and-back landmark route tuning: the start/finish landmark and turnaround landmark must be at
+// least 30 s apart at PACE; the upper bound is the preferred long-course limit.
+export const RACE_ROUTE = {
+  minSec: 30, // s: minimum road time between the two landmarks at PACE
+  maxSec: 90, // s: preferred maximum road time (keeps a race a few minutes, not ten)
+  minDist: PACE * 30, // m (600 m)
+  maxDist: PACE * 90, // m (1800 m)
+};
+// Turnaround checkpoint/loop tuning: a wide clear zone so high-speed handbrake hairpins and sweeping
+// plaza turns never wedge a racer; ordinary traffic is moved off it while the race runs.
+export const TURN = {
+  zoneR: 28, // m: radius of the blue turnaround loop / checkpoint gate
+  ringWidth: 4.2, // m: width of the glowing loop band
+  clearR: 44, // m: ordinary traffic cleared round the turnaround node while racing
+};
+const CP_R = 22; // m: fallback rival checkpoint radius (used for any non-turnaround check)
 const NOS_TOPUP = 2.2; // s added to a NOS shot still burning at a checkpoint
+export const RACE_TUNING = { route: RACE_ROUTE, turn: TURN, paddock: PADDOCK };
 // --- the Chicago Street Racer Ranking: the tuning for the rolling form guide ---------------------------------
 // Only your last RANK.window races count. Each finish scores by position, the window is added up and clamped to
 // RANK.min…RANK.max, and the total maps in a straight line onto a rank: RANK.worst (#25 in Chicago) at the
@@ -218,6 +226,8 @@ export class StreetRace {
     this.rivals = [];
     this.pilot = pilot ?? new Pilot({ traffic, city, map }); // (the rivals' and the squad cars' driver: off the lanes)
     this.tow = new TowRope(); // (the elastic leash: shared with the police, so one breakaway frees you of both)
+    this.tuning = RACE_TUNING; // exposed live tuning: route pairing, turnaround zone, paddock tiers
+    this.paddock = new RacePaddock({ scene, map, city, traffic });
     this.police = new RacePolice({ traffic, player, hud, rig, input, distancesTo: (id) => this.distancesTo(id), pilot: this.pilot, tow: this.tow });
     const prior = traffic.onPlayerHit; // (Police Pursuit's takedowns)
     traffic.onPlayerHit = (car, speed, closing, px, pz) => (car.cop ? this.police.hit(car, closing ?? 0) : prior?.(car, speed, closing, px, pz) ?? false);
@@ -232,36 +242,27 @@ export class StreetRace {
     }
   }
 
-  // --- race points --------------------------------------------------------------------------------------
+  // --- race landmarks ----------------------------------------------------------------------------------
+  /**
+   * The race's landmark spots: only landmarks whose anchor and nearest junction are strictly inside the
+   * playable map bounds (so any out-of-bounds landmark such as Wrigley Field is excluded), and whose
+   * junction stays a block clear of the boundary freight track.
+   */
   resolveSpots() {
-    const { map, traffic } = this, spots = [];
-    const junction = (a, b) => {
-      const ra = new RegExp(`\\b${a}\\b`, 'i'), rb = new RegExp(`\\b${b}\\b`, 'i');
-      const ids = new Set(map.edges.filter((e) => !e.minor && ra.test(e.name ?? '')).flatMap((e) => [e.a, e.b]));
-      for (const e of map.edges) {
-        if (e.minor || !rb.test(e.name ?? '')) continue;
-        for (const i of [e.a, e.b]) if (ids.has(i) && traffic.out[i]?.length) return map.nodes[i];
-      }
-      return null;
-    };
-    for (const [label, a, b] of CROSSINGS) { const node = junction(a, b); if (node) spots.push({ label, node, landmark: false }); }
-    const hubs = map.nodes.filter((n) => traffic.out[n.id]?.length >= 2 && (map.adjacency[n.id] ?? []).filter((x) => !x.edge.minor).length >= 3);
+    const { map, traffic } = this;
+    const { minX, maxX, minZ, maxZ } = map.bounds;
+    const inBounds = (x, z) => x > minX && x < maxX && z > minZ && z < maxZ;
+    const hubs = map.nodes.filter((n) => inBounds(n.x, n.z) && traffic.out[n.id]?.length >= 2 && (map.adjacency[n.id] ?? []).filter((x) => !x.edge.minor).length >= 3);
+    const spots = [];
     for (const [label, kind] of LANDMARKS) {
       const l = map.landmarks.find((q) => q.kind === kind || q.id === kind);
       if (!l) continue;
-      const fin = kind === 'buckingham' ? map.buckingham?.finish : kind === 'wrigley' ? wrigleyFinish(l) : null;
-      if (fin) { // an off-road finish (the fountain's plaza, the gap between the Wrigley twins): race to the junction in front of it, then in
-        let best = null, bd = 60;
-        for (const n of hubs) { const d = Math.hypot(n.x - fin.entry.x, n.z - fin.entry.z); if (d < bd) { bd = d; best = n; } }
-        if (best) { spots.push({ label, node: best, landmark: true, at: fin }); continue; }
-      }
       const lx = l.x ?? l.obb?.cx ?? l.outlines?.[0]?.[0]?.[0], lz = l.z ?? l.obb?.cz ?? l.outlines?.[0]?.[0]?.[1];
-      if (lx == null) continue;
+      if (lx == null || !inBounds(lx, lz)) continue; // strictly inside the playable map
       let best = null, bd = 220;
       for (const n of hubs) { const d = Math.hypot(n.x - lx, n.z - lz); if (d < bd) { bd = d; best = n; } }
-      if (best) spots.push({ label, node: best, landmark: true });
+      if (best) spots.push({ label, kind, node: best, landmark: true });
     }
-    // starts and finishes stay at least a block from the boundary freight track (Union Station sits right on it)
     const wall = map.freight?.wallDist;
     return wall ? spots.filter((s) => wall(s.node.x, s.node.z) >= BOUNDARY_CLEAR) : spots;
   }
@@ -304,25 +305,33 @@ export class StreetRace {
   linePoint(car, x, z, ahead) {
     const L = this.courseSpline(), ai = car.ai;
     if (!L || L.length < 30 || !ai) return null;
-    let s = ai.splS;
-    if (s == null) { // first look: a coarse scan of the whole line
+    // Out-and-back: the return leg retraces the outbound streets, so keep the search inside the current
+    // leg's arc-length window — otherwise the two overlapping passes confuse forward/reverse progress.
+    const leg = Math.min(car.leg ?? 0, 1);
+    const span = this.course?.legS ?? [0, L.length];
+    const lo = span[leg] ?? 0, hi = span[leg + 1] ?? L.length;
+    let s = ai.splLeg === leg ? ai.splS : null;
+    if (s == null || s < lo - 8 || s > hi + 8) { // first look on this leg: a coarse scan of the leg only
       let bd = Infinity;
-      for (let q = 0; q <= L.length; q += 10) {
+      s = lo;
+      for (let q = lo; q <= hi; q += 10) {
         L.sample(q, _sp);
         const d = (_sp.x - x) ** 2 + (_sp.z - z) ** 2;
         if (d < bd) { bd = d; s = q; }
       }
+      ai.splLeg = leg;
+      ai.splS = s;
     }
-    // then only around where it was: the line is followed, never jumped across
+    // then only around where it was: the line is followed, never jumped across the turnaround
     let bd = Infinity, best = s;
-    for (let q = Math.max(0, s - 45); q <= Math.min(L.length, s + 70); q += 3) {
+    for (let q = Math.max(lo, s - 45); q <= Math.min(hi, s + 70); q += 3) {
       L.sample(q, _sp);
       const d = (_sp.x - x) ** 2 + (_sp.z - z) ** 2;
       if (d < bd) { bd = d; best = q; }
     }
     if (bd > 900) return null; // (more than 30 m off the course: no bias now)
     ai.splS = best;
-    L.sample(Math.min(L.length, best + ahead), _sp);
+    L.sample(Math.min(hi, best + ahead), _sp);
     return { x: _sp.x, z: _sp.z };
   }
 
@@ -354,86 +363,62 @@ export class StreetRace {
 
   // --- the course ---------------------------------------------------------------------------------------
   /**
-   * The next course: a start A, one checkpoint B, and the checkered finish at a landmark. Both legs are the
-   * quickest route on the real street grid and come out 60–90 s apart at PACE. About half the courses cross
-   * the river — the checkpoint or the finish on the north side — and the rest stay in the Loop; never more
-   * than two in a row of either (this.northRuns). (`force` picks a start / finish by label, for testing.)
+   * The next Out-and-Back Landmark Race: Start/Finish Landmark A → Turnaround Landmark B → back to
+   * Start/Finish Landmark A. Both spots are in-bounds landmarks, and their road distance is at least
+   * RACE_ROUTE.minDist (30 s at PACE). `force` picks the two landmarks by label, for testing.
    */
   pickCourse(force = null) {
-    if (force?.start && force?.finish) {
-      const a = this.spots.find((s) => s.label === force.start), f = this.spots.find((s) => s.label === force.finish);
-      if (a && f) return this.courseByThirds(a, f);
+    const lm = this.spots;
+    if (lm.length < 2) return null;
+    if (force?.start && (force?.turn || force?.finish)) {
+      const a = lm.find((s) => s.label === force.start), b = lm.find((s) => s.label === (force.turn ?? force.finish));
+      if (a && b && a !== b) {
+        const leg = this.goalDist(b.node)[a.node.id];
+        if (leg != null && leg >= RACE_ROUTE.minDist) return this.makeCourse(a, b, [leg, leg]);
+      }
     }
     const open = (s) => !this.city?.eggs?.spawnBlocked?.(s.node.x, s.node.z); // not the parade's block
-    const north = (s) => this.isNorth(s.node);
-    const starts = shuffle(this.spots.filter((s) => !s.landmark && !north(s) && open(s)));
-    const mids = shuffle(this.spots.filter(open)), fins = shuffle(this.spots.filter((s) => s.landmark && open(s)));
-    const fresh = (s) => !(this.lastRace ?? []).some((p) => [s.node, s.at].some((q) => q && Math.hypot(q.x - p.x, q.z - p.z) < FRESH));
-    // over the river this time? Two in a row either way and it switches; otherwise a coin toss. Going north,
-    // the slot that crosses (the checkpoint or the finish) is drawn too, and the other may be anywhere.
-    const last2 = (this.northRuns ?? []).slice(-2);
-    const wantNorth = last2.length === 2 && last2[0] === last2[1] ? !last2[0] : Math.random() < 0.5;
-    const pools = (slot) => {
-      const only = (list, n) => list.filter((s) => north(s) === n);
-      return wantNorth
-        ? { b: slot === 'b' ? only(mids, true) : mids, f: slot === 'f' ? only(fins, true) : fins }
-        : { b: only(mids, false), f: only(fins, false) };
-    };
-    const slots = wantNorth ? shuffle(['b', 'f']) : [null];
-    for (const [lo, hi] of [[LEG_MIN, LEG_MAX], [LEG_MIN * 0.6, LEG_MAX * 1.5]]) {
-      const inLeg = (v) => v != null && v >= lo && v <= hi;
-      for (const slot of slots) {
-        const P = pools(slot), any = (list) => list[(Math.random() * list.length) | 0];
-        if (!P.b.length || !P.f.length) continue;
-        for (let t = 0; t < (wantNorth ? 160 : 480); t++) { // (the Loop is compact: more tries to fill the window)
-          const a = starts[t % starts.length];
-          if (!a) continue;
-          const b = any(P.b);
-          if (b.node === a.node) continue;
-          const dAB = this.goalDist(b.node)[a.node.id];
-          if (!inLeg(dAB)) continue;
-          const f = any(P.f);
-          if (f.node === a.node || f.node === b.node) continue;
-          const dBF = this.goalDist(f.node)[b.node.id];
-          if (!inLeg(dBF)) continue;
-          if (!fresh(a) || !fresh(f)) continue;
-          return this.makeCourse(a, b, f, [dAB, dBF]);
-        }
-      }
+    const pool = lm.filter(open).length >= 2 ? lm.filter(open) : lm;
+    const fresh = (s) => !(this.lastRace ?? []).some((p) => Math.hypot(s.node.x - p.x, s.node.z - p.z) < FRESH);
+    const pairs = [];
+    for (let i = 0; i < pool.length; i++) for (let j = 0; j < pool.length; j++) {
+      if (i === j) continue;
+      const a = pool[i], b = pool[j];
+      const d = this.goalDist(b.node)[a.node.id];
+      if (d == null) continue;
+      const stale = (fresh(a) ? 0 : 1200) + (fresh(b) ? 0 : 1200);
+      const inBand = d >= RACE_ROUTE.minDist && d <= RACE_ROUTE.maxDist ? 0 : 2500;
+      const score = stale + inBand + Math.abs(d - RACE_ROUTE.maxDist * 0.6);
+      pairs.push({ a, b, d, score });
     }
-    // nothing fitted the window: any start and landmark, the checkpoint halfway along the route
-    return this.courseByThirds(starts[0], fins[0]);
+    if (!pairs.length) return null;
+    pairs.sort((p, q) => p.score - q.score);
+    const valid = pairs.filter((p) => p.d >= RACE_ROUTE.minDist);
+    if (valid.length) {
+      // choose among the best few so successive races vary without ever breaking the 30 s minimum
+      const top = valid.slice(0, Math.min(valid.length, 14));
+      const pick = top[(Math.random() * top.length) | 0];
+      return this.makeCourse(pick.a, pick.b, [pick.d, pick.d]);
+    }
+    // pathological map fallback: the furthest pair available (still the widest out-and-back there is)
+    pairs.sort((p, q) => q.d - p.d);
+    const pick = pairs[0];
+    return this.makeCourse(pick.a, pick.b, [pick.d, pick.d]);
   }
 
-  /** A course with B halfway along the route: the fallback (and forced test courses). */
-  courseByThirds(a, f) {
-    const dist = this.goalDist(f.node);
-    const total = dist[a.node.id] ?? 0;
-    const { nodes, cum } = this.routeLine(a.node, f.node, dist);
-    const junctionAt = (target) => {
-      let best = null, bd = Infinity;
-      for (let i = 1; i < nodes.length - 1; i++) {
-        const n = nodes[i];
-        if ((this.map.adjacency[n.id] ?? []).filter((x) => !x.edge.minor).length < 3) continue;
-        const d = Math.abs(cum[i] - target);
-        if (d < bd) { bd = d; best = n; }
-      }
-      return best ?? nodes[Math.round(nodes.length / 2)];
-    };
-    const b = junctionAt(total / 2);
-    const spot = (node) => ({ label: this.nodeLabel(node), node, landmark: false });
-    const dAB = this.goalDist(b)[a.node.id] ?? total / 2;
-    const dBF = this.goalDist(f.node)[b.id] ?? total / 2;
-    return this.makeCourse(a, spot(b), f, [dAB, dBF]);
+  /** The wide clear turnaround checkpoint/loop at the Turnaround Landmark junction. */
+  turnBox(node) {
+    const r = TURN.zoneR;
+    return { x: node.x, z: node.z, y: 0, ux: 0, uz: 1, r, hx: r, hz: r, turn: true };
   }
 
-  /** Assemble the course object (legs, gate, the line for the route map). */
-  makeCourse(a, b, f, legs) {
+  /** Assemble the course object (outbound leg, turnaround loop, return leg, and the route map line). */
+  makeCourse(a, turn, legs) {
     const goals = [
-      { node: b.node, dist: this.goalDist(b.node) },
-      { node: f.node, dist: this.goalDist(f.node) },
+      { node: turn.node, dist: this.goalDist(turn.node) }, // outbound: start → turnaround
+      { node: a.node, dist: this.goalDist(a.node) }, // return: turnaround → start/finish
     ];
-    const line = [], steps = []; // (steps: the quickest route street by street, for the police to stand along)
+    const line = [], steps = [], legS = [0]; // (steps: the quickest route street by street, for the police)
     let from = a.node, routeLen = 0;
     for (let i = 0; i < goals.length; i++) {
       const r = this.routeLine(from, goals[i].node, goals[i].dist);
@@ -443,32 +428,33 @@ export class StreetRace {
       }
       for (const st of r.steps) steps.push({ d: st.d, s0: routeLen + st.s0 });
       routeLen += r.len;
+      legS.push(routeLen);
       from = goals[i].node;
     }
     return {
-      start: a,
-      // a checkpoint is a junction, never a landmark: it takes the names of the two streets that meet there
+      start: a, // Start/Finish Landmark
+      turn, // Turnaround Landmark
+      fin: a, // (kept as an alias for police / HUD code that reads course.fin)
       checks: [{
-        label: b.landmark ? this.nodeLabel(b.node) : b.label,
-        node: b.node,
-        landmark: false,
+        label: turn.label,
+        node: turn.node,
+        landmark: true,
         mark: 'B',
-        box: this.junctionBox(b.node),
+        box: this.turnBox(turn.node),
       }],
-      fin: f,
       goals,
       line,
       steps,
+      legS,
       routeLen,
       legs,
       total: legs.reduce((s, v) => s + v, 0),
-      title: `${a.label.toUpperCase()}  →  ${f.label.toUpperCase()}`,
-      legend: `GREEN START · BLUE CHECKPOINT · CHECKERED FINISH AT ${f.label.toUpperCase()}`,
-      // on the map: three dots and no words — a green start, a blue checkpoint, a checkered finish
+      title: `${a.label.toUpperCase()}  OUT & BACK`,
+      legend: `START/FINISH ${a.label.toUpperCase()} · TURNAROUND ${turn.label.toUpperCase()} · RETURN TO FINISH`,
+      // on the map: a checkered start/finish dot at the landmark and a blue turnaround loop
       marks: [
-        { x: a.node.x, z: a.node.z, kind: 'start' },
-        { x: b.node.x, z: b.node.z, kind: 'check' },
-        { x: (f.at ?? f.node).x, z: (f.at ?? f.node).z, kind: 'finish' },
+        { x: a.node.x, z: a.node.z, kind: 'startfinish' },
+        { x: turn.node.x, z: turn.node.z, kind: 'check' },
       ],
     };
   }
@@ -508,6 +494,7 @@ export class StreetRace {
     for (const r of this.rivals) this.traffic.removeSuspect(r);
     this.rivals = [];
     this.police.clear();
+    this.paddock?.clear();
     if (this.gate) { this.scene.remove(this.gate); this.gate.geometry.dispose(); this.gate = null; }
     for (const c of this.checks) {
       if (!c.mesh) continue;
@@ -522,11 +509,11 @@ export class StreetRace {
     this.clearRace();
     this._dist = new Map();
     const course = this.pickCourse(force);
+    if (!course) { this.state = 'done'; this.next = 0.5; return; }
     this.course = course;
-    this.northRuns = [...(this.northRuns ?? []), [...course.checks.map((c) => c.node), course.fin.node].some((n) => this.isNorth(n))].slice(-4);
-    const { start, fin } = course;
-    const at = fin.at ?? fin.node; // where the finish line really is
-    const dist = course.goals[0].dist; // (the grid faces the first checkpoint)
+    const { start, fin, turn } = course;
+    const at = fin.at ?? fin.node; // where the finish line really is (back at the Start/Finish landmark)
+    const dist = course.goals[0].dist; // (the grid faces the turnaround landmark)
     const T = this.traffic;
     // grid candidates: each street out of the start junction long enough for the grid — or, where the first
     // street is only a short link (to the far carriageway of a boulevard), the street that carries on from it
@@ -558,7 +545,7 @@ export class StreetRace {
     T.lanePath(o.edge, o.dir, pl).sample(ps, _p);
     this.player.reset(_p.x, _p.z, Math.atan2(_p.dx, _p.dz));
     this.player.vel.set(0, 0);
-    this.lastRace = [start.node, fin.node, ...(fin.at ? [fin.at] : [])];
+    this.lastRace = [start.node, turn.node, ...(fin.at ? [fin.at] : [])];
     const lastGoal = course.goals.length - 1;
     this.goal = { node: fin.node, dist: course.goals[lastGoal].dist, at, finale: fin.at ? this.finale(fin.node, fin.at) : null };
     this.goals = course.goals.map((g, i) => (i === lastGoal ? { ...g, finale: this.goal.finale } : { ...g }));
@@ -580,12 +567,18 @@ export class StreetRace {
       this.pilot.attach(r, (c) => this.aim(c), { style: r.style, spline: (x, z, ahead) => this.linePoint(r, x, z, ahead) });
     }
     this.launching = L.launch > 0;
-    // clear ordinary traffic off the grid
-    for (const c of T.cars) if (!c.agile && c.path && Math.hypot(c.pos.x - _p.x, c.pos.z - _p.z) < 70) T.spawnNear(c, _p.x, _p.z, 120, 220);
+    // clear ordinary traffic off the grid and round the wide turnaround loop
+    for (const c of T.cars) {
+      if (c.agile || !c.path) continue;
+      if (Math.hypot(c.pos.x - _p.x, c.pos.z - _p.z) < 70) T.spawnNear(c, _p.x, _p.z, 120, 220);
+      else if (Math.hypot(c.pos.x - turn.node.x, c.pos.z - turn.node.z) < TURN.clearR) T.spawnNear(c, _p.x, _p.z, 120, 220);
+    }
     this.rig?.snap(this.player);
-    this.buildGate(fin.at ? this.plazaBox(fin.at) : this.junctionBox(fin.node));
-    this.label = `${start.label} to ${fin.label}`;
+    this.buildGate(this.junctionBox(fin.node));
+    this.label = `${start.label} · out and back to ${turn.label}`;
     const rank = this.rank(), streak = this.current();
+    // the start/finish paddock: rank-scaled crowd and parked cars at the Start/Finish landmark
+    this.paddock.build({ startNode: start.node, grid: { edge: o.edge, dir: o.dir, s0, from: near[0].from }, finishBox: this.box, rank });
     // the police: stationed along the course by rank (where, is for the player to find out)
     this.police.setup(course, rank);
     this.hud.toast(`#${rank} IN CHICAGO${streak ? ` · STREAK ${streak}` : ''}: ${this.label}`, 3600, 'dispatch');
@@ -668,28 +661,40 @@ export class StreetRace {
     return Math.abs(p.a) <= this.box.hx + m && Math.abs(p.l) <= this.box.hz + m;
   }
 
-  /** In a checkpoint's junction (`m` m of the gate's edge: a car beside the box still counts). */
+  /** In a checkpoint's gate (`m` m outside it counts): a wide circle for the turnaround, a box otherwise. */
   inGate(B, x, z, m = 1) {
+    if (B.r != null) return Math.hypot(x - B.x, z - B.z) <= B.r + m;
     const p = this.local(x, z, B);
     return Math.abs(p.a) <= B.hx + m && Math.abs(p.l) <= B.hz + m;
   }
 
   /**
-   * A checkpoint gate: a glowing cyan ring across the junction, with a lit post on each corner. It turns
-   * green (and goes quiet) once you're through it.
+   * A checkpoint gate. The turnaround is a wide glowing blue loop (TURN.zoneR radius) with lit posts
+   * round its rim — clear road for a handbrake hairpin or a sweeping plaza turn; smaller gates use the
+   * old junction ring. It turns green (and goes quiet) once you're through it.
    */
   buildCheck(spot) {
-    const box = spot.box, r = Math.max(box.hx, box.hz) + 2.2;
+    const box = spot.box;
+    const wide = box.r != null;
+    const r = wide ? box.r : Math.max(box.hx, box.hz) + 2.2;
+    const band = wide ? TURN.ringWidth : 1.6;
     const g = new THREE.Group();
     g.name = `race-check-${spot.mark}`;
     const ring = new THREE.Mesh(
-      new THREE.RingGeometry(r, r + 1.6, 48).rotateX(-Math.PI / 2),
+      new THREE.RingGeometry(Math.max(1, r - band * 0.35), r + band * 0.65, wide ? 72 : 48).rotateX(-Math.PI / 2),
       new THREE.MeshBasicMaterial({ color: '#39d6ff', transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }),
     );
     g.add(ring);
-    const postGeo = new THREE.BoxGeometry(0.45, 3.4, 0.45);
+    const postGeo = new THREE.BoxGeometry(wide ? 0.6 : 0.45, wide ? 4.0 : 3.4, wide ? 0.6 : 0.45);
     const postMat = new THREE.MeshBasicMaterial({ color: '#39d6ff' });
-    for (const sa of [-1, 1]) for (const sl of [-1, 1]) {
+    if (wide) { // lit posts round the wide loop rim, standing clear of the carriageway
+      for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * Math.PI * 2;
+        const post = new THREE.Mesh(postGeo, postMat);
+        post.position.set(Math.cos(a) * r, 2.0, Math.sin(a) * r);
+        g.add(post);
+      }
+    } else for (const sa of [-1, 1]) for (const sl of [-1, 1]) {
       const a = sa * box.hx, l = sl * box.hz;
       const post = new THREE.Mesh(postGeo, postMat);
       post.position.set(a * box.uz + l * box.ux, 1.7, -a * box.ux + l * box.uz); // (the box's own frame)
@@ -744,6 +749,8 @@ export class StreetRace {
     if (!this.active) return;
     setUnderglowNight(lampLevels.head.value); // faint by day, glowing after dark
     const P = this.player;
+    // paddock: alive on the grid, distance-culled while the field is away, back for the finish
+    this.paddock?.update(dt, P, this.rivals, this.state === 'grid' || this.state === 'done');
     if (this.state === 'grid') {
       this.timer -= dt;
       if (this.alertT > 0 && (this.alertT -= dt) <= 0) this.hud.showRouteMap(this.course); // the alert's read: the course
@@ -756,6 +763,7 @@ export class StreetRace {
         this.input.throttleLock = false;
         for (const r of this.rivals) { r.hold = false; r.speed = this.launching ? 0 : 2; }
         this.launch();
+        this.paddock?.cheer(PADDOCK.cheerLaunch); // the crowd erupts off the line
       }
       this.pulseChecks();
       this.showPlace();
@@ -764,18 +772,24 @@ export class StreetRace {
     if (this.state === 'race' || this.state === 'done') {
       if (this.state === 'race') { this.elapsed += dt; this.launch(); }
       if (this.state === 'race') this.passChecks();
-      // rivals through their checkpoints: on to the next leg of the route
+      if (this.state === 'race') this.clearTurnTraffic(dt);
+      // rivals through the turnaround loop: flip from the outbound leg to the return leg
       for (const r of this.rivals) {
         if (!r.path || r.finished || r.leg >= this.goals.length - 1) continue;
         const g = this.goals[r.leg];
-        if (Math.hypot(r.pos.x - g.node.x, r.pos.z - g.node.z) < CP_R) { r.leg++; r.goal = this.goals[r.leg]; }
+        const gateR = r.leg === 0 ? TURN.zoneR : CP_R;
+        if (Math.hypot(r.pos.x - g.node.x, r.pos.z - g.node.z) < gateR) {
+          r.leg++; r.goal = this.goals[r.leg];
+          if (r.ai) { r.ai.splS = null; r.ai.splLeg = r.leg; r.ai.tgKey = null; r.ai.bestT = Infinity; r.ai.progT = 0; }
+        }
       }
       // finishers
-      for (const r of this.rivals) { // (over the line only on the last leg: one passing the finish on its way to a checkpoint hasn't finished)
+      for (const r of this.rivals) { // (over the line only on the last/return leg)
         if (r.finished || !r.path || (r.leg ?? 0) < this.goals.length - 1 || !this.inBox(r.pos.x, r.pos.z)) continue;
-        if (!this.goal.finale) r.rollOn = this.rollOn(r); // (up the walk to Buckingham, the finale path parks them)
+        r.rollOn = this.rollOn(r);
         r.finished = true;
         this.finishers.push(r);
+        this.paddock?.cheer(PADDOCK.cheerFinish);
       }
       if (this.state === 'race') { this.raceExtras(dt); this.takeHits(); }
       this.tow.tick(dt); // (the breakaway timers)
@@ -786,11 +800,12 @@ export class StreetRace {
         this.playerPlace = 0;
         this.endRace('busted');
       }
-      const through = this.checks.every((c) => c.passed); // the checker only counts once B and C are done
+      const through = this.checks.every((c) => c.passed); // the finish only counts after the turnaround loop
       if (this.state === 'race' && through && this.inBox(P.pos.x, P.pos.z)) {
         this.finishers.push('player');
         this.playerPlace = this.finishers.length;
         this.hud.cue('chime'); // (the result is on the card, no banner)
+        this.paddock?.cheer(PADDOCK.cheerFinish);
         this.state = 'done';
         this.next = 7;
         this.endRace(this.playerPlace);
@@ -803,37 +818,21 @@ export class StreetRace {
       // positions and the leash on the field
       if ((this.rankClock -= dt) <= 0) {
         this.rankClock = RANK_T;
-        // route-independent progress: the road distance from a point to a gate — its nearest junction, plus that
-        // junction's shortest road distance to the gate — with the straight line as the fallback (off the grid,
-        // behind a building, or a map with no way through): a shortcut can't fake progress and a detour can't hide it
-        const rem = (x, z, dist, gx, gz) => {
-          let best = Infinity;
-          for (const n of this.map.nodes) {
-            const dx = n.x - x, dz = n.z - z;
-            if (Math.abs(dx) > 90 || Math.abs(dz) > 90) continue;
-            const dd = dist[n.id];
-            if (dd != null) best = Math.min(best, Math.hypot(dx, dz) + dd);
-          }
-          return Number.isFinite(best) ? best : Math.hypot(gx - x, gz - z);
-        };
-        // a car's leg: 0 and 1 run to the checkpoints, 2 runs to the checker (the last leg's map is the finish)
-        const legDist = (leg) => this.goals[Math.min(leg, this.goals.length - 1)].dist;
-        const cleared = this.checks.reduce((n, c) => n + (c.passed ? 1 : 0), 0); // checkpoints the player has cleared
-        const gate = this.nextCheck()?.node ?? this.goal.at; // the gate the player is running to
-        const pDist = legDist(cleared);
+        // Out-and-back progress: every car's remaining road distance to the finish, counting the full return
+        // leg while it is still outbound. Comparing one total per car keeps forward/reverse progress honest
+        // whichever leg either car is on (and the same numbers drive the leash and the running order).
+        const pLeg = this.playerLeg();
+        const playerRem = this.remainingFor(pLeg, P.pos.x, P.pos.z);
         const field = [
-          { who: 'player', done: cleared, next: rem(P.pos.x, P.pos.z, pDist, gate.x, gate.z) },
+          { who: 'player', leg: pLeg, remaining: playerRem },
           ...this.rivals.map((r) => ({
             who: r,
-            done: Math.min(r.leg ?? 0, 2),
-            next: r.path ? rem(r.pos.x, r.pos.z, legDist(r.leg ?? 0), gate.x, gate.z) : Infinity,
-            goal: r.path ? rem(r.pos.x, r.pos.z, pDist, gate.x, gate.z) : Infinity, // (measured to the player's own gate)
+            leg: r.leg ?? 0,
+            remaining: r.path ? this.remainingFor(r.leg ?? 0, r.pos.x, r.pos.z) : Infinity,
           })),
         ];
-        field[0].goal = field[0].next;
-        // the leash (tow-rope.js), on each rival's remaining distance to the gate and its straight-line distance
-        // from you: progressDelta > 0 means it is nearer the gate than you, so it is ahead, whichever streets
-        // either of you took
+        // the leash (tow-rope.js), on each car's remaining distance to the finish and the straight-line
+        // distance from you: delta > 0 means the rival is nearer the finish than you, so it is ahead
         const lv = this.lv, PV = Math.max(0, Math.abs(P.speed));
         const aheadSpec = { ...TOW.ahead, pace: Math.max(0.88, TOW.ahead.pace - lv.push * 0.004) }; // (a streak trims the help)
         const leaderSpec = { ...TOW.leader, pace: Math.max(0.9, TOW.leader.pace - lv.push * 0.004) };
@@ -841,11 +840,11 @@ export class StreetRace {
         // the front-runner: the rival nearest the gate the player is running to. It gets the looser forward leash,
         // so there is always a clear leader in sight to hunt down
         let leader = null, leadBest = Infinity;
-        for (const f of field) if (f.who !== 'player' && !f.who.finished && f.goal < leadBest) { leadBest = f.goal; leader = f.who; }
+        for (const f of field) if (f.who !== 'player' && !f.who.finished && f.remaining < leadBest) { leadBest = f.remaining; leader = f.who; }
         for (const f of field) if (f.who !== 'player' && !f.who.finished) {
           const w = f.who;
           const dist = Math.hypot(w.pos.x - P.pos.x, w.pos.z - P.pos.z); // (world distance: shortcuts and all)
-          const delta = field[0].goal - f.goal; // > 0: it is nearer the gate than you, so it is ahead
+          const delta = playerRem - f.remaining; // > 0: it is nearer the finish than you, so it is ahead
           const seen = this.traffic.sight?.sees(w.pos.x, w.pos.z, { r: 3 }) ?? true;
           // a rival that just hit traffic, a wall or a roadblock: its catch-up pauses for a few seconds
           this.tow.watch(w, w.knock ? Math.hypot(w.knock.vx, w.knock.vz) : Math.abs(w.speed ?? 0), RANK_T);
@@ -883,11 +882,11 @@ export class StreetRace {
             w.ai.bypass = this.tow.bypassOn(w, trail, seen) ? 1 : 0;
           }
         }
-        // over the line first, then more checkpoints cleared, then the closer to the next checkpoint
+        // over the line first, then the nearer the finish
         field.sort((a, b) => {
           const fa = this.finishers.indexOf(a.who), fb = this.finishers.indexOf(b.who);
           if (fa >= 0 || fb >= 0) return (fa < 0 ? 99 : fa) - (fb < 0 ? 99 : fb);
-          return b.done - a.done || a.next - b.next;
+          return a.remaining - b.remaining;
         });
         this.position = field.findIndex((f) => f.who === 'player') + 1;
       }
@@ -906,11 +905,65 @@ export class StreetRace {
     this.hud.setMission({ timer: next, tank: ORD(this.playerPlace || this.position || 1).toUpperCase(), place: true, stack: !!next });
   }
 
-  /** The line over the position: the next checkpoint by name, else the finish by name. */
+  /** Distance-remaining HUD: the next objective and the road distance to it (turnaround, then finish). */
   nextLabel() {
-    const c = this.nextCheck();
-    if (c) return `NEXT CHECKPOINT: ${this.shortName(c.label)}`;
-    return `FINISH: ${this.course.fin.label.toUpperCase()}`;
+    const P = this.player, c = this.nextCheck();
+    if (c) {
+      const d = this.remAt(P.pos.x, P.pos.z, this.course.goals[0].dist, c.node.x, c.node.z);
+      return `TURNAROUND: ${this.course.turn.label.toUpperCase()} · ${this.distTxt(d)}`;
+    }
+    const at = this.goal.at;
+    const d = this.remAt(P.pos.x, P.pos.z, this.course.goals[1].dist, at.x, at.z);
+    return `RETURN TO FINISH: ${this.course.start.label.toUpperCase()} · ${this.distTxt(d)}`;
+  }
+
+  /** Compact distance text for the HUD: 840 M / 1.2 KM. */
+  distTxt(d) {
+    d = Math.max(0, d);
+    return d >= 1000 ? `${(d / 1000).toFixed(1)} KM` : `${Math.round(d / 10) * 10} M`;
+  }
+
+  /**
+   * Route-independent road distance from (x, z) to a gate: its nearest junction plus that junction's
+   * shortest road distance to the gate (straight line fallback off-grid).
+   */
+  remAt(x, z, dist, gx, gz) {
+    let best = Infinity;
+    for (const n of this.map.nodes) {
+      const dx = n.x - x, dz = n.z - z;
+      if (Math.abs(dx) > 90 || Math.abs(dz) > 90) continue;
+      const dd = dist?.[n.id];
+      if (dd != null) best = Math.min(best, Math.hypot(dx, dz) + dd);
+    }
+    return Number.isFinite(best) ? best : Math.hypot(gx - x, gz - z);
+  }
+
+  /** The player's current leg: 0 outbound to the turnaround, 1 returning to the finish. */
+  playerLeg() {
+    return this.checks.every((c) => c.passed) ? 1 : 0;
+  }
+
+  /** A car's total road distance remaining to the finish (outbound: to turnaround + full return leg). */
+  remainingFor(leg, x, z) {
+    if (!this.course) return Infinity;
+    if ((leg ?? 0) <= 0) {
+      const g = this.course.goals[0];
+      return this.remAt(x, z, g.dist, g.node.x, g.node.z) + (this.course.legs[1] ?? 0);
+    }
+    const g = this.course.goals[1];
+    return this.remAt(x, z, g.dist, g.node.x, g.node.z);
+  }
+
+  /** Keep ordinary traffic off the wide turnaround loop while the race is running. */
+  clearTurnTraffic(dt) {
+    if ((this.turnClearT = (this.turnClearT ?? 0) - dt) > 0) return;
+    this.turnClearT = 0.6;
+    const turn = this.course?.turn?.node, P = this.player, T = this.traffic;
+    if (!turn) return;
+    for (const c of T.cars) {
+      if (c.agile || c.parked || !c.path) continue;
+      if (Math.hypot(c.pos.x - turn.x, c.pos.z - turn.z) < TURN.clearR) T.spawnNear(c, P.pos.x, P.pos.z, 120, 220);
+    }
   }
 
   /** A junction's name, short for the top of the HUD: "N Rush St & E Hubbard St" → "RUSH & HUBBARD". */
@@ -989,7 +1042,8 @@ export class StreetRace {
   keepClear() {
     if (!this.active) return null;
     const out = [];
-    for (const c of this.checks ?? []) if (!c.passed && c.node) out.push({ x: c.node.x, z: c.node.z, r: KEEP_CLEAR });
+    if (this.course?.start) out.push({ x: this.course.start.node.x, z: this.course.start.node.z, r: KEEP_CLEAR });
+    for (const c of this.checks ?? []) if (c.node) out.push({ x: c.node.x, z: c.node.z, r: KEEP_CLEAR });
     if (this.goal?.at) out.push({ x: this.goal.at.x, z: this.goal.at.z, r: KEEP_CLEAR });
     return out.length ? out : null;
   }
@@ -1191,10 +1245,9 @@ export class StreetRace {
   leaderboard() {
     const fin = this.finishers ?? [];
     const names = fin.map((f) => (f === 'player' ? 'YOU' : f.name ?? 'RIVAL'));
-    // (the ones still out: the furthest round the course first, measured to the finish)
-    const at = this.goal?.at;
-    const out = (this.rivals ?? []).filter((r) => !fin.includes(r)).sort((a, b) => (b.leg ?? 0) - (a.leg ?? 0)
-      || (at ? Math.hypot(a.pos.x - at.x, a.pos.z - at.z) - Math.hypot(b.pos.x - at.x, b.pos.z - at.z) : 0));
+    // (the ones still out: the smallest remaining out-and-back distance to the finish first)
+    const out = (this.rivals ?? []).filter((r) => !fin.includes(r))
+      .sort((a, b) => this.remainingFor(a.leg ?? 0, a.pos.x, a.pos.z) - this.remainingFor(b.leg ?? 0, b.pos.x, b.pos.z));
     for (const r of out) names.push(r.name ?? 'RIVAL');
     if (!fin.includes('player')) names.push('YOU');
     return names.map((name, i) => ({ place: i + 1, name }));
@@ -1223,7 +1276,7 @@ export class StreetRace {
     if (policeFor(r.rank).stations && !policeFor(r.before).stations) this.alertDue = true;
   }
 
-  /** Where a rival's driver heads (ai-pilot.js): its next checkpoint, or on the last leg the checkered box. */
+  /** Where a rival's driver heads (ai-pilot.js): the turnaround loop on leg 0, then the start/finish gate. */
   aim(r) {
     const last = this.goals.length - 1, leg = Math.min(r.leg ?? 0, last), g = this.goals[leg];
     const at = leg === last ? this.goal.at : g.node;
