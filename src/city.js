@@ -438,16 +438,20 @@ const ringArea = (r) => {
 };
 
 /**
- * OSM sometimes maps a building twice (University Center at State / Ida B. Wells) or a tower as its own building
- * on top of a bigger outline (899 S Plymouth at State / 9th). The shared walls are then drawn twice in one plane and
- * flicker between the two facades. Every building that shares a same-facing wall (over some common height) with a
- * taller one is pulled in WALL_INSET further than that taller one, so the taller building always owns the wall.
- * (Stopgap until the bake resolves overlapping outlines itself; with none left this finds nothing.)
- * Returns building index → inset in metres (absent = 0).
+ * OSM sometimes maps a building twice (University Center at State / Ida B. Wells), a tower as its own building on top
+ * of a bigger outline (899 S Plymouth at State / 9th), a building's halves whole and again in parts (the
+ * InterContinental at Michigan / Illinois), or a part again as a building (Aqua's podium). The shared walls are then
+ * drawn twice in one plane and flicker between the two facades. `list` holds every wall ring as drawn — { o, H, m,
+ * grp }, rings of one grp (a building the bake split) never compared. Each ring is pulled in just enough that every
+ * same-facing wall it shares (over some common height) with a taller ring, as that ring will be drawn, ends up either
+ * WALL_INSET or more in front of it or WALL_INSET or more behind it — so the taller ring always owns a shared wall, and
+ * pulling one wall in never carries it onto another that used to stand clear. (Stopgap until the bake resolves
+ * overlapping outlines itself.) Overlapping rings of the same height would still fight over their roofs, so each
+ * goes ROOF_DROP under the one before it. Returns { inset, lower }: ring index → metres in / down (absent = 0).
  */
-const WALL_INSET = 0.06;
+const WALL_INSET = 0.06, ROOF_DROP = 0.05;
 function coplanarInsets(list) {
-  const TOL = 0.12, PAR = Math.cos(0.02); // within 12 cm of the line, parallel to ~1°
+  const REACH = 0.5, PAR = Math.cos(0.02); // walls up to 50 cm apart (the deepest inset is ~30 cm), parallel to ~1°
   // walls as unit directions, every ring read with the same winding (same direction = same facing)
   const walls = list.map((b) => {
     const o = b.o, out = [];
@@ -460,14 +464,20 @@ function coplanarInsets(list) {
     }
     return out;
   });
+  // off: how far p stands outside wall e (the outward side, for this winding); at: how far along it
   const off = (e, p) => (p[0] - e.a[0]) * e.uz - (p[1] - e.a[1]) * e.ux, at = (e, p) => (p[0] - e.a[0]) * e.ux + (p[1] - e.a[1]) * e.uz;
-  const shares = (i, j) => {
+  /** For each same-facing stretch rings i and j share: how far i's wall stands outside j's there, [least, most]. */
+  const stretches = (i, j) => {
+    const out = [];
     for (const e of walls[i]) for (const f of walls[j]) {
-      if (e.ux * f.ux + e.uz * f.uz < PAR || Math.abs(off(e, f.a)) > TOL || Math.abs(off(e, f.z)) > TOL) continue;
+      if (e.ux * f.ux + e.uz * f.uz < PAR || Math.abs(off(e, f.a)) > REACH || Math.abs(off(e, f.z)) > REACH) continue;
       const e1 = at(e, e.z), f0 = at(e, f.a), f1 = at(e, f.z);
-      if (Math.min(Math.max(0, e1), Math.max(f0, f1)) - Math.max(Math.min(0, e1), Math.min(f0, f1)) >= 0.5) return true;
+      const lo = Math.max(Math.min(0, e1), Math.min(f0, f1)), hi = Math.min(Math.max(0, e1), Math.max(f0, f1));
+      if (hi - lo < 0.5) continue;
+      const p = (t) => [e.a[0] + e.ux * t, e.a[1] + e.uz * t], s0 = off(f, p(lo)), s1 = off(f, p(hi));
+      out.push([Math.min(s0, s1), Math.max(s0, s1)]);
     }
-    return false;
+    return out;
   };
   // candidates: footprints whose boxes overlap by more than a hair (a sweep along x; ~1,200 pairs on the full map)
   const box = list.map((b) => {
@@ -476,27 +486,50 @@ function coplanarInsets(list) {
     return { x0, x1, z0, z1 };
   });
   const byX = list.map((_, i) => i).sort((p, q) => box[p].x0 - box[q].x0);
-  const nb = list.map(() => []);
+  const nb = list.map(() => []), level = [];
   for (let s = 0; s < byX.length; s++) {
     const i = byX[s], a = box[i], A = list[i];
     for (let t = s + 1; t < byX.length && box[byX[t]].x0 < a.x1 - 0.3; t++) {
       const j = byX[t], b = box[j], B = list[j];
       if (b.z0 >= a.z1 - 0.3 || a.z0 >= b.z1 - 0.3 || b.x1 <= a.x0 + 0.3) continue;
-      if (B.id === A.id) continue; // (split pieces of one building never overlap)
+      if (B.grp === A.grp) continue; // (split pieces of one building never overlap)
       if (Math.min(A.H, B.H) - Math.max(A.m ?? 0, B.m ?? 0) < 0.5) continue; // no common height
-      if (shares(i, j)) { nb[i].push(j); nb[j].push(i); }
+      // level roofs on footprints that overlap at all (party walls drawn into each other included): one goes under — 5 cm
+      // where the boxes merely overlap is never seen
+      if (Math.abs(A.H - B.H) < ROOF_DROP) level.push([i, j]);
+      const ij = stretches(i, j);
+      if (!ij.length) continue;
+      nb[i].push([j, ij]);
+      nb[j].push([i, ij.map(([s0, s1]) => [-s1, -s0])]); // (j's walls stand outside i's by the opposite amount)
     }
   }
-  const order = list.map((_, i) => i).sort((p, q) => list[q].H - list[p].H || list[p].id - list[q].id); // tallest first
+  const order = list.map((_, i) => i).sort((p, q) => list[q].H - list[p].H || p - q); // tallest first
   const rank = new Int32Array(list.length);
   order.forEach((i, r) => { rank[i] = r; });
   const inset = new Map();
   for (const i of order) {
+    // pulled in d, a wall that stood s outside a taller ring's (itself pulled in dj) sits s + dj − d in front of it:
+    // d must stay clear of the band where that is within WALL_INSET either way, so step past each band it lands in
+    const bands = [];
+    for (const [j, ss] of nb[i]) if (rank[j] < rank[i]) for (const [s0, s1] of ss) {
+      const dj = inset.get(j) ?? 0;
+      bands.push([s0 + dj - WALL_INSET, s1 + dj + WALL_INSET]);
+    }
     let d = 0;
-    for (const j of nb[i]) if (rank[j] < rank[i]) d = Math.max(d, (inset.get(j) ?? 0) + WALL_INSET);
+    for (let moved = true; moved; ) {
+      moved = false;
+      for (const [lo, hi] of bands) if (d > lo && d < hi) { d = hi; moved = true; }
+    }
     if (d > 0) inset.set(i, d);
   }
-  return inset;
+  const under = list.map(() => []), lower = new Map();
+  for (const [i, j] of level) (rank[i] > rank[j] ? under[i] : under[j]).push(rank[i] > rank[j] ? j : i);
+  for (const i of order) {
+    let d = 0;
+    for (const j of under[i]) d = Math.max(d, (lower.get(j) ?? 0) + ROOF_DROP);
+    if (d > 0) lower.set(i, d);
+  }
+  return { inset, lower };
 }
 const shade = (hex, k, add = 0) => {
   const c = new THREE.Color(hex);
@@ -519,11 +552,23 @@ function roofline(B, ring, top, wall, trim) { // eslint-disable-line no-unused-v
 }
 
 function buildBuildings({ map, B, occluders }) {
-  const insets = coplanarInsets(map.buildings);
+  // every wall ring as drawn — a building's outline, or its parts and the podium round them — so a wall that two of
+  // them share goes to the taller one (coplanarInsets)
+  const rings = [], slot = map.buildings.map((b) => {
+    if (isPostOffice(b)) return null;
+    const add = (o, H, m, grp) => rings.push({ o, H, m: m ?? 0, grp }) - 1;
+    if (!b.parts) return { o: add(b.o, b.H, b.m, b.id) };
+    return {
+      pod: groundCoverage(b) < 0.75 ? add(b.o, Math.min(Math.max(4, b.H), 12), 0, `${b.id}:pod`) : null,
+      parts: b.parts.map((p, k) => add(p.o, p.H, p.m, `${b.id}:${k}`)),
+    };
+  });
+  const { inset: insets, lower } = coplanarInsets(rings);
+  const shell = (ring, i) => { const d = i == null ? 0 : insets.get(i) ?? 0; return d ? offsetRing(ring, -d) ?? ring : ring; };
+  const drop = (i) => (i == null ? 0 : lower.get(i) ?? 0); // (a roof level with an overlapping one goes under it)
   for (const [bi, b] of map.buildings.entries()) {
     if (isPostOffice(b)) continue; // drawn whole, tunnel and all, by post-office.js
-    // a wall it shares with a taller overlapping building goes to that building (coplanarInsets)
-    const sink = insets.get(bi) ?? 0, shell = (ring) => (sink ? offsetRing(ring, -sink) ?? ring : ring);
+    const at = slot[bi];
     const rng = mulberry32((b.id % 2147483646) + 1);
     const { fam, wall } = paletteFor(b, rng);
     const style = fam.style === 3 && b.H < 110 ? 2 : fam.style; // mid-rise modern → ribbon windows
@@ -536,26 +581,26 @@ function buildBuildings({ map, B, occluders }) {
     if (b.parts) {
       // where the mapped parts leave most of the outline bare at street level (a tower part mapped over
       // a bigger lot), the rest of the outline stands as a podium — the collider follows the outline, so
-      // it must be visible (inset a hair so walls shared with a part never flicker)
-      if (groundCoverage(b) < 0.75) {
-        const pod = offsetRing(b.o, -0.06 - sink) ?? b.o, podH = Math.min(H, 12);
+      // it must be visible (walls it shares with a taller part are pulled in behind that part: coplanarInsets)
+      if (at.pod != null) {
+        const pod = shell(b.o, at.pod), podH = Math.min(H, 12) - drop(at.pod);
         B.building({ outer: pod, holes: b.h ?? [] }, 0, podH, wall, facade, fam.roof);
         topY = Math.max(topY, roofline(B, pod, podH, wall, trim));
       }
       // real OSM building:part massing (setbacks, crowns, podiums) — gains rooflines, keeps its shape
-      for (const p of b.parts) {
+      for (const [k, p] of b.parts.entries()) {
         const pWall = p.c ? nearestWall(p.c).hex : wall;
         const roofH = (p.roof?.h ?? 0) * HEIGHT_SCALE;
-        const y0 = (p.m ?? 0) * HEIGHT_SCALE, y1 = Math.max(y0 + 1, p.H * HEIGHT_SCALE - roofH);
-        const po = shell(p.o);
+        const y0 = (p.m ?? 0) * HEIGHT_SCALE, y1 = Math.max(y0 + 1, p.H * HEIGHT_SCALE - roofH) - drop(at.parts[k]);
+        const po = shell(p.o, at.parts[k]);
         B.building({ outer: po, holes: p.h ?? [] }, y0, y1, pWall, facade, fam.roof);
         if (roofH > 0.5) B.roof(po, y1, roofH, fam.roof);
         else if (y1 - y0 > 6) topY = Math.max(topY, roofline(B, po, y1, pWall, trim));
       }
     } else {
       const roofH = (b.roof?.h ?? 0) * HEIGHT_SCALE;
-      let top = Math.max(minH + 1.5, H - roofH);
-      const ring = shell(b.o), area = ringArea(ring);
+      let top = Math.max(minH + 1.5, H - roofH) - drop(at.o);
+      const ring = shell(b.o, at.o), area = ringArea(ring);
       if (roofH > 0.5) {
         B.building({ outer: ring, holes: b.h ?? [] }, minH, top, wall, facade, fam.roof);
         B.roof(ring, top, roofH, fam.roof);
