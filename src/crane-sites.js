@@ -24,6 +24,9 @@
 //   ?cranes=N  sets how many sites stand at this launch (1 to MAX_POOL), and
 //   ?snap=P    sets the chance a pass drops the block (0 to 1; 1 always drops, 0 never).
 //
+// Besides that chance roll on an approach, ramming the crane truck at 15 mph or more (a Major hit) trips
+// the load: the cable snaps and the block drops.
+//
 // Nothing here is a marker: no icon, blip or event is added to the map or the minimap.
 import * as THREE from 'three';
 import { SLAB_H, distToL, inRing } from './mapData.js';
@@ -33,6 +36,7 @@ import { Polyline } from './path.js';
 import { scaffold } from './easter-eggs.js';
 import { BLOCK, SLING_TOP, blockHalfGeom, blockSlingGeom, blockRubbleGeom, blockDust } from './crane-block.js';
 import { craneTruck, craneBoom, boomSway, BOOM } from './crane-drop.js';
+import { IMPACT_MAJOR } from './modes/collisions.js';
 
 export const MAX_POOL = 50; // up to 50 valid building frontages across the city
 export const PER_LAUNCH = 8; // construction sites standing at any one launch
@@ -398,6 +402,22 @@ const SWING_MAX = 0.26; // rad the boom lies off the site line while the player 
 const LIFT_MAX = 1.6; // m the load rises as the player comes in
 const SLEW_RATE = 1.6; // 1/s: how fast the approach comes in and goes back out
 const SNAP_SETTLE = 6; // 1/s: a triggered site swings its load back over the lanes at once
+const CRANE_HIT_SLACK = 0.6; // m: how near the truck the car may be a frame after ramming it
+
+/** The player's car is touching (or a hair off) the crane truck's footprint. */
+function touchingCrane(rt, player) {
+  const s = rt.site;
+  if (!player?.pos) return false;
+  const c = Math.cos(s.rigRot), sn = Math.sin(s.rigRot);
+  const fx = Math.sin(player.heading ?? 0), fz = Math.cos(player.heading ?? 0);
+  const circles = player.circles?.length ? player.circles : [{ off: 0, r: 1.2 }];
+  for (const q of circles) {
+    const dx = player.pos.x + fx * q.off - s.truckX, dz = player.pos.z + fz * q.off - s.truckZ;
+    const a = dx * c - dz * sn, b = dx * sn + dz * c; // in the truck's own frame
+    if (Math.abs(a) <= TRUCK_W / 2 + q.r + CRANE_HIT_SLACK && Math.abs(b) <= TRUCK_L / 2 + q.r + CRANE_HIT_SLACK) return true;
+  }
+  return false;
+}
 
 /** Put the halves, sling and cable where the runtime says the block is. */
 function placeBlock(rt) {
@@ -507,6 +527,13 @@ export function updateCraneSites(ctx, group, dt, player, host = {}) {
     const cr = Math.cos(s.rigRot), sr = Math.sin(s.rigRot);
     rt.swayX = sway.dx * cr + sway.dz * sr;
     rt.swayZ = -sway.dx * sr + sway.dz * cr;
+    // ramming the crane truck at 15 mph or more trips the load as well as the chance roll below
+    if ((rt.state === 'IDLE' || rt.state === 'LIFTING_SAFE') && (player.impact ?? 0) >= IMPACT_MAJOR && touchingCrane(rt, player)) {
+      rt.hasRolledForApproach = true;
+      rt.state = 'SNAPPING';
+      rt.snapT = 0;
+      rt.snapTime = 0.25 + Math.random() * 0.15; // a short lift, then the cable lets go
+    }
     if (rt.state === 'IDLE') {
       if (!rt.hasRolledForApproach && speed > 1) {
         const triggerDist = BASE_DIST + speed * LEAD_TIME;
