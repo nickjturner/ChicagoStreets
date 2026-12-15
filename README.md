@@ -382,8 +382,8 @@ through — on your side of the road and on the oncoming side too (the city's ow
 directions). An objective out of the minimap's range sits on its outline ring, in its direction.
 
 **Police Pursuit:** a shift lasts **5 minutes**. Dispatch calls in a stolen car somewhere in the Loop. It drives like
-normal traffic until it's on screen with you, then floors it, weaving through traffic and crashing into what it can't
-dodge. Follow the minimap blip (it sits on the rim when the suspect is out of range), catch it, and ram it at 15 mph or
+normal traffic until it's on screen with you and close by (a far-off sighting does not spook it or start the clock),
+then floors it, weaving through traffic and crashing into what it can't dodge. Follow the minimap blip (it sits on the rim when the suspect is out of range), catch it, and ram it at 15 mph or
 more. Where you hit it matters: square on the back, it fishtails and its driver gathers it up — no bust. On the side or the
 nose, it spins out (if it is moving), and once the spin stops it is busted. The next call comes in 5–15 seconds later. Once it has seen you, it gets away if it pulls far
 enough ahead while out of sight, if you lose sight of it, or if the call's window runs out. The HUD warns you when it's

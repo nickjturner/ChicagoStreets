@@ -12,8 +12,9 @@
 //   • A shift is 5 minutes long. Dispatch calls come in back to back, and the shift gets harder as it runs:
 //     the suspect (and the streak) grows quicker and gives you less grace once it's out of sight.
 //   • Each call gives you 30 s to catch the suspect, counted from when you reach the scene (within ON_SCENE
-//     of where it was stolen) or first see it — not shown, kept internal. Once that's gone it gets away as
-//     soon as it's out of sight (a moment's grace round a corner).
+//     of where it was stolen) or first see it from close by — not shown, kept internal. A far-off sighting
+//     does not start the clock or spook the suspect: it stays on the lanes until the cruiser is close. Once
+//     that's gone it gets away as soon as it's out of sight (a moment's grace round a corner).
 //   • The top of the HUD is two pills: the shift clock, and SHIFT SCORE.
 //   • Scoring: each bust pays by how quick the intercept was, multiplied by the arrest streak
 //     (×1, ×1.5, ×2 … ×4). An escape costs points and ends the streak; every collateral crash into
@@ -34,7 +35,7 @@ const SPIN_T = 1.3; // s a spun-out suspect turns and slides before it comes to 
 const SPIN_W = 3.4; // rad/s it spins away from the hit
 const nextCallDelay = () => 5 + Math.random() * 10; // seconds from a catch / lost suspect to the next call
 const CATCH_T = 30; // s to catch the suspect, from reaching the scene; after that it gets away once out of sight
-const ON_SCENE = 150; // m from where the car was stolen that counts as reaching the scene
+const ON_SCENE = 150; // m from where the car was stolen (or from the suspect) that counts as close enough to spot it and reach the scene
 const FLEE_MIN = 260, FLEE_MAX = 650; // m: how far off a fleeing suspect's bolt-hole is
 const STORE = 'cs-police';
 const CRASH = 90; // points off for each collateral Major hit into traffic (15 mph or more)
@@ -402,17 +403,21 @@ export class PolicePursuit {
       this.marker.visible = !s.caught && !!s.path;
       if (s.model.root.visible) this.marker.position.set(s.model.root.position.x, s.model.root.position.y + 4.2 + Math.sin(this.clock * 4) * 0.25, s.model.root.position.z);
       this.marker.rotation.y += dt * 2;
-      // it gets away only once the chase has run a minute: out of sight (a moment's grace round corners)
+      // it gets away only once the chase window has run and the suspect has seen the cruiser: out of sight
+      // (a moment's grace round corners)
       if (!s.caught) {
-        const seen = this.onScreen(s);
+        const P = this.player.pos;
+        const nearScene = Math.hypot(P.x - this.callAt.x, P.z - this.callAt.z) < ON_SCENE;
+        const nearSuspect = Math.hypot(s.pos.x - P.x, s.pos.z - P.z) < ON_SCENE;
+        // a far-off sighting is no sighting: the suspect stays on the lanes and the clock stays stopped
+        const seen = this.onScreen(s) && (nearScene || nearSuspect);
         this.hiddenFor = seen ? 0 : this.hiddenFor + dt;
-        // easy to reach, hard to catch: it potters along like traffic until it's on screen with the
+        // easy to reach, hard to catch: it potters along like traffic until it's close on screen with the
         // cruiser, then floors it (and keeps fleeing hard for a few seconds after slipping out of view)
         s.chased = seen || this.hiddenFor < 3;
         if (seen) this.spotted = true;
-        // the catch clock: from reaching the scene (or seeing the suspect, if that's first)
-        const P = this.player.pos;
-        if (!this.onScene && (this.spotted || Math.hypot(P.x - this.callAt.x, P.z - this.callAt.z) < ON_SCENE)) this.onScene = true;
+        // the catch clock: from reaching the scene (or seeing the suspect from close by, if that's first)
+        if (!this.onScene && (this.spotted || nearScene)) this.onScene = true;
         if (this.onScene) this.chaseTime += dt;
         // harder as the shift runs on (and with the streak): quicker, sooner gone, less grace
         // (it eases off when it slows to traffic pace, never stamping on the brakes for no reason)
@@ -425,7 +430,7 @@ export class PolicePursuit {
         if (this.spotted && this.gap > X.escapeDist * 0.72 && !this.warned) { this.warned = true; this.hud.toast('SUSPECT PULLING AWAY!', 1600, 'lost'); }
         if (this.gap < X.escapeDist * 0.6) this.warned = false;
         // the window to catch it gone: it gets away as soon as it's out of sight (a moment's grace round corners)
-        if (this.chaseTime >= CATCH_T && this.hiddenFor > X.grace) this.escaped('SUSPECT GOT AWAY');
+        if (this.spotted && this.chaseTime >= CATCH_T && this.hiddenFor > X.grace) this.escaped('SUSPECT GOT AWAY');
       }
     }
     // bump collateral: street furniture clipped during a live chase costs a little
