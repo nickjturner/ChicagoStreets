@@ -111,21 +111,23 @@ block-long colonnade: square limestone piers with gilded capitals at the kerb, r
 bronze doors, lanterns under the coffered ceiling that glow after dark, and a pylon under a pediment at each end. You can
 drive through it between the piers.
 
-**Sailboat flotilla:** at the top of each in-game hour (`:00` on the HUD clock) there is a 1-in-4 chance of a
-flotilla: three to five sailboats and yachts run the river, either in from Lake Michigan or out toward it (the
-waves alternate). The river bridges are ordered by geography, so the wave walks the channel in order — down the Main
-Branch and then the South Branch — and each bascule gives way as the lead boat comes on: red warning lamps flash,
-red warning lamps flash on their posts, the bell rings, the two leaves swing up, the boats pass, and the leaves
-come back down once the last boat is clear. Boats fold their rigs for the crossings that never lift. Civilian
-traffic brakes and queues behind the warning posts, with no gate arms to get in your way. The lift is slow, and the leaves
-pause at a jumpable ramp angle on the way up and again on the way down: hit one fast and you fly the gap, Blues
-Brothers style (a little higher above 50 mph), and it counts as a bridge jump in Free Drive. Fall short, or drive
-into the open gap, and the car goes into the river with a splash and turns up again on the road on the bank it
-jumped from. The Kinzie St bridge stands raised for good, like the Ida B. Wells crossing, and the 'L'-carrying
-Wells and Lake spans never lift. On the minimap a warning bridge flashes amber, a moving one red, and an open one
-cyan, so an active wave can be seen walking down the river. Preview with `?flotilla=1`; `?flotillaChance=0.5`
-sets another chance, `?flotillaDir=in|out|random` forces the direction, and `bridgeLift.tuning` (and
-`bridgeLift.trigger('in')`) are live in the console.
+**Sailboat flotilla:** on a real-time probability schedule — after a 2-minute grace period, a 32% chance every
+3 minutes of active play — a flotilla of three to five sailboats and yachts runs the river, either in from Lake
+Michigan or out toward it (the waves alternate). The event is not guaranteed in a short session. The river bridges
+are ordered by geography, so the wave walks the channel in order — down the Main Branch and then the South Branch —
+and each bascule gives way as the lead boat comes on: red warning lamps flash on their posts, the bell rings, the two
+leaves swing up, the boats pass, and the leaves come back down once the last boat is clear. Boats move at 11 m/s and
+adjacent bridge triggers overlap slightly, so the wave crosses the Loop bridges in about 4 minutes. Boats fold their
+rigs for the crossings that never lift. Civilian traffic brakes and queues behind the warning posts, with no gate arms
+to get in your way. Each bridge's lift is still slow, with a 10–14 second jumpable ramp window around 20°–45° on
+the way up and again on the way down: hit one fast and you fly the gap, Blues Brothers style (a little higher above
+50 mph), and it counts as a bridge jump in Free Drive. Fall short, or drive into the open gap, and the car goes into
+the river with a splash and turns up again on the road on the bank it jumped from. The Kinzie St bridge stands
+raised for good, like the Ida B. Wells crossing, and the 'L'-carrying Wells and Lake spans never lift. On the minimap
+a warning bridge flashes amber, a moving one red, and an open one cyan, so an active wave can be seen walking down
+the river. Preview with `?flotilla=1`; `?flotillaChance=0.5` sets another chance, `?flotillaDir=in|out|random`
+forces the direction, and `bridgeLift.tuning` (including `gracePeriod`, `rollInterval`, `boatSpeed` and
+`waveOverlap`; and `bridgeLift.trigger('in')`) are live in the console.
 
 **Road works, construction cranes and pipe spills:** every visit, eight side-street blocks are shut for road works
 (barriers, cones, a ROAD CLOSED board, a crew round a dug-up trench), never on the arterials and never cutting a

@@ -1,15 +1,18 @@
 // bridge-lift.js — the Sailboat Flotilla: a Chicago River world event.
 //
-//   • At the top of every in-game hour (:00 on the HUD clock) one roll starts a wave. The roll is a
-//     configurable chance (default 25%, 1 in 4) and is skipped while a flotilla is already out.
-//     Each wave runs either in from Lake Michigan or out toward it (alternating by default).
+//   • On a real-time schedule: after a 2-minute grace period, one configurable chance roll (default
+//     32%) runs every 3 minutes of active play, and only while no flotilla is already out. The event is
+//     not guaranteed in a short session. Each wave runs either in from Lake Michigan or out toward it
+//     (alternating by default).
 //   • The river bridges are ordered geographically, from the river mouth inland. A flotilla of 3–5
 //     sailboats and yachts runs the channel: as the lead boat comes on, each bridge warns (flashing red
 //     lamps, the bell ringing), the two leaves swing up, the boats pass, and the leaves come
 //     back down once the last boat is clear of its span. So the wave walks down the river in order.
-//   • The lift is slow, and the leaves pause at a jumpable ramp angle on the way up and again on the way
-//     down: a fast car can take the ramp and fly the gap (a Blues Brothers bridge jump). Fall short — or
-//     drive into the open gap — and the river takes the car.
+//   • The boats move briskly and adjacent bridge triggers overlap slightly, so the wave crosses the Loop
+//     bridges in about 4 minutes. Each individual lift is still slow, and the leaves pause at a jumpable
+//     ramp angle on the way up and again on the way down (a 10–14 s window around 20°–45°): a fast car
+//     can take the ramp and fly the gap (a Blues Brothers bridge jump). Fall short — or drive into the
+//     open gap — and the river takes the car.
 //   • Civilian traffic brakes and queues behind the red warning posts at each approach.
 //
 // Live tuning: `bridgeLift.tuning` in the console. Preview: ?flotilla=1 starts a wave a few seconds in,
@@ -34,18 +37,21 @@ const FORCED = params.has('flotilla') || params.get('bridge') === '1' || params.
  * distances in metres, `chance` in 0–1.
  */
 export const FLOTILLA = {
-  chance: 0.25, // the top-of-the-hour roll, 1-in-4
+  chance: 0.32, // real-time roll chance after each interval (about 1 in 3)
+  gracePeriod: 120, // s of active play before the first roll (2-minute grace period)
+  rollInterval: 180, // s of active play between rolls (every 3 minutes)
   direction: 'alternate', // 'alternate' | 'random' | 'in' | 'out'
   boats: [3, 5], // how many sail in a wave
-  boatSpeed: 7.2, // m/s of the flotilla
+  boatSpeed: 11, // m/s of the flotilla (crosses the central bridges in about 4 minutes)
   boatGap: 27, // m between the boats
-  leadSeconds: 22, // s of lead before the lead boat reaches a span: how early a bridge warns
+  leadSeconds: 16, // s of lead before the lead boat reaches a span: how early a bridge warns
+  waveOverlap: 1.5, // s each adjacent bridge in the wave starts its warning earlier (slight overlap)
   warn: 5, // s of flashing lamps and bell before the leaves move
-  rampUp: 8, // s: closed deck → the jumpable ramp angle
-  rampHold: 4, // s held at the ramp angle on the way up
-  raise: 7, // s: ramp angle → fully up
-  lower: 13, // s: fully up → deck (slow, so the ramp reads)
-  lowerPause: 2.5, // s held at the ramp angle on the way down
+  rampUp: 9, // s: closed deck → the jumpable ramp angle (~11.3 s jumpable window with rampHold/raise)
+  rampHold: 5, // s held at the ramp angle on the way up
+  raise: 8, // s: ramp angle → fully up
+  lower: 16, // s: fully up → deck (slow, so the ramp reads; ~11 s jumpable window on the way down)
+  lowerPause: 4.5, // s held at the ramp angle on the way down
   holdAfter: 1.5, // s after the last boat clears before the leaves come down
   clearPast: 26, // m past a span before the last boat counts as clear
   rampTilt: 42 * DEG, // the jumpable ramp angle the leaves pause at
@@ -334,7 +340,8 @@ export class BridgeLift {
     this.list = this.cands.map((c) => this.make(c));
 
     this.wave = null; // { dir, route, boats, travel, next, hornT, fate }
-    this.lastHour = null;
+    this.rollT = 0; // s of active play counted toward the real-time schedule
+    this.nextRoll = 0; // s on rollT of the next probability roll
     this.lastDir = 'out'; // so the first alternate wave runs Lake-to-River ('in')
     this.startIn = FORCED ? 4 : Infinity; // s: the debug trigger
     this.splashCool = 0;
@@ -351,17 +358,18 @@ export class BridgeLift {
   }
 
   // --- scheduling ---------------------------------------------------------------------------------
-  /** `hour` is the HUD clock's fractional Chicago hour: the roll happens on the hour, once. */
-  rollHour(hour, fastClock) {
-    const h = Math.floor(hour);
-    if (this.lastHour == null) { this.lastHour = h; return; }
-    if (h === this.lastHour) return;
-    this.lastHour = h;
-    if (fastClock) return; // a time-lapse skips through the hours without rolling
-    if (this.wave) return; // a flotilla is already out: no roll
-    if (!this.canFire?.()) return;
-    if (this.rng() >= this.tuning.chance) return; // 1-in-4 by default
-    this.trigger();
+  /**
+   * Real-time probability schedule: after `gracePeriod` s of active play, one chance roll every
+   * `rollInterval` s. Active play pauses while a flotilla is out or when the mode cannot fire a wave.
+   */
+  stepSchedule(dt) {
+    if (this.wave) return; // a flotilla is already out: no roll (and the clock pauses)
+    if (!this.canFire?.()) return; // not during a race or a menu
+    const T = this.tuning;
+    this.rollT += dt;
+    if (this.rollT < T.gracePeriod || this.rollT < this.nextRoll) return;
+    this.nextRoll = this.rollT + T.rollInterval;
+    if (this.rng() < T.chance) this.trigger();
   }
 
   /** Start a wave now. `dir` = 'in' (Lake-to-River) or 'out' (River-to-Lake); default from tuning. */
@@ -556,11 +564,11 @@ export class BridgeLift {
   }
 
   // --- per frame ----------------------------------------------------------------------------------
-  update(dt, player, hour = null, fastClock = false) {
+  update(dt, player) {
     this.player = player ?? this.player;
     this.clock += dt;
     if (this.splashCool > 0) this.splashCool -= dt;
-    if (hour != null) this.rollHour(hour, fastClock);
+    this.stepSchedule(dt);
     if ((this.startIn -= dt) <= 0) {
       this.startIn = Infinity;
       this.trigger();
@@ -590,9 +598,11 @@ export class BridgeLift {
       lead = Math.max(lead, b.s);
       tail = Math.min(tail, b.s);
     }
-    // the wave walks the river in order: warn each span as the lead boat comes on
-    const leadDist = T.leadSeconds * T.boatSpeed;
-    while (w.next < w.travel.length && lead >= w.travel[w.next].s - leadDist) {
+    // the wave walks the river in order: warn each span as the lead boat comes on, with each later
+    // bridge starting slightly earlier so adjacent warning/lift triggers overlap
+    while (w.next < w.travel.length) {
+      const leadDist = (T.leadSeconds + T.waveOverlap * w.next) * T.boatSpeed;
+      if (lead < w.travel[w.next].s - leadDist) break;
       this.warnBridge(w.travel[w.next].e);
       w.next++;
     }

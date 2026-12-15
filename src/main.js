@@ -219,7 +219,7 @@ async function start() {
   ['live', 'dawn', 'noon', 'dusk', 'night'].forEach((m, i) => input.on(`Digit${i}`, () => tod.set(m)));
   // game modes: Free Drive ↔ Police Pursuit (M, or the corner button)
   const modes = new ModeManager({ player, traffic, hud, map, scene, camera, city, rig, input });
-  // the flotilla's hourly roll runs on a live leg of a mission and in Free Drive, but never during a race
+  // the flotilla's real-time roll runs on a live leg of a mission and in Free Drive, but never during a race
   bridgeLift.canFire = () => modes.onTask && modes.id !== 'race';
   // debug / inspector: __chicago.bridgeLift.trigger('in') runs a wave now, .tuning holds every value
   bridgeLift.avoidOf = () => modes.keepClear;
@@ -378,7 +378,7 @@ async function start() {
     ambient.update(dt);
     if (rDown != null && !rDone && input.has('KeyR') && performance.now() - rDown > 420) { rDone = true; player.resetToRoad(map); }
     player.update(dt, input, traffic);
-    bridgeLift.update(dt, player, tod.hour, !!tod.anim); // the flotilla wave: hourly roll, boats, leaves, the jump
+    bridgeLift.update(dt, player); // the flotilla wave: real-time roll, boats, leaves, the jump
     pipeSpill.update(dt, player); // the flatbed's spilled pipes (live pipes shove the car: before the hit shake below)
     // hit feedback: a Major hit (15 mph or more) shakes the camera hard, a Minor one under 15 mph lightly
     if (player.impact >= IMPACT_MAJOR) rig.addShake(Math.min(1.2, 0.3 + (player.impact - IMPACT_MAJOR) * 0.06));
