@@ -24,6 +24,12 @@
 //     beside its hopper, only where the walk is wide and clear enough to hold one. The truck is solid and never
 //     moves; the dumpster can be hit — it slides or goes over, and its trash bags burst out across the walk and
 //     the street (dumpster.js).
+//   • a moving-truck stop — a white-and-orange U-Haul style box truck tucked into a pre-mapped alley spot,
+//     flush against one building wall, hazards blinking, rear roll-up door open, loading ramp down and boxes
+//     stacked halfway inside; two movers hold a shared box behind the ramp, and a pile of loose cardboard
+//     boxes and crates fills the car-width gap beside it (moving-truck.js + moving-truck-spots.js). It is a
+//     static scene cluster, not a moving AI vehicle: no map-load scanning, and the whole cluster is disposed
+//     the moment the player is more than clearDist (100 m by default) away.
 // The runs set out from a junction a little way off and take the quickest way to the junction nearest the
 // player, then on to one past them, so they come by rather than drive away. Anything that stands at the kerb is placed from the
 // street's centreline into the kerb lane, parallel to the kerb, and only where its whole footprint is on the
@@ -53,11 +59,13 @@ import { SLAB_H } from './mapData.js';
 import { person, pickSkin, OUTFITS, HAIR } from './easter-eggs.js';
 import { logEvent } from './event-log.js';
 import { BIN, DumpsterStop, TrashPile } from './dumpster.js';
+import { MOVING_TRUCK_TUNING, TRUCK_COLLIDER_OFFSETS, TRUCK_COLLIDER_R, MovingTruckStop } from './moving-truck.js';
+import { TRUCK_SPOTS } from './moving-truck-spots.js';
 
 const params = new URLSearchParams(typeof location !== 'undefined' ? location.search : '');
 const TEST_ARG = Number.parseFloat(params.get('ambient') ?? '');
 const TEST_GAP = Number.isFinite(TEST_ARG) && TEST_ARG > 0 ? TEST_ARG : params.has('ambient') ? 12 : 0;
-const TEST_ONLY = params.get('ambientType'); // ?ambientType=chase (crash / fire / ambulance / engine / stop / medical / breakdown / garbage)
+const TEST_ONLY = params.get('ambientType'); // ?ambientType=chase (crash / fire / ambulance / engine / stop / medical / breakdown / garbage / movingtruck)
 
 const MAX_EVENTS = 3; // out at once
 const FIRST_GAP = 6; // s before the first one, so the session starts on its own feet
@@ -68,10 +76,10 @@ const CLEAR_BEHIND = 140; // m behind the player, after which it packs up too
 const AVOID_TARGET = 55; // m around the mode's objective that stays clear of ambient work
 const AVOID_EVENT = 70; // m between two ambient events
 const AVOID_CAR = 12; // m: never on top of a car that is already driving there
-const LIFE = { crash: 80, chase: 60, fire: 95, ambulance: 70, engine: 70, stop: 85, medical: 85, breakdown: 90, garbage: 100 }; // s before an event moves on by itself
+const LIFE = { crash: 80, chase: 60, fire: 95, ambulance: 70, engine: 70, stop: 85, medical: 85, breakdown: 90, garbage: 100, movingtruck: 100 }; // s before an event moves on by itself (movingtruck uses its distance lifecycle instead)
 // how often each kind comes up, relative to the others: the runs most of all, so ambulances and fire
 // engines are regulars on the streets; the kind that came out last is damped so the next one differs
-const WEIGHT = { crash: 1, chase: 1, fire: 1, ambulance: 1.7, engine: 1.4, stop: 1.1, medical: 1.2, breakdown: 0.9, garbage: 1.1 };
+const WEIGHT = { crash: 1, chase: 1, fire: 1, ambulance: 1.7, engine: 1.4, stop: 1.1, medical: 1.2, breakdown: 0.9, garbage: 1.1, movingtruck: 1.0 };
 const RUN_PAST = 160; // m: a run heads by the player, then for a point this far past them
 const SIREN_RANGE = 260; // m: a siren further off than this isn't heard
 const HEAR_NEAR = 70; // m: this close a siren is heard wherever it is (round the corner, behind the camera)
@@ -127,6 +135,8 @@ export class AmbientEvents {
     Object.assign(this, { scene, map, city, traffic, player, effects, modes });
     this.clock = 0;
     this.events = [];
+    this.truckTuning = MOVING_TRUCK_TUNING; // live tuning for the moving-truck RTE (also on __chicago.ambient)
+    this.truckSpots = TRUCK_SPOTS; // pre-mapped valid alley spots (zero runtime map scanning)
     this.cool = TEST_GAP ? 2 : FIRST_GAP;
     this.lastType = null;
     this.centres = new Map(); // a street's centreline in a direction of travel (kerb placement)
@@ -201,6 +211,11 @@ export class AmbientEvents {
       if (ev.legs && ev.lead && !ev.lead.dest && ev.legs.length) ev.lead.dest = ev.legs.shift();
       const d = Math.hypot(ev.x - p.x, ev.z - p.z);
       ev.dMin = Math.min(ev.dMin ?? d, d);
+      // static cluster (the moving truck): packs up immediately past clearDist, no sight check or life timer
+      if (ev.clearDist != null) {
+        if (d > ev.clearDist) this.clearEvent(ev);
+        continue;
+      }
       // behind the player: a wreck or a fire is left behind for good, but a chase or a run that set out from
       // back there is still on its way — it only counts once it's heading off again (25 m past its closest)
       const behind = (ev.x - p.x) * hx + (ev.z - p.z) * hz < 0 && (!ev.lead || d > ev.dMin + 25);
@@ -210,6 +225,7 @@ export class AmbientEvents {
     }
     this.updateParticles(dt);
     for (const ev of this.events) ev.bin?.update(dt, this.player); // a dumpster knocked about, its trash flying
+    for (const ev of this.events) ev.cluster?.update(dt, this.player); // the moving truck's loose box pile
 
     if (this.events.length >= MAX_EVENTS) return;
     if ((this.cool -= dt) > 0) return;
@@ -258,6 +274,7 @@ export class AmbientEvents {
       case 'medical': return this.spawnMedical();
       case 'breakdown': return this.spawnBreakdown();
       case 'garbage': return this.spawnGarbage();
+      case 'movingtruck': return this.spawnMovingTruck();
       default: return null;
     }
   }
@@ -285,6 +302,7 @@ export class AmbientEvents {
     for (const obj of ev.props ?? []) obj.parent?.remove(obj);
     for (const g of ev.geos ?? []) g.dispose();
     ev.bin?.dispose();
+    ev.cluster?.dispose();
     logEvent('clear', ev.type, { street: ev.street, age: Math.round(ev.age) });
   }
 
@@ -981,6 +999,59 @@ export class AmbientEvents {
     let hits = 0;
     for (const ev of this.events) if (ev.bin) hits += ev.bin.contact(player);
     return hits;
+  }
+
+  /**
+   * The player's car through a moving-truck stop's side-gap box pile: light boxes scatter with minimal speed
+   * loss (no Bump). Returns the number of new box scatter hits.
+   */
+  boxContact(player) {
+    let hits = 0;
+    for (const ev of this.events) if (ev.cluster) hits += ev.cluster.contactBoxes(player);
+    return hits;
+  }
+
+  /**
+   * A moving-truck stop: pick a random pre-mapped alley spot from TRUCK_SPOTS that is within spawnMin–spawnMax
+   * m of the player, ahead of them, out of shot (outside the camera frustum), clear of buildings and other
+   * events, then build the static scene cluster there. No runtime map-load scanning.
+   */
+  spawnMovingTruck() {
+    const spot = this.pickTruckSpot();
+    if (!spot) return null;
+    const cluster = new MovingTruckStop({
+      scene: this.scene, city: this.city, traffic: this.traffic, spot,
+      amber: this.amber, hazardGeo: this.hazardGeo,
+    });
+    return {
+      type: 'movingtruck', x: spot.x, z: spot.z, age: 0, life: Infinity,
+      clearDist: MOVING_TRUCK_TUNING.clearDist, cluster, edge: null, street: spot.edge,
+    };
+  }
+
+  /** Random valid spot from the static pre-mapped list, filtered by the player's position and camera view. */
+  pickTruckSpot() {
+    const T = MOVING_TRUCK_TUNING;
+    const p = this.player.pos, hx = Math.sin(this.player.heading), hz = Math.cos(this.player.heading);
+    const cands = [];
+    for (const s of TRUCK_SPOTS) {
+      const dx = s.x - p.x, dz = s.z - p.z, d = Math.hypot(dx, dz);
+      if (d < T.spawnMin || d > Math.min(T.spawnMax, T.clearDist - 5)) continue;
+      if (dx * hx + dz * hz < d * T.spawnAhead) continue; // ahead of the player's heading
+      if (!this.clearOf(s.x, s.z)) continue;
+      const fx = Math.sin(s.yaw), fz = Math.cos(s.yaw);
+      // the spot's truck body must be clear of existing colliders (L columns, road works, street furniture …)
+      let blocked = false;
+      for (const o of TRUCK_COLLIDER_OFFSETS) {
+        if (this.city.world.hits(s.x + fx * o, s.z + fz * o, TRUCK_COLLIDER_R - 0.08)) { blocked = true; break; }
+      }
+      if (blocked) continue;
+      // outside the immediate camera frustum: neither the truck nor the movers behind it may be in shot
+      const rx = s.x - fx * (T.truckLen / 2 + 3.1), rz = s.z - fz * (T.truckLen / 2 + 3.1);
+      if (this.sight?.sees(s.x, s.z, { h: 5, r: 6 }) || this.sight?.sees(rx, rz, { h: 3, r: 3 })) continue;
+      cands.push(s);
+    }
+    return cands.length ? cands[(Math.random() * cands.length) | 0] : null;
   }
 
   // --- vehicles --------------------------------------------------------------------------------------------

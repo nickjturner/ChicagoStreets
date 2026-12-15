@@ -392,6 +392,9 @@ async function start() {
     // a sanitation stop's dumpster rammed: a Bump too, with a hollow steel clang
     const binned = ambient.contact(player);
     if (binned) { rig.addShake(0.22); audio.sfx.binBang(); player.smashes = (player.smashes ?? 0) + binned; player.bumps = (player.bumps ?? 0) + binned; }
+    // a moving-truck stop's side-gap box pile scattered: light boxes, minimal speed loss, no Bump
+    const boxed = ambient.boxContact(player);
+    if (boxed) audio.sfx.clatter();
     city.poles.update(dt, player); // lamp posts / signal poles the fire engine knocked flying
     // Free Drive stats (only in Free Drive): distance, the crash-free streak, roads, landmarks, bridges,
     // smashed street furniture and the radio station played the longest
