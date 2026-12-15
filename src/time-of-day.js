@@ -64,7 +64,7 @@ const LOOKS = {
   noon: { hemiSky: '#d5d8ff', hemiGround: '#b9a9c4', hemi: 1.41, sun: '#fffee6', sunI: 2.2, fog: '#dcd5ec', near: 380, far: 2000, horizon: '#e4dcef', zenith: '#a9b0e6' },
   dawn: { hemiSky: '#f1c6c4', hemiGround: '#a28ab4', hemi: 1.27, sun: '#ffc489', sunI: 1.8, fog: '#f0cbbd', near: 280, far: 1600, horizon: '#f8caa6', zenith: '#a2a7e0' },
   dusk: { hemiSky: '#c39ad8', hemiGround: '#7f5f96', hemi: 1.15, sun: '#ff9d5c', sunI: 1.6, fog: '#cfa1c4', near: 230, far: 1350, horizon: '#ffae7e', zenith: '#6b5cb1' },
-  night: { hemiSky: '#4252b4', hemiGround: '#28284f', hemi: 0.95, sun: '#9fb4ff', sunI: 0.55, fog: '#1d2352', near: 95, far: 760, horizon: '#2a3166', zenith: '#0e1231' },
+  night: { hemiSky: '#5a6cc8', hemiGround: '#3a3a6e', hemi: 1.55, sun: '#b4c6ff', sunI: 1.05, fog: '#2f3a78', near: 170, far: 1150, horizon: '#46529a', zenith: '#1a2148' },
 };
 const COLOR_KEYS = ['hemiSky', 'hemiGround', 'sun', 'fog', 'horizon', 'zenith'];
 const NUM_KEYS = ['hemi', 'sunI', 'near', 'far'];
