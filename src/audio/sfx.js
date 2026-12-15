@@ -293,10 +293,14 @@ export class Sfx {
       eng.tone(out, t, f * (0.98 + Math.random() * 0.04), d, { type: 'sine', gain: g * v, attack: 0.002, release: d * 0.8 });
     }
     eng.hit(out, t, { gain: 0.26 * v, decay: 0.09, freq: 3400, q: 1.3 }); // the bright strike
-    for (let i = 0; i < 5; i++) { // the rest of the load ringing down
-      const k = 0.14 + i * 0.1 + Math.random() * 0.06;
-      eng.hit(out, t + k, { gain: 0.09 * v * (1 - i * 0.13), decay: 0.1 + Math.random() * 0.1, freq: 2100 + Math.random() * 2400, q: 1.8 });
-      eng.tone(out, t + k, 880 + Math.random() * 1500, 0.14, { type: 'sine', gain: 0.028 * v, release: 0.12 });
+    for (let i = 0; i < 5; i++) { // the rest of the load knocking down: the same steel ring as the first clank, smaller
+      const k = 0.14 + i * 0.1 + Math.random() * 0.06, g = v * (1 - i * 0.13), p = 0.9 + Math.random() * 0.2;
+      eng.kick(out, t + k, { gain: 0.13 * g, from: 140, to: 48, decay: 0.2 });
+      eng.hit(out, t + k, { gain: 0.07 * g, decay: 0.2, type: 'lowpass', freq: 900, q: 0.6 });
+      for (const [f, d, a] of [[523, 0.75, 0.072], [1187, 0.55, 0.052], [1975, 0.38, 0.036], [3070, 0.25, 0.023]]) {
+        eng.tone(out, t + k, f * p, d, { type: 'sine', gain: a * g, attack: 0.002, release: d * 0.8 });
+      }
+      eng.hit(out, t + k, { gain: 0.13 * g, decay: 0.085, freq: 2400 + Math.random() * 1000, q: 1.3 }); // the bright strike
     }
   }
 
@@ -334,16 +338,19 @@ export class Sfx {
     eng.tone(out, t + 0.02, 1770, 0.38, { type: 'sine', gain: 0.035 * v, attack: 0.02, release: 0.28, glideTo: 1120 });
   }
 
-  /** One more pipe settling on the road: a short bright ring. */
+  /** One more pipe settling on the road: a smaller version of the first clank, same steel ring. */
   pipeKnock(distance = 0) {
     const eng = this.eng;
     if (!eng.ready) return;
     const v = Math.max(0, Math.min(1, 1 - distance / 400));
     if (v <= 0.05) return;
-    const out = eng.sfx, t = eng.now + 0.005 + Math.random() * 0.02;
-    eng.hit(out, t, { gain: 0.11 * v, decay: 0.07, freq: 2400 + Math.random() * 1800, q: 1.6 });
-    eng.tone(out, t, 700 + Math.random() * 1200, 0.22, { type: 'sine', gain: 0.05 * v, attack: 0.002, release: 0.18 });
-    eng.kick(out, t, { gain: 0.12 * v, from: 130, to: 60, decay: 0.14 });
+    const out = eng.sfx, t = eng.now + 0.005 + Math.random() * 0.02, p = 0.88 + Math.random() * 0.24;
+    eng.kick(out, t, { gain: 0.16 * v, from: 140, to: 46, decay: 0.22 });
+    eng.hit(out, t, { gain: 0.08 * v, decay: 0.24, type: 'lowpass', freq: 900, q: 0.6 });
+    for (const [f, d, a] of [[523, 0.85, 0.085], [1187, 0.62, 0.06], [1975, 0.42, 0.042], [3070, 0.28, 0.027]]) {
+      eng.tone(out, t, f * p, d, { type: 'sine', gain: a * v, attack: 0.002, release: d * 0.8 });
+    }
+    eng.hit(out, t, { gain: 0.16 * v, decay: 0.095, freq: 2800 + Math.random() * 1000, q: 1.3 }); // the bright strike
   }
 
   /**
