@@ -59,6 +59,7 @@ const CFG = {
   pinSpeed: 6.7, // m/s (≈15 mph): held under this by a cruiser, the pin clock runs
   pinTime: 2.5, // s pinned and it's a bust
   pinRange: 9, // m a hunting cruiser must be within to count as pinning you
+  startClear: 75, // m: no police station, pursuer or roadblock spawns within this of the race start line
   // The rank tiers, best first: every rank at or better than `from` gets this heat. #1–#5 is the top tier.
   ranks: [
     { from: 5, stations: 4, pairs: true, active: 2, blocks: 2, hits: 2 }, // paired cruisers, 2 chasing, roadblocks
@@ -106,6 +107,10 @@ const BLOCK = {
   gapMin: 4.5, // m: guaranteed clear gap between parked cruisers (filled only with breakable sawhorses)
   gapMax: 5.7, // m: cap on the blast gap when the street is wider
   kerbPad: 0.3, // m: total kerb clearance needed for the across-road cluster layout
+  kerbOverhang: 2.8, // m per side: how far an angled cruiser may overhang the kerb to keep the gap open
+  angleMin: 45, // deg: every roadblock cruiser sits strictly inside 45–90 off the road's forward direction
+  angleMax: 90,
+  cruiserPad: 0.15, // m between two angled cruisers in the same cluster
   fallbackMin: 35, // m: if no 150–220 m spot fits, fall back to a closer straight street before the gate
   horses: 10, // sawhorses across the street at most (destructible)
   horseW: 2.4, // m: every sawhorse is cut to the same length
@@ -133,6 +138,9 @@ export const policeFor = (rank) => {
 export class RacePolice {
   constructor({ traffic, player, hud, rig, input, distancesTo, pilot, strike = null, tow = null }) {
     Object.assign(this, { traffic, player, hud, rig, input, distancesTo, pilot });
+    this.debris = []; // tumbling sawhorse pieces (break-and-scatter physics)
+    this.startLine = null; // course.startLinePos: the 75 m police exclusion zone is measured from here
+    this.startNode = null;
     this.strikeCfg = { ...STRIKE, ...(strike ?? {}) }; // (tuned per session if a mode passes its own)
     this.tow = tow ?? new TowRope(); // (the race hands over its own, so a breakaway frees you of the cruisers too)
     this.playerRem = null; // m: your remaining road distance to the goal the pursuit is running to
@@ -165,6 +173,9 @@ export class RacePolice {
     if (!cfg.stations || !course?.steps?.length) return;
     const T = this.traffic, total = course.routeLen, a = {};
     const start = course.start.node, gates = [...course.checks.map((c) => c.node), course.fin.at ?? course.fin.node];
+    this.startNode = { x: start.x, z: start.z };
+    const sl = course.startLinePos ?? { x: start.x, z: start.z };
+    this.startLine = { x: sl.x, z: sl.z };
     const spots = [];
     for (const share of SPREAD[cfg.pairs ? 'pair' : 'solo']) {
       const want = total * share;
@@ -177,6 +188,7 @@ export class RacePolice {
         if (path.length < 40) continue;
         const s = Math.max(16, Math.min(path.length - 22, want - st.s0));
         path.sample(s, a);
+        if (!this.clearStart(a.x, a.z, st.s0 + s)) continue; // strict >= 75 m exclusion around the start line
         if (Math.hypot(a.x - start.x, a.z - start.z) < 170) continue; // not in sight of the grid
         if (gates.some((g) => Math.hypot(a.x - g.x, a.z - g.z) < 110)) continue; // the run into a gate stays clear
         if (spots.some((p) => Math.hypot(a.x - p.x, a.z - p.z) < CFG.gap)) continue;
@@ -193,6 +205,15 @@ export class RacePolice {
       if (mate) { lead.mate = mate; mate.mate = lead; }
     }
     if (cfg.blocks) this.buildBlocks(course, cfg.blocks);
+  }
+
+  /** True when (x,z) is outside the 75 m race-start exclusion zone (by position and route arc length). */
+  clearStart(x, z, s = null) {
+    if (s != null && s < CFG.startClear) return false;
+    for (const p of [this.startLine, this.startNode]) {
+      if (p && Math.hypot(x - p.x, z - p.z) < CFG.startClear) return false;
+    }
+    return true;
   }
 
   /** A squad car pulled in at the curb, lights going, waiting. */
@@ -244,7 +265,7 @@ export class RacePolice {
       for (let d = BLOCK.lead[1] + 4; d <= BLOCK.farLead; d += 4) leads.push(d); // further back up the route
       for (const lead of leads) { // (from nearest the gate back to furthest, so the first fit wins)
         const s = sg - lead;
-        if (s < 90 || used.some((u) => Math.abs(u - s) < 130)) continue;
+        if (s < Math.max(90, CFG.startClear) || used.some((u) => Math.abs(u - s) < 130)) continue;
         const spot = this.blockSpot(course, line, s);
         if (!spot) continue;
         if (!this.buildBlock(spot)) continue;
@@ -297,8 +318,9 @@ export class RacePolice {
     for (const n of T.nodes) if ((n.x - cx) ** 2 + (n.z - cz) ** 2 < BLOCK.junction ** 2) return null;
     // the road itself, not a spot behind a building or a row of parked cars
     if (T.city?.world?.hits(cx, cz, BLOCK.clear)) return null;
-    // Keep the grid and launch corridor clear on both passes: a roadblock built for the return leg near the
-    // finish would otherwise sit on the shared outbound street right in front of the starting grid.
+    // Keep the grid, launch corridor and 75 m start zone clear on both passes: a roadblock built for the
+    // return leg near the finish would otherwise sit on the shared outbound street in front of the grid.
+    if (!this.clearStart(cx, cz, s)) return null;
     if (Math.hypot(cx - course.start.node.x, cz - course.start.node.z) < 220) return null;
     if (this.stations.some((p) => Math.hypot(p.x - cx, p.z - cz) < 90)) return null;
     return { x: cx, z: cz, ux: Math.sin(h0), uz: Math.cos(h0), w: e.w };
@@ -322,50 +344,58 @@ export class RacePolice {
   }
 
   /**
-   * A roadblock as the police lay one out: the cruisers square across the road in two clusters with a
-   * guaranteed >= 4.5 m blast gap between them, filled only with destructible sawhorses. The gap centre is
-   * recorded so the race AI can line up on it and smash straight through at full speed.
+   * A roadblock as the police lay one out: every cruiser is parked at a randomized 45–90° angle to the
+   * road's forward direction (either side), in two clusters with a guaranteed >= 4.5 m blast gap between
+   * their rotated bounding boxes. Each cruiser's rotated width across the road is used in the layout, and
+   * the gap centre plus solid bounds are exposed for ai-pilot.js. Only breakable sawhorses fill the gap.
    */
   buildBlock({ x, z, ux, uz, w }) {
     const rx = -uz, rz = ux; // across the road (to the right of travel)
     const len = this.cruiserLen(), width = this.cruiserWidth();
-    const perpNeed = 2 * len + BLOCK.gapMin + BLOCK.kerbPad;
-    let gapW, gapA = 0, gapCenter, layout, cars = [], n;
-    if (w >= perpNeed) {
-      // Wide street: cruisers square across the road in two clusters either side of the blast gap.
-      layout = 'across';
-      n = Math.max(2, Math.min(BLOCK.cars, Math.round(w / (len + BLOCK.slot)))); // about a car per 7 m of street
-      while (n > 2 && n * len + BLOCK.gapMin + BLOCK.kerbPad > w) n--;
-      if (n < 2 || n * len + BLOCK.gapMin + BLOCK.kerbPad > w) return null;
-      gapW = Math.max(BLOCK.gapMin, Math.min(w - n * len - BLOCK.kerbPad, BLOCK.gapMax));
-      const span = n * len + gapW, start = -span / 2;
-      const nl = Math.floor(n / 2), nr = n - nl; // both clusters hold at least one cruiser
-      const yaw = Math.atan2(rx, rz); // square across the road, nose to the right kerb
-      for (let i = 0; i < nl; i++) {
-        const a = start + len / 2 + i * len;
-        cars.push(this.parkCruiser(x + rx * a, z + rz * a, yaw));
-      }
-      const rightStart = start + nl * len + gapW;
-      for (let j = 0; j < nr; j++) {
-        const a = rightStart + len / 2 + j * len;
-        cars.push(this.parkCruiser(x + rx * a, z + rz * a, yaw));
-      }
-      gapA = start + nl * len + gapW / 2;
-      gapCenter = { x: x + rx * gapA, z: z + rz * gapA };
-    } else {
-      // Narrower street: park two cruisers along the kerbs facing back down the road, leaving a guaranteed
-      // >= 4.5 m centre gap between their inner body sides (only sawhorses stand in the gap).
-      layout = 'flank';
-      n = 2;
-      const sidePad = 0.25;
-      const centerA = w / 2 - sidePad - width / 2;
-      gapW = w - 2 * (sidePad + width);
-      if (gapW < BLOCK.gapMin) return null;
-      const yaw = Math.atan2(-ux, -uz); // parallel to the road, nose toward the approaching racers
-      cars.push(this.parkCruiser(x - rx * centerA, z - rz * centerA, yaw));
-      cars.push(this.parkCruiser(x + rx * centerA, z + rz * centerA, yaw));
-      gapCenter = { x, z };
+    const roadYaw = Math.atan2(ux, uz), DEG = Math.PI / 180;
+    const minRad = (BLOCK.angleMin + 0.5) * DEG, maxRad = (BLOCK.angleMax - 0.5) * DEG;
+    const projW = (phi) => len * Math.sin(phi) + width * Math.cos(phi); // rotated bbox width across the road
+    const alongL = (phi) => len * Math.cos(phi) + width * Math.sin(phi);
+    const wantN = Math.max(2, Math.min(BLOCK.cars, Math.round(w / (len + BLOCK.slot))));
+    const specs = [];
+    for (let i = 0; i < BLOCK.cars; i++) {
+      const mag = minRad + Math.random() * (maxRad - minRad); // strictly between 45° and 90°
+      const sign = Math.random() < 0.5 ? -1 : 1; // either side of the road's forward direction
+      specs.push({ mag, sign, pw: projW(mag), along: alongL(mag) });
     }
+    const sumPw = (k) => specs.slice(0, k).reduce((s, c) => s + c.pw, 0);
+    const pads = (k) => Math.max(0, k - 2) * BLOCK.cruiserPad;
+    const need = (k) => sumPw(k) + BLOCK.gapMin + BLOCK.kerbPad + pads(k);
+    if (need(2) > w + 2 * BLOCK.kerbOverhang) return null;
+    let n = 2;
+    for (let k = 3; k <= wantN; k++) if (need(k) <= w + 2 * BLOCK.kerbOverhang) n = k;
+    const used = sumPw(n) + pads(n);
+    const avail = w - BLOCK.kerbPad - used;
+    const gapW = Math.max(BLOCK.gapMin, Math.min(BLOCK.gapMax, avail)); // guaranteed >= 4.5 m
+    const span = used + gapW, start = -span / 2;
+    const nl = Math.floor(n / 2), nr = n - nl;
+    const cars = [], solids = [];
+    let cursor = start;
+    const add = (sp, a) => {
+      const yaw = roadYaw + sp.sign * sp.mag;
+      const car = this.parkCruiser(x + rx * a, z + rz * a, yaw);
+      cars.push(car);
+      solids.push({ a, halfA: sp.pw / 2, halfS: sp.along / 2, x: car.pos.x, z: car.pos.z, yaw, car });
+    };
+    for (let i = 0; i < nl; i++) {
+      const sp = specs[i];
+      add(sp, cursor + sp.pw / 2);
+      cursor += sp.pw + (i < nl - 1 ? BLOCK.cruiserPad : 0);
+    }
+    const gapMinA = cursor, gapA = gapMinA + gapW / 2;
+    cursor += gapW;
+    for (let j = 0; j < nr; j++) {
+      const sp = specs[nl + j];
+      add(sp, cursor + sp.pw / 2);
+      cursor += sp.pw + (j < nr - 1 ? BLOCK.cruiserPad : 0);
+    }
+    const gapCenter = { x: x + rx * gapA, z: z + rz * gapA };
+    const maxAlong = Math.max(...specs.slice(0, n).map((sp) => sp.along));
     const across = Math.atan2(ux, uz); // boards square across the street, not down it
     // Continuous breakable sawhorse face across the whole street (spacing <= board length), so the gap
     // between the cruisers contains only destructible sawhorses.
@@ -377,8 +407,14 @@ export class RacePolice {
       horses.push(this.sawhorse(x + rx * a - ux * f, z + rz * a - uz * f, across + (Math.random() - 0.5) * 0.12, BLOCK.horseW));
     }
     const block = {
-      cars, horses, x, z, ux, uz, rx, rz, w, len, width, layout, gap: gapW, gapW, gapA, gapHalf: gapW / 2,
-      gapCenter, carCount: n,
+      cars, horses, x, z, ux, uz, rx, rz, w, len, width, layout: 'angled', gap: gapW, gapW, gapA, gapHalf: gapW / 2,
+      gapCenter, gapMinA, gapMaxA: gapMinA + gapW, carCount: n,
+      // exposed solid bounds for ai-pilot.js: each angled cruiser's rotated box across/along the road
+      solids, solidBounds: {
+        minA: start, maxA: start + span, maxS: maxAlong / 2,
+        left: { minA: start, maxA: gapMinA }, right: { minA: gapMinA + gapW, maxA: start + span },
+      },
+      gapBounds: { minA: gapMinA, maxA: gapMinA + gapW, minS: -maxAlong / 2, maxS: maxAlong / 2 },
     };
     this.blocks.push(block);
     return block;
@@ -422,26 +458,43 @@ export class RacePolice {
     return car;
   }
 
-  /** A blue wooden sawhorse, `span` m wide (its share of the street): breakable, and it only slows a racer down. */
+  /**
+   * A blue wooden sawhorse, `span` m wide (its share of the street): three separate pieces (top rail plus
+   * two A-frame leg pairs) held in a group, so a hit can break it apart and send the pieces tumbling.
+   */
   sawhorse(x, z, yaw, span) {
-    const BLUE = '#2f5fb8', WHITE = '#f4f4f0', pb = new PartBuilder();
+    const BLUE = '#2f5fb8', WHITE = '#f4f4f0';
     const board = Math.max(1.2, span - 0.1), leg = board / 2 - 0.3;
-    for (const sx of [-leg, leg]) for (const sz of [-0.3, 0.3]) pb.box(sx, 0.45, sz, 0.11, 0.9, 0.11, BLUE); // legs
-    for (const sx of [-leg, leg]) pb.box(sx, 0.07, 0, 0.16, 0.14, 0.9, BLUE); // feet
-    pb.box(0, 0.92, 0, board, 0.34, 0.16, BLUE); // the board
-    pb.box(0, 0.92, 0.09, board, 0.1, 0.02, WHITE); // a white stripe down it
-    pb.box(0, 1.11, 0, board, 0.05, 0.22, WHITE); // (a white cap, so it reads from above as well as from the road)
-    const mesh = new THREE.Mesh(pb.build().geometry, vehicleMaterial());
-    mesh.name = 'race-sawhorse';
-    mesh.position.set(x, groundAt(x, z), z);
-    mesh.rotation.y = yaw;
-    mesh.castShadow = true;
-    this.traffic.scene.add(mesh);
+    const root = new THREE.Group();
+    root.name = 'race-sawhorse';
+    root.position.set(x, groundAt(x, z), z);
+    root.rotation.y = yaw;
+    const mat = vehicleMaterial();
+    // 1) the top rail (centred on its own middle so it tumbles cleanly)
+    const rpb = new PartBuilder();
+    rpb.box(0, 0, 0, board, 0.34, 0.16, BLUE);
+    rpb.box(0, 0, 0.09, board, 0.1, 0.02, WHITE);
+    rpb.box(0, 0.19, 0, board, 0.05, 0.22, WHITE);
+    const rail = new THREE.Mesh(rpb.build().geometry, mat);
+    rail.position.set(0, 0.92, 0);
+    rail.castShadow = true;
+    root.add(rail);
+    // 2) two A-frame leg pairs, one at each end of the board
+    for (const sx of [-leg, leg]) {
+      const lpb = new PartBuilder();
+      for (const sz of [-0.3, 0.3]) lpb.box(0, 0, sz, 0.11, 0.9, 0.11, BLUE); // legs
+      lpb.box(0, -0.4, 0, 0.16, 0.14, 0.9, BLUE); // foot
+      const frame = new THREE.Mesh(lpb.build().geometry, mat);
+      frame.position.set(sx, 0.5, 0);
+      frame.castShadow = true;
+      root.add(frame);
+    }
+    this.traffic.scene.add(root);
     const collider = this.traffic.city?.world?.addCircle(x, z, 0.9, { sawhorse: true, isBreakable: true }) ?? null;
-    return { x, z, yaw, span, mesh, collider, broken: false, reach: 5.0, isBreakable: true };
+    return { x, z, yaw, span, mesh: root, collider, broken: false, reach: 5.0, isBreakable: true };
   }
 
-  /** Sawhorses scatter when a racer reaches them; the parked cruisers stay solid, so racers aim for the gap. */
+  /** Sawhorses break and scatter when a racer reaches them; the parked cruisers stay solid, so racers aim for the gap. */
   breakHorses(dt) {
     if (!this.blocks.length) return;
     // Checked every frame with a speed-scaled reach: at 40+ m/s a 0.1 s tick let a racer cross the last
@@ -454,31 +507,149 @@ export class RacePolice {
         if (sp < 1.5) continue;
         const reach = h.reach + Math.max(0, sp - 10) * 0.06;
         if (Math.hypot(c.pos.x - h.x, c.pos.z - h.z) > reach) continue;
-        this.breakHorse(h);
+        this.breakHorse(h, c);
         break;
       }
     }
   }
 
-  breakHorse(h) {
+  /** The velocity a striking player / AI racer brings into a sawhorse. */
+  impactVel(c) {
+    if (c === this.player) {
+      const vx = c.vel.x, vz = c.vel.y;
+      return { vx, vz, speed: Math.hypot(vx, vz) };
+    }
+    if (c.knock) {
+      const vx = c.knock.vx, vz = c.knock.vz;
+      return { vx, vz, speed: Math.hypot(vx, vz) };
+    }
+    const sp = Math.abs(c.speed ?? 0);
+    const dx = c.pos?.dx ?? Math.sin(c.yaw ?? 0), dz = c.pos?.dz ?? Math.cos(c.yaw ?? 0);
+    return { vx: dx * sp, vz: dz * sp, speed: sp };
+  }
+
+  /**
+   * Break a sawhorse into 2–3 wood pieces with an immediate directional impulse, upward lift and random
+   * angular spin. The pieces tumble, bounce and scatter across the road, then fade out after ~3 s.
+   */
+  breakHorse(h, car = null) {
+    if (h.broken) return;
     h.broken = true;
     if (h.collider) this.traffic.city?.world?.remove(h.collider);
     h.collider = null;
-    this.traffic.scene.remove(h.mesh);
-    h.mesh.geometry.dispose();
+    const scene = this.traffic.scene;
+    h.mesh.updateWorldMatrix(true, true);
+    const parts = h.mesh.children.length ? [...h.mesh.children] : [h.mesh];
+    const v = car ? this.impactVel(car) : { vx: 0, vz: 0, speed: 0 };
+    let dx = v.speed > 0.2 ? v.vx / v.speed : Math.cos(h.yaw ?? 0);
+    let dz = v.speed > 0.2 ? v.vz / v.speed : Math.sin(h.yaw ?? 0);
+    const dl = Math.hypot(dx, dz) || 1;
+    dx /= dl; dz /= dl;
+    const push = Math.min(18, 2.5 + v.speed * 0.55); // m/s along the strike direction
+    const latx = -dz, latz = dx;
+    const wp = new THREE.Vector3(), wq = new THREE.Quaternion();
+    for (const part of parts) {
+      part.getWorldPosition(wp);
+      part.getWorldQuaternion(wq);
+      scene.add(part); // (reparents from the sawhorse group to the scene, keeping its world transform)
+      part.position.copy(wp);
+      part.quaternion.copy(wq);
+      part.scale.set(1, 1, 1);
+      const mat = part.material?.clone ? part.material.clone() : part.material;
+      if (mat) { mat.transparent = true; mat.opacity = 1; mat.depthWrite = true; }
+      part.material = mat;
+      const lat = (Math.random() * 2 - 1) * (1.6 + Math.random() * 2.6);
+      const fs = push * (0.55 + Math.random() * 0.45);
+      const vx = dx * fs + latx * lat + (Math.random() - 0.5) * 1.4;
+      const vz = dz * fs + latz * lat + (Math.random() - 0.5) * 1.4;
+      const vy = 2.4 + Math.random() * 2.4 + Math.min(2.5, v.speed * 0.07); // upward lift
+      let wx = (Math.random() * 2 - 1) * 9, wy = (Math.random() * 2 - 1) * 6, wz = (Math.random() * 2 - 1) * 9;
+      if (Math.hypot(wx, wy, wz) < 3) { wx += 4; wz += 3; } // always definitely spinning
+      this.debris.push({
+        mesh: part, x: wp.x, y: wp.y, z: wp.z, vx, vy, vz, wx, wy, wz,
+        t: 0, life: 3.0 + Math.random() * 0.25, r: 0.22,
+      });
+    }
+    scene.remove(h.mesh);
     this.player.effects?.smoke?.spawn(h.x, 0.7, h.z, 0.5, 1.5, 0.4, 0.45);
   }
 
-  /** Take every roadblock away: the cruisers out of the traffic and off the scene, the sawhorses and colliders too. */
+  /** Tumbling sawhorse debris: gravity, ground and wall bounces, spin decay, then fade after ~3 s. */
+  updateDebris(dt) {
+    const D = this.debris;
+    if (!D.length) return;
+    const world = this.traffic.city?.world, surface = this.traffic.city?.surface;
+    const res = this._debrisRes ?? (this._debrisRes = {});
+    const FADE = 0.6;
+    let live = 0;
+    for (const d of D) {
+      d.t += dt;
+      if (d.t >= d.life) { this.removeDebris(d); continue; }
+      d.vy -= 22 * dt;
+      d.x += d.vx * dt; d.y += d.vy * dt; d.z += d.vz * dt;
+      const wl = Math.hypot(d.wx, d.wy, d.wz);
+      if (wl > 1e-3) {
+        _dq.setFromAxisAngle(_axis.set(d.wx / wl, d.wy / wl, d.wz / wl), wl * dt);
+        d.mesh.quaternion.premultiply(_dq);
+      }
+      const floor = groundAt(d.x, d.z) + Math.max(0, surface?.heightAt?.(d.x, d.z) ?? 0) + d.r;
+      if (d.y < floor) {
+        d.y = floor;
+        if (d.vy < -1.2) { // bounce
+          d.vy *= -0.34; d.vx *= 0.72; d.vz *= 0.72;
+          d.wx *= 0.62; d.wy *= 0.62; d.wz *= 0.62;
+        } else { // rolling / sliding to rest
+          d.vy = 0;
+          const f = Math.exp(-5.5 * dt), wf = Math.exp(-4.5 * dt);
+          d.vx *= f; d.vz *= f;
+          d.wx *= wf; d.wy *= wf; d.wz *= wf;
+        }
+      }
+      if (world) {
+        world.resolveCircle(d.x, d.z, d.r, res, (it) => it.tag === 'tall');
+        if (res.hit) {
+          d.x = res.x; d.z = res.z;
+          const vn = d.vx * res.nx + d.vz * res.nz;
+          if (vn < 0) { d.vx -= res.nx * vn * 1.4; d.vz -= res.nz * vn * 1.4; d.wx *= 0.7; d.wz *= 0.7; }
+        }
+      }
+      if (d.t > d.life - FADE && d.mesh.material) {
+        d.mesh.material.opacity = Math.max(0, (d.life - d.t) / FADE);
+      }
+      d.mesh.position.set(d.x, d.y, d.z);
+      D[live++] = d;
+    }
+    D.length = live;
+  }
+
+  removeDebris(d) {
+    const scene = this.traffic.scene;
+    if (d.mesh.parent) scene.remove(d.mesh);
+    d.mesh.geometry?.dispose?.();
+    const m = d.mesh.material;
+    if (m && m !== vehicleMaterial()) m.dispose?.();
+  }
+
+  clearDebris() {
+    for (const d of this.debris) this.removeDebris(d);
+    this.debris = [];
+  }
+
+  /** Take every roadblock away: the cruisers out of the traffic and off the scene, the sawhorses and debris too. */
   removeBlocks() {
     for (const b of this.blocks) {
       for (const c of b.cars) this.traffic.removeSuspect(c);
       for (const h of b.horses) {
         if (h.collider) this.traffic.city?.world?.remove(h.collider);
         h.collider = null;
-        if (!h.broken) { this.traffic.scene.remove(h.mesh); h.mesh.geometry.dispose(); }
+        if (!h.broken) {
+          this.traffic.scene.remove(h.mesh);
+          for (const ch of [...h.mesh.children]) { ch.geometry?.dispose?.(); h.mesh.remove(ch); }
+          h.mesh.geometry?.dispose?.();
+        }
       }
     }
+    this.clearDebris();
     this.blocks = [];
     if (this.pilot) this.pilot.roadblocks = this.blocks;
   }
@@ -617,6 +788,7 @@ export class RacePolice {
     if (racing) this.started = true;
     else if (this.started) { this.started = false; this.removeBlocks(); } // (over: the roadblocks come away)
     if (racing) this.breakHorses(dt);
+    this.updateDebris(dt);
     if (!this.cops.length) return;
     const P = this.player, T = this.traffic, farTop = this.top(true);
     this.cool = Math.max(0, this.cool - dt);
@@ -892,3 +1064,4 @@ export class RacePolice {
 }
 
 const _p = {};
+const _dq = new THREE.Quaternion(), _axis = new THREE.Vector3();

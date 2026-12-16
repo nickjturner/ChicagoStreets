@@ -436,8 +436,10 @@ export class StreetRace {
       }
       courseLegs = legs;
     }
+    const sl = line.length ? line[0] : [a.node.x, a.node.z];
     return {
       start: a, // Start/Finish Landmark
+      startLinePos: { x: sl[0], z: sl[1] }, // the race start line (police/roadblocks keep 75 m clear of it)
       turn, // Turnaround Landmark
       fin: a, // (kept as an alias for police / HUD code that reads course.fin)
       routeId: route?.id ?? null,
