@@ -38,11 +38,43 @@ const TUNING = {
 // shifts to the inside of a corner, wide/wideMax = how often and how far it runs wide, brake = corner braking
 // margin, contact = how close it will run and touch, steer = steering smoothness
 const STYLE = { line: 0, inside: 0, wide: 0, wideMax: 3, brake: 1, contact: 0, steer: 1 };
+// Smooth lookahead steering and lateral lane-offset avoidance for rival racers on a pre-approved baked
+// Out-and-Back spline (race.js builds the route from the Approved Routes List).
+const ROUTE = {
+  navT: 0.03, // s between aim updates on a route (smoother at racing speed)
+  lookBase: 3, // m: pure-pursuit lookahead at a standstill (short enough for tight turnaround loops)
+  lookSpeed: 0.35, // … plus this many m for every m/s
+  lookMin: 4, lookMax: 30,
+  laneRate: 5.0, // m/s smooth lateral lane shift
+  maxLaneOff: 5.2, // m either side of the baked spline
+  avoidAhead: 22, // m: base scan ahead for slower cars / wrecks / events
+  avoidSpeed: 1.15, // … plus this many m for every m/s
+  avoidMin: 24, avoidMax: 76,
+  rejoinDist: 26, // m off the baked spline: slow down and prepare to rejoin
+  rejoinT: 1.1, // s off the spline before taking the lane network back toward the goal
+  rejoinSpeed: 16, // m/s cap while well off the spline (so it can turn back on)
+  rejoinHold: 6, // s on the lanes before trying the spline again
+  launchHold: 90, // m from the start line: hold the grid lane and follow the car ahead instead of diving across lanes
+  turnHold: 45, // m before/through the turnaround loop: centre on the baked line and follow single file
+  recoverOff: 6.5, // m off the baked spline: knocked loose, recover straight to a forward intercept
+  recoverExit: 4.2, // m: close enough to the spline to hand steering back to the normal route line
+  interceptMin: 25, // m down-route from the nearest spline point: minimum forward recovery intercept
+  interceptMax: 35, // m down-route from the nearest spline point: maximum forward recovery intercept
+  interceptPastBlock: 15, // m: a recovery intercept must be at least this far past any active roadblock
+  roadblockDist: 50, // m from a roadblock gap: steer straight for the gap centre at full throttle
+  arcadeGrip: 9.8, // route racer lateral-grip multiplier (holds the baker's high arcade apex speeds)
+  arcadeYaw: 4.8, // rad/s: route racer arcade turn-in rate (matches the baker's high apex-speed lines)
+  arcadeSteer: 1.5, // route racer steering-gain scale so every personality tracks its apex
+  topGripBoost: 0.35, // extra lateral-grip margin at top rank (pace 1.00 -> 1.08) so it never slides wide
+  slipGrip: 28, // 1/s: arcade tyre grip aligns velocity to the nose while preserving speed through apexes
+  recoverNodeSpeed: 28, // m/s cap while routing via a forward road node toward the intercept
+};
 const FANS = [0, 0.2, -0.2, 0.42, -0.42, 0.68, -0.68, 0.98, -0.98, 1.35, -1.35]; // rad either side of its line
 const BODY = 1.35; // m: the half-width it keeps clear on a whisker
 const RUN = 1.7; // m: … and on a clear run it'll commit to (room for the body to swing through a corner)
 const clamp01 = (x) => Math.max(0, Math.min(1, x));
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const _sp = {}; // (scratch sample point for route spline lookups)
 
 export class Pilot {
   constructor({ traffic, city, map, tuning = null }) {
@@ -52,6 +84,8 @@ export class Pilot {
     this.res = {};
     this.obs = [];
     this.v = {};
+    this.roadblocks = []; // active police roadblocks (race-police.js sets this; gaps are breakable sawhorses)
+    this._solidFilter = (it) => !(it?.tag?.isBreakable); // breakable sawhorses/cones never count as solid walls
     const decks = city.decks;
     // the streets only the rails take: bridges over the river, raised roads, trenches
     this.rails = new Set();
@@ -88,13 +122,17 @@ export class Pilot {
    * Give `car` a driver; `target(car)` says where it's going: { x, z, dist } (dist: road distances to its goal).
    * Options: `wantFree(car)` — drive free only while this holds (on the lanes otherwise); `swerve` — metres it
    * wanders either side of its line now and then (a desperate driver); `style` — its driving personality;
-   * `spline(x, z, ahead)` — a point `ahead` m along its ideal line, which it bends onto as far as `lineBias`.
+   * `spline(x, z, ahead)` — a point `ahead` m along its ideal line, which it bends onto as far as `lineBias`;
+   * `route` — a pre-baked racing spline `{ line, turnEnd, speedAt(s), ... }` to follow autonomously;
+   * `pace` — target-speed multiplier (rivals: 1.00–1.08× by rank, police use null).
    */
-  attach(car, target, { wantFree = null, swerve = 0, style = null, spline = null } = {}) {
+  attach(car, target, { wantFree = null, swerve = 0, style = null, spline = null, route = null, pace = 1, laneHome = 0, laneStart = laneHome } = {}) {
     car.style = style ?? car.style ?? null;
     car.ai = {
       pilot: this, target, wantFree, swerve, style: car.style, spline, lineBias: car.style?.line ?? 0, lineBase: car.style?.line ?? 0,
-      trafficRelief: 0, bypass: 0, wideOff: 0, cornerKey: null, splS: null,
+      route: route ?? null, pace: pace ?? 1, routeSpeed: null, axBase: car.pos.x, azBase: car.pos.z, nx: 0, nz: 1,
+      avoidT: 0, laneOff: 0, laneWant: laneHome ?? 0, laneHome: laneHome ?? 0, laneStart: laneStart ?? 0, followCap: null, threats: 0, sideThreats: 0, routeRoll: 0, offRouteT: 0,
+      trafficRelief: 0, bypass: 0, wideOff: 0, cornerKey: null, splS: null, splLeg: null,
       swerveOff: 0, swerveT: 0, navT: 0, lookT: 0, ax: car.pos.x, az: car.pos.z, head: null, clear: 99, side: 1, cornerA: 0, cornerD: 99, stuck: 0, rev: 0, revs: 0, railHold: 0, moving: 0,
     };
   }
@@ -170,14 +208,81 @@ export class Pilot {
     return cx < 0 || cz < 0 || cx >= B.W || cz >= B.H || B.R[cz * B.W + cx] === 1;
   }
 
+  /** True when (x, z) touches water, blocked ground, or a solid collider (breakable sawhorses are ignored). */
+  solid(x, z, r) {
+    if (this.wet(x, z)) return true;
+    return this.world.resolveCircle(x, z, r, this.res, this._solidFilter).hit;
+  }
+
   /** A clear run from a to b for a car: nothing solid (a building, a pole, a bench), no water, no low ramp. */
   clearLine(ax, az, bx, bz, r = RUN) {
     const n = Math.ceil(Math.hypot(bx - ax, bz - az) / 2.5);
     for (let i = 1; i < n; i++) {
       const t = i / n, x = ax + (bx - ax) * t, z = az + (bz - az) * t;
-      if (this.wet(x, z) || this.world.resolveCircle(x, z, r, this.res).hit) return false;
+      if (this.solid(x, z, r)) return false;
     }
     return true;
+  }
+
+  /** Nearest arc length on a spline leg to (x, z): coarse scan then half-metre refinement. */
+  splineNearest(L, x, z, lo, hi, step = 5) {
+    let bd = Infinity, best = lo;
+    for (let q = lo; q <= hi; q += step) {
+      L.sample(q, _sp);
+      const d = (_sp.x - x) ** 2 + (_sp.z - z) ** 2;
+      if (d < bd) { bd = d; best = q; }
+    }
+    L.sample(hi, _sp);
+    let d = (_sp.x - x) ** 2 + (_sp.z - z) ** 2;
+    if (d < bd) { bd = d; best = hi; }
+    const a0 = Math.max(lo, best - step), a1 = Math.min(hi, best + step);
+    for (let q = a0; q <= a1; q += 0.5) {
+      L.sample(q, _sp);
+      const dd = (_sp.x - x) ** 2 + (_sp.z - z) ** 2;
+      if (dd < bd) { bd = dd; best = q; }
+    }
+    return { s: best, d: Math.sqrt(bd) };
+  }
+
+  /**
+   * The shortest forward road junction toward a recovery intercept. Used only when a building or solid
+   * wall blocks the direct line back to the spline: the car follows a road node ahead rather than circling
+   * backward to the old waypoint it left from.
+   */
+  forwardNodeToward(x, z, tx, tz, tanX, tanZ) {
+    let target = null, td = Infinity;
+    for (const n of this.map.nodes) {
+      if (!this.traffic.outAll[n.id]?.length) continue;
+      const d = Math.hypot(n.x - tx, n.z - tz);
+      if (d < td) { td = d; target = n; }
+    }
+    if (!target) return null;
+    const cache = this._nodeGoals ?? (this._nodeGoals = new Map());
+    let dist = cache.get(target.id);
+    if (!dist) {
+      dist = this.distancesTo(target.id);
+      cache.set(target.id, dist);
+      if (cache.size > 24) cache.delete(cache.keys().next().value);
+    }
+    let best = null, bs = Infinity, fb = null, fbs = Infinity;
+    for (const n of this.map.nodes) {
+      if (!this.traffic.outAll[n.id]?.length) continue;
+      const dx = n.x - x, dz = n.z - z, d = Math.hypot(dx, dz);
+      if (d > 180) continue;
+      const along = dx * tanX + dz * tanZ;
+      if (along < -1) continue; // strictly forward of the car on the route: never circle backward
+      const clear = d <= 115 ? this.clearLine(x, z, n.x, n.z, 1.4) : false;
+      const rd = dist[n.id];
+      if (d <= 115 && rd != null && Number.isFinite(rd)) {
+        const score = d + rd + (clear ? 0 : 90);
+        if (score < bs) { bs = score; best = n; }
+      }
+      // Defensive fallback when no reachable route node is in range: still pick a forward junction, preferring
+      // a clear line and one near the intercept, rather than ever aiming through a wall or behind the car.
+      const fScore = d + (clear ? 0 : 60) + Math.hypot(n.x - tx, n.z - tz) * 0.25;
+      if (fScore < fbs) { fbs = fScore; fb = n; }
+    }
+    return best ?? fb;
   }
 
   // --- the route -----------------------------------------------------------------------------------------
@@ -199,6 +304,7 @@ export class Pilot {
    */
   navigate(car, ai, k) {
     const x = k.x, z = k.z, v = Math.hypot(k.vx, k.vz);
+    if (ai.route) { this.routeNavigate(car, ai, k); return; }
     if (ai.wantFree && !ai.wantFree(car)) { this.toRail(car, k, 1); return; } // (its owner wants it back on the lanes)
     const tg = ai.target?.(car);
     // going nowhere (circling some awkward spot): the lanes know the way through, so take them for a while —
@@ -273,6 +379,340 @@ export class Pilot {
     this.swerveAim(ai);
   }
 
+  // --- rival racers: autonomous pre-baked spline following + lateral lane-offset avoidance --------------
+  /**
+   * Where a route racer steers: a smooth lookahead point along the pre-approved baked Out-and-Back spline,
+   * plus its current lateral lane offset. No shortest-path navigator and no corner-speed throttle: the baked
+   * speed profile (targetSpeed/brake metadata) sets the target pace and the car's own physics does the rest.
+   */
+  routeNavigate(car, ai, k) {
+    const x = k.x, z = k.z, v = Math.hypot(k.vx, k.vz), R = ai.route, L = R.line;
+    // wedged / going nowhere for a long time: back onto the lanes for a moment to get moving again
+    const an = ai.anchor ?? (ai.anchor = { x, z, t: 0 });
+    an.t += ROUTE.navT;
+    if (Math.hypot(x - an.x, z - an.z) > STALL_D || car.finished || car.hold || (car.cruise ?? 0) < 6) Object.assign(an, { x, z, t: 0 });
+    else if (an.t > STALL_T) {
+      Object.assign(an, { x, z, t: 0 });
+      this.toRail(car, k, 8);
+      if (!car.knock) return;
+    }
+    ai.cornerA = 0; ai.cornerD = 99; ai.direct = true;
+    const leg = Math.min(car.leg ?? 0, 1);
+    const lo = leg >= 1 && R.turnEnd != null ? Math.max(0, R.turnEnd - 2) : 0;
+    const hi = leg >= 1 ? L.length : Math.min(L.length, R.turnEnd ?? L.length);
+    let s = ai.splS;
+    let coarse = s == null || s < lo - 10 || s > hi + 10;
+    if (!coarse) {
+      L.sample(s, _sp);
+      if ((_sp.x - x) ** 2 + (_sp.z - z) ** 2 > 26 * 26) coarse = true; // knocked far off the line: re-find progress
+    }
+    if (coarse) {
+      let bd = Infinity;
+      s = lo;
+      for (let q = lo; q <= hi; q += 8) {
+        L.sample(q, _sp);
+        const d = (_sp.x - x) ** 2 + (_sp.z - z) ** 2;
+        if (d < bd) { bd = d; s = q; }
+      }
+      // Always test the leg boundary itself: a 2.5 m scan grid can otherwise stop just short of
+      // `turnEnd` and never trip the outbound -> return leg flip.
+      L.sample(hi, _sp);
+      if ((_sp.x - x) ** 2 + (_sp.z - z) ** 2 < bd) s = hi;
+      ai.splS = s;
+    } else {
+      // Progress only over a short forward window (like the baker): a wide window would let a car that
+      // cuts inside a corner snap its arc position 15 m ahead, aim off the exit and swing wide.
+      let bd = Infinity, best = s;
+      const a0 = Math.max(lo, s - 4), a1 = Math.min(hi, s + Math.max(10, v * 0.1 + 6));
+      for (let q = a0; q <= a1; q += 2) {
+        L.sample(q, _sp);
+        const d = (_sp.x - x) ** 2 + (_sp.z - z) ** 2;
+        if (d < bd) { bd = d; best = q; }
+      }
+      for (let q = Math.max(a0, best - 2); q <= Math.min(a1, best + 2); q += 0.5) {
+        L.sample(q, _sp);
+        const d = (_sp.x - x) ** 2 + (_sp.z - z) ** 2;
+        if (d < bd) { bd = d; best = q; }
+      }
+      L.sample(a1, _sp); // (include the boundary: lets progress reach `turnEnd` / the finish exactly)
+      if ((_sp.x - x) ** 2 + (_sp.z - z) ** 2 < bd) best = a1;
+      s = Math.max(ai.splS - 4, best); // progress never snaps far back on a nudge
+      ai.splS = s;
+    }
+    L.sample(s, _sp);
+    let off = Math.hypot(_sp.x - x, _sp.z - z);
+    // Knocked clearly off the line: discard the old progress index and use the true nearest point on the
+    // spline to this car's current position, then advance forward for a diagonal intercept.
+    if (off > ROUTE.recoverOff || (ai.recoverMode && off > ROUTE.recoverExit)) {
+      const near = this.splineNearest(L, x, z, lo, hi, 4);
+      s = near.s;
+      off = near.d;
+      ai.splS = s;
+      L.sample(s, _sp);
+    }
+    const wantRecover = off > ROUTE.recoverOff || (ai.recoverMode && off > ROUTE.recoverExit);
+    if (wantRecover) {
+      const adv = ROUTE.interceptMin + (ROUTE.interceptMax - ROUTE.interceptMin) * clamp01((off - ROUTE.recoverOff) / 14);
+      let targetS = Math.min(hi, s + adv);
+      // Keep the intercept at least 15 m past any active roadblock ahead of the nearest spline point.
+      for (const b of this.roadblocks ?? []) {
+        const gx = b.gapCenter?.x ?? b.x, gz = b.gapCenter?.z ?? b.z;
+        if (Math.hypot(gx - x, gz - z) > 120) continue;
+        const bp = this.splineNearest(L, gx, gz, lo, hi, 5);
+        if (bp.s >= s - 4 && bp.s <= targetS + 10) targetS = Math.min(hi, Math.max(targetS, bp.s + ROUTE.interceptPastBlock));
+      }
+      L.sample(targetS, _sp);
+      const tx = _sp.x, tz = _sp.z;
+      ai.recoverMode = true; ai.recoverS = targetS; ai.recoverX = tx; ai.recoverZ = tz;
+      ai.followCap = null;
+      const clear = this.clearLine(x, z, tx, tz, 1.4);
+      if (clear) {
+        // Direct diagonal intercept: steer straight at the forward spline point at full throttle.
+        ai.recoverDirect = true; ai.recoverBlocked = false; ai.recoverNode = null;
+        ai.directAim = true; ai.fullThrottle = true; ai.blast = false;
+        ai.ax = tx; ai.az = tz; ai.axBase = null; ai.routeSpeed = car.cruise ?? 42;
+        return;
+      }
+      // Building / solid wall in the way: take the shortest forward road node toward the intercept.
+      const node = this.forwardNodeToward(x, z, tx, tz, _sp.dx, _sp.dz);
+      ai.recoverDirect = false; ai.recoverBlocked = true; ai.recoverNode = node ? node.id : null;
+      ai.directAim = false; ai.fullThrottle = false; ai.blast = false;
+      ai.ax = node ? node.x : tx; ai.az = node ? node.z : tz;
+      ai.axBase = null; ai.routeSpeed = Math.min(car.cruise ?? 42, ROUTE.recoverNodeSpeed);
+      return;
+    }
+    ai.recoverMode = false; ai.recoverDirect = false; ai.recoverBlocked = false; ai.recoverNode = null;
+    // Roadblock smash-through: within 50 m of an active roadblock, line up on the sawhorse gap centre
+    // and hold full throttle straight through it.
+    for (const b of this.roadblocks ?? []) {
+      const gx = b.gapCenter?.x ?? b.x, gz = b.gapCenter?.z ?? b.z;
+      const dx = gx - x, dz = gz - z, d = Math.hypot(dx, dz);
+      if (d > ROUTE.roadblockDist) continue;
+      if (dx * _sp.dx + dz * _sp.dz < -4) continue; // already passed it
+      ai.blast = true; ai.blastBlock = b; ai.directAim = true; ai.fullThrottle = true; ai.followCap = null;
+      ai.ax = gx; ai.az = gz; ai.axBase = null; ai.routeSpeed = car.cruise ?? 42;
+      return;
+    }
+    ai.blast = false; ai.directAim = false; ai.fullThrottle = false; ai.recoverNode = null;
+    // Trust the baked target speed directly: the profile already contains every braking zone. There is no
+    // extra look-ahead braking and no double-braking for static walls here; dynamic hazards cap via followCap.
+    const rs = typeof R.speedAt === 'function' ? R.speedAt(s) : (car.cruise ?? 20);
+    ai.routeSpeed = rs;
+    // dynamic lateral lane-offset avoidance (looks ahead for slower cars, traffic, wrecks and active events)
+    if ((ai.avoidT -= ROUTE.navT) <= 0) {
+      ai.avoidT = 0.08;
+      this.routeAvoid(car, ai, k, s, v);
+    }
+    // Through the turnaround, ease the line sideways off any pole/kerb collider sitting on the loop
+    // (the baker cannot know runtime streetlight poles), using a generous body margin so it clears.
+    if (R.outEnd != null && s >= R.outEnd - ROUTE.turnHold && s <= R.turnEnd) {
+      const q = this._qT ?? (this._qT = {});
+      let pick = null;
+      // Fine 1.5 m steps so a thin pole collider cannot slip between samples; prefer a solid 1.6 m shift
+      // inside/outside if the centre line is obstructed, with a generous 2.0 m body margin.
+      for (const cand of [0, 1.6, -1.6, 0.9, -0.9, 2.4, -2.4]) {
+        let ok = true;
+        for (let d = 0; d <= 24 && ok; d += 1.5) {
+          L.sample(Math.min(L.length, s + d), q);
+          if (this.solid(q.x - q.dz * cand, q.z + q.dx * cand, 2.0)) ok = false;
+        }
+        if (ok) { pick = cand; break; }
+      }
+      if (pick != null) ai.laneWant = pick;
+    }
+    // smooth lookahead point along the spline; lateral offset is applied every frame in drive()
+    const look = Math.max(ROUTE.lookMin, Math.min(ROUTE.lookMax, ROUTE.lookBase + v * ROUTE.lookSpeed));
+    const targetS = s + look;
+    if (targetS <= L.length) L.sample(targetS, _sp);
+    else {
+      L.sample(L.length, _sp);
+      const extra = targetS - L.length;
+      _sp.x += _sp.dx * extra; _sp.z += _sp.dz * extra;
+    }
+    ai.axBase = _sp.x; ai.azBase = _sp.z; ai.nx = -_sp.dz; ai.nz = _sp.dx;
+    ai.ax = ai.axBase + ai.nx * ai.laneOff;
+    ai.az = ai.azBase + ai.nz * ai.laneOff;
+  }
+
+  /** Smoothly apply the lane offset to the current lookahead aim (called every frame for route racers). */
+  routeApplyOffset(ai, dt) {
+    const maxMove = ROUTE.laneRate * dt;
+    const d = ai.laneWant - ai.laneOff;
+    ai.laneOff += Math.max(-maxMove, Math.min(maxMove, d));
+    ai.ax = ai.axBase + ai.nx * ai.laneOff;
+    ai.az = ai.azBase + ai.nz * ai.laneOff;
+  }
+
+  /**
+   * Pick a lateral offset that passes slower cars, civilian traffic, player wrecks/spins and active city
+   * events cleanly at speed: obstacles on the baked line are projected onto the spline ahead; candidate
+   * lanes are tested for room (static walls and moving cars) and the car eases across without stamping on
+   * the brakes. Only when every lane is blocked does it follow at a soft closing speed.
+   */
+  routeAvoid(car, ai, k, s0, v) {
+    const R = ai.route, L = R.line, T = this.traffic;
+    const aheadMax = Math.max(ROUTE.avoidMin, Math.min(ROUTE.avoidMax, ROUTE.avoidAhead + v * ROUTE.avoidSpeed));
+    const obs = this._routeObs ?? (this._routeObs = []);
+    obs.length = 0;
+    const vel = this.v;
+    for (const o of T.cars) {
+      if (o === car || !(o.path || o.parked)) continue;
+      if (Math.abs((o.elev ?? 0) - (car.elev ?? 0)) > 2) continue;
+      T.velocityOf(o, vel);
+      const hw = o.halfW ?? (o.model?.width ?? 2.2) / 2;
+      obs.push({ x: o.pos.x, z: o.pos.z, vx: vel.x, vz: vel.z, half: o.half ?? 2.2, halfW: hw, fixed: !!(o.parked || o.kerb), kind: o.parked ? 'parked' : 'car', racer: !!o.racer, want: o.ai?.laneWant, off: o.ai?.laneOff });
+    }
+    const P = T.player;
+    if (P && P !== car && Math.abs((P.elev ?? 0) - (car.elev ?? 0)) < 2) {
+      obs.push({ x: P.pos.x, z: P.pos.z, vx: P.vel.x, vz: P.vel.y, half: P.half ?? 2.2, halfW: (P.model?.width ?? 2.0) / 2, fixed: false, kind: 'player', racer: false });
+    }
+    for (const ob of T.obstacles ?? []) {
+      if (ob.isBreakable || ob.tag?.isBreakable) continue; // ignore breakable sawhorses / cones
+      obs.push({ x: ob.x, z: ob.z, vx: 0, vz: 0, half: ob.hd ?? 2, halfW: ob.hw ?? 2, fixed: true, kind: 'barrier', racer: false });
+    }
+    const threats = this._routeThreats ?? (this._routeThreats = []);
+    threats.length = 0;
+    const sideThreats = this._routeSide ?? (this._routeSide = []);
+    sideThreats.length = 0;
+    const samp = this._rSample ?? (this._rSample = {});
+    for (const o of obs) {
+      const dx = o.x - k.x, dz = o.z - k.z;
+      if (dx * dx + dz * dz > (aheadMax + 20) ** 2) continue;
+      let hit = null;
+      for (let q = 0; q <= aheadMax; q += 5) {
+        const ss = Math.min(L.length, s0 + q);
+        L.sample(ss, samp);
+        const rx = o.x - samp.x, rz = o.z - samp.z;
+        const along = rx * samp.dx + rz * samp.dz;
+        const lat = rx * -samp.dz + rz * samp.dx; // + = right of travel
+        if (along > -8 && along < 8 && Math.abs(lat) < 9) {
+          const sObs = Math.min(L.length, Math.max(0, ss + along));
+          const gap = sObs - s0 - (car.half ?? 2.2) - o.half;
+          const alongV = o.vx * samp.dx + o.vz * samp.dz;
+          hit = { gap, lat, alongV, closing: v - alongV, halfW: o.halfW, fixed: o.fixed, racer: o.racer, player: o.kind === 'player', want: o.want, off: o.off };
+          break;
+        }
+      }
+      if (!hit) continue;
+      // Side-by-side rivals (and the player) are kept clear even when alongside or just behind: this is
+      // what stops the pack converging on the same racing line and trading paint off the grid.
+      if ((hit.racer || hit.player) && hit.gap > -5 && hit.gap < 4 && Math.abs(hit.lat) < 7) sideThreats.push(hit);
+      if (hit.gap < -1.5 || hit.gap > aheadMax) continue;
+      // ignore a faster car pulling away; keep slower / stopped / parked cars and wrecks
+      if (!hit.fixed && !(Math.abs(hit.alongV) < 4) && hit.closing < -2 && hit.gap > hit.closing * 1.5 + 6) continue;
+      if (!hit.fixed && hit.alongV >= v - 1 && hit.gap > 10) continue;
+      threats.push(hit);
+    }
+    ai.threats = threats.length;
+    ai.sideThreats = sideThreats.length;
+    const myHalfW = (car.model?.width ?? 2.2) / 2;
+    L.sample(Math.min(L.length, s0), samp);
+    const selfLat = (k.x - samp.x) * -samp.dz + (k.z - samp.z) * samp.dx; // (actual lateral position, not the aim)
+    const needGap = (t) => myHalfW + t.halfW + 1.45; // (clear side-by-side margin: no paint trading)
+    const inLane = (cand, t) => Math.abs(cand - t.lat) < needGap(t);
+    const maxOff = ROUTE.maxLaneOff;
+    const offsetClear = (cand) => {
+      const q = this._qA ?? (this._qA = {});
+      // Fine 1.5 m steps and a generous body margin so thin streetlight poles on the baked line
+      // cannot slip between samples and clip a racer at speed.
+      for (let d = 2; d <= Math.min(aheadMax, 48); d += 1.5) {
+        L.sample(Math.min(L.length, s0 + d), q);
+        const nx = -q.dz, nz = q.dx;
+        const px = q.x + nx * cand, pz = q.z + nz * cand;
+        if (this.solid(px, pz, 1.5)) return false;
+      }
+      return true;
+    };
+    const home = ai.laneHome ?? 0;
+    const defaultLane = () => {
+      if (offsetClear(home)) return home;
+      for (const raw of [0, 1.4, -1.4, 2.7, -2.7, 4.2, -4.2, maxOff, -maxOff]) {
+        const cand = Math.max(-maxOff, Math.min(maxOff, raw));
+        if (offsetClear(cand)) return cand;
+      }
+      return ai.laneWant;
+    };
+    if (!threats.length && !sideThreats.length) {
+      ai.followCap = null;
+      ai.laneWant = defaultLane();
+      return;
+    }
+    // Keep close nose-to-tail cars in `near` (candidate blocking skips gap < 1.5) so the boxed-in fallback
+    // can still match their speed and brake instead of leaving followCap empty and rear-ending them.
+    const near = threats.filter((t) => t.gap > -1.5 && (t.fixed || t.gap < 40 || t.closing > 0.5));
+    const side = sideThreats.filter((t) => t.gap > -5 && t.gap < 4);
+    if (!near.length && !side.length) {
+      ai.followCap = null;
+      ai.laneWant = defaultLane();
+      return;
+    }
+    const followLim = (t) => {
+      const base = Math.max(4, t.alongV), gap = Math.max(0, t.gap);
+      return gap < 5 ? Math.max(0, base - (5 - gap) * 2) : base + Math.sqrt(2 * 6 * (gap - 5));
+    };
+    // Safety net against rear-ending or clipping while changing lanes: brake for any car close ahead in the
+    // car's actual lane corridor, even when a lane-change candidate is open (the body can lag the aim).
+    let safety = null;
+    for (const t of threats) {
+      if (t.gap < -1.5 || t.gap > 14) continue;
+      if (Math.abs(selfLat - t.lat) > myHalfW + t.halfW + 1.0) continue;
+      if (!t.fixed && t.alongV >= v - 0.5 && t.gap > 6) continue;
+      const lim = followLim(t);
+      safety = safety == null ? lim : Math.min(safety, lim);
+    }
+    // Hold a lane (grid launch lane, or the baked line through the tight turnaround) and follow the car
+    // ahead when it is moving. Only a stopped or crawling obstacle in the lane triggers a lane change,
+    // so the pack launches cleanly instead of all diving across the road for the same line at GO.
+    const holdLane = (lan) => {
+      const own = near.filter((t) => t.gap > -1.5 && t.gap < 14 && Math.abs(selfLat - t.lat) < myHalfW + t.halfW + 0.4);
+      const hazard = own.some((t) => t.fixed || Math.abs(t.alongV) < 4);
+      if (hazard) return false;
+      ai.laneWant = offsetClear(lan) ? lan : defaultLane();
+      let cap = safety;
+      for (const t of own) {
+        const lim = followLim(t);
+        cap = cap == null ? lim : Math.min(cap, lim);
+      }
+      ai.followCap = cap;
+      return true;
+    };
+    if (s0 < ROUTE.launchHold && holdLane(ai.laneStart ?? home)) return;
+    if (R.outEnd != null && s0 >= R.outEnd - ROUTE.turnHold && s0 <= R.turnEnd && holdLane(0)) return;
+    const cands = [0, 2.7, -2.7, 1.4, -1.4, 4.2, -4.2, maxOff, -maxOff];
+    let bestOff = null, bestScore = Infinity;
+    for (const raw of cands) {
+      const cand = Math.max(-maxOff, Math.min(maxOff, raw));
+      let blocked = false;
+      for (const t of near) {
+        if (t.gap < 1.5) continue; // already alongside: don't twitch a pass
+        if (inLane(cand, t)) { blocked = true; break; }
+      }
+      if (!blocked) for (const t of side) {
+        if (inLane(cand, t)) { blocked = true; break; }
+        // Do not pick the same lane another nearby rival is already moving into: the pack splits into
+        // separate lanes instead of all diving for one line.
+        if (t.racer && t.want != null && Math.abs(cand - t.want) < needGap(t) * 0.9) { blocked = true; break; }
+      }
+      if (blocked || !offsetClear(cand)) continue;
+      const score = Math.abs(cand - ai.laneOff) + Math.abs(cand - home) * 0.45 + Math.abs(cand) * 0.05;
+      if (score < bestScore) { bestScore = score; bestOff = cand; }
+    }
+    if (bestOff != null) {
+      ai.laneWant = bestOff;
+      ai.followCap = safety;
+    } else {
+      // boxed in: keep the lane and ease to a soft follow speed behind the blocking car (never a slam)
+      let cap = safety;
+      for (const t of near) {
+        if (Math.abs(selfLat - t.lat) > myHalfW + t.halfW + 0.8) continue;
+        const lim = followLim(t);
+        cap = cap == null ? lim : Math.min(cap, lim);
+      }
+      ai.followCap = cap;
+      ai.laneWant = ai.laneOff;
+    }
+  }
+
   /**
    * Bend the aim toward its ideal line (its owner's course spline) by `lineBias` — gently, and only where the
    * bent line is still clear. Nothing happens without a spline or a bias (cops, a plain driver).
@@ -321,7 +761,13 @@ export class Pilot {
   /** Fan out from its line: the first heading (nearest the line) with a clear run, else the clearest. */
   look(car, ai, k) {
     const T = this.traffic, x = k.x, z = k.z, v = Math.hypot(k.vx, k.vz), elev = car.elev ?? 0;
-    const toAim = Math.hypot(ai.ax - x, ai.az - z), want = Math.atan2(ai.ax - x, ai.az - z) + (ai.swerveOff ? Math.atan2(ai.swerveOff, Math.max(15, toAim)) : 0);
+    const toAim = Math.hypot(ai.ax - x, ai.az - z), directWant = Math.atan2(ai.ax - x, ai.az - z);
+    if (ai.directAim) {
+      // Direct recovery intercept or roadblock gap centre: steer straight at it at full throttle.
+      ai.head = directWant; ai.clear = 99; ai.nose = 99;
+      return;
+    }
+    const want = directWant + (ai.swerveOff ? Math.atan2(ai.swerveOff, Math.max(15, toAim)) : 0);
     const R = Math.min(60, Math.max(14, 10 + v * 1.1)), need = Math.min(R, toAim + 3);
     const obs = this.obs;
     obs.length = 0;
@@ -339,6 +785,17 @@ export class Pilot {
     // only for what it can't get round (a building, a civilian, a roadblock)
     const P = T.player, hunting = car.cop && car.hunting;
     if (P && !hunting && Math.abs((P.elev ?? 0) - elev) < 2) obs.push({ x: P.pos.x - x, z: P.pos.z - z, vx: P.vel.x, vz: P.vel.y, r: 2.4 });
+    const turnZone = !!ai.route && !ai.recoverMode && ai.splS != null && ai.route.outEnd != null && ai.splS >= ai.route.outEnd - ROUTE.turnHold && ai.splS <= ai.route.turnEnd;
+    if (turnZone) {
+      // Inside the tight turnaround, follow the pre-baked line directly (pure pursuit, like the baker):
+      // fanning the whiskers off nearby poles/walls there made cars steer wide and miss the loop. The
+      // route's turn offset already eases the line clear of any pole on the loop. Cars are still seen for
+      // braking; elsewhere route racers keep full static-obstacle whiskers.
+      ai.head = want;
+      ai.clear = this.ray(x, z, want, need, v, 0, true);
+      ai.nose = this.ray(x, z, k.yaw, Math.min(R, 30), v, 0, true);
+      return;
+    }
     let best = null;
     const side = ai.side || 1; // (the side it went round last is tried first: no dithering)
     // a bruiser runs closer than the rest; a distant catch-up run ignores a little more of what's ahead
@@ -357,7 +814,7 @@ export class Pilot {
   }
 
   /** How far a car can get along heading `th` (out to R) before something's in the way. */
-  ray(x, z, th, R, v, pad = 0) {
+  ray(x, z, th, R, v, pad = 0, noWalls = false, body = BODY) {
     const dx = Math.sin(th), dz = Math.cos(th);
     const gap = 3 - Math.min(2, pad); // m short of the car ahead: closer for a driver willing to lean on it
     let lim = R;
@@ -367,9 +824,10 @@ export class Pilot {
       if (along < -1 || along > lim + 3 || Math.abs(px * dz - pz * dx) > o.r) continue;
       lim = Math.min(lim, Math.max(0, along - gap));
     }
+    if (noWalls) return lim;
     for (let s = 2.5; s <= lim; s += 2.5) {
       const px = x + dx * s, pz = z + dz * s;
-      if (this.wet(px, pz) || this.world.resolveCircle(px, pz, BODY, this.res).hit) return s - 2.5;
+      if (this.solid(px, pz, body)) return s - 2.5;
     }
     return lim;
   }
@@ -383,12 +841,14 @@ export class Pilot {
       Object.assign(k, { x: r.x, z: r.z, vx: 0, vz: 0, w: 0, yaw: Number.isFinite(k.yaw) ? k.yaw : car.yaw ?? 0 });
       ai.head = null;
     }
+    const routeAI = !!ai.route;
     if ((ai.navT -= dt) <= 0) {
-      ai.navT = NAV_T;
+      ai.navT = routeAI ? ROUTE.navT : NAV_T;
       this.navigate(car, ai, k);
       if (!car.knock) return; // (onto the rails)
     }
-    if ((ai.lookT -= dt) <= 0 || ai.head == null) { ai.lookT = LOOK_T; this.look(car, ai, k); }
+    if (routeAI && ai.axBase != null) this.routeApplyOffset(ai, dt);
+    if (routeAI || (ai.lookT -= dt) <= 0 || ai.head == null) { ai.lookT = LOOK_T; this.look(car, ai, k); }
     const fx = Math.sin(k.yaw), fz = Math.cos(k.yaw), rx = -fz, rz = fx;
     let vF = k.vx * fx + k.vz * fz, vL = k.vx * rx + k.vz * rz;
     if (k.stun > 0) { // a big hit: a moment sliding before it gathers itself
@@ -401,7 +861,7 @@ export class Pilot {
     const top = Math.max(0, car.cruise ?? 20), ram = !!car.ramming; // (a cruiser committed to a strike)
     // a pursuit with a clear run at its quarry is not cornering: it goes straight at the car, and does not slow to
     // a turn radius for a point that is right there beside it (race-police.js)
-    const chase = ram || !!(car.cop && car.hunting && ai.direct);
+    const chase = ram || !!(car.cop && car.hunting && ai.direct && car.leadCop !== false);
     // pursuit launch: a cruiser off a stakeout pulls harder for the first few seconds (race-police.js)
     const A = (car.accel ?? 20) * (car.launch > 0 ? (car.launchMul ?? 1) : 1);
     // a boosted car carries its speed multiplier: brakes, side grip and steering scale with it, so the turn it
@@ -411,25 +871,48 @@ export class Pilot {
     // and side grip (car.pursuit, race-police.js), so it holds a tight line at speed instead of running wide
     const pf = car.pursuit, fast = pf ? clamp01((Math.abs(vF) - pf.from) / pf.span) : 0;
     const B = (car.brakeRate ?? 28) * mul * (1 + fast * (pf?.brake ?? 0));
-    const LAT = this.tune.latGrip * this.tune.gripMul * mul * (1 + fast * (pf?.grip ?? 0)), S = ai.style ?? STYLE;
-    let want = car.finished || car.hold ? 0 : top;
-    // the corner at the junction ahead: down to its corner speed in time (a late braker keeps less margin)
-    if (!chase && ai.cornerA > 0.25) {
-      const vc = top + ((car.turnV ?? 18) - top) * clamp01((ai.cornerA - 0.25) / 1.2);
-      want = Math.min(want, Math.sqrt(vc * vc + 2 * B * this.tune.cornerBrake * (S.brake ?? 1) * Math.max(0, ai.cornerD - 5)));
-    }
-    // what's in the way on the line it picked and off its nose (stopping short of it), and off the gas while it
-    // swings round
-    want = Math.min(want, Math.sqrt(2 * B * 0.85 * Math.max(0, Math.min(ai.clear, (ai.nose ?? 99) + 1) - 2.5)) + 2);
+    // Route racers carry an arcade lateral-grip budget sized for the baker's high apex-speed floors; top-rank
+    // pace (up to 1.08×) gets grip scaled with pace squared so it holds the same apexes without sliding wide.
+    const pace = Math.max(1, ai.pace ?? 1);
+    const topBoost = 1 + ROUTE.topGripBoost * clamp01((pace - 1) / 0.08);
+    const routeGrip = routeAI ? ROUTE.arcadeGrip * pace * pace * topBoost : 1;
+    const LAT = this.tune.latGrip * this.tune.gripMul * mul * (1 + fast * (pf?.grip ?? 0)) * routeGrip, S = ai.style ?? STYLE;
     const dh = wrap(ai.head - k.yaw);
-    // a strike keeps its throttle down through the contact: it steers at your quarter panel, it does not lift off it
-    want *= 1 - (ram ? 0.2 : 0.55) * clamp01((Math.abs(dh) - 0.3) / 1.2);
-    // slow enough to turn onto what it's steering for, so it never ends up circling round it: the radius that
-    // reaches a point d ahead at bearing b is d / (2 sin b)
-    const ta = Math.abs(wrap(Math.atan2(ai.ax - k.x, ai.az - k.z) - k.yaw)), da = Math.hypot(ai.ax - k.x, ai.az - k.z);
-    // (not on a strike: it is not turning onto a corner, it is driving into your quarter panel, and it keeps
-    // its foot down into the contact rather than easing off just before it)
-    if (!chase && ta > 0.12) want = Math.min(want, Math.max(5, Math.sqrt(LAT * 0.85 * Math.max(1.5, da / (2 * Math.sin(Math.min(ta, Math.PI / 2)))))));
+    let want;
+    if (routeAI) {
+      // Rival racer on the pre-approved baked spline: full autonomous pace from the baked target speed
+      // profile × rank pace (1.00–1.08×). Real acceleration/braking and lateral grip do the rest — no
+      // artificial corner-speed throttle, no off-gas steering cut and no rubber-band speed override.
+      if (car.hold) want = 0;
+      else if (car.finished) {
+        const rolled = (car.routeRoll = (car.routeRoll ?? 0) + Math.max(0, vF) * dt);
+        want = rolled < (car.rollOn ?? 0) ? Math.min(top, 13) : 0; // roll through the box, pull up past it
+      } else if (ai.fullThrottle) {
+        want = top; // direct intercept / roadblock smash-through: full throttle, no lift
+      } else {
+        // Trust the baked spline's target speed when no dynamic hazard is ahead (no double-braking).
+        want = Math.min(top, Math.max(0, ai.routeSpeed ?? top) * (ai.pace ?? 1));
+        if (ai.followCap != null) want = Math.min(want, Math.max(4, ai.followCap));
+      }
+    } else {
+      want = car.finished || car.hold ? 0 : top;
+      // the corner at the junction ahead: down to its corner speed in time (a late braker keeps less margin)
+      if (!chase && ai.cornerA > 0.25) {
+        const vc = top + ((car.turnV ?? 18) - top) * clamp01((ai.cornerA - 0.25) / 1.2);
+        want = Math.min(want, Math.sqrt(vc * vc + 2 * B * this.tune.cornerBrake * (S.brake ?? 1) * Math.max(0, ai.cornerD - 5)));
+      }
+      // what's in the way on the line it picked and off its nose (stopping short of it), and off the gas while it
+      // swings round
+      want = Math.min(want, Math.sqrt(2 * B * 0.85 * Math.max(0, Math.min(ai.clear, (ai.nose ?? 99) + 1) - 2.5)) + 2);
+      // a strike keeps its throttle down through the contact: it steers at your quarter panel, it does not lift off it
+      want *= 1 - (ram ? 0.2 : 0.55) * clamp01((Math.abs(dh) - 0.3) / 1.2);
+      // slow enough to turn onto what it's steering for, so it never ends up circling round it: the radius that
+      // reaches a point d ahead at bearing b is d / (2 sin b)
+      const ta = Math.abs(wrap(Math.atan2(ai.ax - k.x, ai.az - k.z) - k.yaw)), da = Math.hypot(ai.ax - k.x, ai.az - k.z);
+      // (not on a strike: it is not turning onto a corner, it is driving into your quarter panel, and it keeps
+      // its foot down into the contact rather than easing off just before it)
+      if (!chase && ta > 0.12) want = Math.min(want, Math.max(5, Math.sqrt(LAT * 0.85 * Math.max(1.5, da / (2 * Math.sin(Math.min(ta, Math.PI / 2)))))));
+    }
     // nose up to something and its line well round to the side: a three-point turn, now
     if (!(ai.rev > 0) && (ai.nose ?? 99) < 3 && Math.abs(dh) > 0.9 && Math.abs(vF) < 3 && want > 0) { ai.rev = 0.9; ai.stuck = 0; }
     // wedged (a wall, a car it can't shift): back out, swinging round, then go again
@@ -447,10 +930,20 @@ export class Pilot {
     // anti-fishtail: a sideways slide bleeds away faster the harder it slides, so a kerb, a wall graze or a nudge
     // in the side sorts itself out in a fraction of a second instead of turning into a spin
     const slip = Math.abs(vL);
+    const arcadeSpeed = routeAI ? Math.hypot(vF, vL) : 0;
     vL *= Math.exp(-(this.tune.slipDamp + this.tune.fishtail * Math.min(2, slip / 6)) * (1 + fast * (pf?.damp ?? 0)) * dt);
+    if (routeAI) {
+      // Arcade lateral grip on the racing line: align velocity with the nose fast while keeping the car's
+      // speed, so high apex speeds hold without scrubbing sideways or sliding wide. Stronger at higher rank.
+      vL *= Math.exp(-ROUTE.slipGrip * pace * topBoost * dt);
+      const keep = Math.sqrt(Math.max(0, arcadeSpeed * arcadeSpeed - vL * vL));
+      vF = vF >= 0 ? keep : -keep;
+    }
     // steer for its line, as hard as the grip allows at this speed (and a car barely moving barely turns)
-    const sp = Math.abs(vF), wMax = Math.min(this.tune.yawMax, LAT / Math.max(4, sp), sp / 3.5 + 0.05);
-    const wT = Math.max(-wMax, Math.min(wMax, dh * this.tune.steerGain * mul * (1 + fast * (pf?.steer ?? 0)) * (S.steer ?? 1))); // (backing out, the nose still swings toward its line)
+    const sp = Math.abs(vF), yawLimit = routeAI ? ROUTE.arcadeYaw : this.tune.yawMax;
+    const wMax = Math.min(yawLimit, LAT / Math.max(4, sp), sp / 3.5 + 0.05);
+    const steerGain = this.tune.steerGain * (routeAI ? ROUTE.arcadeSteer : 1);
+    const wT = Math.max(-wMax, Math.min(wMax, dh * steerGain * mul * (1 + fast * (pf?.steer ?? 0)) * (S.steer ?? 1))); // (backing out, the nose still swings toward its line)
     k.w += (wT - k.w) * Math.min(1, dt * this.tune.steerRate);
     if (slip > 2) k.w *= Math.exp(-this.tune.yawRecover * Math.min(1, slip / 6) * dt); // (a sliding nose gathers back in)
     k.vx = fx * vF + rx * vL;

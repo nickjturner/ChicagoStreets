@@ -32,6 +32,8 @@ import { IMPACT_MAJOR, IMPACT_TOUCH } from './modes/collisions.js';
 import { GameAudio } from './audio/index.js';
 import { MODES } from './modes/mode-manager.js';
 import { TOW } from './tow-rope.js';
+import { bakeRoute } from './route-baker.js';
+import { registerApprovedRoute, formatApprovedRouteEntry } from './data/approved-race-routes.js';
 import { ComicFilter } from './comic.js';
 
 // the splash page (index.html) stays up until the city is built, then fades away
@@ -495,5 +497,15 @@ async function start() {
   window.addEventListener('orientationchange', syncPause);
 
   // Dev handle for debugging / automated checks.
-  if (import.meta.env.DEV) window.__chicago = { THREE, map, city, player, traffic, train, boats, rig, renderer, input, scene, groundAt, tod, modes, comic, carSelect, freeStats, audio, touch, syncPause, craneSites: city.craneSites, pipeSpill, bridgeLift, ambient, roadWorks: city.roadWorks, drawDistance, sight, tow: TOW }; // (tow: the leash on the field — edit it live)
+  if (import.meta.env.DEV) window.__chicago = {
+    THREE, map, city, player, traffic, train, boats, rig, renderer, input, scene, groundAt, tod, modes, comic, carSelect, freeStats, audio, touch, syncPause, craneSites: city.craneSites, pipeSpill, bridgeLift, ambient, roadWorks: city.roadWorks, drawDistance, sight, tow: TOW, // (tow: police-only pursuit leash — edit it live)
+    // 100-run headless Out-and-Back route baker -> Approved Routes List (live registry + console JSON entry)
+    bakeRoute: (startId, turnaroundId, trials = 100) => {
+      const { entry, stats } = bakeRoute(map, startId, turnaroundId, { trials });
+      const registered = registerApprovedRoute(entry);
+      console.log(`Baked ${entry.id}: ${stats.clean}/${stats.trials} clean, best ${entry.bestCleanTimeSec}s, ${entry.distanceMeters}m`);
+      console.log(formatApprovedRouteEntry(entry));
+      return { route: entry, stats, registered };
+    },
+  };
 }

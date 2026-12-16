@@ -53,7 +53,7 @@ export class OpenTour {
     this.state = 'idle'; // toDepot · boarding · touring · photo · disembark
     this.clock = 0;
     const decks = traffic.decks;
-    this.depot = landmarkStop(map, decks, 'wrigley', 180, /Michigan/); // its Michigan Ave frontage, on the Wrigley side
+    this.depot = landmarkStop(map, decks, 'wrigley', 180, /Michigan/); // the west-side Michigan Ave layby
     if (this.depot) this.depot.ring = this.makeRing('#ffc83a', 'tour-depot');
     this.sights = [];
     for (const [label, kind, street, aim, at] of SIGHTS) {

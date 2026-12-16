@@ -61,24 +61,47 @@ const PLACES = [
   ['the Field Museum', 'field', /Solidarity/], ['the Shedd Aquarium', 'shedd', /Solidarity/], ['the Adler Planetarium', 'adler', /Solidarity/],
 ];
 
-/**
- * A curb stop for a landmark: the curb lane of the nearest drivable street (no raised decks; only streets
- * matching `street` when given), on the landmark's side — { x, z, edge, ux, uz (along the street),
- * rx, rz (centre line → curb) } or null.
- */
-export function landmarkStop(map, decks, kind, maxDist = 180, street = null) {
-  const l = map.landmarks.find((q) => q.kind === kind || q.id === kind);
-  if (!l || l.x == null) return null;
+// The Wrigley Building drop-off sits in the Michigan Ave layby on the west side of the street, between
+// the Wrigley sidewalk and the raised island (not in the travel lane or on Rush St).
+const WRIGLEY_LAYBY = { x: 149, z: -424 };
+
+/** Nearest point on a drivable street edge accepted by `accept`, with its direction along the edge. */
+function nearestStreetPoint(map, x, z, accept, lo = 0.2, hi = 0.8) {
   let best = null;
   for (const e of map.edges) {
-    if (e.minor || !e.ai || e.br || e.closed || decks?.byEdge?.get(e) || (street && !street.test(e.name ?? ''))) continue;
+    if (e.minor || !e.ai || e.br || e.closed || !accept(e)) continue;
     for (let i = 1; i < e.pts.length; i++) {
       const [ax, az] = e.pts[i - 1], [bx, bz] = e.pts[i], dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1;
-      const t = Math.max(0.2, Math.min(0.8, ((l.x - ax) * dx + (l.z - az) * dz) / L2));
-      const px = ax + dx * t, pz = az + dz * t, d = Math.hypot(px - l.x, pz - l.z);
+      const t = Math.max(lo, Math.min(hi, ((x - ax) * dx + (z - az) * dz) / L2));
+      const px = ax + dx * t, pz = az + dz * t, d = Math.hypot(px - x, pz - z);
       if (!best || d < best.d) best = { d, px, pz, ux: dx / Math.sqrt(L2), uz: dz / Math.sqrt(L2), e };
     }
   }
+  return best;
+}
+
+/** The Wrigley Building drop-off: inside the Michigan Ave layby on the west side of the street. */
+export function wrigleyLaybyStop(map, decks = null) {
+  const l = map.landmarks.find((q) => q.kind === 'wrigley' || q.id === 'wrigley');
+  if (!l) return null;
+  const best = nearestStreetPoint(map, WRIGLEY_LAYBY.x, WRIGLEY_LAYBY.z, (e) => !decks?.byEdge?.get(e) && /Michigan/i.test(e.name ?? ''), 0, 1);
+  if (!best) return null;
+  let { ux, uz } = best;
+  if (uz < 0) { ux = -ux; uz = -uz; } // southbound, with the west kerb on the right
+  const rx = -uz, rz = ux; // centre line → west kerb
+  return { x: WRIGLEY_LAYBY.x, z: WRIGLEY_LAYBY.z, edge: best.e, ux, uz, rx, rz, lx: l.x, lz: l.z };
+}
+
+/**
+ * A curb stop for a landmark: the curb lane of the nearest drivable street (no raised decks; only streets
+ * matching `street` when given), on the landmark's side — { x, z, edge, ux, uz (along the street),
+ * rx, rz (centre line → curb) } or null. The Wrigley Building always uses its west-side Michigan Ave layby.
+ */
+export function landmarkStop(map, decks, kind, maxDist = 180, street = null) {
+  if (kind === 'wrigley') return wrigleyLaybyStop(map, decks);
+  const l = map.landmarks.find((q) => q.kind === kind || q.id === kind);
+  if (!l || l.x == null) return null;
+  const best = nearestStreetPoint(map, l.x, l.z, (e) => !decks?.byEdge?.get(e) && (!street || street.test(e.name ?? '')));
   if (!best || best.d > maxDist) return null;
   let rx = -best.uz, rz = best.ux;
   if ((l.x - best.px) * rx + (l.z - best.pz) * rz < 0) { rx = -rx; rz = -rz; }
@@ -137,7 +160,7 @@ export class TaxiDriver {
         this.corners.push({ label, x: n.x + ux * ds - uz * off, z: n.z + uz * ds + ux * off, edge: e, node: n });
       }
     }
-    // landmark drop-offs: the curb lane of the nearest street, on the landmark's side
+    // landmark drop-offs: the curb lane of the nearest street, on the landmark's side (Wrigley: its west-side Michigan Ave layby)
     this.places = [];
     for (const [label, kind, street] of PLACES) {
       const stop = landmarkStop(map, decks, kind, 180, street ?? null);

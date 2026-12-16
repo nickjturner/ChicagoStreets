@@ -1,36 +1,21 @@
 // race.js — Street Race: the player's orange import tuner lines up with three rival tuners at a landmark
 // intersection, a 3-2-1-GO countdown holds the throttle, then the pack runs out to a turnaround landmark
-// and back to the checkered finish at the Start/Finish landmark. The two landmarks are 40–70 s apart at
-// PACE, so an out-and-back race lasts a few minutes; all landmarks stay inside the playable map bounds.
-// Passing B tops up the NOS bottle — no banner for it: the ring turns green and the bottle fills. Rivals
-// drive like street racers (ai-pilot.js): off the lanes,
-// on the quickest route to the next checkpoint (a shortest-path tree grown back from it, one-way streets
-// taken either way) but cutting every corner they can — across sidewalks, plazas and parks, straight at the
-// checkpoint once it's in plain sight — threading through the traffic and shoving what they can't get round,
-// on the rails only over bridges and raised roads, with strong rubber-banding that keeps it close. Your position on the HUD, the rivals as dots in their own colours on the minimap;
-// during the countdown a full-screen route map shows the whole course — the route line and three dots, a
-// green start, a blue checkpoint and a checkered finish, no words — then clears at GO. A race has no GPS
-// line of its own, and the finish stays on the minimap as a faded checkered dot from the grid on. The whole
-// finish junction is a checkered box, the checks running right out to glowing checkered
-// posts on the sidewalk corners (you can arrive from any direction) — except at Buckingham Fountain,
-// where the box sits on the plaza beside the fountain and the racers come off Columbus Drive up the walk
-// to it, and at the Wrigley Building, where it fills the gap between the two towers on their east
-// (Michigan Ave) frontage and the racers come in off the avenue. Rivals over the line roll on through the
-// box and pull up past it (at Buckingham: at the back of it), leaving the way in clear. The next race sets itself up a few seconds after the line, never
-// starting or finishing where the last one did.
-//   • The leash (tow-rope.js) keeps the pack together, two ways, however you get there — a shortcut, a plaza,
-//     the wrong way down a one-way. A rival BEHIND is towed up: pressed from 8 m, blended to 1.05× your own
-//     speed by 28 m, pulled at up to 1.3× beyond that until it is back on the boundary, quicker through the
-//     corners and on the best line every time; out of shot it also holds the ideal line and ignores slow
-//     traffic. More than 45 m back AND out of shot it may ignore the one-way signs until it closes to 35 m. A
-//     rival AHEAD is held down: eased to 0.92× your own speed from 25 m to 32 m up the road, the front-runner on
-//     a looser 0.95× from 40 m, so there is always a leader in sight and one crash is never an uncatchable gap.
-//     Each win trims the help. A NOS shot, a clean drift exit, or a rival or cruiser hitting traffic pauses the
-//     tow for 4.2 s. At the bottom of the ranking they launch off the grid a touch softer than your own car can
-//     for the first few seconds, so a clean start gets you away in front.
+// and back to the checkered finish at the Start/Finish landmark. Every live race selects ONLY a pre-baked,
+// pre-approved Out-and-Back route from the Approved Routes List (src/data/approved-race-routes.json);
+// unbaked or unapproved landmark pairs are ignored. Passing B tops up the NOS bottle — no banner for it:
+// the ring turns green and the bottle fills.
+//   • Rival racers are true autonomous racing AI (ai-pilot.js): each follows the pre-approved baked
+//     Out-and-Back spline (outbound leg, turnaround loop, return leg) with smooth lookahead steering and
+//     real vehicle acceleration/braking. They run at full pace — the baked target-speed profile scaled
+//     1.00×–1.08× by Chicago Rank / difficulty — with no tow-rope, no player input mirroring and no
+//     artificial cornering speed throttle. A dynamic lateral lane-offset avoidance layer shifts them
+//     smoothly across lanes at speed to pass slower cars, civilian traffic, player wrecks/spins and active
+//     city events without slamming on the brakes or copying player crashes.
+//   • The tow-rope tether (tow-rope.js) belongs ONLY to the lead pursuing police car (race-police.js),
+//     together with the elastic catch-up floor and the PIT/ramming strike cycle. Rivals never use it.
 //   • Each colour is a fixed personality (read at a glance): the blue Technician drives the clean, optimal
-//     line with smooth turns; the red Bruiser defends the inside line and leans on you side by side; the green
-//     Wildcard brakes late and now and then runs wide.
+//     line with smooth turns; the red Bruiser leans on you side by side; the green Wildcard is the quickest
+//     and most aggressive through traffic.
 //   • The police (race-police.js) heat up with your Chicago Rank, not with the session. Below #15 in Chicago
 //     nobody is stationed for you at all. At #15–#6 single cruisers wait along the course (where is for you to
 //     find out): drive by one and it comes after you, a touch quicker than you flat out, one at a time. At
@@ -51,7 +36,7 @@
 //     here is lost to a reload; the tuner card in the Mode Select shows the rank and the best streak.
 import * as THREE from 'three';
 import { BOUNDARY_CLEAR } from '../traffic.js';
-import { PartBuilder, LAMP, setUnderglowNight, PHYS } from '../car.js';
+import { PartBuilder, LAMP, setUnderglowNight } from '../car.js';
 import { vehicleMaterial, lampLevels } from '../materials.js';
 import { groundAt } from '../terrain.js';
 import { SLAB_H } from '../mapData.js';
@@ -59,8 +44,9 @@ import { Polyline } from '../path.js';
 import { RacePolice, policeFor } from './race-police.js';
 import { IMPACT_MAJOR, MPH } from './collisions.js';
 import { Pilot } from '../ai-pilot.js';
-import { TOW, TowRope } from '../tow-rope.js';
+import { TowRope } from '../tow-rope.js';
 import { RacePaddock, PADDOCK } from './race-paddock.js';
+import { approvedRoutes } from '../data/approved-race-routes.js';
 
 // curated race landmarks (the Start/Finish and Turnaround candidates, filtered to the playable map bounds in resolveSpots)
 const LANDMARKS = [
@@ -70,34 +56,27 @@ const LANDMARKS = [
   ['the Wrigley Building', 'wrigley'], ['the Tribune Tower', 'tribune'], ['the Water Tower', 'watertower'],
 ];
 // --- rival personalities: a colour is a driving style, so you learn to read the paint ----------------------
-// Each personality is a driver's tuning (read by ai-pilot.js): `line` how hard it holds the course's ideal
-// line, `inside` m it shifts to the inside of a corner, `wide`/`wideMax` how often and how far it runs wide,
-// `brake` its corner braking margin (over 1 brakes earlier), `contact` how close it will run and touch (0–1),
-// `steer` a steering-smoothness scale.
+// Each personality is a driver's tuning (read by ai-pilot.js): `contact` how close it will run and touch
+// (0–1), `steer` a steering-smoothness scale. All three follow the same pre-approved baked spline.
 const PERSONAS = {
-  technician: { label: 'Technician', wander: 0.06, line: 0.45, inside: 0, wide: 0, wideMax: 0, brake: 1.08, contact: 0, steer: 0.92 }, // clean, optimal line, smooth turns
-  bruiser: { label: 'Bruiser', wander: 0.12, line: 0.2, inside: 2.6, wide: 0, wideMax: 0, brake: 0.98, contact: 0.7, steer: 1.05 }, // defends the inside, leans on you
-  wildcard: { label: 'Wildcard', wander: 0.18, line: 0.1, inside: 0, wide: 0.13, wideMax: 3.2, brake: 0.82, contact: 0.25, steer: 1.1 }, // brakes late, runs wide now and then
+  technician: { label: 'Technician', contact: 0, steer: 0.94 }, // clean, optimal line, smooth turns
+  bruiser: { label: 'Bruiser', contact: 0.7, steer: 1.04 }, // leans on you side by side
+  wildcard: { label: 'Wildcard', contact: 0.25, steer: 1.08 }, // quickest and most aggressive through traffic
 };
 const RIVALS = [
-  { variant: 0, color: '#3f6fe0', cruise: 40.5, accel: 24.5, turnV: 28.5, persona: 'technician', name: 'BLUE' }, // blue boxy coupe: clean and quick
-  { variant: 1, color: '#e5283a', cruise: 40, accel: 25, turnV: 29, persona: 'bruiser', name: 'RED' }, // red fastback: defends, leans on you
-  { variant: 2, color: '#34cf6a', cruise: 41, accel: 26, turnV: 30, persona: 'wildcard', name: 'GREEN' }, // green winged coupe: late and loose
+  { variant: 0, color: '#3f6fe0', accel: 24.5, turnV: 28.5, persona: 'technician', name: 'BLUE' }, // blue boxy coupe: clean and quick
+  { variant: 1, color: '#e5283a', accel: 25, turnV: 29, persona: 'bruiser', name: 'RED' }, // red fastback: leans on you
+  { variant: 2, color: '#34cf6a', accel: 26, turnV: 30, persona: 'wildcard', name: 'GREEN' }, // green winged coupe: quickest
 ];
-const RIVAL_MAX = PHYS.maxSpeed; // m/s — no rival in shot ever goes quicker than the hero car's own top speed
+const RIVAL_TOP = 42; // m/s base top speed before the rank pace (1.00–1.08×) is applied
 // the districts over the river: a checkpoint or finish up here puts the north side on the course
 const NORTH = new Set(['RIVER NORTH', 'STREETERVILLE', 'NEAR NORTH SIDE', 'GOLD COAST']);
 const CAREER_KEY = 'cs-race-career'; // the persistent career: the rolling window, the streak, the all-time best
 const OLD_BEST_KEY = 'cs-race-streak'; // (the old best-streak keys: read once, to carry an old career over)
 const OLD_CURRENT_KEY = 'cs-race-current';
-const PACE = 20; // m/s the route pairing is measured at
-// Out-and-back landmark route tuning: the start/finish landmark and turnaround landmark must be
-// 40–70 s apart at PACE, so the out-and-back race is a few minutes long without a long motorway haul.
+// Approved Routes List tuning: live races select only pre-baked, approved Out-and-Back routes (>= 600 m).
 export const RACE_ROUTE = {
-  minSec: 40, // s: minimum road time between the two landmarks at PACE
-  maxSec: 70, // s: maximum road time between the two landmarks at PACE
-  minDist: PACE * 40, // m (800 m)
-  maxDist: PACE * 70, // m (1400 m)
+  minDistanceMeters: 600, // m: minimum baked Out-and-Back course distance for an approved route
 };
 // Turnaround checkpoint/loop tuning: a wide clear zone so high-speed handbrake hairpins and sweeping
 // plaza turns never wedge a racer; ordinary traffic is moved off it while the race runs.
@@ -106,7 +85,6 @@ export const TURN = {
   ringWidth: 4.2, // m: width of the glowing loop band
   clearR: 44, // m: ordinary traffic cleared round the turnaround node while racing
 };
-const CP_R = 22; // m: fallback rival checkpoint radius (used for any non-turnaround check)
 const NOS_TOPUP = 2.2; // s added to a NOS shot still burning at a checkpoint
 export const RACE_TUNING = { route: RACE_ROUTE, turn: TURN, paddock: PADDOCK };
 // --- the Chicago Street Racer Ranking: the tuning for the rolling form guide ---------------------------------
@@ -131,30 +109,13 @@ export const windowPoints = (results) => clamp(results.reduce((sum, p) => sum + 
 export const rankFor = (pts) => Math.round(RANK.worst - ((RANK.worst - RANK.best) * clamp(pts, RANK.min, RANK.max)) / (RANK.max - RANK.min));
 
 /** How hard a race is at a given heat (0 = the bottom of the ranking, RANK.heat = #1 in Chicago). */
-const level = (n) => ({
-  cruise: Math.min(2.5, n * 0.4), // m/s on the rivals' cruise (capped at your own top speed)
-  accel: Math.min(6, n * 0.9),
-  turn: Math.min(5.5, n * 0.8), // m/s through corners: the real difficulty once they're at the cap
-  push: Math.min(8, 5 + n * 0.4), // how hard a trailing rival is helped: the far tier's boost, as 1.35 + push × 0.01
-  ease: Math.max(3, 9 - n * 0.8), // how hard a leading rival eases off: lowers the far cap of 0.96 toward 0.95
-  wander: Math.max(0.35, 1 - n * 0.12), // rivals take the best line more often
-  launch: n ? 0 : 0.85, // bottom of the ranking: off the grid they accelerate at this share of what your car can (0 = their own full pace)
-});
-// the race's own share of the leash (the leash figures themselves are in tow-rope.js, shared with the police):
-// what a rival does out of shot and behind, over and above the target speed
-const BAND = {
-  camCap: 1.3, // out of shot a towed rival may run this much over your own top speed to close in
-  nearCap: 1.15, // …and in shot this much: a towed rival must be able to make ground on you, or the tow does nothing
-  accelShare: 1.2, // how much of its boost goes into acceleration as well (none at all while it is ahead)
-  turnShare: 18, // m/s of extra corner speed per 1.0 of boost
-  lineBias: 0.55, // out of shot and behind: how hard it bends onto its ideal line
-  relief: 1, // …and how far it ignores slow traffic (0–1)
-  nearRelief: 0.65, // a rival far behind IN shot leans on slow traffic too (past the pilot's 0.5 threshold)
+const level = (n) => {
+  const heat = clamp(n / RANK.heat, 0, 1); // 0 at #25 in Chicago … 1 at #1
+  return { heat, pace: 1 + 0.08 * heat }; // rivals run 1.00×–1.08× the baked optimal pace by rank
 };
-const RANK_T = 0.25; // s between looks at the field (positions, and the leash on every rival)
+const RANK_T = 0.25; // s between looks at the field (positions on the HUD)
 const ALERT_T = 3.5; // s the police alert holds the grid before the course map and the countdown
 const KEEP_CLEAR = 180; // m kept clear around a gate: about two Loop blocks, so no drop on the run in
-const LAUNCH_T = 5, LAUNCH_FADE = 2; // s after GO the softer launch holds, then s it takes to come up to full pace
 const NOS_T = 3.9; // s of NOS
 // knocks cost you control: a hit over 65 mph can spin the car right round, a lesser hit only fishtails it
 const HIT = {
@@ -168,13 +129,9 @@ const HIT = {
   cooldown: 0.9, // s before another knock can take the car again (a scrape along a wall is one hit)
 };
 const POST_OUT = 1.6; // m the corner posts (and the checks) reach past the junction, out on the sidewalk corners
-const FRESH = 60; // m: a new race starts and finishes at least this far from the last one's start and finish
 const LANE_OFF = { 'racer-0': -4, 'racer-1': 0, 'racer-2': 4 }; // up an off-road finish walk side by side
 const ORD = (n) => `${n}${n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th'}`;
-const smoothstep = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-const shuffle = (a) => { const out = a.slice(); for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [out[i], out[j]] = [out[j], out[i]]; } return out; };
 const _p = {};
-const _sp = {}; // (a point on the course's ideal line)
 
 /**
  * The Wrigley Building's race finish: on the paving in the gap between the two towers, on their east
@@ -224,7 +181,7 @@ export class StreetRace {
     this.state = 'idle';
     this.rivals = [];
     this.pilot = pilot ?? new Pilot({ traffic, city, map }); // (the rivals' and the squad cars' driver: off the lanes)
-    this.tow = new TowRope(); // (the elastic leash: shared with the police, so one breakaway frees you of both)
+    this.tow = new TowRope(); // (police-only pursuit leash: rivals never use it)
     this.tuning = RACE_TUNING; // exposed live tuning: route pairing, turnaround zone, paddock tiers
     this.paddock = new RacePaddock({ scene, map, city, traffic });
     this.police = new RacePolice({ traffic, player, hud, rig, input, distancesTo: (id) => this.distancesTo(id), pilot: this.pilot, tow: this.tow });
@@ -291,49 +248,6 @@ export class StreetRace {
     return d;
   }
 
-  /** The course's own line (the ideal racing line), as a polyline — built once per course. */
-  courseSpline() {
-    if (this._splineFor !== this.course) {
-      this._splineFor = this.course;
-      this._spline = new Polyline((this.course?.line ?? []).flat());
-    }
-    return this._spline;
-  }
-
-  /** A point `ahead` m along the ideal line from the point of it nearest (x, z): null if the car is well off it. */
-  linePoint(car, x, z, ahead) {
-    const L = this.courseSpline(), ai = car.ai;
-    if (!L || L.length < 30 || !ai) return null;
-    // Out-and-back: the return leg retraces the outbound streets, so keep the search inside the current
-    // leg's arc-length window — otherwise the two overlapping passes confuse forward/reverse progress.
-    const leg = Math.min(car.leg ?? 0, 1);
-    const span = this.course?.legS ?? [0, L.length];
-    const lo = span[leg] ?? 0, hi = span[leg + 1] ?? L.length;
-    let s = ai.splLeg === leg ? ai.splS : null;
-    if (s == null || s < lo - 8 || s > hi + 8) { // first look on this leg: a coarse scan of the leg only
-      let bd = Infinity;
-      s = lo;
-      for (let q = lo; q <= hi; q += 10) {
-        L.sample(q, _sp);
-        const d = (_sp.x - x) ** 2 + (_sp.z - z) ** 2;
-        if (d < bd) { bd = d; s = q; }
-      }
-      ai.splLeg = leg;
-      ai.splS = s;
-    }
-    // then only around where it was: the line is followed, never jumped across the turnaround
-    let bd = Infinity, best = s;
-    for (let q = Math.max(lo, s - 45); q <= Math.min(hi, s + 70); q += 3) {
-      L.sample(q, _sp);
-      const d = (_sp.x - x) ** 2 + (_sp.z - z) ** 2;
-      if (d < bd) { bd = d; best = q; }
-    }
-    if (bd > 900) return null; // (more than 30 m off the course: no bias now)
-    ai.splS = best;
-    L.sample(Math.min(hi, best + ahead), _sp);
-    return { x: _sp.x, z: _sp.z };
-  }
-
   /** The road from `fromNode` to `toNode` as a point list, with the junction each step reaches and the street it takes. */
   routeLine(fromNode, toNode, dist) {
     const pts = [[fromNode.x, fromNode.z]], nodes = [fromNode], cum = [0], steps = [];
@@ -362,50 +276,124 @@ export class StreetRace {
 
   // --- the course ---------------------------------------------------------------------------------------
   /**
-   * The next Out-and-Back Landmark Race: Start/Finish Landmark A → Turnaround Landmark B → back to
-   * Start/Finish Landmark A. Both spots are in-bounds landmarks, and their road distance is
-   * RACE_ROUTE.minDist–RACE_ROUTE.maxDist (40–70 s at PACE). `force` picks the two landmarks by
-   * label, for testing.
+   * The next Out-and-Back Landmark Race, selected STRICTLY from the Approved Routes List: only entries
+   * with approved === true, valid baked waypoint legs and distance >= 600 m are considered. Unbaked or
+   * unapproved landmark pairs are ignored. Without `force`, one approved route is picked uniformly at random.
+   * `force` picks an approved route by landmark labels (or routeId) for testing; an unapproved pair returns null.
    */
   pickCourse(force = null) {
     const lm = this.spots;
-    if (lm.length < 2) return null;
+    if (!lm.length) return null;
+    const byKind = new Map(lm.map((s) => [s.kind, s]));
+    const routes = approvedRoutes().filter((r) => byKind.has(r.startLandmarkId) && byKind.has(r.turnaroundLandmarkId));
+    if (!routes.length) return null;
+    const make = (route) => {
+      const a = byKind.get(route.startLandmarkId), b = byKind.get(route.turnaroundLandmarkId);
+      if (!a || !b || a === b) return null;
+      const legOut = this.goalDist(b.node)[a.node.id];
+      const legRet = this.goalDist(a.node)[b.node.id];
+      if (legOut == null || legRet == null) return null;
+      return this.makeCourse(a, b, [legOut, legRet], route);
+    };
+    if (force?.routeId) {
+      const route = routes.find((r) => r.id === force.routeId);
+      return route ? make(route) : null;
+    }
     if (force?.start && (force?.turn || force?.finish)) {
       const a = lm.find((s) => s.label === force.start), b = lm.find((s) => s.label === (force.turn ?? force.finish));
-      if (a && b && a !== b) {
-        const leg = this.goalDist(b.node)[a.node.id];
-        if (leg != null && leg >= RACE_ROUTE.minDist && leg <= RACE_ROUTE.maxDist) return this.makeCourse(a, b, [leg, leg]);
-      }
+      if (!a || !b || a === b) return null;
+      const route = routes.find((r) => r.startLandmarkId === a.kind && r.turnaroundLandmarkId === b.kind);
+      return route ? make(route) : null; // strictly approved routes only
     }
     const open = (s) => !this.city?.eggs?.spawnBlocked?.(s.node.x, s.node.z); // not the parade's block
-    const pool = lm.filter(open).length >= 2 ? lm.filter(open) : lm;
-    const fresh = (s) => !(this.lastRace ?? []).some((p) => Math.hypot(s.node.x - p.x, s.node.z - p.z) < FRESH);
-    const pairs = [];
-    for (let i = 0; i < pool.length; i++) for (let j = 0; j < pool.length; j++) {
-      if (i === j) continue;
-      const a = pool[i], b = pool[j];
-      const d = this.goalDist(b.node)[a.node.id];
-      if (d == null) continue;
-      const stale = (fresh(a) ? 0 : 1200) + (fresh(b) ? 0 : 1200);
-      const inBand = d >= RACE_ROUTE.minDist && d <= RACE_ROUTE.maxDist ? 0 : 2500;
-      const mid = (RACE_ROUTE.minDist + RACE_ROUTE.maxDist) / 2;
-      const score = stale + inBand + Math.abs(d - mid);
-      pairs.push({ a, b, d, score });
+    const pool = routes.filter((route) => open(byKind.get(route.startLandmarkId)) && open(byKind.get(route.turnaroundLandmarkId)));
+    // if every approved route touches a blocked block, still pick from the approved list
+    const pick = pool.length ? pool : routes;
+    return make(pick[Math.floor(Math.random() * pick.length)]);
+  }
+
+  /**
+   * Build the rival racers' continuous Out-and-Back spline from a baked Approved Routes List entry:
+   * outbound leg -> turnaround loop -> return leg, with the baked target-speed profile sampled by arc length.
+   */
+  buildRacerRoute(route) {
+    const out = route.outboundWaypoints, turn = route.turnaroundWaypoints, ret = route.returnWaypoints;
+    const wps = [...out, ...turn, ...ret];
+    const flat = [], s = [0];
+    let acc = 0;
+    for (let i = 0; i < wps.length; i++) {
+      flat.push(wps[i].x, wps[i].z);
+      if (i > 0) {
+        acc += Math.hypot(wps[i].x - wps[i - 1].x, wps[i].z - wps[i - 1].z);
+        s.push(acc);
+      }
     }
-    if (!pairs.length) return null;
-    pairs.sort((p, q) => p.score - q.score);
-    const inBand = pairs.filter((p) => p.d >= RACE_ROUTE.minDist && p.d <= RACE_ROUTE.maxDist);
-    const valid = inBand.length ? inBand : pairs.filter((p) => p.d >= RACE_ROUTE.minDist);
-    if (valid.length) {
-      // choose among the best few so successive races vary while staying in the 40–70 s pair band
-      const top = valid.slice(0, Math.min(valid.length, 14));
-      const pick = top[(Math.random() * top.length) | 0];
-      return this.makeCourse(pick.a, pick.b, [pick.d, pick.d]);
+    const line = new Polyline(flat);
+    const outEnd = s[out.length - 1] ?? 0;
+    const turnEnd = s[out.length + turn.length - 1] ?? line.length;
+    const speeds = wps.map((w) => w.targetSpeed);
+    const speedAt = (q) => {
+      if (q <= 0) return speeds[0];
+      if (q >= line.length) return speeds[speeds.length - 1];
+      let lo = 0, hi = s.length - 1;
+      while (lo + 1 < hi) {
+        const mid = (lo + hi) >> 1;
+        if (s[mid] <= q) lo = mid; else hi = mid;
+      }
+      const u = (q - s[lo]) / (s[hi] - s[lo] || 1);
+      return speeds[lo] + (speeds[hi] - speeds[lo]) * u;
+    };
+    return { line, wpS: s, wpV: speeds, outEnd, turnEnd, total: line.length, speedAt, routeId: route.id };
+  }
+
+  /**
+   * Street-by-street steps along the baked route (for police stations and roadblocks): match each baked
+   * waypoint segment to its nearest drivable street edge, keeping the baked route as the single source of
+   * truth even when it uses an alley or shortcut branch.
+   */
+  bakedSteps(route, racerRoute) {
+    const wps = [...route.outboundWaypoints, ...route.turnaroundWaypoints, ...route.returnWaypoints];
+    const edges = (this.map.edges ?? []).filter((e) => e.ai && !e.closed && e.len >= 8);
+    const segDist = (px, pz, pts) => {
+      let best = Infinity;
+      for (let i = 1; i < pts.length; i++) {
+        const [ax, az] = pts[i - 1], [bx, bz] = pts[i];
+        const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1;
+        const t = Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / l2));
+        const d = Math.hypot(px - ax - dx * t, pz - az - dz * t);
+        if (d < best) best = d;
+      }
+      return best;
+    };
+    const steps = [];
+    for (let i = 1; i < wps.length; i++) {
+      const a = wps[i - 1], b = wps[i];
+      const dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz);
+      if (len < 0.5) continue;
+      const ux = dx / len, uz = dz / len, mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2;
+      let best = null, bs = Infinity;
+      for (const e of edges) {
+        const pts = e.pts;
+        const ex = pts[pts.length - 1][0] - pts[0][0], ez = pts[pts.length - 1][1] - pts[0][1];
+        const el = Math.hypot(ex, ez) || 1;
+        const align = Math.abs((ex * ux + ez * uz) / el);
+        if (align < 0.45) continue;
+        const d = segDist(mx, mz, pts);
+        if (d > 22) continue;
+        const score = d + (1 - align) * 8;
+        if (score < bs) { bs = score; best = e; }
+      }
+      if (!best) continue;
+      const ex = best.pts[best.pts.length - 1][0] - best.pts[0][0], ez = best.pts[best.pts.length - 1][1] - best.pts[0][1];
+      const dir = ex * ux + ez * uz >= 0 ? 1 : -1;
+      const last = steps[steps.length - 1];
+      if (last && last.d.edge === best && last.d.dir === dir) continue;
+      steps.push({
+        d: { edge: best, dir, from: dir > 0 ? best.a : best.b, to: dir > 0 ? best.b : best.a },
+        s0: racerRoute.wpS[i - 1] ?? 0,
+      });
     }
-    // pathological map fallback: the furthest pair available (still the widest out-and-back there is)
-    pairs.sort((p, q) => q.d - p.d);
-    const pick = pairs[0];
-    return this.makeCourse(pick.a, pick.b, [pick.d, pick.d]);
+    return steps;
   }
 
   /** The wide clear turnaround checkpoint/loop at the Turnaround Landmark junction. */
@@ -415,28 +403,46 @@ export class StreetRace {
   }
 
   /** Assemble the course object (outbound leg, turnaround loop, return leg, and the route map line). */
-  makeCourse(a, turn, legs) {
+  makeCourse(a, turn, legs, route = null) {
     const goals = [
       { node: turn.node, dist: this.goalDist(turn.node) }, // outbound: start → turnaround
       { node: a.node, dist: this.goalDist(a.node) }, // return: turnaround → start/finish
     ];
-    const line = [], steps = [], legS = [0]; // (steps: the quickest route street by street, for the police)
-    let from = a.node, routeLen = 0;
-    for (let i = 0; i < goals.length; i++) {
-      const r = this.routeLine(from, goals[i].node, goals[i].dist);
-      for (const q of r.pts) {
-        const last = line[line.length - 1];
-        if (!last || Math.hypot(q[0] - last[0], q[1] - last[1]) > 1) line.push(q);
+    const racerRoute = route ? this.buildRacerRoute(route) : null;
+    let line = [], steps = [], legS = [0], routeLen = 0, courseLegs = legs;
+    if (racerRoute) {
+      // The pre-approved baked route is the single source of truth for the race geometry: map line,
+      // leg boundaries, remaining-distance totals and police placement all follow the baked spline.
+      const wps = [...route.outboundWaypoints, ...route.turnaroundWaypoints, ...route.returnWaypoints];
+      line = wps.map((w) => [w.x, w.z]);
+      routeLen = racerRoute.total;
+      legS = [0, racerRoute.turnEnd, routeLen];
+      courseLegs = [racerRoute.turnEnd, routeLen - racerRoute.turnEnd];
+      steps = this.bakedSteps(route, racerRoute);
+    }
+    if (!steps.length) { // (fallback for a course without a baked route: shortest-path street steps)
+      let from = a.node;
+      routeLen = 0; line = []; steps = []; legS = [0];
+      for (let i = 0; i < goals.length; i++) {
+        const r = this.routeLine(from, goals[i].node, goals[i].dist);
+        for (const q of r.pts) {
+          const last = line[line.length - 1];
+          if (!last || Math.hypot(q[0] - last[0], q[1] - last[1]) > 1) line.push(q);
+        }
+        for (const st of r.steps) steps.push({ d: st.d, s0: routeLen + st.s0 });
+        routeLen += r.len;
+        legS.push(routeLen);
+        from = goals[i].node;
       }
-      for (const st of r.steps) steps.push({ d: st.d, s0: routeLen + st.s0 });
-      routeLen += r.len;
-      legS.push(routeLen);
-      from = goals[i].node;
+      courseLegs = legs;
     }
     return {
       start: a, // Start/Finish Landmark
       turn, // Turnaround Landmark
       fin: a, // (kept as an alias for police / HUD code that reads course.fin)
+      routeId: route?.id ?? null,
+      approvedRoute: route, // the baked Approved Routes List entry this race is running
+      racerRoute, // rivals' pre-baked Out-and-Back spline
       checks: [{
         label: turn.label,
         node: turn.node,
@@ -449,8 +455,8 @@ export class StreetRace {
       steps,
       legS,
       routeLen,
-      legs,
-      total: legs.reduce((s, v) => s + v, 0),
+      legs: courseLegs,
+      total: courseLegs.reduce((s, v) => s + v, 0),
       title: `${a.label.toUpperCase()}  OUT & BACK`,
       legend: `START/FINISH ${a.label.toUpperCase()} · TURNAROUND ${turn.label.toUpperCase()} · RETURN TO FINISH`,
       // on the map: a checkered start/finish dot at the landmark and a blue turnaround loop
@@ -511,7 +517,7 @@ export class StreetRace {
     this.clearRace();
     this._dist = new Map();
     const course = this.pickCourse(force);
-    if (!course) { this.state = 'done'; this.next = 0.5; return; }
+    if (!course) { this.course = null; this.state = 'done'; this.next = 0.5; return; } // (no approved route yet)
     this.course = course;
     const { start, fin, turn } = course;
     const at = fin.at ?? fin.node; // where the finish line really is (back at the Start/Finish landmark)
@@ -526,7 +532,7 @@ export class StreetRace {
       if (q.edge.len > 40) { opts.push({ o: q, from: start.node, cost: q.edge.len + dist[q.to] }); continue; }
       for (const q2 of T.outAll[q.to] ?? []) if (ok(q2) && q2.to !== start.node.id && q2.edge.len > 40) opts.push({ o: q2, from: this.map.nodes[q.to], cost: q.edge.len + q2.edge.len + dist[q2.to] });
     }
-    if (!opts.length) { this.state = 'done'; this.next = 0.5; return; }
+    if (!opts.length) { this.course = null; this.state = 'done'; this.next = 0.5; return; }
     // of those about as short as the best route, start on the one that faces the checkpoint (so the grid isn't
     // pointing away from the objective with everyone turning round at GO)
     const best = Math.min(...opts.map((c) => c.cost));
@@ -547,28 +553,46 @@ export class StreetRace {
     T.lanePath(o.edge, o.dir, pl).sample(ps, _p);
     this.player.reset(_p.x, _p.z, Math.atan2(_p.dx, _p.dz));
     this.player.vel.set(0, 0);
-    this.lastRace = [start.node, turn.node, ...(fin.at ? [fin.at] : [])];
     const lastGoal = course.goals.length - 1;
     this.goal = { node: fin.node, dist: course.goals[lastGoal].dist, at, finale: fin.at ? this.finale(fin.node, fin.at) : null };
     this.goals = course.goals.map((g, i) => (i === lastGoal ? { ...g, finale: this.goal.finale } : { ...g }));
     this.checks = course.checks.map((c) => this.buildCheck(c));
-    const L = (this.lv = level(this.heat())); // (the rank sets the field's pace: no session streak any more)
+    const L = (this.lv = level(this.heat())); // (the rank sets the rivals' pace: 1.00×–1.08× the baked optimal)
     this.rivals = RIVALS.map((r, i) => {
+      // (each rival holds its own grid lane off the line: see the grid-lane setup after attach below)
       const pet = PERSONAS[r.persona];
-      const car = T.addRacer({ ...r, cruise: Math.min(RIVAL_MAX, r.cruise + L.cruise), accel: r.accel + L.accel, turnV: r.turnV + L.turn, wander: pet.wander * L.wander, edge: o.edge, dir: o.dir, lane: slots[i + 1][0], s: slots[i + 1][1], goal: this.goals[0] });
+      // rank/difficulty pace: 1.00× at #25, up to 1.04× / 1.06× / 1.08× across the three rivals at #1
+      const pace = Math.min(1.08, 1 + (0.04 + 0.02 * i) * L.heat);
+      const car = T.addRacer({ ...r, cruise: RIVAL_TOP * pace, accel: r.accel, turnV: r.turnV, wander: 0, edge: o.edge, dir: o.dir, lane: slots[i + 1][0], s: slots[i + 1][1], goal: this.goals[0] });
       car.leg = 0;
       car.name = r.name; // (BLUE, RED, GREEN: the name on the result card's finishing order)
       car.persona = r.persona; // (its colour's personality: Technician, Bruiser, Wildcard)
       car.style = pet;
+      car.pace = pace;
+      car.speedMul = 1; // stock grip/brakes: the baked speed profile is already within the car's handling
+      car.base = car.cruise;
+      car.routeRoll = 0;
       return car;
     });
+    const line = course.racerRoute.line, sp = {}, outLegEnd = course.racerRoute.outEnd ?? course.racerRoute.turnEnd ?? line.length;
     for (const r of this.rivals) {
-      r.fullAccel = r.accel; // (the bottom rank's soft launch eases them up to it)
-      r.baseWander = r.wander;
-      // off the grid and off the lanes at GO, with its own personality and the course's ideal line to bend onto
-      this.pilot.attach(r, (c) => this.aim(c), { style: r.style, spline: (x, z, ahead) => this.linePoint(r, x, z, ahead) });
+      // autonomous racing AI on the pre-approved baked Out-and-Back spline (no tow-rope, no player mirroring)
+      this.pilot.attach(r, null, { style: r.style, route: course.racerRoute, pace: r.pace });
+      // Hold the car's own grid lane off the baked line. Starting every rival at laneOff 0 made them all
+      // merge onto the centreline at GO and fight for the same line; keeping each car in its grid column
+      // gives the pack a clear 3.7 m lane split off the launch. Search only the outbound leg: the grid
+      // sits at the start, where the return leg ends close by on the other side of the same junction.
+      let bs = 0, bd = Infinity, bx = 0, bz = 0, bdx = 0, bdz = 1;
+      for (let q = 0; q <= outLegEnd; q += 4) {
+        line.sample(q, sp);
+        const d = (sp.x - r.pos.x) ** 2 + (sp.z - r.pos.z) ** 2;
+        if (d < bd) { bd = d; bs = q; bx = sp.x; bz = sp.z; bdx = sp.dx; bdz = sp.dz; }
+      }
+      const lat = Math.max(-5.2, Math.min(5.2, (r.pos.x - bx) * -bdz + (r.pos.z - bz) * bdx));
+      r.ai.splS = bs;
+      r.ai.laneStart = lat; // (hold the grid lane only off the launch; after it the baked line is home)
+      r.ai.laneOff = r.ai.laneWant = lat;
     }
-    this.launching = L.launch > 0;
     // clear ordinary traffic off the grid and round the wide turnaround loop
     for (const c of T.cars) {
       if (c.agile || !c.path) continue;
@@ -763,32 +787,34 @@ export class StreetRace {
         this.state = 'race';
         this.hud.hideRouteMap(); // (the course map clears as the race starts)
         this.input.throttleLock = false;
-        for (const r of this.rivals) { r.hold = false; r.speed = this.launching ? 0 : 2; }
-        this.launch();
+        for (const r of this.rivals) { r.hold = false; r.speed = 2; }
         this.paddock?.cheer(PADDOCK.cheerLaunch); // the crowd erupts off the line
       }
       this.pulseChecks();
       this.showPlace();
       return;
     }
+    if (!this.course) { if ((this.next -= dt) <= 0) this.setupRace(); return; } // (waiting for an approved route)
     if (this.state === 'race' || this.state === 'done') {
-      if (this.state === 'race') { this.elapsed += dt; this.launch(); }
+      if (this.state === 'race') this.elapsed += dt;
       if (this.state === 'race') this.passChecks();
       if (this.state === 'race') this.clearTurnTraffic(dt);
-      // rivals through the turnaround loop: flip from the outbound leg to the return leg
+      // rivals through the turnaround loop: flip from the outbound leg to the return leg when their
+      // progress along the baked spline passes the end of the turnaround waypoints
+      const rt = this.course.racerRoute;
       for (const r of this.rivals) {
-        if (!r.path || r.finished || r.leg >= this.goals.length - 1) continue;
-        const g = this.goals[r.leg];
-        const gateR = r.leg === 0 ? TURN.zoneR : CP_R;
-        if (Math.hypot(r.pos.x - g.node.x, r.pos.z - g.node.z) < gateR) {
-          r.leg++; r.goal = this.goals[r.leg];
-          if (r.ai) { r.ai.splS = null; r.ai.splLeg = r.leg; r.ai.tgKey = null; r.ai.bestT = Infinity; r.ai.progT = 0; }
+        if (r.finished || r.leg >= this.goals.length - 1) continue;
+        const s = r.ai?.splS;
+        if (r.leg === 0 && s != null && s >= rt.turnEnd - 1.5) {
+          r.leg = 1; r.goal = this.goals[1];
+          if (r.ai) { r.ai.splLeg = 1; r.ai.anchor = null; }
         }
       }
       // finishers
       for (const r of this.rivals) { // (over the line only on the last/return leg)
-        if (r.finished || !r.path || (r.leg ?? 0) < this.goals.length - 1 || !this.inBox(r.pos.x, r.pos.z)) continue;
+        if (r.finished || (r.leg ?? 0) < this.goals.length - 1 || !this.inBox(r.pos.x, r.pos.z)) continue;
         r.rollOn = this.rollOn(r);
+        r.routeRoll = 0;
         r.finished = true;
         this.finishers.push(r);
         this.paddock?.cheer(PADDOCK.cheerFinish);
@@ -817,12 +843,12 @@ export class StreetRace {
         this.lateFor = (this.lateFor ?? 0) + dt;
         if (this.lateFor > 40) { this.hud.cue('fail'); this.state = 'done'; this.next = 5; this.playerPlace = 4; this.endRace(4); }
       } else this.lateFor = 0;
-      // positions and the leash on the field
+      // positions on the field (rivals are autonomous: no tow-rope, no rubber-banding, no input mirroring)
       if ((this.rankClock -= dt) <= 0) {
         this.rankClock = RANK_T;
         // Out-and-back progress: every car's remaining road distance to the finish, counting the full return
         // leg while it is still outbound. Comparing one total per car keeps forward/reverse progress honest
-        // whichever leg either car is on (and the same numbers drive the leash and the running order).
+        // whichever leg either car is on.
         const pLeg = this.playerLeg();
         const playerRem = this.remainingFor(pLeg, P.pos.x, P.pos.z);
         const field = [
@@ -830,60 +856,9 @@ export class StreetRace {
           ...this.rivals.map((r) => ({
             who: r,
             leg: r.leg ?? 0,
-            remaining: r.path ? this.remainingFor(r.leg ?? 0, r.pos.x, r.pos.z) : Infinity,
+            remaining: this.remainingFor(r.leg ?? 0, r.pos.x, r.pos.z),
           })),
         ];
-        // the leash (tow-rope.js), on each car's remaining distance to the finish and the straight-line
-        // distance from you: delta > 0 means the rival is nearer the finish than you, so it is ahead
-        const lv = this.lv, PV = Math.max(0, Math.abs(P.speed));
-        const aheadSpec = { ...TOW.ahead, pace: Math.max(0.88, TOW.ahead.pace - lv.push * 0.004) }; // (a streak trims the help)
-        const leaderSpec = { ...TOW.leader, pace: Math.max(0.9, TOW.leader.pace - lv.push * 0.004) };
-        const rearSpec = { ...TOW.rival, farPace: Math.min(1.35, TOW.rival.farPace + lv.push * 0.01) };
-        // the front-runner: the rival nearest the gate the player is running to. It gets the looser forward leash,
-        // so there is always a clear leader in sight to hunt down
-        let leader = null, leadBest = Infinity;
-        for (const f of field) if (f.who !== 'player' && !f.who.finished && f.remaining < leadBest) { leadBest = f.remaining; leader = f.who; }
-        for (const f of field) if (f.who !== 'player' && !f.who.finished) {
-          const w = f.who;
-          const dist = Math.hypot(w.pos.x - P.pos.x, w.pos.z - P.pos.z); // (world distance: shortcuts and all)
-          const delta = playerRem - f.remaining; // > 0: it is nearer the finish than you, so it is ahead
-          const seen = this.traffic.sight?.sees(w.pos.x, w.pos.z, { r: 3 }) ?? true;
-          // a rival that just hit traffic, a wall or a roadblock: its catch-up pauses for a few seconds
-          this.tow.watch(w, w.knock ? Math.hypot(w.knock.vx, w.knock.vz) : Math.abs(w.speed ?? 0), RANK_T);
-          const ahead = delta > 0;
-          // world distance and the road-distance gap, whichever is the bigger trail: a cut down a one-way street
-          // reads as the trail it is, not as a rival glued to your bumper
-          const trail = Math.max(-delta, 0, dist);
-          let mul, bias = 0; // bias: how far out of shot and behind it is (onto the line, through slow traffic)
-          if (ahead) {
-            // ahead: eased down to 0.92× your own speed from 25 m to 32 m up the road (0.95× for the front-runner,
-            // on its 40 m leash), and given no boost on top — it can only break away as fast as you let it
-            mul = this.tow.lead(w, delta, w === leader ? leaderSpec : aheadSpec, RANK_T);
-          } else {
-            // behind: the tow-rope. Pressed gently from 8 m, blended to 1.05× by 28 m, pulled at up to 1.3× past it
-            mul = this.tow.rear(w, trail, rearSpec, RANK_T);
-            bias = seen ? 0 : smoothstep(TOW.rival.near, TOW.rival.max, trail);
-          }
-          w.bandMul = mul; // (eased in tow-rope.js: the pace never jumps)
-          const ref = Math.max(PV, w.base * (ahead ? 0.6 : 0.45)); // (a stopped player never stops the field)
-          // a rival behind is allowed past your own top speed to close on you — a touch in shot, more out of shot;
-          // a rival ahead is held down by its own multiplier (0.92× of your speed), so it can't break away
-          const cap = (P.phys?.maxSpeed ?? RIVAL_MAX) * (seen ? BAND.nearCap : BAND.camCap);
-          w.cruise = Math.max(12, Math.min(cap, ref * mul));
-          w.speedMul = Math.max(0.85, Math.min(1.45, w.cruise / Math.max(8, w.base))); // (ai-pilot scales handling by it)
-          w.turnV = w.baseTurn + Math.max(0, mul - 1) * BAND.turnShare; // quicker through the corners behind
-          w.wander = mul > 1.02 ? 0 : w.baseWander ?? w.wander; // behind, it takes the best line every time
-          if (!this.launching) w.accel = w.fullAccel * (mul > 1 ? 1 + (mul - 1) * BAND.accelShare : 1); // (no boost, no NOS, while ahead)
-          if (w.ai) {
-            // out of shot and behind: onto the ideal line, and blind to slow traffic. Far behind IN shot it leans
-            // on slow traffic as well (shoving it aside rather than queueing a block back behind it)
-            w.ai.trafficRelief = seen ? BAND.nearRelief * smoothstep(rearSpec.max, rearSpec.max + 40, trail) : bias * BAND.relief;
-            w.ai.lineBias = (w.ai.lineBase ?? 0) + bias * BAND.lineBias;
-            // a long way back and out of shot (a one-way cut you took): its wayfinder may ignore the one-way
-            // signs until it is back close (or back in shot), so it is never trapped in a multi-block detour
-            w.ai.bypass = this.tow.bypassOn(w, trail, seen) ? 1 : 0;
-          }
-        }
         // over the line first, then the nearer the finish
         field.sort((a, b) => {
           const fa = this.finishers.indexOf(a.who), fb = this.finishers.indexOf(b.who);
@@ -1053,24 +1028,6 @@ export class StreetRace {
   /** No GPS route line in a race: the course is the player's to find. */
   gps() {
     return null;
-  }
-
-  /**
-   * The bottom rank's launch: for the first few seconds after GO each rival accelerates at a share of what the
-   * player's own car manages at the rival's speed (its power curve, rolling resistance and drag), then
-   * eases up to its full pace — so they can't out-drag you off the line.
-   */
-  launch() {
-    if (!this.launching) return;
-    const k = this.lv.launch, P = this.player.phys ?? PHYS;
-    const f = smoothstep(LAUNCH_T, LAUNCH_T + LAUNCH_FADE, this.elapsed);
-    for (const r of this.rivals) {
-      const v = Math.max(0, r.speed);
-      const you = P.accel * Math.max(0, 1 - (v / P.maxSpeed) ** 2) - P.rolling - P.drag * v * v;
-      const soft = Math.max(1.5, k * you); // (never quite nothing: a rival still creeps on at your top speed)
-      r.accel = soft + (r.fullAccel - soft) * f;
-    }
-    if (f >= 1) this.launching = false;
   }
 
   /** Drift exits, the slipstream and the NOS shot, fed into the car's physics. */
@@ -1276,13 +1233,6 @@ export class StreetRace {
     ], 7000);
     // the police come out (or come back) at #15: the word is out before the next race
     if (policeFor(r.rank).stations && !policeFor(r.before).stations) this.alertDue = true;
-  }
-
-  /** Where a rival's driver heads (ai-pilot.js): the turnaround loop on leg 0, then the start/finish gate. */
-  aim(r) {
-    const last = this.goals.length - 1, leg = Math.min(r.leg ?? 0, last), g = this.goals[leg];
-    const at = leg === last ? this.goal.at : g.node;
-    return { x: at.x, z: at.z, dist: g.dist };
   }
 
   /** Minimap extras: the squad cars, stationed or after you. */

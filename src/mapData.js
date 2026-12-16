@@ -67,7 +67,7 @@ function distToSeg(x, z, [ax, az], [bx, bz]) {
   return Math.hypot(x - ax - dx * t, z - az - dz * t);
 }
 
-function prepareMap(d) {
+export function prepareMap(d) {
   const nodes = d.nodes.map((n, i) => ({ id: i, x: n.x, z: n.z, signal: !!n.sig, boundary: !!n.edge, degree: n.deg, clear: 0, major: 0, osm: n.osm, h: n.h ?? 0 }));
   const edges = d.edges.map((e, i) => ({
     id: i, a: e.a, b: e.b, pts: e.pts, name: e.name, cls: e.cls, w: e.w, lanes: e.lanes,
