@@ -41,7 +41,12 @@ import { TOW, TowRope } from '../tow-rope.js';
 
 // --- tuning ------------------------------------------------------------------------------------------------
 const CFG = {
-  trigger: 42, // m: pass a stationed cruiser this close and it comes after you
+  trigger: 42, // m behind a stationed cruiser that it comes out (or passes alongside)
+  triggerAhead: 4, // m past the station that still counts as alongside
+  triggerWidth: 18, // m lateral activation window either side of the station's street
+  launchSpeed: 32, // m/s immediate forward shove off the kerb on launch
+  ambushAhead: 50, // m downstream along the race route spline it aims for out of the station
+  recycle: 165, // m behind the player that a pursuer is dropped to free a slot for the next station
   pace: 1.06, // a pursuer's top speed, as a share of your car's own (a marginal advantage: it closes on straights)
   farPace: 1.25, // the hard ceiling on that: a cruiser never runs more than this share of your own top speed
   towFloor: 8, // m/s: the pace the tow-rope is measured against while you are stopped (a pursuit never stalls)
@@ -160,6 +165,7 @@ export class RacePolice {
     this.goal = null; // { node, dist }: shortest road distances to the junction ahead of the player
     this.goalClock = 0;
     this.cool = 0;
+    this.route = null; // the race's baked Out-and-Back spline (for the forward ambush target)
     this.lightbar = null; // (main.js: ambient.js's flashing lightbar)
   }
 
@@ -170,6 +176,7 @@ export class RacePolice {
     this.limit = cfg.hits;
     this.cap = cfg.active;
     this.course = course;
+    this.route = course?.racerRoute ?? null;
     if (!cfg.stations || !course?.steps?.length) return;
     const T = this.traffic, total = course.routeLen, a = {};
     const start = course.start.node, gates = [...course.checks.map((c) => c.node), course.fin.at ?? course.fin.node];
@@ -193,7 +200,8 @@ export class RacePolice {
         if (gates.some((g) => Math.hypot(a.x - g.x, a.z - g.z) < 110)) continue; // the run into a gate stays clear
         if (spots.some((p) => Math.hypot(a.x - p.x, a.z - p.z) < CFG.gap)) continue;
         if (T.wallDist?.(a.x, a.z) < 30) continue;
-        spots.push({ x: a.x, z: a.z, edge: e, dir, lane, s });
+        const arc = this.routeArc(a.x, a.z, st.s0 + s, 60);
+        spots.push({ x: a.x, z: a.z, edge: e, dir, lane, s, arc });
         break;
       }
     }
@@ -201,7 +209,7 @@ export class RacePolice {
     for (const p of spots) {
       const lead = this.station(p);
       if (!lead || !cfg.pairs) continue;
-      const mate = this.station({ ...p, s: Math.max(8, p.s - CFG.pairGap) }); // (a pair: the front car goes first, its mate a beat later)
+      const mate = this.station({ ...p, s: Math.max(8, p.s - CFG.pairGap), arc: Math.max(0, (p.arc ?? 0) - CFG.pairGap) }); // (a pair: the front car goes first, its mate a beat later)
       if (mate) { lead.mate = mate; mate.mate = lead; }
     }
     if (cfg.blocks) this.buildBlocks(course, cfg.blocks);
@@ -235,8 +243,26 @@ export class RacePolice {
     T.place(car);
     car.pos.x += car.bump.x; // (the traffic sees where it really sits)
     car.pos.z += car.bump.z;
+    car.stationFwd = { x: car.pos.dx, z: car.pos.dz }; // downstream road tangent it faces at the kerb
+    car.stationArc = p.arc ?? this.routeArc(car.pos.x, car.pos.z, null, 0);
+    car.ambush = false;
     this.cops.push(car);
     return car;
+  }
+
+  /** Nearest arc length on the race route spline to (x, z), searched around `hint` (or the whole line). */
+  routeArc(x, z, hint = null, span = 80) {
+    const L = this.route?.line;
+    if (!L) return hint ?? 0;
+    const lo = hint == null ? 0 : Math.max(0, hint - span);
+    const hi = hint == null ? L.length : Math.min(L.length, hint + span);
+    let best = hint ?? 0, bd = Infinity;
+    for (let q = lo; q <= hi; q += 2) {
+      L.sample(q, _p);
+      const d = (_p.x - x) ** 2 + (_p.z - z) ** 2;
+      if (d < bd) { bd = d; best = q; }
+    }
+    return best;
   }
 
   // --- roadblocks (#5–#1) ------------------------------------------------------------------------------------
@@ -695,7 +721,7 @@ export class RacePolice {
     return best;
   }
 
-  /** You went by: lights, siren, and it pulls out after you. */
+  /** You went by: lights, siren, and it pulls out straight downstream after the pack (never a U-turn). */
   release(car) {
     car.hold = false;
     car.holdDelay = 0;
@@ -707,10 +733,46 @@ export class RacePolice {
     car.nextFresh = false;
     // pursuit launch: off a standstill at the kerb it floors it for the first few seconds
     car.launch = CFG.launch.time;
+    // Ambush launch: keep its nose downstream (never a U-turn at the kerb). Its first steering target is
+    // 50 m on down the race route spline, and it leaves the shoulder with an immediate forward shove.
+    const fx = car.stationFwd?.x ?? car.pos.dx, fz = car.stationFwd?.z ?? car.pos.dz;
+    car.ambush = true;
+    car.ambushArc = car.stationArc != null ? car.stationArc : this.routeArc(car.pos.x, car.pos.z);
+    const v = CFG.launchSpeed;
+    if (car.knock) {
+      car.knock.vx = fx * v; car.knock.vz = fz * v;
+      car.knock.yaw = Math.atan2(fx, fz); car.knock.w = 0; car.knock.still = 0;
+    } else {
+      car.speed = v; // (next traffic tick rolls it free on the same tangent at this speed)
+      car.yaw = Math.atan2(fx, fz);
+    }
     // in a pair the second cruiser flanks: it takes the side of your car the other one is not on, so they
     // straddle you (behind and beside) instead of running nose to tail into each other
     const other = this.cops.find((c) => c !== car && c.hunting && c.path);
     car.flank = other ? (this.sideOf(other) >= 0 ? -1 : 1) : 0;
+  }
+
+  /** True when a racer traveling the station's way is within its ambush window behind or alongside. */
+  ambushReady(car) {
+    const fx = car.stationFwd?.x ?? car.pos.dx, fz = car.stationFwd?.z ?? car.pos.dz;
+    const racers = [this.player, ...this.traffic.cars.filter((o) => o.racer && !o.cop && !o.finished && o !== car)];
+    for (const r of racers) {
+      if (!r?.pos) continue;
+      const dx = r.pos.x - car.pos.x, dz = r.pos.z - car.pos.z;
+      const along = dx * fx + dz * fz; // - = behind the station, + = past it
+      if (along < -CFG.trigger || along > CFG.triggerAhead) continue;
+      if (Math.abs(-dx * fz + dz * fx) > CFG.triggerWidth) continue;
+      let vx = 0, vz = 0;
+      if (r === this.player) {
+        vx = r.vel?.x ?? 0; vz = r.vel?.y ?? 0;
+        if (Math.hypot(vx, vz) < 1) { vx = Math.sin(r.heading ?? 0); vz = Math.cos(r.heading ?? 0); }
+      } else if (r.knock) { vx = r.knock.vx; vz = r.knock.vz; }
+      else { vx = (r.pos.dx ?? 0) * (r.speed ?? 0); vz = (r.pos.dz ?? 0) * (r.speed ?? 0); }
+      const sp = Math.hypot(vx, vz);
+      if (sp > 0.5 && (vx * fx + vz * fz) / sp < 0.25) continue; // only racers going the station's way
+      return true;
+    }
+    return false;
   }
 
   /** A racer passed a station: send it — and its pair, while there's room under the cap. Extra cars stay idle. */
@@ -806,7 +868,7 @@ export class RacePolice {
           if ((c.holdDelay -= dt) <= 0) { c.holdDelay = 0; this.release(c); }
           continue;
         }
-        if (racing && !this.busted && d < CFG.trigger) this.trigger(c);
+        if (racing && !this.busted && this.ambushReady(c)) this.trigger(c);
         continue;
       }
       if (!c.hunting) { // gave up and drove off: gone once it's out of sight
@@ -814,12 +876,15 @@ export class RacePolice {
         continue;
       }
       if (!racing || this.busted) { this.standDown(c); continue; }
+      // only from behind or alongside: a cruiser that has got ahead of you comes back round, it never PITs you backwards
+      const aheadP = (c.pos.x - P.pos.x) * Math.sin(P.heading) + (c.pos.z - P.pos.z) * Math.cos(P.heading);
+      // Recycle a pursuer that has fallen well behind so active slots open for the next station.
+      const behindM = Math.max(Math.max(0, -aheadP), c.rem != null && this.playerRem != null ? c.rem - this.playerRem : 0);
+      if (!playerStopped && behindM > CFG.recycle) { this.remove(c); continue; }
       hunting++;
       const isLead = c === lead;
       c.leadCop = isLead; // (only the lead pursuer gets direct-ram behaviour, tow-rope and strike cycles)
       if (c.launch > 0) c.launch = Math.max(0, c.launch - dt); // (pursuit launch, ai-pilot.js / traffic.js)
-      // only from behind or alongside: a cruiser that has got ahead of you comes back round, it never PITs you backwards
-      const aheadP = (c.pos.x - P.pos.x) * Math.sin(P.heading) + (c.pos.z - P.pos.z) * Math.cos(P.heading);
       const behind = aheadP < (P.half ?? 2.2);
       const seen = T.sight?.sees(c.pos.x, c.pos.z, { r: 4 }) ?? true;
       if (isLead) {
@@ -864,6 +929,46 @@ export class RacePolice {
       }
     }
     if (hunting && (this.goalClock -= dt) <= 0) { this.goalClock = 0.35; this.refreshGoal(); }
+    this.updateTow(dt);
+  }
+
+  /** Physical tow tether: throw it when the lead pursuer pins/slows the player, then run its spring/drag. */
+  updateTow(dt) {
+    const P = this.player, H = TOW.hook;
+    if (this.tow.hook && !this.cops.includes(this.tow.hook.car)) this.tow.detach(this.tow.hook.car);
+    if (this.racing && !this.busted) {
+      const lead = this.leadCop();
+      if (lead) {
+        const d = Math.hypot(lead.pos.x - P.pos.x, lead.pos.z - P.pos.z);
+        const slow = Math.abs(P.speed) < CFG.pinSpeed * 1.25;
+        const engaged = slow || this.pinT > 0 || lead.ramming || lead.towMode;
+        if (engaged && d <= H.range && !this.tow.attachedTo(lead)) this.tow.attach(lead, P);
+      }
+    }
+    const h = this.tow.hook;
+    if (!h) return;
+    if (!this.busted && !this.racing) { this.tow.detach(); return; }
+    const res = this.tow.updateHook(h.car, P, dt);
+    // after a bust the rope stays on until the player has actually come to rest, then lets go
+    if (this.busted && res?.attached && h.t > 1.5 && Math.abs(P.speed) < 0.8) this.tow.detach();
+  }
+
+  /** Where a cruiser aims during its ambush launch: 50 m downstream on the race spline, never backwards. */
+  ambushAim(c) {
+    if (!c.ambush) return null;
+    const P = this.player;
+    const yaw = c.knock ? c.knock.yaw : (c.yaw ?? Math.atan2(c.pos.dx, c.pos.dz));
+    const fx = Math.sin(yaw), fz = Math.cos(yaw);
+    const relP = (P.pos.x - c.pos.x) * fx + (P.pos.z - c.pos.z) * fz;
+    if (relP >= -(P.half ?? 2.2) - 0.5) { c.ambush = false; return null; } // alongside/ahead: direct pursuit
+    const L = this.route?.line;
+    if (L) {
+      c.ambushArc = this.routeArc(c.pos.x, c.pos.z, c.ambushArc ?? 0, 24);
+      const s = Math.min(L.length, c.ambushArc + CFG.ambushAhead);
+      L.sample(s, _p);
+      return { x: _p.x, z: _p.z, dist: this.goal?.dist };
+    }
+    return { x: c.pos.x + fx * CFG.ambushAhead, z: c.pos.z + fz * CFG.ambushAhead, dist: this.goal?.dist };
   }
 
   /** Held under pinSpeed m/s with a cruiser close: PIN_T s of it and you're boxed in and busted. */
@@ -911,6 +1016,8 @@ export class RacePolice {
    * you; with the road distances to the junction ahead of you for when there's no clear run.
    */
   aim(c) {
+    const amb = this.ambushAim(c);
+    if (amb) return amb;
     const P = this.player, SC = this.strikeCfg, st = c.strike;
     const fx = Math.sin(P.heading), fz = Math.cos(P.heading), rx = -fz, rz = fx; // (your right)
     const d = Math.hypot(P.pos.x - c.pos.x, P.pos.z - c.pos.z), fl = (c.flank ?? 0) * PURSUIT.flank;
@@ -948,6 +1055,7 @@ export class RacePolice {
     c.goal = null;
     c.cruise = 0;
     c.sirenOn = this.busted;
+    if (!this.busted) this.tow.drop(c);
   }
 
   /** Lost you: siren off, it drives on and leaves once it's out of sight. */
@@ -961,10 +1069,12 @@ export class RacePolice {
     c.sirenOn = false;
     c.cruise = 13;
     c.ai = null; // back to the lanes, like any car
+    this.tow.drop(c);
     if (c.knock?.drive) this.traffic.recoverAgile(c, c.knock.x, c.knock.z);
   }
 
   remove(c) {
+    this.tow.drop(c);
     this.traffic.removeSuspect(c);
     const i = this.cops.indexOf(c);
     if (i >= 0) this.cops.splice(i, 1);
@@ -1032,9 +1142,11 @@ export class RacePolice {
 
   /** Everything off the street, the controls handed back (a new race, or leaving the mode). */
   clear() {
+    this.tow.detach?.();
     for (const c of this.cops) this.traffic.removeSuspect(c);
     this.cops = [];
     this.stations = [];
+    this.route = null;
     this.removeBlocks();
     if (this.locked) { this.input.cutscene = false; this.locked = false; }
     this.player.spin = null;
