@@ -21,7 +21,7 @@ export const BAKER = {
   trials: 140,
   minDistanceMeters: 600,
   minOneWayMeters: 800,
-  maxOneWayMeters: 1400,
+  maxOneWayMeters: 2050, // Buckingham Fountain → Civic Opera House is ~2.01 km one-way (longest approved course)
   wpStep: 12, // m between baked waypoints
   vMax: 40.5, // m/s straight-line profile cap (rivals scale this 1.00–1.08× by rank)
   cornerGrip: 20, // m/s² base curvature ceiling (arcade corner floors override the 90° turns)

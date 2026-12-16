@@ -5,7 +5,7 @@
 // matchmaking reads ONLY entries that pass isRouteApproved(): approved === true, valid landmark ids,
 // distanceMeters >= minDistanceMeters (600 m) and complete waypoint legs with (x, z), targetSpeed,
 // brake and apex metadata. Unbaked / unapproved landmark pairs are ignored completely.
-import manifest from './approved-race-routes.json';
+import manifest from './approved-race-routes.json' with { type: 'json' };
 
 export const APPROVED_ROUTE_MIN_METRES = manifest.minDistanceMeters ?? 600;
 export const APPROVED_ROUTES = manifest.routes ?? [];

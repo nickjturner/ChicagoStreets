@@ -18,6 +18,7 @@ import { Polyline } from './path.js';
 import { InstanceKit, pushGeo } from './street-dining.js';
 import { pickSkin } from './easter-eggs.js';
 import { logEvent } from './event-log.js';
+import { APPROVED_ROUTES } from './data/approved-race-routes.js';
 
 // --- the rules ----------------------------------------------------------------------------------------
 // the arterials and the landmark frontages stay open (the tour bus and the taxi trade depend on them)
@@ -29,6 +30,43 @@ const MIN_GAP = 220; // m between two work zones, so they are rarely in sight of
 const MIN_GAP_TIGHT = 150; // m: … relaxed to this if the wide spacing can't fit all of them
 const BOUNDARY_CLEAR = 120; // m from the freight wall, like every mission start
 const DIG_INSET = 0.18; // share of the block left plain at each end of the excavation
+
+// --- keep the approved Street Race courses open ----------------------------------------------------------
+// Race rivals follow fixed pre-baked splines (race.js) and cannot route round a wall-to-wall work zone, so
+// road works never pick a block that an approved race course runs along.
+let RACE_SEGS = null;
+function raceRouteSegments() {
+  if (RACE_SEGS) return RACE_SEGS;
+  const segs = [];
+  for (const r of APPROVED_ROUTES) {
+    if (r.approved !== true) continue;
+    const wps = [...(r.outboundWaypoints ?? []), ...(r.turnaroundWaypoints ?? []), ...(r.returnWaypoints ?? [])];
+    for (let i = 1; i < wps.length; i++) {
+      const a = wps[i - 1], b = wps[i];
+      const dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz);
+      if (len < 0.5) continue;
+      segs.push({ x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, ux: dx / len, uz: dz / len });
+    }
+  }
+  RACE_SEGS = segs;
+  return segs;
+}
+/** True when a race course runs along this edge (near and roughly parallel to it), not just across it. */
+function carriesRaceRoute(e, segs) {
+  const pts = e.pts, reach = e.w / 2 + 8;
+  for (let i = 1; i < pts.length; i++) {
+    const ax = pts[i - 1][0], az = pts[i - 1][1], bx = pts[i][0], bz = pts[i][1];
+    const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
+    if (l2 < 1) continue;
+    const l = Math.sqrt(l2), ex = dx / l, ez = dz / l;
+    for (const s of segs) {
+      if (Math.abs(s.ux * ex + s.uz * ez) < 0.55) continue; // along the block, not a crossing street
+      const t = Math.max(0, Math.min(1, ((s.x - ax) * dx + (s.z - az) * dz) / l2));
+      if (Math.hypot(s.x - ax - dx * t, s.z - az - dz * t) <= reach) return true;
+    }
+  }
+  return false;
+}
 
 // --- the crew and kit (local: floor at y 0, +z forward) -----------------------------------------------
 const HI_VIS = ['#d7f43a', '#f4791e', '#e8f24a']; // fluorescent yellow-green and work orange
@@ -201,11 +239,13 @@ export function planRoadWorks(map, ctx) {
   };
 
   const rng = Math.random; // a fresh draw every visit: nothing is saved
+  const raceSegs = raceRouteSegments();
   const cands = [];
   for (const e of map.edges) {
     if (!e.ai || e.minor || e.br || e.openBridge || e.prof || (e.lvl ?? 0) !== 0 || e.closed) continue;
     if (e.len < MIN_LEN || e.w < MIN_W || e.w > MAX_W) continue;
     if (KEEP_OPEN.test(e.name ?? '') || /link/.test(e.cls ?? '')) continue; // arterials, bridges and ramps stay open
+    if (raceSegs.length && carriesRaceRoute(e, raceSegs)) continue; // approved race courses stay open
     const A = map.nodes[e.a], N = map.nodes[e.b];
     if (!(A.major >= 3 && N.major >= 3 && A.clear > 0 && N.clear > 0)) continue; // bounded by two junctions
     if (dec?.byEdge?.get(e)) continue; // not up on a raised deck

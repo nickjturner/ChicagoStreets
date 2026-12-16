@@ -54,6 +54,7 @@ const LANDMARKS = [
   ['the Chicago Theatre', 'theatre'], ['Buckingham Fountain', 'buckingham'], ['the Merchandise Mart', 'mart'],
   ['the Board of Trade', 'cbot'], ['Harold Washington Library', 'library'], ['the Civic Opera House', 'opera'],
   ['the Wrigley Building', 'wrigley'], ['the Tribune Tower', 'tribune'], ['the Water Tower', 'watertower'],
+  ['the Field Museum', 'field'],
 ];
 // --- rival personalities: a colour is a driving style, so you learn to read the paint ----------------------
 // Each personality is a driver's tuning (read by ai-pilot.js): `contact` how close it will run and touch

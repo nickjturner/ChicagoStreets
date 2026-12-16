@@ -3,7 +3,7 @@
 //
 // Checks:
 //   • unique startLandmarkId values, approved flags, valid waypoint metadata
-//   • 800–1400 m one-way distance compliance (outbound/return legs and total/2)
+//   • 800–2050 m one-way distance compliance (outbound/return legs and total/2; standard routes are 800–1400 m)
 //   • Wrigley canonical coordinates: mesh frontage, registry pin, road-snapped race anchor
 //   • zero static prop collisions (buildings, water, lamps, traffic lights, poles)
 //   • clean turnaround loops (loop length, radius, leg joins, start/finish closure)
@@ -83,8 +83,8 @@ for (const r of routes) {
   const turnLen = polyLen(r.turnaroundWaypoints);
   const retLen = polyLen(r.returnWaypoints);
   const oneWay = r.distanceMeters / 2;
-  const oneWayOk = oneWay >= 800 && oneWay <= 1400 && outLen >= 800 && outLen <= 1400;
-  if (!oneWayOk) fail(`${r.id}: one-way distance out of 800–1400 m band (total/2 ${oneWay.toFixed(0)}, out ${outLen.toFixed(0)}, ret ${retLen.toFixed(0)})`);
+  const oneWayOk = oneWay >= 800 && oneWay <= 2050 && outLen >= 800 && outLen <= 2050;
+  if (!oneWayOk) fail(`${r.id}: one-way distance out of 800–2050 m band (total/2 ${oneWay.toFixed(0)}, out ${outLen.toFixed(0)}, ret ${retLen.toFixed(0)})`);
 
   const startSpot = resolveLandmarkSpot(map, r.startLandmarkId);
   const turnSpot = resolveLandmarkSpot(map, r.turnaroundLandmarkId);
@@ -147,5 +147,5 @@ for (const r of routes) {
 }
 
 console.log(`\nStarts (${starts.size}/${routes.length} unique): ${[...starts.keys()].join(', ')}`);
-console.log(failures ? `AUDIT FAILED: ${failures} issue(s)` : 'AUDIT PASSED: all 10 routes valid');
+console.log(failures ? `AUDIT FAILED: ${failures} issue(s)` : `AUDIT PASSED: all ${routes.length} routes valid`);
 if (failures) process.exitCode = 1;

@@ -264,19 +264,35 @@ function runSession(route, course, sessionIdx, doKnock) {
   let completed = false, stalled = false, t = 0;
   let knockSpot = null;
   if (doKnock) {
-    // Find a clear spot ~35% along the route where an 8 m lateral offset is free of static colliders.
+    // Find a clear straight spot near 35% along the route where an 8 m lateral offset is free of static
+    // colliders and the diagonal recovery back to the line has a clear run. A corner is not a fair knock
+    // spot: 8 m sideways can land beside another leg of the line or a kerb pole.
     const targetS = L.length * 0.35;
-    for (let s = targetS; s < L.length * 0.75 && !knockSpot; s += 4) {
-      L.sample(s, tmp);
+    const a = {}, b = {}, t = {}, x = {};
+    const clearSpot = (s) => {
+      if (s < 40 || s > L.length - 80) return null;
+      L.sample(Math.max(0, s - 12), a); L.sample(Math.min(L.length, s + 12), b);
+      if (a.dx * b.dx + a.dz * b.dz < 0.97) return null; // straight only (under ~14° of bend)
+      L.sample(s, t);
       for (const side of [1, -1]) {
-        const nx = -tmp.dz * side, nz = tmp.dx * side;
-        const x = tmp.x + nx * 8, z = tmp.z + nz * 8;
-        if (pilot.wet(x, z)) continue;
-        if (city.world.hits(x, z, 1.6)) continue;
-        if (blocks.some((b) => Math.hypot(b.x - x, b.z - z) < 35)) continue;
-        knockSpot = { s, x, z, tx: tmp.dx, tz: tmp.dz };
-        break;
+        const nx = -t.dz * side, nz = t.dx * side;
+        const px = t.x + nx * 8, pz = t.z + nz * 8;
+        if (pilot.wet(px, pz)) continue;
+        if (city.world.hits(px, pz, 2.0)) continue;
+        if (blocks.some((bl) => Math.hypot(bl.x - px, bl.z - pz) < 35)) continue;
+        // diagonal recovery toward the forward intercept (~30 m down the line) must be clear too
+        L.sample(Math.min(L.length, s + 30), x);
+        let clear = true;
+        for (let k = 1; k <= 10 && clear; k++) {
+          const u = k / 10;
+          if (city.world.hits(px + (x.x - px) * u, pz + (x.z - pz) * u, 1.6)) clear = false;
+        }
+        if (clear) return { s, x: px, z: pz, tx: t.dx, tz: t.dz };
       }
+      return null;
+    };
+    for (let d = 0; d < L.length * 0.4 && !knockSpot; d += 4) {
+      knockSpot = clearSpot(targetS + d) ?? (d > 0 ? clearSpot(targetS - d) : null);
     }
   }
 

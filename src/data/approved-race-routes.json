@@ -16392,6 +16392,8837 @@
           "apex": 0
         }
       ]
+    },
+    {
+      "id": "field-to-artinst",
+      "startLandmarkId": "field",
+      "turnaroundLandmarkId": "artinst",
+      "startAnchor": {
+        "x": 776,
+        "z": 1498.5
+      },
+      "turnaroundAnchor": {
+        "x": 211.6,
+        "z": 683.1
+      },
+      "approved": true,
+      "distanceMeters": 2245.8,
+      "bestCleanTimeSec": 57.87,
+      "outboundWaypoints": [
+        {
+          "x": 649.6,
+          "z": 1390,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 637.6,
+          "z": 1390,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 625.6,
+          "z": 1390.02,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 613.6,
+          "z": 1390.14,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 601.6,
+          "z": 1390.26,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 589.6,
+          "z": 1390.38,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 577.6,
+          "z": 1390.5,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 565.6,
+          "z": 1390.63,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 553.6,
+          "z": 1390.75,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 541.6,
+          "z": 1390.87,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 529.61,
+          "z": 1391.05,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 517.61,
+          "z": 1391.26,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 505.61,
+          "z": 1391.47,
+          "targetSpeed": 40.5,
+          "brake": 0.18,
+          "apex": 0
+        },
+        {
+          "x": 493.61,
+          "z": 1391.68,
+          "targetSpeed": 40.45,
+          "brake": 2.46,
+          "apex": 0.0092
+        },
+        {
+          "x": 485.44,
+          "z": 1392.48,
+          "targetSpeed": 39.94,
+          "brake": 2.46,
+          "apex": 0.0106
+        },
+        {
+          "x": 481.57,
+          "z": 1393.7,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": -0.0277
+        },
+        {
+          "x": 478.23,
+          "z": 1394.76,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": -0.0867
+        },
+        {
+          "x": 474.64,
+          "z": 1394.41,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": -0.0899
+        },
+        {
+          "x": 472.81,
+          "z": 1391.57,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": -0.0515
+        },
+        {
+          "x": 470.08,
+          "z": 1388.55,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": -0.0482
+        },
+        {
+          "x": 466.97,
+          "z": 1386.77,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": -0.0838
+        },
+        {
+          "x": 466.93,
+          "z": 1383.48,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": -0.0846
+        },
+        {
+          "x": 468.31,
+          "z": 1380.09,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": -0.0268
+        },
+        {
+          "x": 469.21,
+          "z": 1371.82,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0.011
+        },
+        {
+          "x": 469.04,
+          "z": 1359.82,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 468.88,
+          "z": 1347.82,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 468.73,
+          "z": 1335.82,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 468.72,
+          "z": 1323.82,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 468.75,
+          "z": 1311.82,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 468.78,
+          "z": 1299.82,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 468.81,
+          "z": 1287.82,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 468.83,
+          "z": 1275.82,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 468.86,
+          "z": 1263.82,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 468.89,
+          "z": 1251.82,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 469.14,
+          "z": 1239.82,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 469.52,
+          "z": 1227.83,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 469.9,
+          "z": 1215.83,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 470.28,
+          "z": 1203.84,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 470.67,
+          "z": 1191.85,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 471.05,
+          "z": 1179.85,
+          "targetSpeed": 40.5,
+          "brake": 20.55,
+          "apex": 0
+        },
+        {
+          "x": 471.43,
+          "z": 1167.86,
+          "targetSpeed": 33.87,
+          "brake": 0,
+          "apex": 0.0178
+        },
+        {
+          "x": 471.51,
+          "z": 1162.54,
+          "targetSpeed": 35.7,
+          "brake": 0,
+          "apex": 0.0483
+        },
+        {
+          "x": 470.38,
+          "z": 1157.86,
+          "targetSpeed": 37.3,
+          "brake": 0,
+          "apex": 0.0546
+        },
+        {
+          "x": 467.06,
+          "z": 1154.36,
+          "targetSpeed": 38.84,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 463.83,
+          "z": 1151.38,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": -0.048
+        },
+        {
+          "x": 462.94,
+          "z": 1147.31,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": -0.0225
+        },
+        {
+          "x": 463.22,
+          "z": 1142.99,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": 0.0511
+        },
+        {
+          "x": 461.48,
+          "z": 1138.65,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": 0.0744
+        },
+        {
+          "x": 457.93,
+          "z": 1136.37,
+          "targetSpeed": 39.69,
+          "brake": 10.15,
+          "apex": 0.0391
+        },
+        {
+          "x": 451.93,
+          "z": 1133.23,
+          "targetSpeed": 37.92,
+          "brake": 8.85,
+          "apex": 0.0142
+        },
+        {
+          "x": 444.31,
+          "z": 1129.19,
+          "targetSpeed": 35.84,
+          "brake": 0,
+          "apex": 0.0159
+        },
+        {
+          "x": 436.64,
+          "z": 1127.18,
+          "targetSpeed": 36.56,
+          "brake": 0,
+          "apex": 0.0152
+        },
+        {
+          "x": 424.79,
+          "z": 1125.34,
+          "targetSpeed": 40.31,
+          "brake": 0,
+          "apex": 0.0096
+        },
+        {
+          "x": 412.8,
+          "z": 1125.25,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 400.8,
+          "z": 1125.53,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 388.8,
+          "z": 1125.81,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 376.81,
+          "z": 1126.09,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 364.81,
+          "z": 1126.38,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 352.81,
+          "z": 1126.65,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 340.82,
+          "z": 1126.86,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 328.82,
+          "z": 1127.06,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 316.82,
+          "z": 1127.29,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 304.82,
+          "z": 1127.55,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 292.83,
+          "z": 1127.8,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 280.83,
+          "z": 1128.05,
+          "targetSpeed": 40.5,
+          "brake": 0.24,
+          "apex": 0
+        },
+        {
+          "x": 268.83,
+          "z": 1128.3,
+          "targetSpeed": 40.43,
+          "brake": 2.46,
+          "apex": 0
+        },
+        {
+          "x": 256.86,
+          "z": 1128.9,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": -0.0276
+        },
+        {
+          "x": 253.46,
+          "z": 1129.46,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": -0.0649
+        },
+        {
+          "x": 248.17,
+          "z": 1128.39,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": -0.0624
+        },
+        {
+          "x": 247.48,
+          "z": 1124.88,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": -0.0485
+        },
+        {
+          "x": 243.22,
+          "z": 1122.4,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": -0.0521
+        },
+        {
+          "x": 243.83,
+          "z": 1117.65,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": -0.038
+        },
+        {
+          "x": 244.94,
+          "z": 1113.17,
+          "targetSpeed": 40.5,
+          "brake": 16.43,
+          "apex": 0
+        },
+        {
+          "x": 245,
+          "z": 1106.11,
+          "targetSpeed": 37.53,
+          "brake": 0,
+          "apex": 0.0145
+        },
+        {
+          "x": 244.78,
+          "z": 1094.11,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0.0092
+        },
+        {
+          "x": 243.09,
+          "z": 1082.58,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0.0095
+        },
+        {
+          "x": 239.93,
+          "z": 1071.01,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0.0085
+        },
+        {
+          "x": 235.72,
+          "z": 1059.78,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0.0068
+        },
+        {
+          "x": 230.42,
+          "z": 1049.01,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 224.84,
+          "z": 1038.39,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0.0065
+        },
+        {
+          "x": 218.32,
+          "z": 1028.32,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0.0067
+        },
+        {
+          "x": 210.8,
+          "z": 1018.98,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 203.02,
+          "z": 1009.84,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 195.24,
+          "z": 1000.71,
+          "targetSpeed": 40.5,
+          "brake": 12.16,
+          "apex": 0
+        },
+        {
+          "x": 187.95,
+          "z": 992.14,
+          "targetSpeed": 36.97,
+          "brake": 0,
+          "apex": 0.0149
+        },
+        {
+          "x": 183.94,
+          "z": 988.05,
+          "targetSpeed": 38.78,
+          "brake": 0,
+          "apex": 0.0233
+        },
+        {
+          "x": 180.48,
+          "z": 985.94,
+          "targetSpeed": 39.92,
+          "brake": 2.46,
+          "apex": -0.0083
+        },
+        {
+          "x": 177.11,
+          "z": 984.29,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": -0.0686
+        },
+        {
+          "x": 174.49,
+          "z": 981.15,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": -0.0715
+        },
+        {
+          "x": 175.21,
+          "z": 977.19,
+          "targetSpeed": 39.92,
+          "brake": 2.46,
+          "apex": -0.0062
+        },
+        {
+          "x": 174.84,
+          "z": 973.68,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": 0.0253
+        },
+        {
+          "x": 171.78,
+          "z": 971.54,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": -0.0274
+        },
+        {
+          "x": 169.71,
+          "z": 968.5,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": -0.0812
+        },
+        {
+          "x": 170.7,
+          "z": 964.94,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": -0.0519
+        },
+        {
+          "x": 172.46,
+          "z": 960,
+          "targetSpeed": 40.5,
+          "brake": 13.56,
+          "apex": 0
+        },
+        {
+          "x": 172.71,
+          "z": 953.28,
+          "targetSpeed": 38.18,
+          "brake": 0,
+          "apex": 0.014
+        },
+        {
+          "x": 172.57,
+          "z": 941.28,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 172.43,
+          "z": 929.28,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 172.29,
+          "z": 917.28,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 172.1,
+          "z": 905.28,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 171.81,
+          "z": 893.28,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 171.53,
+          "z": 881.29,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 171.24,
+          "z": 869.29,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 170.96,
+          "z": 857.29,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 170.49,
+          "z": 845.3,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 169.79,
+          "z": 833.32,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 169.14,
+          "z": 821.34,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 168.53,
+          "z": 809.36,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 167.91,
+          "z": 797.37,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 167.3,
+          "z": 785.39,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 166.67,
+          "z": 773.4,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 165.95,
+          "z": 761.43,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 165.22,
+          "z": 749.45,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 164.49,
+          "z": 737.47,
+          "targetSpeed": 40.5,
+          "brake": 0.74,
+          "apex": 0
+        },
+        {
+          "x": 163.8,
+          "z": 725.49,
+          "targetSpeed": 40.28,
+          "brake": 30,
+          "apex": 0
+        },
+        {
+          "x": 163.44,
+          "z": 713.5,
+          "targetSpeed": 30.04,
+          "brake": 30,
+          "apex": 0
+        },
+        {
+          "x": 163.3,
+          "z": 708.82,
+          "targetSpeed": 24.94,
+          "brake": 30,
+          "apex": 0.0205
+        },
+        {
+          "x": 163.18,
+          "z": 705.63,
+          "targetSpeed": 20.74,
+          "brake": 30,
+          "apex": 0.0544
+        }
+      ],
+      "turnaroundWaypoints": [
+        {
+          "x": 162.69,
+          "z": 702.2,
+          "targetSpeed": 14.88,
+          "brake": 9.5,
+          "apex": 0.1019
+        },
+        {
+          "x": 161.32,
+          "z": 699.34,
+          "targetSpeed": 12.67,
+          "brake": 3.11,
+          "apex": 0.1476
+        },
+        {
+          "x": 158.47,
+          "z": 697.59,
+          "targetSpeed": 11.8,
+          "brake": 0,
+          "apex": 0.1751
+        },
+        {
+          "x": 155.23,
+          "z": 697.72,
+          "targetSpeed": 11.94,
+          "brake": 0,
+          "apex": 0.1701
+        },
+        {
+          "x": 152.78,
+          "z": 699.61,
+          "targetSpeed": 12.88,
+          "brake": 0,
+          "apex": 0.1419
+        },
+        {
+          "x": 151.5,
+          "z": 703.12,
+          "targetSpeed": 15.11,
+          "brake": 0,
+          "apex": 0.0984
+        },
+        {
+          "x": 151.78,
+          "z": 707.34,
+          "targetSpeed": 18.18,
+          "brake": 0,
+          "apex": 0.0522
+        },
+        {
+          "x": 153.42,
+          "z": 713.47,
+          "targetSpeed": 21.97,
+          "brake": 0,
+          "apex": 0.0217
+        },
+        {
+          "x": 157.71,
+          "z": 723.68,
+          "targetSpeed": 27.36,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 161.88,
+          "z": 733.02,
+          "targetSpeed": 31.53,
+          "brake": 0,
+          "apex": -0.0138
+        },
+        {
+          "x": 164.44,
+          "z": 741.64,
+          "targetSpeed": 34.79,
+          "brake": 0,
+          "apex": -0.0166
+        }
+      ],
+      "returnWaypoints": [
+        {
+          "x": 165.32,
+          "z": 751.09,
+          "targetSpeed": 37.93,
+          "brake": 0,
+          "apex": -0.0075
+        },
+        {
+          "x": 166.05,
+          "z": 763.07,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 166.76,
+          "z": 775.05,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 167.38,
+          "z": 787.03,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 168,
+          "z": 799.02,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 168.61,
+          "z": 811,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 169.23,
+          "z": 822.99,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 169.89,
+          "z": 834.97,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 170.58,
+          "z": 846.95,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 171,
+          "z": 858.94,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 171.28,
+          "z": 870.94,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 171.57,
+          "z": 882.93,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 171.85,
+          "z": 894.93,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 172.13,
+          "z": 906.93,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 172.31,
+          "z": 918.92,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 172.45,
+          "z": 930.92,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 172.59,
+          "z": 942.92,
+          "targetSpeed": 40.5,
+          "brake": 2.74,
+          "apex": -0.0068
+        },
+        {
+          "x": 172.73,
+          "z": 954.79,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": -0.0227
+        },
+        {
+          "x": 172.54,
+          "z": 959.43,
+          "targetSpeed": 39.98,
+          "brake": 2.46,
+          "apex": -0.0121
+        },
+        {
+          "x": 171.2,
+          "z": 963.87,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": 0.0444
+        },
+        {
+          "x": 169.76,
+          "z": 967.31,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": 0.087
+        },
+        {
+          "x": 170.8,
+          "z": 970.86,
+          "targetSpeed": 39.69,
+          "brake": 19.39,
+          "apex": 0.0598
+        },
+        {
+          "x": 174.17,
+          "z": 973.06,
+          "targetSpeed": 37.67,
+          "brake": 30,
+          "apex": 0
+        },
+        {
+          "x": 175.34,
+          "z": 976.61,
+          "targetSpeed": 34.27,
+          "brake": 0,
+          "apex": -0.0174
+        },
+        {
+          "x": 174.54,
+          "z": 980.27,
+          "targetSpeed": 35.56,
+          "brake": 0,
+          "apex": 0.0393
+        },
+        {
+          "x": 176.53,
+          "z": 983.86,
+          "targetSpeed": 37.02,
+          "brake": 0,
+          "apex": 0.0753
+        },
+        {
+          "x": 180.12,
+          "z": 985.77,
+          "targetSpeed": 38.31,
+          "brake": 0,
+          "apex": 0.0361
+        },
+        {
+          "x": 185.79,
+          "z": 989.72,
+          "targetSpeed": 40.43,
+          "brake": 0,
+          "apex": -0.0087
+        },
+        {
+          "x": 191.02,
+          "z": 995.74,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": -0.0088
+        },
+        {
+          "x": 198.8,
+          "z": 1004.88,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 206.57,
+          "z": 1014.02,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 214.33,
+          "z": 1023.17,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 221.44,
+          "z": 1032.83,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": -0.0073
+        },
+        {
+          "x": 227.46,
+          "z": 1043.21,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 232.91,
+          "z": 1053.9,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 237.79,
+          "z": 1064.85,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": -0.0074
+        },
+        {
+          "x": 241.46,
+          "z": 1076.27,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": -0.0087
+        },
+        {
+          "x": 244.08,
+          "z": 1087.64,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": -0.0094
+        },
+        {
+          "x": 244.97,
+          "z": 1099.27,
+          "targetSpeed": 40.5,
+          "brake": 18.07,
+          "apex": -0.0074
+        },
+        {
+          "x": 245,
+          "z": 1106.27,
+          "targetSpeed": 37.25,
+          "brake": 30,
+          "apex": -0.0121
+        },
+        {
+          "x": 245,
+          "z": 1110.86,
+          "targetSpeed": 33.34,
+          "brake": 0,
+          "apex": -0.0184
+        },
+        {
+          "x": 244.43,
+          "z": 1116.27,
+          "targetSpeed": 35.26,
+          "brake": 0,
+          "apex": 0.0226
+        },
+        {
+          "x": 242.98,
+          "z": 1119.48,
+          "targetSpeed": 36.43,
+          "brake": 0,
+          "apex": 0.0728
+        },
+        {
+          "x": 243.44,
+          "z": 1122.56,
+          "targetSpeed": 37.6,
+          "brake": 0,
+          "apex": 0.0747
+        },
+        {
+          "x": 246.65,
+          "z": 1123.63,
+          "targetSpeed": 38.68,
+          "brake": 0,
+          "apex": 0.0625
+        },
+        {
+          "x": 247.65,
+          "z": 1126.86,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": 0.0651
+        },
+        {
+          "x": 249.92,
+          "z": 1129.62,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": 0.0934
+        },
+        {
+          "x": 253.32,
+          "z": 1129.44,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": 0.0809
+        },
+        {
+          "x": 259.27,
+          "z": 1128.54,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": 0.0205
+        },
+        {
+          "x": 270.55,
+          "z": 1128.26,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 282.55,
+          "z": 1128.01,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 294.54,
+          "z": 1127.76,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 306.54,
+          "z": 1127.51,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 318.54,
+          "z": 1127.26,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 330.54,
+          "z": 1127.03,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 342.53,
+          "z": 1126.84,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 354.53,
+          "z": 1126.62,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 366.53,
+          "z": 1126.34,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 378.53,
+          "z": 1126.05,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 390.52,
+          "z": 1125.77,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 402.52,
+          "z": 1125.49,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 414.52,
+          "z": 1125.21,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 426.5,
+          "z": 1125.49,
+          "targetSpeed": 40.5,
+          "brake": 4.4,
+          "apex": -0.0098
+        },
+        {
+          "x": 438.31,
+          "z": 1127.59,
+          "targetSpeed": 39.17,
+          "brake": 2.8,
+          "apex": -0.0132
+        },
+        {
+          "x": 445.81,
+          "z": 1129.76,
+          "targetSpeed": 38.61,
+          "brake": 0.17,
+          "apex": -0.0136
+        },
+        {
+          "x": 452.68,
+          "z": 1133.68,
+          "targetSpeed": 38.58,
+          "brake": 0,
+          "apex": -0.0137
+        },
+        {
+          "x": 456.32,
+          "z": 1135.56,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": -0.0338
+        },
+        {
+          "x": 460.01,
+          "z": 1137.54,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": -0.0684
+        },
+        {
+          "x": 462.8,
+          "z": 1140.73,
+          "targetSpeed": 39.69,
+          "brake": 12.24,
+          "apex": -0.0717
+        },
+        {
+          "x": 463.17,
+          "z": 1145.02,
+          "targetSpeed": 38.33,
+          "brake": 0,
+          "apex": -0.0139
+        },
+        {
+          "x": 463.04,
+          "z": 1149.43,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": 0.0464
+        },
+        {
+          "x": 465.53,
+          "z": 1153.18,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": 0.0274
+        },
+        {
+          "x": 469.26,
+          "z": 1156.28,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": -0.0366
+        },
+        {
+          "x": 471.4,
+          "z": 1161,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": -0.0533
+        },
+        {
+          "x": 471.46,
+          "z": 1166.64,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": -0.0224
+        },
+        {
+          "x": 471.08,
+          "z": 1178.63,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 470.7,
+          "z": 1190.63,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 470.32,
+          "z": 1202.62,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 469.94,
+          "z": 1214.62,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 469.56,
+          "z": 1226.61,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 469.18,
+          "z": 1238.6,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 468.9,
+          "z": 1250.6,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 468.87,
+          "z": 1262.6,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 468.84,
+          "z": 1274.6,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 468.81,
+          "z": 1286.6,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 468.78,
+          "z": 1298.6,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 468.76,
+          "z": 1310.6,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 468.73,
+          "z": 1322.6,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 468.72,
+          "z": 1334.6,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 468.86,
+          "z": 1346.6,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 469.03,
+          "z": 1358.6,
+          "targetSpeed": 40.5,
+          "brake": 6.42,
+          "apex": 0
+        },
+        {
+          "x": 469.19,
+          "z": 1370.6,
+          "targetSpeed": 38.55,
+          "brake": 0,
+          "apex": -0.0137
+        },
+        {
+          "x": 469.2,
+          "z": 1375.36,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": -0.0274
+        },
+        {
+          "x": 468.67,
+          "z": 1378.81,
+          "targetSpeed": 39.92,
+          "brake": 2.46,
+          "apex": 0
+        },
+        {
+          "x": 467.4,
+          "z": 1382.22,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": 0.0506
+        },
+        {
+          "x": 466.78,
+          "z": 1386.57,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": 0.0784
+        },
+        {
+          "x": 469.66,
+          "z": 1388.39,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": 0.0735
+        },
+        {
+          "x": 472.52,
+          "z": 1390.54,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": 0.0653
+        },
+        {
+          "x": 473.84,
+          "z": 1393.77,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": 0.077
+        },
+        {
+          "x": 477.45,
+          "z": 1394.91,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": 0.0957
+        },
+        {
+          "x": 481.06,
+          "z": 1393.88,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": 0.0589
+        },
+        {
+          "x": 488.96,
+          "z": 1391.88,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 497.22,
+          "z": 1391.62,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": -0.0069
+        },
+        {
+          "x": 509.22,
+          "z": 1391.41,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 521.22,
+          "z": 1391.2,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 533.22,
+          "z": 1390.99,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 545.21,
+          "z": 1390.83,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 557.21,
+          "z": 1390.71,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 569.21,
+          "z": 1390.59,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 581.21,
+          "z": 1390.47,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 593.21,
+          "z": 1390.35,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 605.21,
+          "z": 1390.23,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 617.21,
+          "z": 1390.11,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 629.21,
+          "z": 1390.01,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 641.21,
+          "z": 1390,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 649.6,
+          "z": 1390,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        }
+      ]
+    },
+    {
+      "id": "watertower-to-mart",
+      "startLandmarkId": "watertower",
+      "turnaroundLandmarkId": "mart",
+      "startAnchor": {
+        "x": 155.2,
+        "z": -1267.3
+      },
+      "turnaroundAnchor": {
+        "x": -809.2,
+        "z": -294.3
+      },
+      "approved": true,
+      "distanceMeters": 3929.8,
+      "bestCleanTimeSec": 92.67,
+      "outboundWaypoints": [
+        {
+          "x": 158.1,
+          "z": -1220.3,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 156.56,
+          "z": -1208.4,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 155.37,
+          "z": -1196.46,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 154.66,
+          "z": -1184.48,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 154.66,
+          "z": -1172.48,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 154.79,
+          "z": -1160.48,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 154.92,
+          "z": -1148.48,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 155.59,
+          "z": -1136.52,
+          "targetSpeed": 40.5,
+          "brake": 21.07,
+          "apex": 0
+        },
+        {
+          "x": 156.75,
+          "z": -1128.36,
+          "targetSpeed": 35.96,
+          "brake": 5.23,
+          "apex": -0.0158
+        },
+        {
+          "x": 157.46,
+          "z": -1123.34,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": -0.0546
+        },
+        {
+          "x": 157.41,
+          "z": -1119.03,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": -0.0696
+        },
+        {
+          "x": 154.87,
+          "z": -1115.71,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": -0.0421
+        },
+        {
+          "x": 151.28,
+          "z": -1112.61,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": -0.0314
+        },
+        {
+          "x": 148.7,
+          "z": -1109.02,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": -0.0564
+        },
+        {
+          "x": 144.14,
+          "z": -1107.56,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": -0.0577
+        },
+        {
+          "x": 139.36,
+          "z": -1107.53,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": -0.0256
+        },
+        {
+          "x": 127.36,
+          "z": -1107.62,
+          "targetSpeed": 39.09,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 115.36,
+          "z": -1107.71,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 103.36,
+          "z": -1107.8,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 91.36,
+          "z": -1107.89,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 79.36,
+          "z": -1107.98,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 67.36,
+          "z": -1108.07,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 55.36,
+          "z": -1107.97,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 43.36,
+          "z": -1107.77,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 31.36,
+          "z": -1107.57,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 19.36,
+          "z": -1107.37,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 7.37,
+          "z": -1107.17,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -4.63,
+          "z": -1106.97,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -16.63,
+          "z": -1106.77,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -28.63,
+          "z": -1106.57,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -40.63,
+          "z": -1106.3,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -52.61,
+          "z": -1105.6,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -64.6,
+          "z": -1105.15,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -76.59,
+          "z": -1104.9,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -88.59,
+          "z": -1104.66,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -100.59,
+          "z": -1104.42,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -112.59,
+          "z": -1104.17,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -124.58,
+          "z": -1103.93,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -136.58,
+          "z": -1103.68,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -148.58,
+          "z": -1103.44,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -160.58,
+          "z": -1103.19,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -172.57,
+          "z": -1102.97,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -184.57,
+          "z": -1102.75,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -196.57,
+          "z": -1102.53,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -208.57,
+          "z": -1102.3,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -220.57,
+          "z": -1102.08,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -232.56,
+          "z": -1101.86,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -244.56,
+          "z": -1101.64,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -256.56,
+          "z": -1101.42,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -268.56,
+          "z": -1101.19,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -280.56,
+          "z": -1100.97,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -292.55,
+          "z": -1100.75,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -304.55,
+          "z": -1100.52,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -316.55,
+          "z": -1100.29,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -328.55,
+          "z": -1100.06,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -340.54,
+          "z": -1099.83,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -352.54,
+          "z": -1099.6,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -364.54,
+          "z": -1099.37,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -376.54,
+          "z": -1099.09,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -388.53,
+          "z": -1098.78,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -400.53,
+          "z": -1098.48,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -412.53,
+          "z": -1098.17,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -424.52,
+          "z": -1097.89,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -436.52,
+          "z": -1097.62,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -448.52,
+          "z": -1097.36,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -460.51,
+          "z": -1097.1,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -472.51,
+          "z": -1096.83,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -484.51,
+          "z": -1096.56,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -496.5,
+          "z": -1096.31,
+          "targetSpeed": 40.5,
+          "brake": 2.73,
+          "apex": 0
+        },
+        {
+          "x": -508.5,
+          "z": -1096.05,
+          "targetSpeed": 39.68,
+          "brake": 16.68,
+          "apex": 0
+        },
+        {
+          "x": -513.44,
+          "z": -1095.95,
+          "targetSpeed": 37.55,
+          "brake": 16.68,
+          "apex": 0.0063
+        },
+        {
+          "x": -518.52,
+          "z": -1096.13,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": 0.0666
+        },
+        {
+          "x": -521.41,
+          "z": -1097,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": 0.096
+        },
+        {
+          "x": -524.61,
+          "z": -1096.95,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": 0.0509
+        },
+        {
+          "x": -524.71,
+          "z": -1093.78,
+          "targetSpeed": 36.33,
+          "brake": 7.93,
+          "apex": 0.0145
+        },
+        {
+          "x": -527.74,
+          "z": -1092.93,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": 0.0368
+        },
+        {
+          "x": -530.35,
+          "z": -1090.65,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": 0.0999
+        },
+        {
+          "x": -530.53,
+          "z": -1087.35,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": 0.0976
+        },
+        {
+          "x": -530.13,
+          "z": -1082.35,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": 0.0311
+        },
+        {
+          "x": -529.11,
+          "z": -1070.39,
+          "targetSpeed": 39.09,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -528.08,
+          "z": -1058.43,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -527.06,
+          "z": -1046.48,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -526.03,
+          "z": -1034.52,
+          "targetSpeed": 40.5,
+          "brake": 11.24,
+          "apex": 0
+        },
+        {
+          "x": -525.01,
+          "z": -1022.56,
+          "targetSpeed": 37.02,
+          "brake": 16.68,
+          "apex": -0.0093
+        },
+        {
+          "x": -524.67,
+          "z": -1018.67,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": -0.0437
+        },
+        {
+          "x": -524.47,
+          "z": -1015.19,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": -0.0927
+        },
+        {
+          "x": -525.65,
+          "z": -1011.73,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": -0.0888
+        },
+        {
+          "x": -528.8,
+          "z": -1010.37,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": -0.0597
+        },
+        {
+          "x": -531.37,
+          "z": -1007.87,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": -0.0355
+        },
+        {
+          "x": -533.07,
+          "z": -1005.06,
+          "targetSpeed": 36.47,
+          "brake": 7.42,
+          "apex": 0.0061
+        },
+        {
+          "x": -537.14,
+          "z": -1006.93,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": 0.0598
+        },
+        {
+          "x": -536.79,
+          "z": -1003.57,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": 0.1026
+        },
+        {
+          "x": -539.6,
+          "z": -1003.55,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": 0.1043
+        },
+        {
+          "x": -541.71,
+          "z": -1000.78,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": 0.1108
+        },
+        {
+          "x": -540.49,
+          "z": -997.57,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": 0.085
+        },
+        {
+          "x": -539.7,
+          "z": -985.79,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": 0.022
+        },
+        {
+          "x": -539.5,
+          "z": -973.79,
+          "targetSpeed": 39.09,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -539.3,
+          "z": -961.8,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -539.14,
+          "z": -949.8,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -538.95,
+          "z": -937.8,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -538.75,
+          "z": -925.8,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -538.54,
+          "z": -913.8,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -538.36,
+          "z": -901.8,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -538.19,
+          "z": -889.8,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -538.01,
+          "z": -877.81,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -537.83,
+          "z": -865.81,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -537.66,
+          "z": -853.81,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -537.48,
+          "z": -841.81,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -537.31,
+          "z": -829.81,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -537.14,
+          "z": -817.81,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -536.98,
+          "z": -805.81,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -536.82,
+          "z": -793.81,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -536.61,
+          "z": -781.82,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -536.22,
+          "z": -769.82,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -535.84,
+          "z": -757.83,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -536.07,
+          "z": -745.84,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -536.95,
+          "z": -733.87,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -537.11,
+          "z": -721.88,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -536.81,
+          "z": -709.88,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -536.5,
+          "z": -697.88,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -536.25,
+          "z": -685.89,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -536.03,
+          "z": -673.89,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -535.81,
+          "z": -661.89,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -535.6,
+          "z": -649.89,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -535.28,
+          "z": -637.9,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -535.13,
+          "z": -625.9,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -534.99,
+          "z": -613.9,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -534.79,
+          "z": -601.9,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -534.48,
+          "z": -589.9,
+          "targetSpeed": 40.5,
+          "brake": 16.68,
+          "apex": 0.0069
+        },
+        {
+          "x": -534.16,
+          "z": -577.91,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": 0.0209
+        },
+        {
+          "x": -534.02,
+          "z": -574.86,
+          "targetSpeed": 36.24,
+          "brake": 10.51,
+          "apex": 0
+        },
+        {
+          "x": -533.28,
+          "z": -571.47,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": -0.0589
+        },
+        {
+          "x": -536.84,
+          "z": -565.56,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": -0.0834
+        },
+        {
+          "x": -536.74,
+          "z": -562.91,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": -0.0867
+        },
+        {
+          "x": -539.18,
+          "z": -560.57,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": -0.1162
+        },
+        {
+          "x": -542.36,
+          "z": -561.64,
+          "targetSpeed": 35.21,
+          "brake": 3.43,
+          "apex": -0.0866
+        },
+        {
+          "x": -550.86,
+          "z": -562.13,
+          "targetSpeed": 34.37,
+          "brake": 0,
+          "apex": -0.0173
+        },
+        {
+          "x": -562.86,
+          "z": -561.89,
+          "targetSpeed": 38.33,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -574.86,
+          "z": -561.61,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -586.86,
+          "z": -561.36,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -598.85,
+          "z": -561.13,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -610.85,
+          "z": -560.87,
+          "targetSpeed": 40.5,
+          "brake": 3.4,
+          "apex": 0
+        },
+        {
+          "x": -622.85,
+          "z": -560.61,
+          "targetSpeed": 39.48,
+          "brake": 30,
+          "apex": 0
+        },
+        {
+          "x": -629.95,
+          "z": -560.46,
+          "targetSpeed": 33.65,
+          "brake": 0,
+          "apex": -0.0181
+        },
+        {
+          "x": -633.16,
+          "z": -560.44,
+          "targetSpeed": 34.78,
+          "brake": 0,
+          "apex": -0.0102
+        },
+        {
+          "x": -636.94,
+          "z": -560.91,
+          "targetSpeed": 36.07,
+          "brake": 5.01,
+          "apex": 0.0153
+        },
+        {
+          "x": -642.62,
+          "z": -561.61,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": 0.0228
+        },
+        {
+          "x": -643.06,
+          "z": -558.65,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": 0.0253
+        },
+        {
+          "x": -646.08,
+          "z": -557.19,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": 0.0597
+        },
+        {
+          "x": -647.96,
+          "z": -554.72,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": 0.1131
+        },
+        {
+          "x": -646.91,
+          "z": -551.82,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": 0.0891
+        },
+        {
+          "x": -645.68,
+          "z": -546.72,
+          "targetSpeed": 36.97,
+          "brake": 0,
+          "apex": 0.0119
+        },
+        {
+          "x": -645.46,
+          "z": -538.77,
+          "targetSpeed": 39.47,
+          "brake": 0,
+          "apex": -0.0093
+        },
+        {
+          "x": -645.2,
+          "z": -526.77,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -644.96,
+          "z": -514.77,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -644.75,
+          "z": -502.77,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -644.55,
+          "z": -490.78,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -644.35,
+          "z": -478.78,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -644.17,
+          "z": -466.78,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -644.29,
+          "z": -454.78,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -644.71,
+          "z": -442.79,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -645.13,
+          "z": -430.8,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -645.37,
+          "z": -418.8,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -645.47,
+          "z": -406.8,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -645.3,
+          "z": -394.8,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -645.08,
+          "z": -382.8,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -644.87,
+          "z": -370.81,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -644.66,
+          "z": -358.81,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -644.46,
+          "z": -346.81,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -644.26,
+          "z": -334.81,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -644.05,
+          "z": -322.81,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -643.85,
+          "z": -310.81,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -643.61,
+          "z": -298.82,
+          "targetSpeed": 40.5,
+          "brake": 5.34,
+          "apex": 0
+        },
+        {
+          "x": -642.18,
+          "z": -286.91,
+          "targetSpeed": 38.88,
+          "brake": 16.68,
+          "apex": 0
+        },
+        {
+          "x": -641.57,
+          "z": -282.94,
+          "targetSpeed": 37.12,
+          "brake": 16.68,
+          "apex": -0.0071
+        },
+        {
+          "x": -640.94,
+          "z": -278.85,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": -0.0381
+        },
+        {
+          "x": -640.47,
+          "z": -275.14,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": -0.0816
+        },
+        {
+          "x": -641.64,
+          "z": -271.44,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": -0.064
+        },
+        {
+          "x": -644.98,
+          "z": -269.72,
+          "targetSpeed": 36.4,
+          "brake": 11.23,
+          "apex": 0.0154
+        },
+        {
+          "x": -647.4,
+          "z": -267.51,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": 0.0438
+        },
+        {
+          "x": -646.31,
+          "z": -264.22,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": -0.0211
+        },
+        {
+          "x": -646.96,
+          "z": -260.83,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": -0.0845
+        },
+        {
+          "x": -650.1,
+          "z": -259.43,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": -0.0601
+        },
+        {
+          "x": -654.65,
+          "z": -257.63,
+          "targetSpeed": 36.85,
+          "brake": 0,
+          "apex": -0.0089
+        },
+        {
+          "x": -661.01,
+          "z": -253.43,
+          "targetSpeed": 38.32,
+          "brake": 16.68,
+          "apex": -0.0119
+        },
+        {
+          "x": -667.06,
+          "z": -250.25,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": -0.0298
+        },
+        {
+          "x": -673.77,
+          "z": -249.02,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": -0.0207
+        },
+        {
+          "x": -682.92,
+          "z": -248.81,
+          "targetSpeed": 38.21,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -694.92,
+          "z": -248.63,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -706.92,
+          "z": -248.44,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -718.92,
+          "z": -248.26,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": -0.0075
+        },
+        {
+          "x": -727.92,
+          "z": -248.4,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -737.15,
+          "z": -250.11,
+          "targetSpeed": 40.5,
+          "brake": 2.44,
+          "apex": 0.0065
+        },
+        {
+          "x": -746.28,
+          "z": -250.1,
+          "targetSpeed": 39.95,
+          "brake": 0,
+          "apex": 0.0127
+        },
+        {
+          "x": -755.61,
+          "z": -249.67,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0.0071
+        },
+        {
+          "x": -764.14,
+          "z": -247.63,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -774,
+          "z": -247.16,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": -0.006
+        },
+        {
+          "x": -786,
+          "z": -247.01,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -798,
+          "z": -246.85,
+          "targetSpeed": 40.5,
+          "brake": 14.43,
+          "apex": 0
+        },
+        {
+          "x": -810,
+          "z": -246.7,
+          "targetSpeed": 35.97,
+          "brake": 30,
+          "apex": 0
+        },
+        {
+          "x": -822,
+          "z": -246.62,
+          "targetSpeed": 23.96,
+          "brake": 30,
+          "apex": 0.0121
+        },
+        {
+          "x": -825,
+          "z": -246.68,
+          "targetSpeed": 19.85,
+          "brake": 30,
+          "apex": 0.0489
+        },
+        {
+          "x": -828.13,
+          "z": -246.54,
+          "targetSpeed": 14.34,
+          "brake": 10.46,
+          "apex": 0.1108
+        }
+      ],
+      "turnaroundWaypoints": [
+        {
+          "x": -831.03,
+          "z": -245.59,
+          "targetSpeed": 11.88,
+          "brake": 3.18,
+          "apex": 0.1723
+        },
+        {
+          "x": -832.55,
+          "z": -243.12,
+          "targetSpeed": 11.04,
+          "brake": 0,
+          "apex": 0.2062
+        },
+        {
+          "x": -832,
+          "z": -240.2,
+          "targetSpeed": 11.36,
+          "brake": 0,
+          "apex": 0.1922
+        },
+        {
+          "x": -829.63,
+          "z": -238.5,
+          "targetSpeed": 12.39,
+          "brake": 0,
+          "apex": 0.1556
+        },
+        {
+          "x": -826.4,
+          "z": -238.11,
+          "targetSpeed": 14.53,
+          "brake": 0,
+          "apex": 0.1074
+        },
+        {
+          "x": -821.7,
+          "z": -238.83,
+          "targetSpeed": 18.04,
+          "brake": 0,
+          "apex": 0.047
+        },
+        {
+          "x": -814.6,
+          "z": -241.34,
+          "targetSpeed": 22.51,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -806.74,
+          "z": -244.61,
+          "targetSpeed": 26.66,
+          "brake": 0,
+          "apex": -0.0144
+        },
+        {
+          "x": -798.67,
+          "z": -246.62,
+          "targetSpeed": 30.18,
+          "brake": 0,
+          "apex": -0.0183
+        }
+      ],
+      "returnWaypoints": [
+        {
+          "x": -789.65,
+          "z": -246.96,
+          "targetSpeed": 33.58,
+          "brake": 0,
+          "apex": -0.0075
+        },
+        {
+          "x": -777.65,
+          "z": -247.11,
+          "targetSpeed": 37.63,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -768.98,
+          "z": -247.24,
+          "targetSpeed": 40.3,
+          "brake": 0,
+          "apex": 0.0075
+        },
+        {
+          "x": -759.57,
+          "z": -248.8,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -750.5,
+          "z": -250.01,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": -0.0094
+        },
+        {
+          "x": -741.23,
+          "z": -250.18,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": -0.009
+        },
+        {
+          "x": -732.31,
+          "z": -249.28,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -723.47,
+          "z": -248.2,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0.0066
+        },
+        {
+          "x": -712.71,
+          "z": -248.35,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -700.71,
+          "z": -248.54,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -688.71,
+          "z": -248.72,
+          "targetSpeed": 40.5,
+          "brake": 9.55,
+          "apex": 0
+        },
+        {
+          "x": -676.71,
+          "z": -248.91,
+          "targetSpeed": 37.56,
+          "brake": 11.39,
+          "apex": 0.0144
+        },
+        {
+          "x": -669.26,
+          "z": -249.63,
+          "targetSpeed": 35.21,
+          "brake": 8.59,
+          "apex": 0.029
+        },
+        {
+          "x": -662.94,
+          "z": -252.21,
+          "targetSpeed": 33.5,
+          "brake": 0,
+          "apex": 0.0182
+        },
+        {
+          "x": -655.25,
+          "z": -257.27,
+          "targetSpeed": 36.65,
+          "brake": 13.39,
+          "apex": 0.0099
+        },
+        {
+          "x": -651.76,
+          "z": -258.9,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": 0.052
+        },
+        {
+          "x": -648.44,
+          "z": -259.94,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": 0.0992
+        },
+        {
+          "x": -646.08,
+          "z": -262.6,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": 0.0766
+        },
+        {
+          "x": -647.03,
+          "z": -266.23,
+          "targetSpeed": 36.49,
+          "brake": 11.56,
+          "apex": 0
+        },
+        {
+          "x": -646.2,
+          "z": -269.38,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": -0.0448
+        },
+        {
+          "x": -642.65,
+          "z": -270.65,
+          "targetSpeed": 36.48,
+          "brake": 10.71,
+          "apex": 0.0122
+        },
+        {
+          "x": -640.52,
+          "z": -274.03,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": 0.0784
+        },
+        {
+          "x": -640.8,
+          "z": -277.95,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": 0.0649
+        },
+        {
+          "x": -642.03,
+          "z": -285.93,
+          "targetSpeed": 37.48,
+          "brake": 0,
+          "apex": 0.0145
+        },
+        {
+          "x": -643.57,
+          "z": -297.83,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -643.83,
+          "z": -309.82,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -644.04,
+          "z": -321.82,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -644.24,
+          "z": -333.82,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -644.44,
+          "z": -345.82,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -644.65,
+          "z": -357.82,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -644.85,
+          "z": -369.81,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -645.06,
+          "z": -381.81,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -645.29,
+          "z": -393.81,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -645.47,
+          "z": -405.81,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -645.38,
+          "z": -417.81,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -645.17,
+          "z": -429.81,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -644.75,
+          "z": -441.8,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -644.33,
+          "z": -453.79,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -644.16,
+          "z": -465.79,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -644.33,
+          "z": -477.79,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -644.53,
+          "z": -489.78,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -644.74,
+          "z": -501.78,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -644.94,
+          "z": -513.78,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -645.18,
+          "z": -525.78,
+          "targetSpeed": 40.5,
+          "brake": 0.7,
+          "apex": 0
+        },
+        {
+          "x": -645.44,
+          "z": -537.78,
+          "targetSpeed": 40.29,
+          "brake": 16.68,
+          "apex": 0
+        },
+        {
+          "x": -646.04,
+          "z": -549.24,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": -0.0207
+        },
+        {
+          "x": -647.09,
+          "z": -552.21,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": -0.0568
+        },
+        {
+          "x": -647,
+          "z": -556.9,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": -0.0601
+        },
+        {
+          "x": -643.92,
+          "z": -557.19,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": -0.056
+        },
+        {
+          "x": -642.95,
+          "z": -561.03,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": -0.0623
+        },
+        {
+          "x": -638.17,
+          "z": -561.3,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": -0.054
+        },
+        {
+          "x": -633,
+          "z": -560.42,
+          "targetSpeed": 36.97,
+          "brake": 0,
+          "apex": -0.0114
+        },
+        {
+          "x": -625.97,
+          "z": -560.54,
+          "targetSpeed": 39.18,
+          "brake": 0,
+          "apex": 0.0089
+        },
+        {
+          "x": -613.98,
+          "z": -560.8,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -601.98,
+          "z": -561.06,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -589.98,
+          "z": -561.3,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -577.98,
+          "z": -561.54,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -565.99,
+          "z": -561.81,
+          "targetSpeed": 40.5,
+          "brake": 0.65,
+          "apex": 0
+        },
+        {
+          "x": -553.99,
+          "z": -562.07,
+          "targetSpeed": 40.31,
+          "brake": 21.09,
+          "apex": 0
+        },
+        {
+          "x": -549.74,
+          "z": -562.15,
+          "targetSpeed": 38.02,
+          "brake": 10.51,
+          "apex": -0.0141
+        },
+        {
+          "x": -546.7,
+          "z": -562.18,
+          "targetSpeed": 37.17,
+          "brake": 16.68,
+          "apex": 0
+        },
+        {
+          "x": -542.51,
+          "z": -561.66,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": 0.0656
+        },
+        {
+          "x": -536.43,
+          "z": -565.49,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": 0.0855
+        },
+        {
+          "x": -533.31,
+          "z": -565.44,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": 0.0747
+        },
+        {
+          "x": -532.39,
+          "z": -569.05,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": 0.0746
+        },
+        {
+          "x": -533.59,
+          "z": -572.26,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": 0.0368
+        },
+        {
+          "x": -534.31,
+          "z": -583.71,
+          "targetSpeed": 38.93,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -534.63,
+          "z": -595.71,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -534.91,
+          "z": -607.7,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -535.06,
+          "z": -619.7,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -535.2,
+          "z": -631.7,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -535.42,
+          "z": -643.7,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -535.71,
+          "z": -655.7,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -535.92,
+          "z": -667.69,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -536.14,
+          "z": -679.69,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -536.36,
+          "z": -691.69,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -536.65,
+          "z": -703.69,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -536.95,
+          "z": -715.68,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -537.16,
+          "z": -727.68,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -536.57,
+          "z": -739.66,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -535.77,
+          "z": -751.63,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -536.02,
+          "z": -763.63,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -536.41,
+          "z": -775.62,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -536.74,
+          "z": -787.62,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -536.9,
+          "z": -799.62,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -537.06,
+          "z": -811.62,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -537.22,
+          "z": -823.62,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -537.39,
+          "z": -835.62,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -537.57,
+          "z": -847.61,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -537.74,
+          "z": -859.61,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -537.92,
+          "z": -871.61,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -538.09,
+          "z": -883.61,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -538.27,
+          "z": -895.61,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -538.45,
+          "z": -907.61,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -538.63,
+          "z": -919.61,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -538.85,
+          "z": -931.6,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -539.04,
+          "z": -943.6,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -539.21,
+          "z": -955.6,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -539.39,
+          "z": -967.6,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -539.59,
+          "z": -979.6,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0.0066
+        },
+        {
+          "x": -539.79,
+          "z": -991.6,
+          "targetSpeed": 40.5,
+          "brake": 16.68,
+          "apex": 0.0119
+        },
+        {
+          "x": -541.28,
+          "z": -1002.98,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": -0.0467
+        },
+        {
+          "x": -536.88,
+          "z": -1003.37,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": -0.0753
+        },
+        {
+          "x": -536.69,
+          "z": -1007.88,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": -0.0203
+        },
+        {
+          "x": -532.24,
+          "z": -1005.14,
+          "targetSpeed": 37.11,
+          "brake": 13.77,
+          "apex": 0
+        },
+        {
+          "x": -531.3,
+          "z": -1008.34,
+          "targetSpeed": 35.82,
+          "brake": 5.01,
+          "apex": 0.0159
+        },
+        {
+          "x": -528.6,
+          "z": -1010.34,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": 0.0397
+        },
+        {
+          "x": -525.33,
+          "z": -1012.03,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": 0.0761
+        },
+        {
+          "x": -524.51,
+          "z": -1015.33,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": 0.0918
+        },
+        {
+          "x": -524.78,
+          "z": -1019.95,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": 0.045
+        },
+        {
+          "x": -525.81,
+          "z": -1031.91,
+          "targetSpeed": 39.09,
+          "brake": 0,
+          "apex": 0.0079
+        },
+        {
+          "x": -526.83,
+          "z": -1043.86,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -527.86,
+          "z": -1055.82,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -528.88,
+          "z": -1067.78,
+          "targetSpeed": 40.5,
+          "brake": 11.97,
+          "apex": 0
+        },
+        {
+          "x": -529.91,
+          "z": -1079.73,
+          "targetSpeed": 36.78,
+          "brake": 16.68,
+          "apex": 0
+        },
+        {
+          "x": -530.2,
+          "z": -1083.11,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": -0.0373
+        },
+        {
+          "x": -530.51,
+          "z": -1086.94,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": -0.098
+        },
+        {
+          "x": -530.44,
+          "z": -1090.1,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": -0.0968
+        },
+        {
+          "x": -528.64,
+          "z": -1092.67,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": -0.0269
+        },
+        {
+          "x": -525.19,
+          "z": -1092.79,
+          "targetSpeed": 36.4,
+          "brake": 14.01,
+          "apex": -0.0109
+        },
+        {
+          "x": -524.99,
+          "z": -1094.47,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": -0.0278
+        },
+        {
+          "x": -524.06,
+          "z": -1097.7,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": -0.0418
+        },
+        {
+          "x": -521.13,
+          "z": -1096.9,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": -0.0576
+        },
+        {
+          "x": -517.72,
+          "z": -1096.02,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": -0.0245
+        },
+        {
+          "x": -507.04,
+          "z": -1096.08,
+          "targetSpeed": 38.68,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -495.04,
+          "z": -1096.34,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -483.05,
+          "z": -1096.6,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -471.05,
+          "z": -1096.86,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -459.05,
+          "z": -1097.13,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -447.06,
+          "z": -1097.39,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -435.06,
+          "z": -1097.65,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -423.06,
+          "z": -1097.92,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -411.06,
+          "z": -1098.21,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -399.07,
+          "z": -1098.51,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -387.07,
+          "z": -1098.82,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -375.08,
+          "z": -1099.12,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -363.08,
+          "z": -1099.4,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -351.08,
+          "z": -1099.63,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -339.08,
+          "z": -1099.86,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -327.09,
+          "z": -1100.09,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -315.09,
+          "z": -1100.32,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -303.09,
+          "z": -1100.55,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -291.09,
+          "z": -1100.78,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -279.09,
+          "z": -1101,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -267.1,
+          "z": -1101.22,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -255.1,
+          "z": -1101.44,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -243.1,
+          "z": -1101.67,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -231.1,
+          "z": -1101.89,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -219.11,
+          "z": -1102.11,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -207.11,
+          "z": -1102.33,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -195.11,
+          "z": -1102.55,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -183.11,
+          "z": -1102.78,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -171.11,
+          "z": -1103,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -159.12,
+          "z": -1103.22,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -147.12,
+          "z": -1103.47,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -135.12,
+          "z": -1103.71,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -123.12,
+          "z": -1103.96,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -111.13,
+          "z": -1104.2,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -99.13,
+          "z": -1104.45,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -87.13,
+          "z": -1104.69,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -75.13,
+          "z": -1104.93,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -63.14,
+          "z": -1105.18,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -51.15,
+          "z": -1105.69,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -39.17,
+          "z": -1106.35,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -27.17,
+          "z": -1106.6,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -15.17,
+          "z": -1106.8,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -3.17,
+          "z": -1106.99,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 8.83,
+          "z": -1107.19,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 20.82,
+          "z": -1107.39,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 32.82,
+          "z": -1107.59,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 44.82,
+          "z": -1107.79,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 56.82,
+          "z": -1107.99,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 68.82,
+          "z": -1108.06,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 80.82,
+          "z": -1107.97,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 92.82,
+          "z": -1107.88,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 104.82,
+          "z": -1107.79,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 116.82,
+          "z": -1107.7,
+          "targetSpeed": 40.5,
+          "brake": 0.99,
+          "apex": 0
+        },
+        {
+          "x": 128.82,
+          "z": -1107.61,
+          "targetSpeed": 40.21,
+          "brake": 16.68,
+          "apex": 0
+        },
+        {
+          "x": 140.11,
+          "z": -1107.53,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": 0.024
+        },
+        {
+          "x": 144.46,
+          "z": -1107.61,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": 0.0502
+        },
+        {
+          "x": 148.92,
+          "z": -1109.31,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": 0.052
+        },
+        {
+          "x": 151.48,
+          "z": -1112.86,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": 0.0452
+        },
+        {
+          "x": 155.42,
+          "z": -1116.1,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": 0.0578
+        },
+        {
+          "x": 157.64,
+          "z": -1120.53,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": 0.0649
+        },
+        {
+          "x": 157.26,
+          "z": -1124.78,
+          "targetSpeed": 35.21,
+          "brake": 0,
+          "apex": 0.0361
+        },
+        {
+          "x": 156.17,
+          "z": -1132.44,
+          "targetSpeed": 37.76,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 154.97,
+          "z": -1144.37,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 154.83,
+          "z": -1156.37,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 154.71,
+          "z": -1168.37,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 154.6,
+          "z": -1180.37,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 155.04,
+          "z": -1192.36,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 156.13,
+          "z": -1204.31,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 157.55,
+          "z": -1216.22,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 158.1,
+          "z": -1220.3,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        }
+      ]
+    },
+    {
+      "id": "opera-to-bean",
+      "startLandmarkId": "opera",
+      "turnaroundLandmarkId": "bean",
+      "startAnchor": {
+        "x": -917.1,
+        "z": 383.2
+      },
+      "turnaroundAnchor": {
+        "x": 244.8,
+        "z": 338.8
+      },
+      "approved": true,
+      "distanceMeters": 2329.2,
+      "bestCleanTimeSec": 59.92,
+      "outboundWaypoints": [
+        {
+          "x": -894.4,
+          "z": 405.6,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -894.63,
+          "z": 393.6,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -894.85,
+          "z": 381.6,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -895.08,
+          "z": 369.61,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -895.3,
+          "z": 357.61,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -895.53,
+          "z": 345.61,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -895.75,
+          "z": 333.61,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -895.98,
+          "z": 321.61,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -896.2,
+          "z": 309.62,
+          "targetSpeed": 40.5,
+          "brake": 1.65,
+          "apex": 0
+        },
+        {
+          "x": -896.35,
+          "z": 301.74,
+          "targetSpeed": 40.18,
+          "brake": 2,
+          "apex": 0.0091
+        },
+        {
+          "x": -896.49,
+          "z": 296.56,
+          "targetSpeed": 39.92,
+          "brake": 2,
+          "apex": 0
+        },
+        {
+          "x": -897.34,
+          "z": 292.11,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": -0.0452
+        },
+        {
+          "x": -898.68,
+          "z": 288.67,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": -0.0825
+        },
+        {
+          "x": -897.77,
+          "z": 285.15,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": -0.0877
+        },
+        {
+          "x": -894.44,
+          "z": 283.47,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": -0.0882
+        },
+        {
+          "x": -892.56,
+          "z": 279.89,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": -0.0863
+        },
+        {
+          "x": -888.84,
+          "z": 278.34,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": -0.0822
+        },
+        {
+          "x": -885.15,
+          "z": 278.93,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": -0.0439
+        },
+        {
+          "x": -878.87,
+          "z": 280.21,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -868.87,
+          "z": 280.61,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -856.87,
+          "z": 280.43,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -844.87,
+          "z": 280.24,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -832.87,
+          "z": 280.06,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -820.87,
+          "z": 279.87,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -808.88,
+          "z": 279.69,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -796.88,
+          "z": 279.51,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -784.88,
+          "z": 279.32,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -772.88,
+          "z": 279.14,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -760.88,
+          "z": 278.95,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -748.88,
+          "z": 278.84,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -736.88,
+          "z": 278.77,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -724.88,
+          "z": 278.71,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -712.88,
+          "z": 278.65,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -700.88,
+          "z": 278.6,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -688.88,
+          "z": 278.6,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -676.88,
+          "z": 278.6,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -664.88,
+          "z": 278.6,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -652.88,
+          "z": 278.6,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -640.88,
+          "z": 278.57,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -628.88,
+          "z": 278.5,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -616.88,
+          "z": 278.5,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -604.88,
+          "z": 278.5,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -592.88,
+          "z": 278.5,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -580.88,
+          "z": 278.5,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -568.88,
+          "z": 278.5,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -556.88,
+          "z": 278.5,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -544.88,
+          "z": 278.5,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -532.88,
+          "z": 278.5,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -520.88,
+          "z": 278.5,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -508.88,
+          "z": 278.48,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -496.88,
+          "z": 278.4,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -484.88,
+          "z": 278.32,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -472.88,
+          "z": 278.24,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -460.88,
+          "z": 278.16,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -448.88,
+          "z": 278.09,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -436.88,
+          "z": 278.07,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -424.88,
+          "z": 278.05,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -412.88,
+          "z": 278.03,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -400.88,
+          "z": 278.01,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -388.88,
+          "z": 278.01,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -376.89,
+          "z": 278.09,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -364.89,
+          "z": 278.17,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -352.89,
+          "z": 278.26,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -340.89,
+          "z": 278.34,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -328.89,
+          "z": 278.43,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -316.89,
+          "z": 278.51,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -304.89,
+          "z": 278.61,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -292.89,
+          "z": 278.84,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -280.89,
+          "z": 279.07,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -268.89,
+          "z": 279.3,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -256.89,
+          "z": 279.26,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -244.9,
+          "z": 279.09,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -232.9,
+          "z": 278.94,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -220.9,
+          "z": 278.8,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -208.9,
+          "z": 278.71,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -196.9,
+          "z": 278.6,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -184.9,
+          "z": 278.48,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -172.9,
+          "z": 278.35,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -160.9,
+          "z": 278.21,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -148.9,
+          "z": 278.08,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -136.9,
+          "z": 277.93,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -124.9,
+          "z": 277.78,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -112.9,
+          "z": 277.67,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -100.9,
+          "z": 277.62,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -88.9,
+          "z": 277.57,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -76.9,
+          "z": 277.51,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -64.9,
+          "z": 277.42,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -52.9,
+          "z": 277.38,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -40.9,
+          "z": 277.36,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -28.9,
+          "z": 277.34,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -16.9,
+          "z": 277.31,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -4.9,
+          "z": 277.3,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 7.1,
+          "z": 277.3,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 19.1,
+          "z": 277.3,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 31.1,
+          "z": 277.3,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 43.1,
+          "z": 277.3,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 55.1,
+          "z": 277.27,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 67.1,
+          "z": 277.23,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 79.1,
+          "z": 277.19,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 91.1,
+          "z": 277.15,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 103.1,
+          "z": 277.12,
+          "targetSpeed": 40.5,
+          "brake": 8.61,
+          "apex": 0
+        },
+        {
+          "x": 115.09,
+          "z": 277.08,
+          "targetSpeed": 37.86,
+          "brake": 30,
+          "apex": 0
+        },
+        {
+          "x": 127.09,
+          "z": 277.05,
+          "targetSpeed": 26.71,
+          "brake": 30,
+          "apex": -0.0061
+        },
+        {
+          "x": 130.09,
+          "z": 277.04,
+          "targetSpeed": 23.1,
+          "brake": 30,
+          "apex": -0.0218
+        },
+        {
+          "x": 133.09,
+          "z": 277.07,
+          "targetSpeed": 18.81,
+          "brake": 30,
+          "apex": -0.0655
+        }
+      ],
+      "turnaroundWaypoints": [
+        {
+          "x": 136.06,
+          "z": 277.41,
+          "targetSpeed": 13.18,
+          "brake": 7.78,
+          "apex": -0.1346
+        },
+        {
+          "x": 138.72,
+          "z": 278.71,
+          "targetSpeed": 11.27,
+          "brake": 2.5,
+          "apex": -0.1962
+        },
+        {
+          "x": 139.53,
+          "z": 281.44,
+          "targetSpeed": 10.58,
+          "brake": 0,
+          "apex": -0.2301
+        },
+        {
+          "x": 137.99,
+          "z": 283.86,
+          "targetSpeed": 10.93,
+          "brake": 0,
+          "apex": -0.2115
+        },
+        {
+          "x": 135.13,
+          "z": 284.61,
+          "targetSpeed": 12.95,
+          "brake": 0,
+          "apex": -0.1402
+        },
+        {
+          "x": 131.69,
+          "z": 284.23,
+          "targetSpeed": 15.84,
+          "brake": 0,
+          "apex": -0.0653
+        },
+        {
+          "x": 126.23,
+          "z": 282.56,
+          "targetSpeed": 19.7,
+          "brake": 0,
+          "apex": -0.0174
+        },
+        {
+          "x": 117.95,
+          "z": 279.28,
+          "targetSpeed": 24.53,
+          "brake": 0,
+          "apex": 0.0096
+        },
+        {
+          "x": 109.99,
+          "z": 277.34,
+          "targetSpeed": 28.27,
+          "brake": 0,
+          "apex": 0.0171
+        }
+      ],
+      "returnWaypoints": [
+        {
+          "x": 101.59,
+          "z": 277.12,
+          "targetSpeed": 31.64,
+          "brake": 0,
+          "apex": 0.0085
+        },
+        {
+          "x": 89.59,
+          "z": 277.16,
+          "targetSpeed": 35.9,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 77.59,
+          "z": 277.19,
+          "targetSpeed": 39.71,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 65.59,
+          "z": 277.23,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 53.59,
+          "z": 277.27,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 41.59,
+          "z": 277.3,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 29.59,
+          "z": 277.3,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 17.59,
+          "z": 277.3,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 5.59,
+          "z": 277.3,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -6.41,
+          "z": 277.3,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -18.41,
+          "z": 277.32,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -30.41,
+          "z": 277.34,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -42.41,
+          "z": 277.36,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -54.41,
+          "z": 277.38,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -66.41,
+          "z": 277.43,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -78.41,
+          "z": 277.52,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -90.41,
+          "z": 277.57,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -102.41,
+          "z": 277.63,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -114.41,
+          "z": 277.68,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -126.41,
+          "z": 277.8,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -138.41,
+          "z": 277.95,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -150.41,
+          "z": 278.1,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -162.41,
+          "z": 278.23,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -174.41,
+          "z": 278.36,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -186.41,
+          "z": 278.5,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -198.41,
+          "z": 278.61,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -210.41,
+          "z": 278.72,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -222.41,
+          "z": 278.82,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -234.4,
+          "z": 278.96,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -246.4,
+          "z": 279.11,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -258.4,
+          "z": 279.29,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -270.4,
+          "z": 279.28,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -282.4,
+          "z": 279.04,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -294.4,
+          "z": 278.81,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -306.39,
+          "z": 278.6,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -318.39,
+          "z": 278.5,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -330.39,
+          "z": 278.42,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -342.39,
+          "z": 278.33,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -354.39,
+          "z": 278.25,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -366.39,
+          "z": 278.16,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -378.39,
+          "z": 278.07,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -390.39,
+          "z": 278,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -402.39,
+          "z": 278.01,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -414.39,
+          "z": 278.03,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -426.39,
+          "z": 278.05,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -438.39,
+          "z": 278.07,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -450.39,
+          "z": 278.1,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -462.39,
+          "z": 278.17,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -474.39,
+          "z": 278.25,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -486.39,
+          "z": 278.33,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -498.39,
+          "z": 278.41,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -510.39,
+          "z": 278.49,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -522.39,
+          "z": 278.5,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -534.39,
+          "z": 278.5,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -546.39,
+          "z": 278.5,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -558.39,
+          "z": 278.5,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -570.39,
+          "z": 278.5,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -582.39,
+          "z": 278.5,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -594.39,
+          "z": 278.5,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -606.39,
+          "z": 278.5,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -618.39,
+          "z": 278.5,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -630.39,
+          "z": 278.5,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -642.39,
+          "z": 278.58,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -654.39,
+          "z": 278.6,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -666.39,
+          "z": 278.6,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -678.39,
+          "z": 278.6,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -690.39,
+          "z": 278.6,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -702.39,
+          "z": 278.61,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -714.39,
+          "z": 278.66,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -726.39,
+          "z": 278.72,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -738.39,
+          "z": 278.77,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -750.39,
+          "z": 278.85,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -762.39,
+          "z": 278.98,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -774.39,
+          "z": 279.16,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -786.39,
+          "z": 279.34,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -798.38,
+          "z": 279.53,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -810.38,
+          "z": 279.71,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -822.38,
+          "z": 279.9,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -834.38,
+          "z": 280.08,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -846.38,
+          "z": 280.27,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -858.38,
+          "z": 280.46,
+          "targetSpeed": 40.5,
+          "brake": 0.39,
+          "apex": 0
+        },
+        {
+          "x": -870.38,
+          "z": 280.63,
+          "targetSpeed": 40.39,
+          "brake": 2,
+          "apex": -0.008
+        },
+        {
+          "x": -880.03,
+          "z": 280.01,
+          "targetSpeed": 39.9,
+          "brake": 2,
+          "apex": 0
+        },
+        {
+          "x": -884.16,
+          "z": 279.15,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": 0.0414
+        },
+        {
+          "x": -887.85,
+          "z": 278.42,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": 0.0711
+        },
+        {
+          "x": -891.88,
+          "z": 279.02,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": 0.0738
+        },
+        {
+          "x": -893.68,
+          "z": 282.22,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": 0.0767
+        },
+        {
+          "x": -897.07,
+          "z": 284.82,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": 0.0823
+        },
+        {
+          "x": -898.72,
+          "z": 288.05,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": 0.0805
+        },
+        {
+          "x": -897.54,
+          "z": 291.55,
+          "targetSpeed": 39.69,
+          "brake": 0,
+          "apex": 0.0426
+        },
+        {
+          "x": -896.44,
+          "z": 297.55,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -896.27,
+          "z": 305.65,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": -0.0063
+        },
+        {
+          "x": -896.05,
+          "z": 317.65,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -895.82,
+          "z": 329.65,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -895.6,
+          "z": 341.64,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -895.37,
+          "z": 353.64,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -895.15,
+          "z": 365.64,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -894.92,
+          "z": 377.64,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -894.7,
+          "z": 389.64,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -894.47,
+          "z": 401.63,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -894.4,
+          "z": 405.6,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        }
+      ]
+    },
+    {
+      "id": "buckingham-to-opera",
+      "startLandmarkId": "buckingham",
+      "turnaroundLandmarkId": "opera",
+      "startAnchor": {
+        "x": 610,
+        "z": 1105.2
+      },
+      "turnaroundAnchor": {
+        "x": -917.1,
+        "z": 383.2
+      },
+      "approved": true,
+      "distanceMeters": 4018.1,
+      "bestCleanTimeSec": 101.92,
+      "outboundWaypoints": [
+        {
+          "x": 467.1,
+          "z": 1103.4,
+          "targetSpeed": 35.78,
+          "brake": 10.03,
+          "apex": 0.0159
+        },
+        {
+          "x": 459.32,
+          "z": 1098.36,
+          "targetSpeed": 33.08,
+          "brake": 0,
+          "apex": 0.0187
+        },
+        {
+          "x": 450.61,
+          "z": 1094.97,
+          "targetSpeed": 36.32,
+          "brake": 0,
+          "apex": 0.0144
+        },
+        {
+          "x": 439.95,
+          "z": 1092.66,
+          "targetSpeed": 39.76,
+          "brake": 0,
+          "apex": 0.0094
+        },
+        {
+          "x": 428.07,
+          "z": 1091,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0.0075
+        },
+        {
+          "x": 416.08,
+          "z": 1090.8,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 404.08,
+          "z": 1090.99,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 392.08,
+          "z": 1091.17,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 380.08,
+          "z": 1091.36,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 368.08,
+          "z": 1091.54,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 356.08,
+          "z": 1091.73,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 344.09,
+          "z": 1091.91,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 332.09,
+          "z": 1092.1,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 320.09,
+          "z": 1092.28,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 308.09,
+          "z": 1092.46,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 296.09,
+          "z": 1092.63,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 284.09,
+          "z": 1092.8,
+          "targetSpeed": 40.5,
+          "brake": 2.08,
+          "apex": 0
+        },
+        {
+          "x": 272.09,
+          "z": 1092.98,
+          "targetSpeed": 39.88,
+          "brake": 14.77,
+          "apex": 0.0076
+        },
+        {
+          "x": 264.48,
+          "z": 1093.18,
+          "targetSpeed": 36.95,
+          "brake": 0,
+          "apex": 0.0205
+        },
+        {
+          "x": 260.65,
+          "z": 1093.78,
+          "targetSpeed": 37.93,
+          "brake": 6.59,
+          "apex": 0.0091
+        },
+        {
+          "x": 255.38,
+          "z": 1095.62,
+          "targetSpeed": 36.95,
+          "brake": 0,
+          "apex": -0.0511
+        },
+        {
+          "x": 251.98,
+          "z": 1096.77,
+          "targetSpeed": 36.95,
+          "brake": 0,
+          "apex": -0.0902
+        },
+        {
+          "x": 248.86,
+          "z": 1096.22,
+          "targetSpeed": 36.95,
+          "brake": 0,
+          "apex": -0.0898
+        },
+        {
+          "x": 247.48,
+          "z": 1092.68,
+          "targetSpeed": 36.95,
+          "brake": 0,
+          "apex": -0.0904
+        },
+        {
+          "x": 244.03,
+          "z": 1092.05,
+          "targetSpeed": 36.95,
+          "brake": 0,
+          "apex": -0.0773
+        },
+        {
+          "x": 243.68,
+          "z": 1088.09,
+          "targetSpeed": 36.95,
+          "brake": 0,
+          "apex": -0.0486
+        },
+        {
+          "x": 243.46,
+          "z": 1084.26,
+          "targetSpeed": 38.18,
+          "brake": 8,
+          "apex": 0
+        },
+        {
+          "x": 242.09,
+          "z": 1078.63,
+          "targetSpeed": 36.95,
+          "brake": 0,
+          "apex": 0.0204
+        },
+        {
+          "x": 238.64,
+          "z": 1067.14,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0.0089
+        },
+        {
+          "x": 234,
+          "z": 1056.08,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0.0065
+        },
+        {
+          "x": 228.58,
+          "z": 1045.38,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 222.75,
+          "z": 1034.89,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0.0067
+        },
+        {
+          "x": 215.86,
+          "z": 1025.08,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 208.16,
+          "z": 1015.88,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 200.38,
+          "z": 1006.74,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 192.6,
+          "z": 997.6,
+          "targetSpeed": 40.5,
+          "brake": 1.55,
+          "apex": 0
+        },
+        {
+          "x": 184.79,
+          "z": 988.49,
+          "targetSpeed": 40.04,
+          "brake": 22.23,
+          "apex": 0.0062
+        },
+        {
+          "x": 177.04,
+          "z": 980.42,
+          "targetSpeed": 33.25,
+          "brake": 0,
+          "apex": 0.0185
+        },
+        {
+          "x": 171.92,
+          "z": 975.87,
+          "targetSpeed": 35.64,
+          "brake": 0,
+          "apex": 0.0312
+        },
+        {
+          "x": 165.46,
+          "z": 972.83,
+          "targetSpeed": 36.95,
+          "brake": 0.91,
+          "apex": 0.0279
+        },
+        {
+          "x": 158,
+          "z": 971.38,
+          "targetSpeed": 36.76,
+          "brake": 0,
+          "apex": 0.0151
+        },
+        {
+          "x": 146.04,
+          "z": 970.5,
+          "targetSpeed": 40.49,
+          "brake": 0,
+          "apex": 0.0064
+        },
+        {
+          "x": 134.04,
+          "z": 970.63,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 122.05,
+          "z": 970.92,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 110.05,
+          "z": 971.21,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 98.05,
+          "z": 971.49,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 86.06,
+          "z": 971.78,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 74.06,
+          "z": 972.11,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 62.07,
+          "z": 972.46,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 50.07,
+          "z": 972.81,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 38.08,
+          "z": 973.15,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 26.08,
+          "z": 973.53,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 14.12,
+          "z": 974.4,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 2.15,
+          "z": 975.25,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -9.85,
+          "z": 975.39,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -21.85,
+          "z": 975.45,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -33.85,
+          "z": 975.51,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -45.85,
+          "z": 975.56,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -57.85,
+          "z": 975.63,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -69.85,
+          "z": 975.78,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -81.84,
+          "z": 976.17,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -93.83,
+          "z": 976.65,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -105.81,
+          "z": 977.35,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -117.72,
+          "z": 978.82,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -129.65,
+          "z": 980.13,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -141.64,
+          "z": 980.62,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -153.63,
+          "z": 980.95,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -165.63,
+          "z": 981.12,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -177.63,
+          "z": 981.3,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -189.63,
+          "z": 981.47,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -201.63,
+          "z": 981.63,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -213.63,
+          "z": 981.85,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -225.62,
+          "z": 982.1,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -237.62,
+          "z": 982.35,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -249.62,
+          "z": 982.59,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -261.62,
+          "z": 982.78,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -273.61,
+          "z": 982.96,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -285.61,
+          "z": 983.14,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -297.61,
+          "z": 983.33,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -309.61,
+          "z": 983.52,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -321.61,
+          "z": 983.7,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -333.61,
+          "z": 983.89,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -345.61,
+          "z": 984.07,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -357.6,
+          "z": 984.26,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -369.6,
+          "z": 984.45,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -381.6,
+          "z": 984.65,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -393.6,
+          "z": 984.86,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -405.6,
+          "z": 985.07,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -417.6,
+          "z": 985.28,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -429.59,
+          "z": 985.46,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -441.59,
+          "z": 985.63,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -453.59,
+          "z": 985.81,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -465.59,
+          "z": 986.01,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -477.59,
+          "z": 986.19,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -489.59,
+          "z": 986.37,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -501.59,
+          "z": 986.55,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -513.58,
+          "z": 986.74,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -525.58,
+          "z": 986.92,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -537.58,
+          "z": 987.1,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -549.58,
+          "z": 987.29,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -561.58,
+          "z": 987.47,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -573.58,
+          "z": 987.65,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -585.58,
+          "z": 987.83,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -597.58,
+          "z": 987.86,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -609.58,
+          "z": 987.87,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -621.57,
+          "z": 988.22,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -633.57,
+          "z": 988.36,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -645.57,
+          "z": 988.54,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -657.57,
+          "z": 988.71,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -669.57,
+          "z": 988.91,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -681.56,
+          "z": 989.1,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -693.56,
+          "z": 989.23,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -705.56,
+          "z": 989.42,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -717.56,
+          "z": 989.69,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -729.55,
+          "z": 989.99,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -741.54,
+          "z": 990.59,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -753.54,
+          "z": 990.87,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -765.53,
+          "z": 991.08,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -777.53,
+          "z": 991.28,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -789.53,
+          "z": 991.48,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -801.53,
+          "z": 991.7,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -813.53,
+          "z": 991.91,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -825.52,
+          "z": 992.12,
+          "targetSpeed": 40.5,
+          "brake": 3.21,
+          "apex": 0
+        },
+        {
+          "x": -837.52,
+          "z": 992.33,
+          "targetSpeed": 39.54,
+          "brake": 6.59,
+          "apex": 0
+        },
+        {
+          "x": -845.28,
+          "z": 992.46,
+          "targetSpeed": 38.22,
+          "brake": 6.59,
+          "apex": 0.0134
+        },
+        {
+          "x": -849.04,
+          "z": 992.57,
+          "targetSpeed": 37.57,
+          "brake": 6.59,
+          "apex": 0
+        },
+        {
+          "x": -852.51,
+          "z": 993.05,
+          "targetSpeed": 36.95,
+          "brake": 0,
+          "apex": -0.0403
+        },
+        {
+          "x": -857.42,
+          "z": 994.43,
+          "targetSpeed": 36.95,
+          "brake": 0,
+          "apex": -0.0433
+        },
+        {
+          "x": -858.9,
+          "z": 991.58,
+          "targetSpeed": 36.95,
+          "brake": 0,
+          "apex": -0.0364
+        },
+        {
+          "x": -862.91,
+          "z": 990.07,
+          "targetSpeed": 36.95,
+          "brake": 0,
+          "apex": -0.0556
+        },
+        {
+          "x": -863.6,
+          "z": 986.61,
+          "targetSpeed": 36.95,
+          "brake": 0,
+          "apex": -0.0713
+        },
+        {
+          "x": -863.5,
+          "z": 983.09,
+          "targetSpeed": 36.95,
+          "brake": 0,
+          "apex": -0.037
+        },
+        {
+          "x": -864.08,
+          "z": 974.77,
+          "targetSpeed": 39.56,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -864.39,
+          "z": 962.77,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -864.65,
+          "z": 950.78,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -864.89,
+          "z": 938.78,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -865.14,
+          "z": 926.78,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -865.38,
+          "z": 914.78,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -865.63,
+          "z": 902.79,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -865.88,
+          "z": 890.79,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -866.12,
+          "z": 878.79,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -866.37,
+          "z": 866.79,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -866.62,
+          "z": 854.8,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -867.03,
+          "z": 842.8,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -867.26,
+          "z": 830.81,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -867.45,
+          "z": 818.81,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -867.63,
+          "z": 806.81,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -867.82,
+          "z": 794.81,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -868,
+          "z": 782.81,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -868.19,
+          "z": 770.81,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -868.37,
+          "z": 758.82,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -868.56,
+          "z": 746.82,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -868.75,
+          "z": 734.82,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -868.94,
+          "z": 722.82,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -869.18,
+          "z": 710.82,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -869.45,
+          "z": 698.83,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -869.72,
+          "z": 686.83,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -869.94,
+          "z": 674.83,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -870.18,
+          "z": 662.83,
+          "targetSpeed": 40.5,
+          "brake": 2.77,
+          "apex": 0
+        },
+        {
+          "x": -870.49,
+          "z": 653.32,
+          "targetSpeed": 39.84,
+          "brake": 0,
+          "apex": 0.0128
+        },
+        {
+          "x": -872.13,
+          "z": 644.38,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0.0113
+        },
+        {
+          "x": -875.77,
+          "z": 634.74,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -878.39,
+          "z": 624.12,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": -0.0097
+        },
+        {
+          "x": -879.72,
+          "z": 612.2,
+          "targetSpeed": 40.5,
+          "brake": 0.27,
+          "apex": -0.0087
+        },
+        {
+          "x": -879.8,
+          "z": 600.29,
+          "targetSpeed": 40.42,
+          "brake": 6.59,
+          "apex": -0.0068
+        },
+        {
+          "x": -878.7,
+          "z": 588.34,
+          "targetSpeed": 38.42,
+          "brake": 6.59,
+          "apex": 0
+        },
+        {
+          "x": -878.35,
+          "z": 584.58,
+          "targetSpeed": 37.76,
+          "brake": 6.59,
+          "apex": 0.0074
+        },
+        {
+          "x": -877.93,
+          "z": 579.98,
+          "targetSpeed": 36.95,
+          "brake": 0,
+          "apex": 0.0438
+        },
+        {
+          "x": -877.71,
+          "z": 576.24,
+          "targetSpeed": 36.95,
+          "brake": 0,
+          "apex": 0.0719
+        },
+        {
+          "x": -879.14,
+          "z": 572.94,
+          "targetSpeed": 36.95,
+          "brake": 0,
+          "apex": 0.0883
+        },
+        {
+          "x": -882.94,
+          "z": 571.59,
+          "targetSpeed": 36.95,
+          "brake": 0,
+          "apex": 0.0798
+        },
+        {
+          "x": -884.8,
+          "z": 567.72,
+          "targetSpeed": 36.95,
+          "brake": 0,
+          "apex": 0.0287
+        },
+        {
+          "x": -888.41,
+          "z": 570.19,
+          "targetSpeed": 36.95,
+          "brake": 0,
+          "apex": -0.0289
+        },
+        {
+          "x": -889.33,
+          "z": 567.19,
+          "targetSpeed": 36.95,
+          "brake": 0,
+          "apex": -0.098
+        },
+        {
+          "x": -891.98,
+          "z": 566.12,
+          "targetSpeed": 36.95,
+          "brake": 0,
+          "apex": -0.1159
+        },
+        {
+          "x": -893.81,
+          "z": 563.01,
+          "targetSpeed": 36.95,
+          "brake": 0,
+          "apex": -0.1019
+        },
+        {
+          "x": -892.68,
+          "z": 559.66,
+          "targetSpeed": 36.95,
+          "brake": 13.9,
+          "apex": -0.0731
+        },
+        {
+          "x": -892.42,
+          "z": 547.69,
+          "targetSpeed": 32.12,
+          "brake": 0,
+          "apex": -0.0199
+        },
+        {
+          "x": -892.62,
+          "z": 535.69,
+          "targetSpeed": 36.33,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -892.82,
+          "z": 523.69,
+          "targetSpeed": 40.1,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -893.02,
+          "z": 511.69,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -893.23,
+          "z": 499.69,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -893.39,
+          "z": 487.69,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -893.52,
+          "z": 475.7,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -893.67,
+          "z": 463.7,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -893.81,
+          "z": 451.7,
+          "targetSpeed": 40.5,
+          "brake": 2.17,
+          "apex": 0
+        },
+        {
+          "x": -893.95,
+          "z": 439.7,
+          "targetSpeed": 39.85,
+          "brake": 30,
+          "apex": 0
+        },
+        {
+          "x": -894.08,
+          "z": 427.7,
+          "targetSpeed": 29.46,
+          "brake": 30,
+          "apex": 0
+        },
+        {
+          "x": -894.15,
+          "z": 423.19,
+          "targetSpeed": 24.44,
+          "brake": 30,
+          "apex": 0.011
+        },
+        {
+          "x": -894.2,
+          "z": 420.09,
+          "targetSpeed": 20.28,
+          "brake": 30,
+          "apex": 0.0404
+        },
+        {
+          "x": -894.31,
+          "z": 417.09,
+          "targetSpeed": 15.21,
+          "brake": 14.79,
+          "apex": 0.0969
+        }
+      ],
+      "turnaroundWaypoints": [
+        {
+          "x": -894.89,
+          "z": 414.16,
+          "targetSpeed": 11.94,
+          "brake": 4.14,
+          "apex": 0.17
+        },
+        {
+          "x": -896.71,
+          "z": 411.91,
+          "targetSpeed": 10.85,
+          "brake": 0.2,
+          "apex": 0.2156
+        },
+        {
+          "x": -899.55,
+          "z": 411.61,
+          "targetSpeed": 10.8,
+          "brake": 0,
+          "apex": 0.2184
+        },
+        {
+          "x": -901.45,
+          "z": 413.8,
+          "targetSpeed": 11.59,
+          "brake": 0,
+          "apex": 0.1829
+        },
+        {
+          "x": -901.87,
+          "z": 417.15,
+          "targetSpeed": 14.29,
+          "brake": 0,
+          "apex": 0.1116
+        },
+        {
+          "x": -900.97,
+          "z": 421.13,
+          "targetSpeed": 17.39,
+          "brake": 0,
+          "apex": 0.0437
+        },
+        {
+          "x": -898.43,
+          "z": 427.76,
+          "targetSpeed": 21.75,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -895.4,
+          "z": 435.44,
+          "targetSpeed": 25.91,
+          "brake": 0,
+          "apex": -0.0159
+        }
+      ],
+      "returnWaypoints": [
+        {
+          "x": -893.93,
+          "z": 444.43,
+          "targetSpeed": 29.84,
+          "brake": 0,
+          "apex": -0.013
+        },
+        {
+          "x": -893.76,
+          "z": 455.85,
+          "targetSpeed": 34.13,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -893.62,
+          "z": 467.85,
+          "targetSpeed": 38.11,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -893.48,
+          "z": 479.85,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -893.34,
+          "z": 491.85,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -893.16,
+          "z": 503.85,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -892.95,
+          "z": 515.84,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -892.75,
+          "z": 527.84,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -892.55,
+          "z": 539.84,
+          "targetSpeed": 40.5,
+          "brake": 6.46,
+          "apex": 0
+        },
+        {
+          "x": -892.35,
+          "z": 551.84,
+          "targetSpeed": 38.54,
+          "brake": 6.59,
+          "apex": -0.0104
+        },
+        {
+          "x": -892.3,
+          "z": 555.2,
+          "targetSpeed": 37.96,
+          "brake": 6.59,
+          "apex": 0.0097
+        },
+        {
+          "x": -892.97,
+          "z": 560.87,
+          "targetSpeed": 36.95,
+          "brake": 0,
+          "apex": 0.0511
+        },
+        {
+          "x": -893.66,
+          "z": 565.33,
+          "targetSpeed": 36.95,
+          "brake": 0,
+          "apex": 0.0919
+        },
+        {
+          "x": -890.07,
+          "z": 566.3,
+          "targetSpeed": 36.95,
+          "brake": 0,
+          "apex": 0.1328
+        },
+        {
+          "x": -889.28,
+          "z": 569,
+          "targetSpeed": 36.95,
+          "brake": 0,
+          "apex": 0.0967
+        },
+        {
+          "x": -887.05,
+          "z": 568.92,
+          "targetSpeed": 36.95,
+          "brake": 0,
+          "apex": 0.0386
+        },
+        {
+          "x": -884.7,
+          "z": 567.81,
+          "targetSpeed": 37.69,
+          "brake": 6.59,
+          "apex": -0.0111
+        },
+        {
+          "x": -883.18,
+          "z": 571.51,
+          "targetSpeed": 36.95,
+          "brake": 0,
+          "apex": -0.0679
+        },
+        {
+          "x": -879.71,
+          "z": 572.69,
+          "targetSpeed": 36.95,
+          "brake": 0,
+          "apex": -0.0723
+        },
+        {
+          "x": -877.77,
+          "z": 577.81,
+          "targetSpeed": 36.95,
+          "brake": 0,
+          "apex": -0.058
+        },
+        {
+          "x": -878.11,
+          "z": 581.97,
+          "targetSpeed": 36.95,
+          "brake": 0,
+          "apex": -0.031
+        },
+        {
+          "x": -879.11,
+          "z": 592.75,
+          "targetSpeed": 40.31,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -880.04,
+          "z": 604.35,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0.0083
+        },
+        {
+          "x": -879.36,
+          "z": 616.31,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0.0102
+        },
+        {
+          "x": -877.81,
+          "z": 627.39,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0.0099
+        },
+        {
+          "x": -874.57,
+          "z": 637.88,
+          "targetSpeed": 40.5,
+          "brake": 9.35,
+          "apex": 0
+        },
+        {
+          "x": -871.53,
+          "z": 646.62,
+          "targetSpeed": 38.3,
+          "brake": 0,
+          "apex": -0.0139
+        },
+        {
+          "x": -870.35,
+          "z": 655.6,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": -0.012
+        },
+        {
+          "x": -870.09,
+          "z": 667.36,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -869.86,
+          "z": 679.36,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -869.62,
+          "z": 691.36,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -869.35,
+          "z": 703.35,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -869.08,
+          "z": 715.35,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -868.87,
+          "z": 727.35,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -868.68,
+          "z": 739.35,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -868.49,
+          "z": 751.35,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -868.3,
+          "z": 763.34,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -868.12,
+          "z": 775.34,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -867.93,
+          "z": 787.34,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -867.75,
+          "z": 799.34,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -867.56,
+          "z": 811.34,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -867.38,
+          "z": 823.34,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -867.19,
+          "z": 835.34,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -866.85,
+          "z": 847.33,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -866.52,
+          "z": 859.33,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -866.28,
+          "z": 871.32,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -866.03,
+          "z": 883.32,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -865.78,
+          "z": 895.32,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -865.54,
+          "z": 907.32,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -865.29,
+          "z": 919.31,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -865.05,
+          "z": 931.31,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -864.8,
+          "z": 943.31,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -864.55,
+          "z": 955.3,
+          "targetSpeed": 40.5,
+          "brake": 2.05,
+          "apex": 0
+        },
+        {
+          "x": -864.28,
+          "z": 967.3,
+          "targetSpeed": 39.89,
+          "brake": 6.61,
+          "apex": 0
+        },
+        {
+          "x": -863.84,
+          "z": 979.29,
+          "targetSpeed": 37.85,
+          "brake": 6.52,
+          "apex": 0.0142
+        },
+        {
+          "x": -863.51,
+          "z": 984.42,
+          "targetSpeed": 36.95,
+          "brake": 0,
+          "apex": 0.0337
+        },
+        {
+          "x": -863.94,
+          "z": 989.43,
+          "targetSpeed": 36.95,
+          "brake": 0,
+          "apex": 0.0472
+        },
+        {
+          "x": -860.34,
+          "z": 990.06,
+          "targetSpeed": 36.95,
+          "brake": 0,
+          "apex": 0.0627
+        },
+        {
+          "x": -858.56,
+          "z": 993.32,
+          "targetSpeed": 36.95,
+          "brake": 0,
+          "apex": 0.0701
+        },
+        {
+          "x": -853.71,
+          "z": 993.43,
+          "targetSpeed": 36.95,
+          "brake": 0,
+          "apex": 0.0543
+        },
+        {
+          "x": -848.12,
+          "z": 992.52,
+          "targetSpeed": 38.76,
+          "brake": 0,
+          "apex": 0.0104
+        },
+        {
+          "x": -838.48,
+          "z": 992.34,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": -0.0082
+        },
+        {
+          "x": -826.48,
+          "z": 992.13,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -814.48,
+          "z": 991.93,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -802.49,
+          "z": 991.72,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -790.49,
+          "z": 991.5,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -778.49,
+          "z": 991.29,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -766.49,
+          "z": 991.09,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -754.49,
+          "z": 990.89,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -742.5,
+          "z": 990.63,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -730.51,
+          "z": 990.02,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -718.52,
+          "z": 989.72,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -706.52,
+          "z": 989.44,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -694.52,
+          "z": 989.24,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -682.52,
+          "z": 989.11,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -670.52,
+          "z": 988.92,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -658.52,
+          "z": 988.73,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -646.53,
+          "z": 988.55,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -634.53,
+          "z": 988.38,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -622.53,
+          "z": 988.23,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -610.53,
+          "z": 987.9,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -598.53,
+          "z": 987.85,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -586.53,
+          "z": 987.85,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -574.54,
+          "z": 987.67,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -562.54,
+          "z": 987.48,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -550.54,
+          "z": 987.3,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -538.54,
+          "z": 987.11,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -526.54,
+          "z": 986.93,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -514.54,
+          "z": 986.75,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -502.54,
+          "z": 986.57,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -490.54,
+          "z": 986.39,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -478.55,
+          "z": 986.2,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -466.55,
+          "z": 986.02,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -454.55,
+          "z": 985.83,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -442.55,
+          "z": 985.65,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -430.55,
+          "z": 985.47,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -418.55,
+          "z": 985.3,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -406.56,
+          "z": 985.09,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -394.56,
+          "z": 984.88,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -382.56,
+          "z": 984.67,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -370.56,
+          "z": 984.46,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -358.56,
+          "z": 984.28,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -346.56,
+          "z": 984.09,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -334.56,
+          "z": 983.9,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -322.57,
+          "z": 983.71,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -310.57,
+          "z": 983.53,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -298.57,
+          "z": 983.35,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -286.57,
+          "z": 983.15,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -274.57,
+          "z": 982.97,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -262.57,
+          "z": 982.79,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -250.57,
+          "z": 982.61,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -238.58,
+          "z": 982.37,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -226.58,
+          "z": 982.12,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -214.58,
+          "z": 981.87,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -202.58,
+          "z": 981.65,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -190.59,
+          "z": 981.48,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -178.59,
+          "z": 981.31,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -166.59,
+          "z": 981.14,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -154.59,
+          "z": 980.97,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -142.59,
+          "z": 980.65,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -130.6,
+          "z": 980.19,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -118.67,
+          "z": 978.94,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -106.76,
+          "z": 977.44,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -94.79,
+          "z": 976.69,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -82.8,
+          "z": 976.21,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -70.81,
+          "z": 975.79,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -58.81,
+          "z": 975.64,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -46.81,
+          "z": 975.56,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -34.81,
+          "z": 975.51,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -22.81,
+          "z": 975.46,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": -10.81,
+          "z": 975.4,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 1.19,
+          "z": 975.28,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 13.16,
+          "z": 974.47,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 25.13,
+          "z": 973.59,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 37.12,
+          "z": 973.17,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 49.12,
+          "z": 972.84,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 61.11,
+          "z": 972.49,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 73.11,
+          "z": 972.14,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 85.1,
+          "z": 971.81,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 97.1,
+          "z": 971.52,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 109.09,
+          "z": 971.23,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 121.09,
+          "z": 970.94,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 133.09,
+          "z": 970.66,
+          "targetSpeed": 40.5,
+          "brake": 1.2,
+          "apex": 0
+        },
+        {
+          "x": 145.08,
+          "z": 970.48,
+          "targetSpeed": 40.14,
+          "brake": 6.59,
+          "apex": -0.0063
+        },
+        {
+          "x": 157.05,
+          "z": 971.25,
+          "targetSpeed": 38.12,
+          "brake": 6.59,
+          "apex": -0.0138
+        },
+        {
+          "x": 163.65,
+          "z": 972.35,
+          "targetSpeed": 36.95,
+          "brake": 0,
+          "apex": -0.0271
+        },
+        {
+          "x": 169.92,
+          "z": 974.61,
+          "targetSpeed": 36.95,
+          "brake": 0,
+          "apex": -0.0327
+        },
+        {
+          "x": 175.22,
+          "z": 978.64,
+          "targetSpeed": 36.95,
+          "brake": 0,
+          "apex": -0.0206
+        },
+        {
+          "x": 182.14,
+          "z": 985.64,
+          "targetSpeed": 40.02,
+          "brake": 0,
+          "apex": -0.007
+        },
+        {
+          "x": 190.08,
+          "z": 994.64,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 197.85,
+          "z": 1003.77,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 205.63,
+          "z": 1012.91,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 213.4,
+          "z": 1022.05,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 220.64,
+          "z": 1031.62,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": -0.0069
+        },
+        {
+          "x": 226.79,
+          "z": 1041.92,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 232.25,
+          "z": 1052.6,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 237.26,
+          "z": 1063.5,
+          "targetSpeed": 40.5,
+          "brake": 2.01,
+          "apex": -0.0073
+        },
+        {
+          "x": 241.07,
+          "z": 1074.87,
+          "targetSpeed": 39.9,
+          "brake": 6.59,
+          "apex": -0.0104
+        },
+        {
+          "x": 242.86,
+          "z": 1081.61,
+          "targetSpeed": 38.73,
+          "brake": 16.22,
+          "apex": 0
+        },
+        {
+          "x": 243.68,
+          "z": 1085.62,
+          "targetSpeed": 36.98,
+          "brake": 0.16,
+          "apex": 0.0149
+        },
+        {
+          "x": 243.17,
+          "z": 1091.54,
+          "targetSpeed": 36.95,
+          "brake": 0,
+          "apex": 0.0396
+        },
+        {
+          "x": 246.5,
+          "z": 1092.16,
+          "targetSpeed": 36.95,
+          "brake": 0,
+          "apex": 0.0631
+        },
+        {
+          "x": 248.26,
+          "z": 1095.42,
+          "targetSpeed": 36.95,
+          "brake": 0,
+          "apex": 0.0813
+        },
+        {
+          "x": 252.04,
+          "z": 1096.88,
+          "targetSpeed": 36.95,
+          "brake": 0,
+          "apex": 0.1014
+        },
+        {
+          "x": 255.39,
+          "z": 1095.62,
+          "targetSpeed": 36.95,
+          "brake": 0,
+          "apex": 0.0665
+        },
+        {
+          "x": 262.74,
+          "z": 1093.36,
+          "targetSpeed": 39.38,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 270.37,
+          "z": 1093,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": -0.009
+        },
+        {
+          "x": 282.37,
+          "z": 1092.83,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 294.37,
+          "z": 1092.65,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 306.37,
+          "z": 1092.48,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 318.37,
+          "z": 1092.31,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 330.37,
+          "z": 1092.13,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 342.36,
+          "z": 1091.94,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 354.36,
+          "z": 1091.75,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 366.36,
+          "z": 1091.57,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 378.36,
+          "z": 1091.38,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 390.36,
+          "z": 1091.2,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 402.36,
+          "z": 1091.01,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 414.36,
+          "z": 1090.83,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": 0
+        },
+        {
+          "x": 426.35,
+          "z": 1090.88,
+          "targetSpeed": 40.5,
+          "brake": 0,
+          "apex": -0.0072
+        },
+        {
+          "x": 438.25,
+          "z": 1092.35,
+          "targetSpeed": 40.5,
+          "brake": 7.66,
+          "apex": -0.0091
+        },
+        {
+          "x": 449.46,
+          "z": 1094.66,
+          "targetSpeed": 38.27,
+          "brake": 14.67,
+          "apex": -0.0139
+        },
+        {
+          "x": 458.58,
+          "z": 1097.99,
+          "targetSpeed": 34.35,
+          "brake": 0,
+          "apex": -0.0173
+        },
+        {
+          "x": 467.1,
+          "z": 1103.4,
+          "targetSpeed": 37.71,
+          "brake": 0,
+          "apex": -0.0127
+        }
+      ]
     }
   ]
 }
