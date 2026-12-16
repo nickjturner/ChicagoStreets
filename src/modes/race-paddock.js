@@ -14,11 +14,12 @@
 // every parked car joins traffic.cars (as a kerb-side parked car) so the player and AI rivals see
 // and avoid it while the paddock is shown, then leaves traffic.cars when the paddock is culled.
 import * as THREE from 'three';
-import { buildCarModel } from '../car.js';
+import { buildCarModel, PartBuilder } from '../car.js';
+import { dancerMaterial } from '../materials.js';
+import { person, dance, pickSkin, HAIR, OUTFITS } from '../easter-eggs.js';
 import { groundAt } from '../terrain.js';
 import { SLAB_H, mulberry32 } from '../mapData.js';
 import { Polyline } from '../path.js';
-import { standingCrowd } from '../park-events.js';
 
 export const PADDOCK = {
   showDist: 185, // m: show the paddock when the player or a racer is inside this of the start node
@@ -30,6 +31,8 @@ export const PADDOCK = {
   carBand: [12, 56], // m from the start junction along a side street where parked cars may sit
   carGap: 7.6, // m between parked cars along the curb
   carClear: 4.3, // m from the finish box edge before a parked car may start
+  carAngle: 58, // deg nose-in angle from the street, so parked cars read as show cars at the kerb
+  carKerbGap: 0.28, // m gap between the car's outer corner and the kerb
   cheerLaunch: 4.2, // s the crowd erupts at GO
   cheerFinish: 7.0, // s the crowd erupts as racers cross the finish line
   cheer: { bounce: 2.15, freq: 1.72 }, // multipliers on the idle dancer attributes while cheering
@@ -106,16 +109,12 @@ export class RacePaddock {
     }).filter((x) => x.e.len > 10 && !x.e.closed);
     inc.sort((a, b) => (a.launch ? -1 : 0) - (b.launch ? -1 : 0));
 
-    const spots = this.collectSpots({ startNode, inc, finishBox, want: wantSpec, rng });
-    if (spots.length) {
-      const crowd = standingCrowd(spots, rng, { ...tier.idle, armsUp: tier.armsUp });
-      this.crowd = crowd;
-      for (const m of crowd.meshes) {
-        this.group.add(m);
-        this.captureCrowdAnims(m);
-      }
-    }
-    if (wantCars > 0) this.buildCars({ startNode, inc, finishBox, want: wantCars, tier, rng });
+    // Side streets for the paddock: short links from the junction are followed straight along the same
+    // street (across the tiny split edge), so both the crowd and the parked cars use the same kerb line.
+    const sideStreets = this.buildSideStreets(startNode, inc);
+    const spots = this.collectSpots({ startNode, inc, sideStreets, finishBox, want: wantSpec, rng });
+    if (spots.length) this.buildCrowd(spots, rng, tier);
+    if (wantCars > 0) this.buildCars({ startNode, inc, sideStreets, finishBox, want: wantCars, tier, rng });
     this.built = true;
     this.cheering = false;
     this.cheerT = 0;
@@ -209,6 +208,49 @@ export class RacePaddock {
   }
 
   // --- crowd ------------------------------------------------------------------------------------------------
+  /** Build a detailed, vertex-coloured crowd: one merged dancer mesh with varied outfits, hair and caps. */
+  buildCrowd(spots, rng, tier) {
+    const pb = new PartBuilder();
+    const PANTS = ['#2c2f3c', '#3a3f55', '#4a4e66', '#5a4632', '#2f3d5c', '#34363f', '#3b3a48', '#5b5f72'];
+    const SHOES = ['#1c1c22', '#f2f0e8', '#5a3a26', '#2b2f3a', '#8f2f36'];
+    const CAPS = ['#24242c', '#c8323c', '#2f6fd6', '#f4f2ec', '#3fae6b', '#7b3fa0'];
+    for (const s of spots) {
+      const cheering = rng() < tier.armsUp;
+      const k = 0.84 + rng() * 0.11, girth = rng() < 0.16 ? 1.16 + rng() * 0.22 : 1;
+      const skin = pickSkin(rng), coat = pick(rng, OUTFITS);
+      const cap = rng() < 0.2 ? pick(rng, CAPS) : null;
+      const p = person({
+        coat, legs: pick(rng, PANTS), shoes: pick(rng, SHOES), skin, hair: pick(rng, HAIR),
+        scale: k, girth, long: !cap && rng() < 0.12, hood: !cap && rng() < 0.14,
+        shirt: rng() < 0.28 ? '#f2f0ea' : null, cap, noArm: cheering ? 1 : 0,
+      });
+      if (cheering) { // one arm pumped up in the air
+        const w = 0.5 * k * girth, sh = 1.6 * k, armW = 0.15 * k * Math.min(1.6, girth);
+        const ax = w / 2 + armW / 2 + 0.005, depth = 0.18 * k * Math.min(1.5, girth);
+        p.box(ax, sh + 0.14 * k, 0.02, armW, 0.68 * k, depth, coat);
+        p.box(ax, sh + 0.55 * k, 0.03, 0.12 * k, 0.12 * k, 0.12 * k, skin);
+      }
+      const bounce = tier.idle.bounce * (0.58 + rng() * 0.76);
+      const sway = tier.idle.sway * (0.6 + rng() * 0.75);
+      const freq = tier.idle.freq * (0.9 + rng() * 0.2);
+      dance(pb, p, s.x, s.y, s.z, s.rot, { phase: rng() * 6.28, bounce, sway, freq });
+    }
+    const g = pb.build().geometry;
+    const n = g.getAttribute('position').count, A = new Float32Array(n * 4), X = new Float32Array(n * 3);
+    for (const d of pb.dances ?? []) for (let i = d.start; i < d.end; i++) {
+      A[i * 4] = d.phase; A[i * 4 + 1] = d.bounce; A[i * 4 + 2] = d.sway; A[i * 4 + 3] = d.base;
+      X[i * 3] = d.ax; X[i * 3 + 1] = d.az; X[i * 3 + 2] = d.freq;
+    }
+    g.setAttribute('anim', new THREE.BufferAttribute(A, 4));
+    g.setAttribute('animAxis', new THREE.BufferAttribute(X, 3));
+    const mesh = new THREE.Mesh(g, dancerMaterial());
+    mesh.name = 'race-paddock-crowd';
+    mesh.castShadow = mesh.receiveShadow = true;
+    this.group.add(mesh);
+    this.crowd = { meshes: [mesh], show(on) { mesh.visible = on; } };
+    this.captureCrowdAnims(mesh);
+  }
+
   /** Remember each dancer attribute array once, with its idle values, so cheer() scales the shader data. */
   captureCrowdAnims(mesh) {
     for (const key of ['anim', 'animAxis']) {
@@ -254,8 +296,50 @@ export class RacePaddock {
     return false;
   }
 
+  /** Side streets for parked cars and their crowds: short incident links extended straight along the same street. */
+  buildSideStreets(startNode, inc) {
+    const launchEdges = new Set(inc.filter((x) => x.launch).map((x) => x.e));
+    const sideStreets = [];
+    for (const ed of inc) {
+      if (ed.launch || ed.e.closed || ed.e.minor) continue;
+      const pts = ed.pts.map((q) => [q[0], q[1]]);
+      let len = ed.e.len, w = ed.e.w, cur = ed.e;
+      let at = cur.a === startNode.id ? cur.b : cur.a;
+      for (let hop = 0; len < 24 && hop < 4; hop++) {
+        const n = pts.length;
+        if (n < 2) break;
+        let tx = pts[n - 1][0] - pts[n - 2][0], tz = pts[n - 1][1] - pts[n - 2][1];
+        const tl = Math.hypot(tx, tz) || 1;
+        tx /= tl; tz /= tl;
+        let best = null, bs = -Infinity;
+        for (const a of this.map.adjacency[at] ?? []) {
+          const e2 = a.edge;
+          if (!e2 || e2.closed || e2.minor || e2 === cur || launchEdges.has(e2)) continue;
+          const p2 = a.atStart ? e2.pts : e2.pts.slice().reverse();
+          if (p2.length < 2) continue;
+          const dx = p2[1][0] - p2[0][0], dz = p2[1][1] - p2[0][1], dl = Math.hypot(dx, dz) || 1;
+          const align = (dx * tx + dz * tz) / dl;
+          if (align < 0.5) continue; // only continue straight, not round the corner
+          const same = e2.name && cur.name && e2.name === cur.name;
+          const score = align + (same ? 2 : 0);
+          if (score > bs) { bs = score; best = { e2, p2 }; }
+        }
+        if (!best) break;
+        for (let i = 1; i < best.p2.length; i++) {
+          const q = best.p2[i], last = pts[pts.length - 1];
+          if (Math.hypot(q[0] - last[0], q[1] - last[1]) > 0.8) pts.push([q[0], q[1]]);
+        }
+        len += best.e2.len; w = Math.min(w, best.e2.w); cur = best.e2;
+        at = cur.a === at ? cur.b : cur.a;
+      }
+      if (len < 14) continue;
+      sideStreets.push({ src: ed.e, e: { ...ed.e, w, len }, pts, line: new Polyline(pts.flat()) });
+    }
+    return sideStreets;
+  }
+
   /** Candidate spectator spots on the sidewalks outside the chute, launch street first. */
-  collectSpots({ startNode, inc, finishBox, want, rng }) {
+  collectSpots({ startNode, inc, sideStreets, finishBox, want, rng }) {
     const T = this.tuning;
     const bounds = this.map.bounds;
     const surface = this.city.surface;
@@ -277,11 +361,13 @@ export class RacePaddock {
       return true;
     };
 
-    // 1) along the incident streets' sidewalks, launch street first, both sides
+    // 1) along the incident streets' sidewalks, launch street first, both sides. Short side streets use
+    // the same extended kerb line as the parked cars so spectators and angled cars stay together.
     for (const ed of inc) {
       if (out.length >= want + 4) break;
-      const e = ed.e, line = ed.line;
-      const sEnd = Math.min(line.length - 2.5, ed.launch ? Math.max(32, this.grid.s0 + 34) : 52);
+      const ext = sideStreets?.find((s) => s.src === ed.e);
+      const e = ext ? ext.e : ed.e, line = ext ? ext.line : ed.line;
+      const sEnd = Math.min(line.length - 2.5, ed.launch ? Math.max(32, this.grid.s0 + 34) : 64);
       let s = 4.5;
       while (s < sEnd && out.length < want + 4) {
         const p = {};
@@ -326,7 +412,7 @@ export class RacePaddock {
   }
 
   // --- parked paddock cars ------------------------------------------------------------------------------------
-  buildCars({ startNode, inc, finishBox, want, tier, rng }) {
+  buildCars({ startNode, inc, sideStreets, finishBox, want, tier, rng }) {
     const T = this.tuning;
     const surface = this.city.surface;
     const world = this.city.world;
@@ -337,19 +423,20 @@ export class RacePaddock {
       const dx = x - finishBox.x, dz = z - finishBox.z;
       return { a: dx * finishBox.uz - dz * finishBox.ux, l: dx * finishBox.ux + dz * finishBox.uz };
     };
-    const clearOfChute = (x, z, fx, fz, half) => {
-      // the car itself, and its nose and tail, must be outside the finish box + margin, and on a side street
-      for (const t of [-half, 0, half]) {
-        const px = x + fx * t, pz = z + fz * t;
+    const halfL = 2.45, halfW = 1.22;
+    const clearOfChute = (x, z, fx, fz) => {
+      // the whole angled car footprint must be outside the finish box + margin, on the side-street carriageway
+      const rx = fz, rz = -fx;
+      for (const l of [-halfL, 0, halfL]) for (const a of [-halfW, 0, halfW]) {
+        const px = x + fx * l + rx * a, pz = z + fz * l + rz * a;
         const p = boxLocal(px, pz);
         if (Math.abs(p.a) <= finishBox.hx + T.chuteMargin + 0.8 && Math.abs(p.l) <= finishBox.hz + T.chuteMargin + 0.8) return false;
         if ((surface?.heightAt?.(px, pz) ?? 0) > SLAB_H - 0.08) return false; // must be on the carriageway, not the walk
-        if (world?.hits?.(px, pz, 1.25)) return false;
+        if (world?.hits?.(px, pz, 0.72)) return false;
       }
       return true;
     };
     const placed = [];
-    const sideStreets = inc.filter((x) => !x.launch && x.e.len > 22 && !x.e.minor);
     // try curb sides of the other streets at the junction, outside the finish box and launch chute
     for (const pass of [0, 1]) { // pass 0: one side, pass 1: both sides where the road is wide enough
       for (const ed of sideStreets) {
@@ -358,18 +445,28 @@ export class RacePaddock {
         const sides = pass === 0 ? [1] : (e.w >= 9 ? [1, -1] : []);
         for (const side of sides) {
           if (placed.length >= want) break;
-          const lat = side * Math.max(0, e.w / 2 - 1.32);
+          const halfRoad = e.w / 2;
+          // largest nose-in angle up to carAngle that keeps the angled car on its own side of the kerb lane
+          let ang = null;
+          for (let deg = T.carAngle; deg >= 24; deg -= 2) {
+            const a = (deg * Math.PI) / 180, ext = halfL * Math.sin(a) + halfW * Math.cos(a);
+            if (halfRoad >= 2 * ext + T.carKerbGap + 0.2) { ang = a; break; }
+          }
+          if (ang == null) continue;
+          const latExt = halfL * Math.sin(ang) + halfW * Math.cos(ang);
+          const off = Math.max(0, halfRoad - latExt - T.carKerbGap); // centre offset from the street centreline
+          const ca = Math.cos(ang), sa = Math.sin(ang);
           for (let s = Math.max(T.carBand[0], T.carClear); s <= Math.min(line.length - 4, T.carBand[1]); s += T.carGap) {
             if (placed.length >= want) break;
             const p = {};
             line.sample(s, p);
             if (!Number.isFinite(p.x + p.z + p.dx + p.dz)) continue;
-            const ox = -p.dz * side, oz = p.dx * side;
-            const x = p.x + ox * lat, z = p.z + oz * lat;
+            const ox = -p.dz * side, oz = p.dx * side; // outward toward this side's kerb
+            const x = p.x + ox * off, z = p.z + oz * off;
             if (!inBounds(x, z)) continue;
-            const fx = p.dx, fz = p.dz, yaw = Math.atan2(fx, fz);
-            const half = 2.45; // about half a car length, checked nose / centre / tail
-            if (!clearOfChute(x, z, fx, fz, half)) continue;
+            // nose points toward the kerb and angled down the street: a parked show car, not a racer
+            const fx = p.dx * ca + ox * sa, fz = p.dz * ca + oz * sa, yaw = Math.atan2(fx, fz);
+            if (!clearOfChute(x, z, fx, fz)) continue;
             if (this.map.freight?.wallDist?.(x, z) < 5) continue;
             if (placed.some((q) => Math.hypot(q.x - x, q.z - z) < 5.8)) continue;
             if (this.traffic.cars.some((c) => (c.path || c.parked) && Math.hypot(c.pos.x - x, c.pos.z - z) < 8)) continue;

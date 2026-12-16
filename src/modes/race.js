@@ -1,8 +1,7 @@
-// race.js — Street Race: the player's orange import tuner lines up with three rival tuners at a Loop
-// intersection, a 3-2-1-GO countdown holds the throttle, then it's a run round the Loop to a checkered
-// finish circle at a landmark. The course has one checkpoint on the way (B), 60–90 s of racing after the
-// start and again on to the finish; about half the courses cross the river to the north side (at the
-// checkpoint or the finish) and the rest stay in the Loop, never more than two in a row either way.
+// race.js — Street Race: the player's orange import tuner lines up with three rival tuners at a landmark
+// intersection, a 3-2-1-GO countdown holds the throttle, then the pack runs out to a turnaround landmark
+// and back to the checkered finish at the Start/Finish landmark. The two landmarks are 40–70 s apart at
+// PACE, so an out-and-back race lasts a few minutes; all landmarks stay inside the playable map bounds.
 // Passing B tops up the NOS bottle — no banner for it: the ring turns green and the bottle fills. Rivals
 // drive like street racers (ai-pilot.js): off the lanes,
 // on the quickest route to the next checkpoint (a shortest-path tree grown back from it, one-way streets
@@ -92,13 +91,13 @@ const CAREER_KEY = 'cs-race-career'; // the persistent career: the rolling windo
 const OLD_BEST_KEY = 'cs-race-streak'; // (the old best-streak keys: read once, to carry an old career over)
 const OLD_CURRENT_KEY = 'cs-race-current';
 const PACE = 20; // m/s the route pairing is measured at
-// Out-and-back landmark route tuning: the start/finish landmark and turnaround landmark must be at
-// least 30 s apart at PACE; the upper bound is the preferred long-course limit.
+// Out-and-back landmark route tuning: the start/finish landmark and turnaround landmark must be
+// 40–70 s apart at PACE, so the out-and-back race is a few minutes long without a long motorway haul.
 export const RACE_ROUTE = {
-  minSec: 30, // s: minimum road time between the two landmarks at PACE
-  maxSec: 90, // s: preferred maximum road time (keeps a race a few minutes, not ten)
-  minDist: PACE * 30, // m (600 m)
-  maxDist: PACE * 90, // m (1800 m)
+  minSec: 40, // s: minimum road time between the two landmarks at PACE
+  maxSec: 70, // s: maximum road time between the two landmarks at PACE
+  minDist: PACE * 40, // m (800 m)
+  maxDist: PACE * 70, // m (1400 m)
 };
 // Turnaround checkpoint/loop tuning: a wide clear zone so high-speed handbrake hairpins and sweeping
 // plaza turns never wedge a racer; ordinary traffic is moved off it while the race runs.
@@ -364,8 +363,9 @@ export class StreetRace {
   // --- the course ---------------------------------------------------------------------------------------
   /**
    * The next Out-and-Back Landmark Race: Start/Finish Landmark A → Turnaround Landmark B → back to
-   * Start/Finish Landmark A. Both spots are in-bounds landmarks, and their road distance is at least
-   * RACE_ROUTE.minDist (30 s at PACE). `force` picks the two landmarks by label, for testing.
+   * Start/Finish Landmark A. Both spots are in-bounds landmarks, and their road distance is
+   * RACE_ROUTE.minDist–RACE_ROUTE.maxDist (40–70 s at PACE). `force` picks the two landmarks by
+   * label, for testing.
    */
   pickCourse(force = null) {
     const lm = this.spots;
@@ -374,7 +374,7 @@ export class StreetRace {
       const a = lm.find((s) => s.label === force.start), b = lm.find((s) => s.label === (force.turn ?? force.finish));
       if (a && b && a !== b) {
         const leg = this.goalDist(b.node)[a.node.id];
-        if (leg != null && leg >= RACE_ROUTE.minDist) return this.makeCourse(a, b, [leg, leg]);
+        if (leg != null && leg >= RACE_ROUTE.minDist && leg <= RACE_ROUTE.maxDist) return this.makeCourse(a, b, [leg, leg]);
       }
     }
     const open = (s) => !this.city?.eggs?.spawnBlocked?.(s.node.x, s.node.z); // not the parade's block
@@ -388,14 +388,16 @@ export class StreetRace {
       if (d == null) continue;
       const stale = (fresh(a) ? 0 : 1200) + (fresh(b) ? 0 : 1200);
       const inBand = d >= RACE_ROUTE.minDist && d <= RACE_ROUTE.maxDist ? 0 : 2500;
-      const score = stale + inBand + Math.abs(d - RACE_ROUTE.maxDist * 0.6);
+      const mid = (RACE_ROUTE.minDist + RACE_ROUTE.maxDist) / 2;
+      const score = stale + inBand + Math.abs(d - mid);
       pairs.push({ a, b, d, score });
     }
     if (!pairs.length) return null;
     pairs.sort((p, q) => p.score - q.score);
-    const valid = pairs.filter((p) => p.d >= RACE_ROUTE.minDist);
+    const inBand = pairs.filter((p) => p.d >= RACE_ROUTE.minDist && p.d <= RACE_ROUTE.maxDist);
+    const valid = inBand.length ? inBand : pairs.filter((p) => p.d >= RACE_ROUTE.minDist);
     if (valid.length) {
-      // choose among the best few so successive races vary without ever breaking the 30 s minimum
+      // choose among the best few so successive races vary while staying in the 40–70 s pair band
       const top = valid.slice(0, Math.min(valid.length, 14));
       const pick = top[(Math.random() * top.length) | 0];
       return this.makeCourse(pick.a, pick.b, [pick.d, pick.d]);
