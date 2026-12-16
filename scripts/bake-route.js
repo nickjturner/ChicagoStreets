@@ -1,19 +1,24 @@
 #!/usr/bin/env node
-// bake-route.js — headless CLI for the 100-run Out-and-Back route baker.
+// bake-route.js — headless CLI for the hazard-isolated Out-and-Back route baker.
 //
 // Usage:
-//   npm run bake-route -- --start=bean --turn=buckingham [--trials=100] [--no-write]
+//   npm run bake-route -- --start=bean --turn=buckingham [--trials=140] [--no-write]
 //   npm run bake-route -- --start=picasso --turn=cbot --write
 //
-// It loads public/chicago-loop.json, runs bakeRoute() with 100 fast-forwarded trials by default,
+// It loads public/chicago-loop.json, builds the city headlessly to collect the solid street-prop
+// colliders (lamps, traffic lights, poles), runs bakeRoute() with 140 fast-forwarded trials by default,
 // filters wall collisions / stalls / out-of-bounds runs, and writes the fastest clean spline directly
 // into src/data/approved-race-routes.json (upsert by route id, approved: true). Use --no-write to print
 // the ready-to-paste entry instead.
+//
+// Optimization is hazard-isolated: no random police roadblocks or dynamic traffic are present during
+// the bake. Static buildings, water and solid street props are active.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { prepareMap } from '../src/mapData.js';
 import { bakeRoute } from '../src/route-baker.js';
+import { buildHeadlessCity, staticPoleColliders, staticPoleSummary } from './headless-city.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const manifestPath = path.join(root, 'src/data/approved-race-routes.json');
@@ -28,15 +33,20 @@ const args = Object.fromEntries(
 );
 const start = args.start ?? 'bean';
 const turn = args.turn ?? 'buckingham';
-const trials = Number(args.trials ?? 100);
+const trials = Number(args.trials ?? 140);
 const write = !args['no-write'] && args.write !== 'false';
 
 console.log(`Loading ${path.relative(root, mapPath)}…`);
 const map = prepareMap(JSON.parse(fs.readFileSync(mapPath, 'utf8')));
+console.log('Building static street-prop colliders (headless city)…');
+const city = await buildHeadlessCity(map);
+const staticProps = staticPoleColliders(city);
+console.log(`  static props: ${staticProps.length} (${JSON.stringify(staticPoleSummary(staticProps))})`);
 const t0 = performance.now();
-const { entry, stats } = bakeRoute(map, start, turn, { trials });
+const { entry, stats } = bakeRoute(map, start, turn, { trials, staticProps });
 const ms = Math.round(performance.now() - t0);
 console.log(`Baked ${start} -> ${turn}: ${stats.trials} trials, ${stats.clean} clean (${ms} ms)`);
+console.log(`  hazard isolation: police roadblocks ${stats.hazardIsolation.policeRoadblocks ? 'ON' : 'OFF'}, dynamic traffic ${stats.hazardIsolation.dynamicTraffic ? 'ON' : 'OFF'}, static props ${stats.hazardIsolation.staticPropCount}, corridor lock ${stats.hazardIsolation.corridorLock ? 'ON' : 'OFF'}`);
 console.log(`  rejected: wall ${stats.wall}, stall ${stats.stall}, oob ${stats.oob}, off-route ${stats.offRoute}, timeout ${stats.timeout}`);
 console.log(`  branches: out [${stats.outVariants.join(', ')}], return [${stats.retVariants.join(', ')}]`);
 console.log(`  search: ${stats.exploreTrials} explore + ${stats.mutateTrials} mutate top ${stats.mutateTop} (${stats.clean} clean, ${stats.corners} corner groups)`);

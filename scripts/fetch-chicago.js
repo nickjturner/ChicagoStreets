@@ -1828,6 +1828,31 @@ for (const spec of LANDMARK_SPECS) {
     rec.obbs = chosen.map((o) => obbOf(o.outer));
     rec.obb = obbOf(chosen.flatMap((o) => o.outer)); // the whole landmark (all its footprints)
     if (H > 0) rec.H = r1(H);
+    if (spec.kind === 'wrigley') {
+      // Canonical Wrigley frontage: the mouth of the gap between the two towers on the east (N Michigan Ave)
+      // side, plus the curb entry 23 m east of it. The registry dot and race anchor use the entry point so
+      // the minimap pin, route anchor and 3D mesh all agree on the N Michigan frontage (not Rush & Hubbard).
+      const rings = rec.outlines;
+      if (rings.length >= 2) {
+        const east = rings.map((r) => r.filter(([px]) => px > x));
+        if (east[0].length && east[1].length) {
+          let a = null, b = null, bd = Infinity;
+          for (const p of east[0]) for (const q of east[1]) {
+            const d = (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2;
+            if (d < bd) { bd = d; a = p; b = q; }
+          }
+          if (a && b) {
+            const gx = (a[0] + b[0]) / 2, gz = (a[1] + b[1]) / 2;
+            const entry = { x: gx + 23, z: gz + 1 };
+            rec.frontage = { x: r1(gx), z: r1(gz) };
+            rec.raceAnchor = { x: r1(entry.x), z: r1(entry.z) };
+            rec.layby = { x: 149, z: -424 };
+            rec.x = r1(entry.x);
+            rec.z = r1(entry.z);
+          }
+        }
+      }
+    }
     // named building:parts the model wants (the Art Institute's Modern Wing)
     const named = chosen.flatMap((o) => (o.parts ?? []).filter((q) => q.name)).map((q) => ({ name: q.name, o: rp(q.outer), ...(q.H ? { H: r1(q.H) } : {}) }));
     if (spec.kind === 'artinst' && named.length) rec.parts = named;

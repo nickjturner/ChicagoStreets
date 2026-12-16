@@ -39,8 +39,8 @@ import { BOUNDARY_CLEAR } from '../traffic.js';
 import { PartBuilder, LAMP, setUnderglowNight } from '../car.js';
 import { vehicleMaterial, lampLevels } from '../materials.js';
 import { groundAt } from '../terrain.js';
-import { SLAB_H } from '../mapData.js';
 import { Polyline } from '../path.js';
+import { resolveLandmarkSpot } from '../landmark-anchor.js';
 import { RacePolice, policeFor } from './race-police.js';
 import { IMPACT_MAJOR, MPH } from './collisions.js';
 import { Pilot } from '../ai-pilot.js';
@@ -59,7 +59,7 @@ const LANDMARKS = [
 // Each personality is a driver's tuning (read by ai-pilot.js): `contact` how close it will run and touch
 // (0–1), `steer` a steering-smoothness scale. All three follow the same pre-approved baked spline.
 const PERSONAS = {
-  technician: { label: 'Technician', contact: 0, steer: 0.94 }, // clean, optimal line, smooth turns
+  technician: { label: 'Technician', contact: 0, steer: 1.0 }, // clean, optimal line, smooth turns
   bruiser: { label: 'Bruiser', contact: 0.7, steer: 1.04 }, // leans on you side by side
   wildcard: { label: 'Wildcard', contact: 0.25, steer: 1.08 }, // quickest and most aggressive through traffic
 };
@@ -133,28 +133,6 @@ const LANE_OFF = { 'racer-0': -4, 'racer-1': 0, 'racer-2': 4 }; // up an off-roa
 const ORD = (n) => `${n}${n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th'}`;
 const _p = {};
 
-/**
- * The Wrigley Building's race finish: on the paving in the gap between the two towers, on their east
- * (Michigan Ave) frontage. The mouth of the gap is the closest pair of corners on that frontage — the north
- * tower's south-east corner and the south tower's north-east corner — and the checkered box covers the
- * middle of it. `u` points in off the avenue (the walk in from the junction at the curb, and the gate's axis).
- */
-function wrigleyFinish(lm) {
-  const rings = lm.outlines ?? [];
-  if (rings.length < 2) return null;
-  const east = rings.map((r) => r.filter(([x]) => x > lm.x)); // (the Michigan Ave frontage: the eastern corners)
-  if (!east[0].length || !east[1].length) return null;
-  let a = null, b = null, bd = Infinity;
-  for (const p of east[0]) for (const q of east[1]) {
-    const d = (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2;
-    if (d < bd) { bd = d; a = p; b = q; }
-  }
-  const x = (a[0] + b[0]) / 2, z = (a[1] + b[1]) / 2; // the middle of the gap's mouth
-  const entry = { x: x + 23, z: z + 1 }; // (the curb out in front, on the avenue)
-  const L = Math.hypot(entry.x - x, entry.z - z) || 1;
-  return { x, z, y: SLAB_H + 0.02, ux: (x - entry.x) / L, uz: (z - entry.z) / L, half: 5, walk: 4, entry };
-}
-
 /** The NOS flame: twin blue cones out of the exhausts (unlit, additive), pointing back (−z) from z = 0. */
 function makeFlame() {
   const g = new THREE.Group();
@@ -205,22 +183,14 @@ export class StreetRace {
    * junction stays a block clear of the boundary freight track.
    */
   resolveSpots() {
-    const { map, traffic } = this;
-    const { minX, maxX, minZ, maxZ } = map.bounds;
-    const inBounds = (x, z) => x > minX && x < maxX && z > minZ && z < maxZ;
-    const hubs = map.nodes.filter((n) => inBounds(n.x, n.z) && traffic.out[n.id]?.length >= 2 && (map.adjacency[n.id] ?? []).filter((x) => !x.edge.minor).length >= 3);
+    const { map } = this;
+    const wall = map.freight?.wallDist;
     const spots = [];
     for (const [label, kind] of LANDMARKS) {
-      const l = map.landmarks.find((q) => q.kind === kind || q.id === kind);
-      if (!l) continue;
-      const lx = l.x ?? l.obb?.cx ?? l.outlines?.[0]?.[0]?.[0], lz = l.z ?? l.obb?.cz ?? l.outlines?.[0]?.[0]?.[1];
-      if (lx == null || !inBounds(lx, lz)) continue; // strictly inside the playable map
-      let best = null, bd = 220;
-      for (const n of hubs) { const d = Math.hypot(n.x - lx, n.z - lz); if (d < bd) { bd = d; best = n; } }
-      if (best) spots.push({ label, kind, node: best, landmark: true });
+      const spot = resolveLandmarkSpot(map, kind, { wallDist: wall, minWall: BOUNDARY_CLEAR });
+      if (spot) spots.push({ label, kind, node: spot.node, landmark: true, anchor: spot.anchor });
     }
-    const wall = map.freight?.wallDist;
-    return wall ? spots.filter((s) => wall(s.node.x, s.node.z) >= BOUNDARY_CLEAR) : spots;
+    return spots;
   }
 
   /** A junction over the river? (the course's northern leg) */

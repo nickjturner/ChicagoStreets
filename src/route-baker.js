@@ -15,10 +15,13 @@
 import { CollisionWorld } from './collision.js';
 import { Polyline } from './path.js';
 import { mulberry32 } from './mapData.js';
+import { resolveLandmarkSpot } from './landmark-anchor.js';
 
 export const BAKER = {
-  trials: 100,
+  trials: 140,
   minDistanceMeters: 600,
+  minOneWayMeters: 800,
+  maxOneWayMeters: 1400,
   wpStep: 12, // m between baked waypoints
   vMax: 40.5, // m/s straight-line profile cap (rivals scale this 1.00–1.08× by rank)
   cornerGrip: 20, // m/s² base curvature ceiling (arcade corner floors override the 90° turns)
@@ -27,13 +30,20 @@ export const BAKER = {
   turnInset: 12, // m of outbound/return trimmed either side of the turnaround junction
   // aggressive apex / min-max search bounds (per 100-trial bake)
   apexMin: 3.5, // m: minimum lateral out-in-out offset from the road centreline
-  apexMax: 4.8, // m: maximum lateral offset up to the curb / apex
+  apexMax: 6.5, // m: maximum lateral offset up to the curb / clear-sidewalk apex line
   lateBrakeMin: 12, // m: shortest late-braking window before a 90° corner (12–22 m range)
   lateBrakeMax: 22, // m: longest late-braking window before a 90° corner
   cornerFloorMin: 0.75, // × top speed: lowest arcade cornering speed floor explored
   cornerFloorMax: 0.98, // × top speed: highest arcade cornering speed floor explored
   exploreShare: 0.6, // share of trials spent exploring randomly before mutating the top 5
   mutateTop: 5, // fastest clean runs kept for genetic refinement
+  // Hazard isolation: optimization runs use static geometry + solid street props only. Random police
+  // roadblocks and dynamic traffic are never added to the bake world; they are validated separately.
+  hazards: { policeRoadblocks: false, dynamicTraffic: false, staticProps: true },
+  // Corridor adherence: straight sprints stay on the primary road corridor (no side-street detours),
+  // while corners may use full out-in-out apex cuts and clear-sidewalk apex lines.
+  corridorLock: true,
+  corridorMax: 14, // m: max lateral distance from the primary branch outside the turnaround loop
   // fast-forward vehicle used to validate trials (same handling envelope as ai-pilot.js rivals;
   // route racers use an arcade lateral-grip multiplier to hold the baked apex speeds cleanly)
   sim: {
@@ -46,6 +56,7 @@ export const BAKER = {
     steerRate: 8,
     yawMax: 4.8, // arcade turn-in rate needed for tight city apexes at speed
     maxOff: 3.5, // m: a clean trial must actually hold the line, not slide wide through corners
+    pace: 1.04, // × baked target speed: validate at top-rank Technician pace so rivals hold the line
     top: 44,
     lookBase: 3,
     lookSpeed: 0.35,
@@ -64,16 +75,40 @@ const polyLen = (pts) => {
   for (let i = 1; i < pts.length; i++) L += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
   return L;
 };
+/** Distance from (x, z) to the nearest segment of an [[x,z]…] polyline. */
+function distToPts(x, z, pts) {
+  let best = Infinity;
+  for (let i = 1; i < pts.length; i++) {
+    const [ax, az] = pts[i - 1], [bx, bz] = pts[i];
+    const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1;
+    const t = clamp(((x - ax) * dx + (z - az) * dz) / l2, 0, 1);
+    const d = Math.hypot(x - ax - dx * t, z - az - dz * t);
+    if (d < best) best = d;
+  }
+  return best;
+}
 
 const worldCache = new WeakMap();
-/** Static collision world for a map: building and water footprints from the baked map. */
-export function bakeWorld(map) {
-  let w = worldCache.get(map);
-  if (w) return w;
-  w = new CollisionWorld(24);
+/**
+ * Static collision world for a map: building and water footprints from the baked map, plus optional solid
+ * street-prop circles (lamps, traffic lights, poles). No police roadblocks or dynamic hazards are added.
+ */
+export function bakeWorld(map, staticProps = null) {
+  let entry = worldCache.get(map);
+  if (!entry) { entry = {}; worldCache.set(map, entry); }
+  const key = staticProps ? 'props' : 'base';
+  if (entry[key] && (!staticProps || entry.propsRef === staticProps)) return entry[key];
+  const w = new CollisionWorld(24);
   for (const ring of map.colliders?.buildings ?? []) w.addPolygon(ring, 'tall');
   for (const ring of map.colliders?.water ?? []) w.addPolygon(ring);
-  worldCache.set(map, w);
+  if (staticProps) {
+    for (const p of staticProps) {
+      if (!Number.isFinite(p.x + p.z)) continue;
+      w.addCircle(p.x, p.z, p.r ?? 0.3, { staticProp: p.kind ?? 'pole' });
+    }
+  }
+  entry[key] = w;
+  if (staticProps) entry.propsRef = staticProps;
   return w;
 }
 
@@ -86,32 +121,8 @@ export function bakeInBounds(map, x, z) {
 
 /** Resolve a landmark id (kind or id) to its in-bounds race junction, as race.js resolveSpots does. */
 export function resolveBakeSpot(map, landmarkId) {
-  const b = map.bounds;
-  const inBounds = (x, z) => x > b.minX && x < b.maxX && z > b.minZ && z < b.maxZ;
-  const l = map.landmarks?.find((q) => q.kind === landmarkId || q.id === landmarkId);
-  if (!l) return null;
-  const lx = l.x ?? l.obb?.cx ?? l.outlines?.[0]?.[0]?.[0];
-  const lz = l.z ?? l.obb?.cz ?? l.outlines?.[0]?.[0]?.[1];
-  if (lx == null || !inBounds(lx, lz)) return null;
-  // directed (legal one-way) out-degree, like traffic.out
-  const outDeg = new Map();
-  for (const e of map.edges) {
-    if (!e.ai || e.len < 8) continue;
-    for (const dir of [1, -1]) {
-      if ((dir === 1 && e.one === -1) || (dir === -1 && e.one === 1)) continue;
-      const from = dir > 0 ? e.a : e.b;
-      outDeg.set(from, (outDeg.get(from) ?? 0) + 1);
-    }
-  }
-  let best = null, bd = 220;
-  for (const n of map.nodes) {
-    if (!inBounds(n.x, n.z) || (outDeg.get(n.id) ?? 0) < 2) continue;
-    if ((map.adjacency[n.id] ?? []).filter((a) => !a.edge.minor).length < 3) continue;
-    if (map.freight?.wallDist && map.freight.wallDist(n.x, n.z) < 120) continue;
-    const d = Math.hypot(n.x - lx, n.z - lz);
-    if (d < bd) { bd = d; best = n; }
-  }
-  return best ? { landmarkId, node: best, label: l.kind ?? l.id } : null;
+  const spot = resolveLandmarkSpot(map, landmarkId, { wallDist: map.freight?.wallDist, minWall: 120 });
+  return spot ? { landmarkId, node: spot.node, label: spot.label, anchor: spot.anchor } : null;
 }
 
 /** Directed graph (both ways down every street, one-ways ignored — racers are not bound by them). */
@@ -225,6 +236,7 @@ function branchClear(map, world, pts) {
 /** Valid alternate branches (alley / side-street shortcuts or detours) near the quickest path. */
 function buildVariants(map, graph, world, fromNode, toNode, base, seed) {
   const variants = [{ ...base, tag: 'base' }];
+  if (BAKER.corridorLock) return variants; // straight sprints stay on the primary road corridor
   const baseKey = base.steps.map((s) => `${s.edge.id}:${s.dir}`).join('|');
   const baseEdges = new Set(base.steps.map((s) => s.edge.id));
   const sigs = new Set([baseKey]);
@@ -497,7 +509,7 @@ function uTurnMerge(outPts, retPts, outLen, r, R, side) {
 function buildTrack(map, world, outBranch, retBranch, params) {
   const cut = params.cut, outsideLat = params.outsideLat, apexLat = params.apexLat;
   const clear = makeClear(map, world, 1.8); // (body circle clearance along the out-in-out line)
-  const loopClear = makeClear(map, world, 5.5); // (turnaround loop: extra room for the pure-pursuit swing)
+  const loopClear = makeClear(map, world, 2.2); // (turnaround loop: body clearance; the AI also eases around poles there)
   const outPts = cutCorners(outBranch.pts, cut, outsideLat, apexLat, clear);
   const retPts = cutCorners(retBranch.pts, cut, outsideLat, apexLat, clear);
   const outLen = polyLen(outPts), retLen = polyLen(retPts);
@@ -552,6 +564,19 @@ function buildTrack(map, world, outBranch, retBranch, params) {
       const ratio = rawTotal > 0 ? line.length / rawTotal : 1;
       const sPin = rawOutLen * ratio;
       const sPout = Math.min(line.length - 0.5, (rawOutLen + rawLoopLen) * ratio);
+      // Corridor adherence: outside the turnaround loop, the line must stay near the primary branch.
+      // Corners may use the full out-in-out apex cut / clear-sidewalk line; straights stay centred.
+      if (BAKER.corridorLock) {
+        const p = {};
+        let ok = true;
+        for (let s = 0; s <= line.length && ok; s += 2.5) {
+          if (s > sPin - 1 && s < sPout + 1) continue; // turnaround loop may swing wide
+          line.sample(s, p);
+          const base = s <= sPin ? outBranch.pts : retBranch.pts;
+          if (distToPts(p.x, p.z, base) > BAKER.corridorMax) ok = false;
+        }
+        if (!ok) continue;
+      }
       return { line, dense, sPin, sPout, pin, pout, node, params };
     }
   }
@@ -701,7 +726,7 @@ function speedAt(profile, s) {
 }
 
 /** Fast-forward one trial along its baked spline; flags wall collisions, stalls, off-route and out-of-bounds. */
-function simulateTrial(map, world, track, profile) {
+function simulateTrial(map, world, track, profile, pace = BAKER.sim.pace ?? 1) {
   const S = BAKER.sim;
   const line = track.line, total = line.length;
   const res = {}, samp = {};
@@ -717,8 +742,8 @@ function simulateTrial(map, world, track, profile) {
   while (t < BAKER.sim.maxTime) {
     t += dt;
     if (s >= total - 2) break;
-    // target speed from the baked profile at the current arc position
-    const vt = speedAt(profile, s);
+    // target speed from the baked profile at the current arc position (x pace for top-rank validation)
+    const vt = speedAt(profile, s) * pace;
     if (v < vt) v = Math.min(vt, v + S.accel * Math.max(0.25, 1 - (v / S.top) ** 2) * dt);
     else v = Math.max(vt, v - S.brake * dt);
     // pure-pursuit lookahead along the spline (same smooth lookahead as ai-pilot.js routes)
@@ -782,14 +807,31 @@ function seedFor(startId, turnId) {
   return h >>> 0;
 }
 
+/** Normalize static prop colliders from an array or a built city (city.poles.list). */
+function normalizeStaticProps(opts) {
+  if (Array.isArray(opts.staticProps)) return opts.staticProps;
+  if (opts.city?.poles?.list) {
+    return opts.city.poles.list.map((p) => ({
+      x: p.x, z: p.z,
+      r: p.col?.r ?? (p.kind === 'signal' ? 0.35 : 0.3),
+      kind: p.kind,
+    }));
+  }
+  return null;
+}
+
 /**
  * Bake one Out-and-Back route: run `trials` fast-forwarded simulations and return the fastest clean
  * spline as an Approved Routes List entry plus trial statistics.
  *
+ * Optimization is hazard-isolated: the bake world contains static map geometry and solid street-prop
+ * colliders (lamps, traffic lights, poles) only. Random police roadblocks and dynamic traffic are never
+ * added during optimization; they are exercised by the separate multi-session validation pass.
+ *
  * @param {object} map prepared map (loadChicagoMap in the browser, prepareMap in Node)
  * @param {string} startId Start/Finish landmark id (map.landmarks kind or id)
  * @param {string} turnId Turnaround landmark id
- * @param {{ trials?: number, seed?: number }} [opts]
+ * @param {{ trials?: number, seed?: number, staticProps?: Array<{x:number,z:number,r?:number,kind?:string}>, city?: object }} [opts]
  */
 export function bakeRoute(map, startId, turnId, opts = {}) {
   const trials = Math.max(1, Math.floor(opts.trials ?? BAKER.trials));
@@ -799,7 +841,8 @@ export function bakeRoute(map, startId, turnId, opts = {}) {
   if (!b) throw new Error(`Unknown or out-of-bounds turnaround landmark: ${turnId}`);
   if (a.node.id === b.node.id) throw new Error(`Start and turnaround landmarks share a junction: ${startId} / ${turnId}`);
   const graph = bakeGraph(map);
-  const world = bakeWorld(map);
+  const staticProps = normalizeStaticProps(opts);
+  const world = bakeWorld(map, staticProps);
   const baseCost = (edge) => edge.len;
   const outDist = distancesTo(graph.rev, b.node.id, baseCost);
   if (!Number.isFinite(outDist[a.node.id])) throw new Error(`No road route from ${startId} to ${turnId}`);
@@ -812,16 +855,29 @@ export function bakeRoute(map, startId, turnId, opts = {}) {
   const retBase = makeBranch(map, b.node, retSteps, 'base');
   const baseLen = outBase.len + retBase.len;
   if (baseLen < BAKER.minDistanceMeters) {
-    throw new Error(`Route ${startId} -> ${turnId} is ${Math.round(baseLen)} m one-way, under the ${BAKER.minDistanceMeters} m minimum`);
+    throw new Error(`Route ${startId} -> ${turnId} is ${Math.round(baseLen)} m total out-and-back, under the ${BAKER.minDistanceMeters} m minimum`);
+  }
+  for (const [legName, legLen] of [['outbound', outBase.len], ['return', retBase.len]]) {
+    if (legLen < BAKER.minOneWayMeters) {
+      throw new Error(`Route ${startId} -> ${turnId} ${legName} base leg is ${Math.round(legLen)} m, under the ${BAKER.minOneWayMeters} m one-way minimum`);
+    }
   }
   const seed = opts.seed ?? seedFor(startId, turnId);
+  const cornerFloorMax = opts.cornerFloorMax ?? BAKER.cornerFloorMax;
   const outVariants = buildVariants(map, graph, world, a.node, b.node, outBase, seed);
   const retVariants = buildVariants(map, graph, world, b.node, a.node, retBase, seed + 7919);
   const rng = mulberry32(seed ^ 0x51ed270b);
   const stats = {
-    trials: 0, clean: 0, wall: 0, wallBuild: 0, wallSim: 0, stall: 0, oob: 0, offRoute: 0, timeout: 0,
+    trials: 0, clean: 0, wall: 0, wallBuild: 0, wallSim: 0, stall: 0, oob: 0, offRoute: 0, timeout: 0, oneWay: 0,
     exploreTrials: 0, mutateTrials: 0, mutateTop: BAKER.mutateTop,
     outVariants: outVariants.map((v) => v.tag), retVariants: retVariants.map((v) => v.tag), cleanTimes: [],
+    hazardIsolation: {
+      policeRoadblocks: false,
+      dynamicTraffic: false,
+      staticProps: !!staticProps,
+      staticPropCount: staticProps?.length ?? 0,
+      corridorLock: BAKER.corridorLock,
+    },
   };
   let best = null;
   const elites = []; // fastest clean runs, sorted fastest first; the top 5 seed the mutation stage
@@ -831,7 +887,7 @@ export function bakeRoute(map, startId, turnId, opts = {}) {
     outsideLat: BAKER.apexMin + rng() * (BAKER.apexMax - BAKER.apexMin),
     apexLat: BAKER.apexMin + rng() * (BAKER.apexMax - BAKER.apexMin),
     lateBrake: BAKER.lateBrakeMin + rng() * (BAKER.lateBrakeMax - BAKER.lateBrakeMin),
-    cornerFloor: BAKER.cornerFloorMin + rng() * (BAKER.cornerFloorMax - BAKER.cornerFloorMin),
+    cornerFloor: BAKER.cornerFloorMin + rng() * (cornerFloorMax - BAKER.cornerFloorMin),
     cut: 10 + rng() * 11, // 10–21 m corner giveaway
     turnRadius: 9 + rng() * 8, // 9–17 m turnaround loop
     turnSide: rng() < 0.5 ? 1 : -1,
@@ -846,7 +902,7 @@ export function bakeRoute(map, startId, turnId, opts = {}) {
         case 0: p.outsideLat = clamp(p.outsideLat + (rng() * 2 - 1) * 0.5, BAKER.apexMin, BAKER.apexMax); break;
         case 1: p.apexLat = clamp(p.apexLat + (rng() * 2 - 1) * 0.5, BAKER.apexMin, BAKER.apexMax); break;
         case 2: p.lateBrake = clamp(p.lateBrake + (rng() * 2 - 1) * 3, BAKER.lateBrakeMin, BAKER.lateBrakeMax); break;
-        case 3: p.cornerFloor = clamp(p.cornerFloor + (rng() * 2 - 1) * 0.05, BAKER.cornerFloorMin, BAKER.cornerFloorMax); break;
+        case 3: p.cornerFloor = clamp(p.cornerFloor + (rng() * 2 - 1) * 0.05, BAKER.cornerFloorMin, cornerFloorMax); break;
         case 4: p.cut = clamp(p.cut + (rng() * 2 - 1) * 2.5, 8, 23); break;
         case 5: p.turnRadius = clamp(p.turnRadius + (rng() * 2 - 1) * 2.2, 8, 18); break;
         case 6: p.turnSide = rng() < 0.5 ? p.turnSide : -p.turnSide; break;
@@ -879,6 +935,17 @@ export function bakeRoute(map, startId, turnId, opts = {}) {
       else stats.timeout++;
       return;
     }
+    // One-way distance band is checked on the baked racing line (corner cuts can shorten the base street
+    // path by 15–20%, so the pre-bake base leg length is not the manifest one-way distance).
+    // Match audit-routes.js: the one-way band applies to the outbound leg and to half the total distance
+    // (the return leg can be a little shorter when one-way streets route the trip back differently).
+    const trialLegs = splitLegs(track, profile);
+    const outLen = polyLen(trialLegs.outboundWaypoints.map((w) => [w.x, w.z]));
+    const halfLen = polyLen([...trialLegs.outboundWaypoints, ...trialLegs.turnaroundWaypoints, ...trialLegs.returnWaypoints].map((w) => [w.x, w.z])) / 2;
+    if (outLen < BAKER.minOneWayMeters || outLen > BAKER.maxOneWayMeters || halfLen < BAKER.minOneWayMeters || halfLen > BAKER.maxOneWayMeters) {
+      stats.oneWay++;
+      return;
+    }
     stats.clean++;
     stats.cleanTimes.push(sim.time);
     const rec = {
@@ -909,16 +976,21 @@ export function bakeRoute(map, startId, turnId, opts = {}) {
     }
   }
   if (!best) {
-    throw new Error(`No clean trial in ${trials} runs for ${startId} -> ${turnId} (wall ${stats.wall} [build ${stats.wallBuild}, sim ${stats.wallSim}${stats.wallAt ? ` at ${JSON.stringify(stats.wallAt)}` : ''}], stall ${stats.stall}, oob ${stats.oob}, off-route ${stats.offRoute}, timeout ${stats.timeout})`);
+    throw new Error(`No clean trial in ${trials} runs for ${startId} -> ${turnId} (wall ${stats.wall} [build ${stats.wallBuild}, sim ${stats.wallSim}${stats.wallAt ? ` at ${JSON.stringify(stats.wallAt)}` : ''}], stall ${stats.stall}, oob ${stats.oob}, off-route ${stats.offRoute}, one-way ${stats.oneWay}, timeout ${stats.timeout})`);
   }
+  // The manifest benchmark is the clean time at the base 1.00× target speed (not the 1.04× validation pace).
+  const bench = simulateTrial(map, world, best.track, best.profile, 1);
+  const bestCleanTime = bench.clean ? bench.time : best.time / (BAKER.sim.pace ?? 1);
   const legs = splitLegs(best.track, best.profile);
   const entry = {
     id: `${startId}-to-${turnId}`,
     startLandmarkId: startId,
     turnaroundLandmarkId: turnId,
+    startAnchor: { x: +a.anchor.x.toFixed(2), z: +a.anchor.z.toFixed(2) },
+    turnaroundAnchor: { x: +b.anchor.x.toFixed(2), z: +b.anchor.z.toFixed(2) },
     approved: true,
     distanceMeters: Math.round(best.track.line.length * 10) / 10,
-    bestCleanTimeSec: Math.round(best.time * 100) / 100,
+    bestCleanTimeSec: Math.round(bestCleanTime * 100) / 100,
     outboundWaypoints: legs.outboundWaypoints,
     turnaroundWaypoints: legs.turnaroundWaypoints,
     returnWaypoints: legs.returnWaypoints,

@@ -440,7 +440,9 @@ const BUILDERS = {
     occlude(occluders, lm.outlines, H);
   },
 
-  // Wrigley Building: glazed white terracotta twins and the clock tower facing the river.
+  // Wrigley Building: glazed white terracotta twins and the clock tower facing the river. The mesh is
+  // built from the canonical OSM outlines/obbs; lm.frontage and lm.raceAnchor carry the N Michigan Ave
+  // frontage anchors (see public/chicago-loop.json and src/landmark-anchor.js).
   wrigley({ B, occluders }, lm) {
     const white = '#f6f3ec';
     const H = (lm.H ?? 100) * HEIGHT_SCALE;

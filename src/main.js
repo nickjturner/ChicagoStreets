@@ -499,9 +499,9 @@ async function start() {
   // Dev handle for debugging / automated checks.
   if (import.meta.env.DEV) window.__chicago = {
     THREE, map, city, player, traffic, train, boats, rig, renderer, input, scene, groundAt, tod, modes, comic, carSelect, freeStats, audio, touch, syncPause, craneSites: city.craneSites, pipeSpill, bridgeLift, ambient, roadWorks: city.roadWorks, drawDistance, sight, tow: TOW, // (tow: police-only pursuit leash — edit it live)
-    // 100-run headless Out-and-Back route baker -> Approved Routes List (live registry + console JSON entry)
-    bakeRoute: (startId, turnaroundId, trials = 100) => {
-      const { entry, stats } = bakeRoute(map, startId, turnaroundId, { trials });
+    // 140-run hazard-isolated Out-and-Back route baker -> Approved Routes List (live registry + console JSON entry)
+    bakeRoute: (startId, turnaroundId, trials = 140) => {
+      const { entry, stats } = bakeRoute(map, startId, turnaroundId, { trials, city });
       const registered = registerApprovedRoute(entry);
       console.log(`Baked ${entry.id}: ${stats.clean}/${stats.trials} clean, best ${entry.bestCleanTimeSec}s, ${entry.distanceMeters}m`);
       console.log(formatApprovedRouteEntry(entry));

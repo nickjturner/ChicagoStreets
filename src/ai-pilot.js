@@ -63,7 +63,7 @@ const ROUTE = {
   interceptPastBlock: 15, // m: a recovery intercept must be at least this far past any active roadblock
   roadblockDist: 50, // m from a roadblock gap: steer straight for the gap centre at full throttle
   arcadeGrip: 9.8, // route racer lateral-grip multiplier (holds the baker's high arcade apex speeds)
-  arcadeYaw: 4.8, // rad/s: route racer arcade turn-in rate (matches the baker's high apex-speed lines)
+  arcadeYaw: 5.2, // rad/s: route racer arcade turn-in rate (matches the baker's high apex-speed lines, with margin for top-rank pace up to 1.08×)
   arcadeSteer: 1.5, // route racer steering-gain scale so every personality tracks its apex
   topGripBoost: 0.35, // extra lateral-grip margin at top rank (pace 1.00 -> 1.08) so it never slides wide
   slipGrip: 28, // 1/s: arcade tyre grip aligns velocity to the nose while preserving speed through apexes
@@ -186,6 +186,29 @@ export class Pilot {
     for (const p of this.map.water ?? []) fill([p.outer, ...(p.holes ?? [])]);
     for (const p of this.map.riverwalk?.polys ?? []) fill([p.outer, ...(p.holes ?? [])]);
     for (const b of this.map.beaches ?? []) fill([[...b.shore, ...b.back.slice().reverse()]]); // the sand behind its wall
+    // Bridge decks carry the street over the river / riverwalk at grade: clear the deck corridor again so
+    // the wet raster does not wall off a bridge (route racers cross N Michigan Ave to reach Wrigley).
+    for (const b of this.map.bridges ?? []) {
+      const pts = b.pts;
+      if (!pts || pts.length < 2) continue;
+      const r = (b.w ?? 10) / 2 + 1.5;
+      for (let i = 1; i < pts.length; i++) {
+        const [ax, az] = pts[i - 1], [bx, bz] = pts[i];
+        const dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1;
+        const z0 = Math.max(0, Math.floor((Math.min(az, bz) - r - minZ) / CELL));
+        const z1 = Math.min(H - 1, Math.floor((Math.max(az, bz) + r - minZ) / CELL));
+        const x0 = Math.max(0, Math.floor((Math.min(ax, bx) - r - minX) / CELL));
+        const x1 = Math.min(W - 1, Math.floor((Math.max(ax, bx) + r - minX) / CELL));
+        for (let cz = z0; cz <= z1; cz++) {
+          const z = minZ + (cz + 0.5) * CELL;
+          for (let cx = x0; cx <= x1; cx++) {
+            const x = minX + (cx + 0.5) * CELL;
+            const t = clamp01(((x - ax) * dx + (z - az) * dz) / L2);
+            if (Math.hypot(x - ax - dx * t, z - az - dz * t) <= r) R[cz * W + cx] = 0;
+          }
+        }
+      }
+    }
     const decks = this.city.decks;
     for (const d of decks?.list ?? []) { // a deck between knee and roof height is a ramp's solid body
       for (let s = 0; s <= d.len; s += 2) {
@@ -489,6 +512,13 @@ export class Pilot {
       const dx = gx - x, dz = gz - z, d = Math.hypot(dx, dz);
       if (d > ROUTE.roadblockDist) continue;
       if (dx * _sp.dx + dz * _sp.dz < -4) continue; // already passed it
+      // Only blast once the car is on the block's straight: a roadblock on a shared out-and-back street
+      // can be within 50 m while the car is still turning onto that street, and aiming straight at the
+      // gap from the turn cuts the corner off the route line. Wait until the spline tangent agrees with
+      // the street and the block is actually ahead on this leg of the Course spline.
+      if (b.ux != null && b.uz != null && Math.abs(_sp.dx * b.ux + _sp.dz * b.uz) < 0.9) continue;
+      const bp = this.splineNearest(L, gx, gz, lo, hi, 5);
+      if (bp.s < s - 4 || bp.s > Math.min(hi, s + ROUTE.roadblockDist + 12)) continue;
       ai.blast = true; ai.blastBlock = b; ai.directAim = true; ai.fullThrottle = true; ai.followCap = null;
       ai.ax = gx; ai.az = gz; ai.axBase = null; ai.routeSpeed = car.cruise ?? 42;
       return;
@@ -556,7 +586,9 @@ export class Pilot {
     obs.length = 0;
     const vel = this.v;
     for (const o of T.cars) {
-      if (o === car || !(o.path || o.parked)) continue;
+      // Roadblocks are handled by the gap-blast logic in routeNavigate: stay on the clean line and let it
+      // line up on the sawhorse gap, instead of steering round the block early (which runs wide at corners).
+      if (o === car || o.roadblock || !(o.path || o.parked)) continue;
       if (Math.abs((o.elev ?? 0) - (car.elev ?? 0)) > 2) continue;
       T.velocityOf(o, vel);
       const hw = o.halfW ?? (o.model?.width ?? 2.2) / 2;
