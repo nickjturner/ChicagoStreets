@@ -112,7 +112,6 @@ const baseName = (name) => (name ?? '')
   .trim();
 const money = (v) => `$${v.toFixed(2)}`;
 const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
-const starLine = (n) => '★'.repeat(n) + '☆'.repeat(5 - n);
 
 export class TaxiDriver {
   constructor({ traffic, hud, map, scene, player, camera, city, input }) {
@@ -496,22 +495,18 @@ export class TaxiDriver {
     if (s.history.length > HISTORY) s.history.splice(0, s.history.length - HISTORY);
     this.shift.fares++;
     this.shift.earned += pay;
-    const record = this.shift.earned > s.bestShift;
     s.bestShift = Math.max(s.bestShift, this.shift.earned);
     this.save();
-    const knocksLine = [
-      T.majors ? `${T.majors} major` : '', T.minors ? `${T.minors} minor` : '', T.bumps ? `${T.bumps} bump${T.bumps === 1 ? '' : 's'}` : '',
-    ].filter(Boolean).join(' · ');
-    const why = [
-      knocksLine ? `${knocksLine} −${money(meter - fare)}` : 'smooth ride',
-      rough ? 'erratic driving' : '',
-      early ? `early +${money(bonus)}` : `on time (${clock(T.time)} / ${clock(T.par)})`,
-    ].filter(Boolean).join(' · ');
-    this.hud.card(`${starLine(stars)} ${stars.toFixed(1)}`, [
-      `FARE ${money(fare)}${bonus ? ` + EARLY ${money(bonus)}` : ''} + TIP ${money(tip)} = ${money(pay)}`,
-      why,
-      `RATING ★${this.rating.toFixed(2)} (last ${s.history.length}) · SHIFT ${money(this.shift.earned)}${record ? ' · BEST' : ''}`,
-    ], 5200);
+    this.hud.receipt({
+      stars,
+      score: stars.toFixed(1),
+      items: [
+        { label: 'Fare', amount: money(fare) },
+        { label: 'Early', amount: money(bonus) },
+        { label: 'Tip', amount: money(tip) },
+      ],
+      total: money(pay),
+    }, 5200);
     this.hud.cue(stars >= 3 ? 'chime' : 'fail');
     this.lastRating = { stars, fare, bonus, tip, pay, majors: T.majors, minors: T.minors, bumps: T.bumps, rough, early };
   }
@@ -522,10 +517,9 @@ export class TaxiDriver {
     const record = earned > 0 && earned >= st.bestShift;
     if (earned > st.bestShift) st.bestShift = earned;
     this.save();
-    this.hud.card(`SHIFT OVER · ${money(earned)}`, [
-      `${fares} ${fares === 1 ? 'fare' : 'fares'} worked · ${reason}`,
-      record ? 'NEW BEST SHIFT!' : `Best shift ${money(st.bestShift)}`,
-      `Driver rating ★${this.rating.toFixed(2)} (last ${st.history.length})`,
+    this.hud.card('SHIFT OVER', [
+      money(earned),
+      record ? 'New Best Shift' : `Best shift ${money(st.bestShift)}`,
     ], END_CARD * 1000 - 700);
     this.hud.cue(fares > 0 ? 'chime' : 'fail');
     this.state = 'done';

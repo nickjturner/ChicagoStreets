@@ -496,7 +496,7 @@ export class Medevac {
 
   /** A lost patient: heavy points off the shift score, and the call-out is over. */
   patientLost() {
-    const st = this.loadStats(), R = this.run;
+    const st = this.loadStats();
     st.lost++;
     this.saveStats(st);
     this.lost++;
@@ -504,11 +504,7 @@ export class Medevac {
     this.score = Math.max(0, this.score - LOST_PENALTY);
     this.lastHosp = Math.max(0, this.hospitals.indexOf(this.dest));
     this.hud.toast('PATIENT LOST', 3200, 'lost');
-    const mmss = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
-    this.hud.card(`PATIENT LOST · −${LOST_PENALTY} PTS`, [
-      `Stability gave out after ${mmss(R.time)}`,
-      `Call-out ${this.done}/${SHIFT_CALLS} · Shift score ${this.score.toLocaleString('en-US')} PTS`,
-    ], 4200);
+    this.hud.card('PATIENT LOST', [`−${LOST_PENALTY} points`], 4200);
     this.finishRun();
   }
 
@@ -526,13 +522,8 @@ export class Medevac {
     const st = this.loadStats();
     st.saved++;
     this.saveStats(st);
-    const mmss = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
     if (this.done < SHIFT_CALLS) {
-      this.hud.card(`CALL ${this.done}/${SHIFT_CALLS} SAVED · +${total.toLocaleString('en-US')} PTS`, [
-        `Stability ${stab}% · ${R.majors ? `${R.majors} major` : R.minors ? `${R.minors} minor` : R.bumps ? `${R.bumps} bump${R.bumps === 1 ? '' : 's'}` : 'smooth ride +150'}${R.majors && R.minors ? ` · ${R.minors} minor` : ''}${R.bumps ? ` · ${R.bumps} bump${R.bumps === 1 ? '' : 's'}` : ''}`,
-        `${mmss(R.time)} (par ${mmss(R.par)})${speed ? ` · fast +${speed}` : ''}`,
-        `Shift score ${this.score.toLocaleString('en-US')} PTS`,
-      ], 4200);
+      this.hud.card('PATIENT SAVED', [`+${total.toLocaleString('en-US')} points`], 4200);
     }
   }
 
@@ -772,16 +763,16 @@ export class Medevac {
     return this.nearestHospitalAt(this.player.pos.x, this.player.pos.z).h;
   }
 
-  /** The call-out counter and the shift's score (plus the heart and stability bar while the patient's aboard). */
+  /** Two stacked pills: the call-out counter (top) and the shift's points (bottom), plus the heart and stability bar while the patient's aboard. */
   hudUpdate() {
     if (!this.active) return;
     const n = Math.min(SHIFT_CALLS, this.done + 1);
-    const counter = `CALL ${n}/${SHIFT_CALLS}`, tally = `${this.score.toLocaleString('en-US')} PTS`;
+    const counter = `Call ${n}/${SHIFT_CALLS}`, tally = `${this.score.toLocaleString('en-US')} Points`;
     if ((this.state === 'transport' || this.state === 'unloading') && this.run) {
       const k = this.run.stab / 100;
-      this.hud.setMission({ heart: true, beat: 0.45 + k * 0.55, meter: k, urgent: k <= 0.25 && this.state === 'transport', meterHit: this.run.flash > 0, timer: counter, tank: tally });
+      this.hud.setMission({ stack: true, heart: true, beat: 0.45 + k * 0.55, meter: k, urgent: k <= 0.25 && this.state === 'transport', meterHit: this.run.flash > 0, timer: counter, tank: tally });
     } else if (this.state === 'idle' || this.state === 'enroute' || this.state === 'loading') {
-      this.hud.setMission({ timer: counter, tank: tally });
+      this.hud.setMission({ stack: true, timer: counter, tank: tally });
     } else this.hud.setMission(null);
   }
 

@@ -129,7 +129,7 @@ export class HUD {
       </div>
       <button class="hud-fullscreen" type="button" title="Fullscreen" aria-label="Fullscreen"><svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="17" fill="#ffd84a"/><g fill="#4a2d7d"><g class="fs-out"><path d="M13 13h10L13 23z"/><path d="M31 31H21l10-10z"/></g><g class="fs-in"><path d="M21 21 21 11 11 21z"/><path d="M23 23 23 33 33 23z"/></g></g></svg></button>
       <div class="hud-toast outline-w"></div>
-      <div class="hud-card"><div class="hud-card-stars outline-y"></div><div class="hud-card-lines outline-w"></div><div class="hud-card-result"><div class="hud-result-head"></div><div class="hud-result-rank"></div><div class="hud-result-streak"></div><div class="hud-result-standings"></div></div></div>
+      <div class="hud-card"><div class="hud-card-stars outline-y"></div><div class="hud-card-lines outline-w"></div><div class="hud-card-receipt"></div><div class="hud-card-result"><div class="hud-result-head"></div><div class="hud-result-rank"></div><div class="hud-result-streak"></div><div class="hud-result-standings"></div></div></div>
       <div class="hud-mission"><span class="hud-mission-heart"><svg viewBox="0 0 32 28" aria-hidden="true"><path d="M16 26.5 3.6 14.2C.4 11 .5 5.8 3.8 2.9c3-2.6 7.5-2.2 10.2.8L16 5.9l2-2.2c2.7-3 7.2-3.4 10.2-.8 3.3 2.9 3.4 8.1.2 11.3z" fill="#ff4a5a" stroke="#fff" stroke-width="2.6" stroke-linejoin="round"/></svg></span><span class="hud-mission-timer outline-w"></span><span class="hud-mission-meter"><i></i><b class="outline-w"></b></span><span class="hud-mission-tank outline-y"></span></div>
       <button class="hud-nos" type="button" aria-label="NOS">${NOS_SVG}</button>
       <div class="hud-help"><span>WASD / ARROWS drive</span> · <span>SPACE handbrake</span> · <span>SHIFT NOS (race)</span> · <span>R radio (hold: reset)</span> · <span>H siren</span> · <span>T time of day</span> · <span>M cars</span> · <span>TAB map</span></div>
@@ -158,6 +158,7 @@ export class HUD {
       card: root.querySelector('.hud-card'),
       cardStars: root.querySelector('.hud-card-stars'),
       cardLines: root.querySelector('.hud-card-lines'),
+      cardReceipt: root.querySelector('.hud-card-receipt'),
       resultHead: root.querySelector('.hud-result-head'),
       resultRank: root.querySelector('.hud-result-rank'),
       resultStreak: root.querySelector('.hud-result-streak'),
@@ -290,11 +291,58 @@ export class HUD {
   card(headline, lines = [], ms = 4500) {
     clearTimeout(this._cardT);
     const el = this.el.card;
-    if (!headline) { el.classList.remove('show', 'result'); return; }
-    el.classList.remove('result');
+    if (!headline) { el.classList.remove('show', 'result', 'receipt'); return; }
+    el.classList.remove('result', 'receipt');
     this.el.cardStars.textContent = headline;
     this.el.cardLines.replaceChildren(...lines.map((t) => Object.assign(document.createElement('div'), { textContent: t })));
     el.classList.add('show');
+    this._cardT = setTimeout(() => el.classList.remove('show'), ms);
+  }
+
+  /**
+   * The taxi's fare receipt: a gold star rating header over an inset receipt box with the itemized
+   * lines (label left, amount right) and the bold total under a dashed rule. null clears it.
+   */
+  receipt({ stars = 0, score = null, items = [], total = '' }, ms = 5200) {
+    clearTimeout(this._cardT);
+    const el = this.el.card;
+    const wrap = this.el.cardReceipt;
+    if (!items.length) { el.classList.remove('show', 'result', 'receipt'); return; }
+    this.el.cardStars.textContent = '';
+    this.el.cardLines.replaceChildren();
+    const head = document.createElement('div');
+    head.className = 'hud-receipt-rating';
+    const starEl = document.createElement('span');
+    starEl.className = 'hud-receipt-stars';
+    for (let i = 0; i < 5; i++) {
+      const s = document.createElement('span');
+      s.className = `hud-receipt-star${i < stars ? ' on' : ''}`;
+      s.textContent = i < stars ? '★' : '☆';
+      starEl.append(s);
+    }
+    const scoreEl = document.createElement('span');
+    scoreEl.className = 'hud-receipt-score';
+    scoreEl.textContent = score ?? stars.toFixed(1);
+    head.append(starEl, scoreEl);
+    const box = document.createElement('div');
+    box.className = 'hud-receipt-box';
+    const row = (label, amount, cls = '') => {
+      const r = document.createElement('div');
+      r.className = `hud-receipt-row${cls ? ` ${cls}` : ''}`;
+      const l = document.createElement('span');
+      l.className = 'hud-receipt-label';
+      l.textContent = label;
+      const a = document.createElement('span');
+      a.className = 'hud-receipt-amount';
+      a.textContent = amount;
+      r.append(l, a);
+      return r;
+    };
+    for (const it of items) box.append(row(it.label, it.amount));
+    box.append(row('Total', total, 'total'));
+    wrap.replaceChildren(head, box);
+    el.classList.remove('result');
+    el.classList.add('receipt', 'show');
     this._cardT = setTimeout(() => el.classList.remove('show'), ms);
   }
 
@@ -305,7 +353,7 @@ export class HUD {
   raceResult({ outcome, tone = 'gold', rank, delta = 0, streak = 0, rows = [] }, ms = 7000) {
     clearTimeout(this._cardT);
     const el = this.el.card;
-    if (!outcome) { el.classList.remove('show', 'result'); return; }
+    if (!outcome) { el.classList.remove('show', 'result', 'receipt'); return; }
     this.el.cardStars.textContent = '';
     this.el.cardLines.replaceChildren();
     const head = this.el.resultHead;
@@ -332,6 +380,7 @@ export class HUD {
       line.append(pos, name);
       return line;
     }));
+    el.classList.remove('receipt');
     el.classList.add('result', 'show');
     this._cardT = setTimeout(() => el.classList.remove('show'), ms);
   }

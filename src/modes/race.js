@@ -1346,7 +1346,7 @@ export class StreetRace {
 
   /** The Mode Select card's lines: the current Chicago Rank and the all-time best streak. */
   bestLine() {
-    return `#${this.rank()} IN CHICAGO\nBEST STREAK: ${this.best()}`;
+    return `#${this.rank()} in Chicago\nBest Win Streak - ${this.best()}`;
   }
 
   /** The finishing order by name: the player and the three named rivals (the player last if still out). */

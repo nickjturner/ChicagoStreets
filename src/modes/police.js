@@ -140,11 +140,11 @@ export class PolicePursuit {
     return { record: 0, bestBust: 0, busts: 0, bestShift: 0 };
   }
 
-  /** The Mode Select card's line: the best shift score and the record arrest streak, or a note that there is none. */
+  /** The Mode Select card's lines: the best shift score and the record arrests, or a note that there is none. */
   bestLine() {
     const { record, bestShift } = this.load();
     if (!(bestShift > 0)) return 'NO SHIFTS YET';
-    return `BEST SHIFT ${pts(bestShift)} PTS${record > 0 ? ` · RECORD STREAK ${record}` : ''}`;
+    return `BEST SHIFT - ${pts(bestShift)} points\nRECORD ARRESTS - ${record}`;
   }
 
   /** How far through the shift we are: 0 at the start, 1 at 0:00 (and in overtime). */
@@ -293,17 +293,13 @@ export class PolicePursuit {
     this.minorCollateral += this.minorCrashes;
     this.bumpCollateral += this.bumpCrashes;
     this.score += score;
-    const st = this.stats, record = this.streak > st.record;
+    const st = this.stats;
     st.record = Math.max(st.record, this.streak);
     st.bestBust = Math.max(st.bestBust, score);
     st.busts++;
     this.save();
-    this.hud.cue('chime'); // (just the card with the stats: no banner over it)
-    this.hud.card(`BUSTED · ${score >= 0 ? '+' : '−'}${pts(Math.abs(score))}`, [
-      `Intercept ${fmtT(t)} · ${pts(base)}${mult > 1 ? ` × ${mult.toFixed(1)} streak` : ''}${this.crashes ? ` · ${this.crashes} collateral −${pts(this.crashes * CRASH)}` : ' · no collateral'}${this.minorCrashes ? ` · ${this.minorCrashes} minor −${pts(this.minorCrashes * MINOR_CRASH)}` : ''}${this.bumpCrashes ? ` · ${this.bumpCrashes} bump −${pts(this.bumpCrashes * BUMP)}` : ''}`,
-      `Streak ${this.streak}${record ? ' · NEW RECORD' : ` · Record ${st.record}`} · Shift ${pts(this.score)}`,
-      this.streak >= 2 ? 'Next suspect: faster, and quicker to slip away' : 'Keep the streak going: each bust multiplies the next',
-    ], 5200);
+    this.hud.cue('chime'); // (just the card with the points: no banner over it)
+    this.hud.card('BUSTED', [`+${pts(score)} points`], 5200);
   }
 
   /**
@@ -337,10 +333,11 @@ export class PolicePursuit {
     const st = this.stats, best0 = st.bestShift ?? 0, record = this.score > best0;
     st.bestShift = Math.max(best0, this.score);
     this.save();
-    this.hud.card(`SHIFT COMPLETE · ${pts(this.score)}`, [
-      `${this.arrests} arrested · ${this.escapes} got away · ${this.collateral} collateral${this.minorCollateral ? ` + ${this.minorCollateral} minor` : ''}${this.bumpCollateral ? ` + ${this.bumpCollateral} bump` : ''}`,
-      `${this.escapes ? `Escapes −${pts(this.escapes * ESCAPE)}` : 'No escapes'}${this.collateral ? ` · collateral −${pts(this.collateral * CRASH)} off busts` : ''}${this.minorCollateral ? ` · minor −${pts(this.minorCollateral * MINOR_CRASH)}` : ''}${this.bumpCollateral ? ` · bump −${pts(this.bumpCollateral * BUMP)}` : ''}`,
-      record ? 'New best shift' : `Best shift ${pts(best0)} · Record streak ${st.record}`,
+    this.hud.card(`SHIFT COMPLETE - ${pts(this.score)}`, [
+      `${this.arrests} arrested`,
+      `${this.escapes} escaped`,
+      `${this.collateral} collateral`,
+      record ? 'New best shift' : `Best shift ${pts(best0)}`,
     ], END_CARD * 1000 - 500);
     this.hud.cue(this.score > 0 ? 'chime' : 'fail');
     lampLevels.polR.value = lampLevels.polB.value = 0;

@@ -255,7 +255,8 @@ export class OpenTour {
     R.seen.add(s);
     R.order.push(s.label);
     R.time += TIME_BOOST; // each landmark winds the clock on
-    this.hud.toast(`TIP $${tip}: ${s.label.toUpperCase()} · CALM ${calm}% · +${TIME_BOOST}s`, 2800, 'caught');
+    const name = s.label.charAt(0).toUpperCase() + s.label.slice(1);
+    this.hud.toast(`${name}\nTip: $${tip} - +${TIME_BOOST}s`, 2800, 'caught');
     R.calm = 100; // a fresh stretch of road to the next stop
     this.state = 'touring';
     this.photo = null;
