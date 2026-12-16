@@ -305,6 +305,29 @@ export class Sfx {
   }
 
   /**
+   * A car dropped onto the asphalt (crane-recovery.js): a heavy low thud and crumple, inharmonic sheet-metal
+   * rings, a bright strike, then the body and suspension knocking as it settles. `distance` in metres;
+   * `weight` scales it for secondary bounces.
+   */
+  metalImpact(distance = 0, weight = 1) {
+    const eng = this.eng;
+    if (!eng.ready) return;
+    const v = Math.max(0, Math.min(1, 1 - distance / 320)) * Math.max(0, Math.min(1, weight));
+    if (v <= 0.02) return;
+    const out = eng.sfx, t = eng.now + 0.01;
+    eng.kick(out, t, { gain: 0.5 * v, from: 135, to: 38, decay: 0.42 }); // the weight of the car
+    eng.hit(out, t, { gain: 0.24 * v, decay: 0.34, type: 'lowpass', freq: 760, q: 0.7 }); // crumple
+    for (const [f, d, g] of [[214, 1.05, 0.09], [523, 0.85, 0.07], [1127, 0.62, 0.048], [1813, 0.46, 0.036], [2879, 0.3, 0.022]]) {
+      eng.tone(out, t, f * (0.97 + Math.random() * 0.06), d, { type: 'sine', gain: g * v, attack: 0.002, release: d * 0.8 });
+    }
+    eng.hit(out, t, { gain: 0.26 * v, decay: 0.08, freq: 3100, q: 1.2 }); // sheet-metal strike
+    for (const k of [0.17, 0.31]) { // body and suspension settling
+      eng.kick(out, t + k, { gain: 0.1 * v, from: 130, to: 48, decay: 0.2 });
+      eng.hit(out, t + k, { gain: 0.06 * v, decay: 0.13, freq: 1900 + Math.random() * 700, q: 1.5 });
+    }
+  }
+
+  /**
    * A flatbed's load straps letting go (pipe-spill.js): three sharp cracks one after another, each with the
    * strap's twang dropping away, and the stakes on the open side clanking down. `distance` in metres.
    */

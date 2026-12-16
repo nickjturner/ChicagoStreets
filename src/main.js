@@ -228,6 +228,7 @@ async function start() {
   // a traffic stop, a medical call, a breakdown, a garbage truck at a dumpster — all atmospheric, none of them scored or tied to a mission
   const ambient = new AmbientEvents({ scene, map, city, traffic, player, effects, modes });
   ambient.sight = sight; // (sites and pack-ups out of shot only: round a corner, never in plain view)
+  ambient.audio = audio; // the crane-recovery cable snap and metallic car-drop impact
   // the flatbed pipe truck: a loaded flatbed drives the ordinary traffic — lanes, signals and turns — and a hard
   // hit spills its pipes across the road
   const pipeSpill = new PipeSpill({ map, city, traffic });

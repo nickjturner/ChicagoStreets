@@ -172,14 +172,19 @@ moves. The dumpster can be hit: it slides off on its casters (a hard hit tips it
 open and its trash bags and loose litter burst out across the walk and into the street, where any car's bumper
 sends them skidding again; it counts as a Bump, like the street furniture. Traffic eases out round anything
 standing at the kerb (the garbage truck, a breakdown, a traffic stop, a medical call, the fire engine) when the
-way beside it is clear, waiting a few lengths back for a gap in the oncoming lane. A CFD ambulance also drives
+way beside it is clear, waiting a few lengths back for a gap in the oncoming lane. A flatbed recovery
+rig also comes out now and then on a 2+ lane street with room to park at the outer kerb and leave a lane open:
+the flatbed truck stands with outriggers down and amber strobes going, its blue front-mounted claw crane hoisting a
+broken-down car beside the bed as you approach while civilian traffic merges into the open lane. Hit the recovery truck above 15 mph and
+the cable snaps, dropping the car smoking onto the road with sparks, suspension bounce and a metallic crash;
+it stays as a solid obstacle until the whole scene clears 100 m behind you. A CFD ambulance also drives
 round in the ordinary traffic between calls. Up to three are out at once, a new one every 10–20 seconds or so,
 each packs up once you have driven well clear, and none of them touch a mission's targets, dispatch calls or
 score. A siren is only heard when its vehicle is really there: in view, close by, or down an open street with
 nothing in between, so a chase hidden a few blocks away stays quiet. Each one is a small mark on the radar and
-the big map (triangles for crashes, breakdowns, garbage trucks and road works, flashing dots for fires and emergency vehicles,
+the big map (triangles for crashes, breakdowns, garbage trucks, recovery scenes and road works, flashing dots for fires and emergency vehicles,
 squares for a pipe drop or a lifting bridge). Add `?ambient=8` to the address to make them come every few
-seconds (and `&ambientType=medical`, say, for only one kind), or `?events` for a panel listing every event out
+seconds (and `&ambientType=recovery`, say, for only one kind), or `?events` for a panel listing every event out
 right now with its distance and street, plus how many of each have come out this session (the console logs
 each one as it comes and goes, and `window.cityEvents` holds the log).
 

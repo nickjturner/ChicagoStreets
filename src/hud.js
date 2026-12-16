@@ -17,6 +17,7 @@ const EVENT_MARK = {
   crash: { shape: 'tri', fill: '#ffb02e' },
   breakdown: { shape: 'tri', fill: '#ffe066' },
   garbage: { shape: 'tri', fill: '#8fd16a' },
+  recovery: { shape: 'tri', fill: '#f0b52a' },
   fire: { shape: 'dot', fill: '#ff5a1f', alt: '#ffd23f' },
   engine: { shape: 'dot', fill: '#d8262f', alt: '#ffffff' },
   ambulance: { shape: 'dot', fill: '#ffffff', alt: '#ff2f38' },

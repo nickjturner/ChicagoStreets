@@ -30,6 +30,10 @@
 //     boxes and crates fills the car-width gap beside it (moving-truck.js + moving-truck-spots.js). It is a
 //     static scene cluster, not a moving AI vehicle: no map-load scanning, and the whole cluster is disposed
 //     the moment the player is more than clearDist (100 m by default) away.
+//   • a crane-style recovery — a heavy crane truck at the kerb on a 2+ lane street, outriggers deployed,
+//     amber strobes flashing, hoisting a broken-down sedan beside it as the player approaches; civilian
+//     traffic merges into the open lane(s), and ramming the truck above 15 mph snaps the cable and drops
+//     the car smoking onto the road as a live obstacle. A static cluster that clears past clearDist (100 m).
 // The runs set out from a junction a little way off and take the quickest way to the junction nearest the
 // player, then on to one past them, so they come by rather than drive away. Anything that stands at the kerb is placed from the
 // street's centreline into the kerb lane, parallel to the kerb, and only where its whole footprint is on the
@@ -48,7 +52,7 @@
 // on the radar (markers()), and goes into the event log (event-log.js; ?events lists them on screen).
 //
 // Playtesting: ?ambient=6 puts one out every six seconds (plain ?ambient= means twelve); add
-// &ambientType=chase (crash / fire / ambulance / engine / stop / medical / breakdown / garbage) for only that kind.
+// &ambientType=chase (crash / fire / ambulance / engine / stop / medical / breakdown / garbage / movingtruck / recovery) for only that kind.
 import * as THREE from 'three';
 import { BOUNDARY_CLEAR } from './traffic.js';
 import { buildCarModel, PartBuilder } from './car.js';
@@ -61,11 +65,13 @@ import { logEvent } from './event-log.js';
 import { BIN, DumpsterStop, TrashPile } from './dumpster.js';
 import { MOVING_TRUCK_TUNING, TRUCK_COLLIDER_OFFSETS, TRUCK_COLLIDER_R, MovingTruckStop } from './moving-truck.js';
 import { TRUCK_SPOTS } from './moving-truck-spots.js';
+import { CRANE_RECOVERY_TUNING, CraneRecoveryStop, recoveryLayout, TRUCK_HALF_L, CAR_Z, OUTRIGGER_X, OUTRIGGER_Z } from './crane-recovery.js';
+import { distToL } from './mapData.js';
 
 const params = new URLSearchParams(typeof location !== 'undefined' ? location.search : '');
 const TEST_ARG = Number.parseFloat(params.get('ambient') ?? '');
 const TEST_GAP = Number.isFinite(TEST_ARG) && TEST_ARG > 0 ? TEST_ARG : params.has('ambient') ? 12 : 0;
-const TEST_ONLY = params.get('ambientType'); // ?ambientType=chase (crash / fire / ambulance / engine / stop / medical / breakdown / garbage / movingtruck)
+const TEST_ONLY = params.get('ambientType'); // ?ambientType=chase (crash / fire / ambulance / engine / stop / medical / breakdown / garbage / movingtruck / recovery)
 
 const MAX_EVENTS = 3; // out at once
 const FIRST_GAP = 6; // s before the first one, so the session starts on its own feet
@@ -76,10 +82,10 @@ const CLEAR_BEHIND = 140; // m behind the player, after which it packs up too
 const AVOID_TARGET = 55; // m around the mode's objective that stays clear of ambient work
 const AVOID_EVENT = 70; // m between two ambient events
 const AVOID_CAR = 12; // m: never on top of a car that is already driving there
-const LIFE = { crash: 80, chase: 60, fire: 95, ambulance: 70, engine: 70, stop: 85, medical: 85, breakdown: 90, garbage: 100, movingtruck: 100 }; // s before an event moves on by itself (movingtruck uses its distance lifecycle instead)
+const LIFE = { crash: 80, chase: 60, fire: 95, ambulance: 70, engine: 70, stop: 85, medical: 85, breakdown: 90, garbage: 100, movingtruck: 100, recovery: 100 }; // s before an event moves on by itself (movingtruck and recovery use their distance lifecycle instead)
 // how often each kind comes up, relative to the others: the runs most of all, so ambulances and fire
 // engines are regulars on the streets; the kind that came out last is damped so the next one differs
-const WEIGHT = { crash: 1, chase: 1, fire: 1, ambulance: 1.7, engine: 1.4, stop: 1.1, medical: 1.2, breakdown: 0.9, garbage: 1.1, movingtruck: 1.0 };
+const WEIGHT = { crash: 1, chase: 1, fire: 1, ambulance: 1.7, engine: 1.4, stop: 1.1, medical: 1.2, breakdown: 0.9, garbage: 1.1, movingtruck: 1.0, recovery: 1.0 };
 const RUN_PAST = 160; // m: a run heads by the player, then for a point this far past them
 const SIREN_RANGE = 260; // m: a siren further off than this isn't heard
 const HEAR_NEAR = 70; // m: this close a siren is heard wherever it is (round the corner, behind the camera)
@@ -136,6 +142,8 @@ export class AmbientEvents {
     this.clock = 0;
     this.events = [];
     this.truckTuning = MOVING_TRUCK_TUNING; // live tuning for the moving-truck RTE (also on __chicago.ambient)
+    this.recoveryTuning = CRANE_RECOVERY_TUNING; // live tuning for the crane-recovery RTE
+    this.audio = null; // set by main.js (the cable snap and the car-drop metallic impact)
     this.truckSpots = TRUCK_SPOTS; // pre-mapped valid alley spots (zero runtime map scanning)
     this.cool = TEST_GAP ? 2 : FIRST_GAP;
     this.lastType = null;
@@ -211,9 +219,9 @@ export class AmbientEvents {
       if (ev.legs && ev.lead && !ev.lead.dest && ev.legs.length) ev.lead.dest = ev.legs.shift();
       const d = Math.hypot(ev.x - p.x, ev.z - p.z);
       ev.dMin = Math.min(ev.dMin ?? d, d);
-      // static cluster (the moving truck): packs up immediately past clearDist, no sight check or life timer
+      // static cluster (the moving truck / crane recovery): packs up immediately past clearDist, no sight check or life timer
       if (ev.clearDist != null) {
-        if (d > ev.clearDist) this.clearEvent(ev);
+        if (d > (ev.clearTuning ? ev.clearTuning.clearDist : ev.clearDist)) this.clearEvent(ev);
         continue;
       }
       // behind the player: a wreck or a fire is left behind for good, but a chase or a run that set out from
@@ -229,8 +237,12 @@ export class AmbientEvents {
 
     if (this.events.length >= MAX_EVENTS) return;
     if ((this.cool -= dt) > 0) return;
-    this.cool = 4; // nothing suitable this time: look again in a moment
-    if (this.spawnNext() && !TEST_GAP) this.cool = GAP[0] + Math.random() * (GAP[1] - GAP[0]);
+    if (this.spawnNext()) {
+      this.cool = TEST_GAP || GAP[0] + Math.random() * (GAP[1] - GAP[0]);
+    } else {
+      // nothing suitable right now: a test run retries quickly so a fast car does not skip a short valid stretch
+      this.cool = TEST_ONLY ? Math.min(0.2, TEST_GAP || 0.2) : TEST_GAP ? Math.min(0.5, TEST_GAP) : 2;
+    }
   }
 
   /** Pick a type that is not already out and does not clash with a live mission leg, then spawn it. */
@@ -275,6 +287,7 @@ export class AmbientEvents {
       case 'breakdown': return this.spawnBreakdown();
       case 'garbage': return this.spawnGarbage();
       case 'movingtruck': return this.spawnMovingTruck();
+      case 'recovery': return this.spawnCraneRecovery();
       default: return null;
     }
   }
@@ -474,14 +487,14 @@ export class AmbientEvents {
   }
 
   /** Is (x, z) clear of the objective, a race's gates, the other events and the traffic already there? */
-  clearOf(x, z) {
+  clearOf(x, z, ignoreMoving = false) {
     if (this.map.freight?.wallDist?.(x, z) < BOUNDARY_CLEAR) return false;
     const t = this.modes.target;
     if (t && Math.hypot(t.x - x, t.z - z) < AVOID_TARGET) return false;
     for (const zone of this.modes.keepClear ?? []) if (Math.hypot(zone.x - x, zone.z - z) < zone.r + 15) return false;
     for (const ev of this.events) if (Math.hypot(ev.x - x, ev.z - z) < AVOID_EVENT) return false;
     for (const c of this.traffic.cars) {
-      if ((c.path || c.parked) && Math.hypot(c.pos.x - x, c.pos.z - z) < AVOID_CAR) return false;
+      if ((!ignoreMoving || c.parked) && (c.path || c.parked) && Math.hypot(c.pos.x - x, c.pos.z - z) < AVOID_CAR) return false;
     }
     return true;
   }
@@ -1007,7 +1020,7 @@ export class AmbientEvents {
    */
   boxContact(player) {
     let hits = 0;
-    for (const ev of this.events) if (ev.cluster) hits += ev.cluster.contactBoxes(player);
+    for (const ev of this.events) if (ev.cluster) hits += ev.cluster.contactBoxes?.(player) ?? 0;
     return hits;
   }
 
@@ -1027,6 +1040,136 @@ export class AmbientEvents {
       type: 'movingtruck', x: spot.x, z: spot.z, age: 0, life: Infinity,
       clearDist: MOVING_TRUCK_TUNING.clearDist, cluster, edge: null, street: spot.edge,
     };
+  }
+
+  /**
+   * A crane recovery scene: a 2+ lane street ahead and out of shot, along the outer kerb lane, with
+   * at least one lane left open for passing traffic and enough clear carriageway/kerb for the rig.
+   */
+  spawnCraneRecovery() {
+    const spot = this.pickRecoverySpot();
+    if (!spot) return null;
+    const cluster = new CraneRecoveryStop({
+      scene: this.scene, map: this.map, city: this.city, traffic: this.traffic, effects: this.effects, audio: this.audio,
+      player: this.player, spot, amber: this.amber, hazardGeo: this.hazardGeo, barGeo: this.barGeo,
+    });
+    return {
+      type: 'recovery', x: spot.x, z: spot.z, age: 0, life: Infinity,
+      clearDist: CRANE_RECOVERY_TUNING.clearDist, clearTuning: CRANE_RECOVERY_TUNING,
+      cluster, edge: spot.edge, street: spot.edge?.name ?? null,
+      spots: [{ x: spot.x, z: spot.z }],
+    };
+  }
+
+  /** Pick a valid multi-lane road spot ahead of the player, on the outer lane, with room for the rig and an open lane. */
+  pickRecoverySpot() {
+    const T = CRANE_RECOVERY_TUNING;
+    if (!this.player?.pos) return null;
+    const maxD = Math.min(T.spawnMax, T.clearDist - 2);
+    if (maxD < T.spawnMin) return null;
+    const p = this.player.pos, hx = Math.sin(this.player.heading), hz = Math.cos(this.player.heading);
+    const cands = [];
+    const cand = {};
+    const off = { dx: 0, dz: 0, x: 0, z: 0 };
+    const halfScene = TRUCK_HALF_L + 1.3, margin = 2.5;
+    for (const d of this.traffic.directed) {
+      const e = d.edge;
+      if (!e || e.closed || d.trap || e.minor || !e.ai || e.bridge || e.openBridge || e.prof) continue;
+      if ((e.lvl ?? 0) !== 0 || (e.lanes ?? 0) < T.minLanes || e.len < 26) continue;
+      if (this.traffic.decks?.byEdge?.get(e)) continue;
+      // cheap bounding-box test against the spawn ring around the player
+      let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+      for (const [x, z] of e.pts) { if (x < minX) minX = x; if (x > maxX) maxX = x; if (z < minZ) minZ = z; if (z > maxZ) maxZ = z; }
+      const bdx = p.x < minX ? minX - p.x : p.x > maxX ? p.x - maxX : 0;
+      const bdz = p.z < minZ ? minZ - p.z : p.z > maxZ ? p.z - maxZ : 0;
+      if (Math.hypot(bdx, bdz) > maxD + 4) continue;
+
+      const lay = recoveryLayout(e, T);
+      const openLanes = this.traffic.lanesFor(e).filter((l) => l <= lay.openLimit + 0.01);
+      if (!openLanes.length) continue; // no same-side lane stays clear of the truck + car strip
+      const openLat = Math.max(...openLanes); // nearest open lane to the occupied kerb lanes
+      const pl = this.centre(e, d.dir);
+      const [s0, s1] = this.traffic.laneSpan(e, d.dir, pl.length);
+      // start at least mergeAhead before the scene (inside the junction-trimmed lane) so blocked-lane traffic
+      // has the full run-up to merge, and leave room after the scene for traffic to return before the junction
+      const a = s0 + Math.max(halfScene + margin, T.mergeAhead);
+      const b = s1 - Math.max(halfScene + margin, T.mergeBehind + halfScene + 3);
+      if (b <= a) continue;
+
+      const step = 2;
+      for (let s = a + Math.random() * Math.min(step, b - a); s <= b + 1e-6; s += step) {
+        pl.sample(s, off);
+        const dist = Math.hypot(off.x - p.x, off.z - p.z);
+        if (dist < T.spawnMin - 10 || dist > maxD + 3) continue;
+        const ddx = off.dx, ddz = off.dz, rx = -ddz, rz = ddx;
+        const yaw = Math.atan2(ddx, ddz);
+        const truckX = off.x + rx * lay.latT, truckZ = off.z + rz * lay.latT;
+        const tdx = truckX - p.x, tdz = truckZ - p.z, tdist = Math.hypot(tdx, tdz);
+        if (tdist < T.spawnMin || tdist > maxD) continue;
+        if (tdx * hx + tdz * hz < tdist * T.spawnAhead) continue;
+
+        // scene must sit on a straight-enough stretch, clear of junctions and the elevated tracks
+        let ok = true;
+        for (const z of [-halfScene, -4.0, 0, 2.6, halfScene]) {
+          pl.sample(s + z, cand);
+          if (cand.dx * ddx + cand.dz * ddz < 0.9) { ok = false; break; }
+        }
+        if (!ok) continue;
+        if (this.map.elevated && distToL(this.map.elevated, off.x, off.z) < lay.halfW + 5) continue;
+
+        // real kerb with a sidewalk behind it: no parking bay anywhere along the truck's footprint
+        for (const z of [-halfScene, -OUTRIGGER_Z[1], OUTRIGGER_Z[0], 0, halfScene]) {
+          pl.sample(s + z, cand);
+          const curb = this.map.curbAt?.(e, d.dir, cand.x, cand.z) ?? lay.halfW;
+          if (curb > lay.halfW + 0.05) { ok = false; break; }
+          const sxw = cand.x + (-cand.dz) * (lay.halfW + 1.3), szw = cand.z + cand.dx * (lay.halfW + 1.3);
+          if ((this.city.surface?.heightAt?.(sxw, szw) ?? 0) < SLAB_H - 0.05) { ok = false; break; }
+        }
+        if (!ok) continue;
+
+        const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
+        const toW = (lx, lz) => ({ x: truckX + lx * cosY + lz * sinY, z: truckZ - lx * sinY + lz * cosY });
+        const carP = toW(lay.carX, CAR_Z);
+        if (!this.clearOf(truckX, truckZ, true) || !this.clearOf(carP.x, carP.z, true) || !this.clearOf(off.x, off.z, true)) continue;
+
+        // truck body, car body, outrigger pads and the sidewalk behind the pads must be clear of colliders
+        for (let lz = -5.0; lz <= 5.01 && ok; lz += 1.25) {
+          for (const lx of [-0.55, 0.55]) { const q = toW(lx, lz); if (this.city.world.hits(q.x, q.z, 0.78)) { ok = false; break; } }
+        }
+        if (!ok) continue;
+        for (let lz = CAR_Z - 1.8; lz <= CAR_Z + 1.8 + 0.01 && ok; lz += 0.9) {
+          for (const lx of [lay.carX - 0.5, lay.carX + 0.5]) { const q = toW(lx, lz); if (this.city.world.hits(q.x, q.z, 0.8)) { ok = false; break; } }
+        }
+        if (!ok) continue;
+        for (const lz of OUTRIGGER_Z) {
+          for (const lx of [-OUTRIGGER_X, OUTRIGGER_X]) {
+            const q = toW(lx, lz);
+            if (this.city.world.hits(q.x, q.z, 0.48)) { ok = false; break; }
+            if (lx < 0 && (this.city.surface?.heightAt?.(q.x, q.z) ?? 0) < SLAB_H - 0.05) { ok = false; break; }
+          }
+          if (!ok) break;
+        }
+        if (!ok) continue;
+        if (this.city.props?.occupied?.(carP.x, carP.z, 1.8)) continue;
+
+        // outside the camera frustum: the truck, car and boom must not be in shot
+        if (this.sight) {
+          if (this.sight.sees(truckX, truckZ, { h: 11, r: 9 })) continue;
+          if (this.sight.sees(carP.x, carP.z, { h: 5, r: 4 })) continue;
+          if (this.sight.sees(off.x, off.z, { h: 10, r: 8 })) continue;
+        }
+
+        cands.push({
+          x: truckX, z: truckZ, truckX, truckZ, carX: carP.x, carZ: carP.z,
+          yaw, dx: ddx, dz: ddz, rx, rz, cx: off.x, cz: off.z,
+          latT: lay.latT, latC: lay.latC, carLocalX: lay.carX, openLat,
+          halfW: lay.halfW, edge: e, dir: d.dir, w: e.w, dist: tdist,
+        });
+        break; // one candidate per edge keeps the pick varied across streets
+      }
+      if (cands.length >= 24) break;
+    }
+    return cands.length ? cands[(Math.random() * cands.length) | 0] : null;
   }
 
   /** Random valid spot from the static pre-mapped list, filtered by the player's position and camera view. */

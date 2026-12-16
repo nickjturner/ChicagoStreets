@@ -149,6 +149,7 @@ export class TrafficSystem {
     this.respawnClock = 0;
     this.sirenCars = []; // ambient emergency vehicles with their sirens going this frame
     this.kerbStops = []; // … and the ones standing at the kerb (kerbPass)
+    this.recoveryZones = []; // crane-recovery scenes: blocked kerb lanes and the open lane to merge into
     this._a = {};
     this._b = {};
   }
@@ -975,9 +976,11 @@ export class TrafficSystem {
     else if (car.ghost <= 0) {
       const fx = car.pos.dx, fz = car.pos.dz;
       const look = car.mode === 'turn' ? 11 : 28;
+      const selfOff = car.passOff ?? 0; // a car shifted into another lane sees obstacles from where it really is
+      const sx = car.pos.x - fz * selfOff, sz = car.pos.z + fx * selfOff;
       const consider = (ox, oz, half, oe = 0) => {
         if (Math.abs(oe - (car.elev ?? 0)) > 2.5) return; // over / under us
-        const rx = ox - car.pos.x, rz = oz - car.pos.z;
+        const rx = ox - sx, rz = oz - sz;
         const ahead = rx * fx + rz * fz;
         if (ahead <= 0 || ahead > look) return;
         if (Math.abs(rx * -fz + rz * fx) > 2.3) return;
@@ -989,7 +992,9 @@ export class TrafficSystem {
       for (const o of this.cars) {
         if (o === car || !(o.path || o.parked)) continue;
         if (o.kerb && this.goesBy(car, o)) continue; // eased out far enough to go by it
-        consider(o.pos.x, o.pos.z, o.half, o.elev ?? 0);
+        if (o.recoveryZone && this.recoveryGoesBy(car, o)) continue; // merged into an open lane beside the crane scene
+        const latOff = o.zoneMerge ? (o.passOff ?? 0) : 0; // a merging car is seen where it is actually shifting
+        consider(o.pos.x - o.pos.dz * latOff, o.pos.z + o.pos.dx * latOff, o.half, o.elev ?? 0);
       }
       // a pursuing cruiser on the lanes for a moment never counts the player as an obstacle: it is lining
       // them up to ram, not queueing behind them (ai-pilot.js does the same on its whiskers)
@@ -1013,7 +1018,8 @@ export class TrafficSystem {
       }
     } else car.ghost -= dt;
 
-    const po = car.passOff ?? 0, pn = po + (car.passWant - po) * Math.min(1, dt * Math.min(1.6, 0.25 + car.speed * 0.4)); // (sideways as it rolls)
+    const po = car.passOff ?? 0, rate = Math.min(1.6, Math.max(0.25 + car.speed * 0.4, car.zoneMerge ? 1.1 : 0)); // (merging round a crane scene keeps shifting even when held to a crawl)
+    const pn = po + (car.passWant - po) * Math.min(1, dt * rate);
     car.passV = dt > 0 ? (pn - po) / dt : 0; // (sideways speed: the body turns into the move)
     car.passOff = Math.abs(pn) < 0.01 && !car.passWant ? 0 : pn;
 
@@ -1088,9 +1094,12 @@ export class TrafficSystem {
    */
   kerbPass(car, player) {
     car.passWant = 0;
-    if (car.mode !== 'edge' || !this.kerbStops.length) return null;
+    if (car.mode !== 'edge') { car.zoneMerge = false; return null; }
+    const zWait = this.recoveryZonePass(car, player);
+    if (!this.kerbStops.length) return zWait;
+    const zoneWant = car.passWant ?? 0;
     const fx = car.pos.dx, fz = car.pos.dz, hw = (car.model.width ?? 2.3) / 2;
-    let want = 0, end = 0, room = Infinity;
+    let kWant = 0, end = 0, room = Infinity;
     for (const o of this.kerbStops) {
       if (Math.abs((o.elev ?? 0) - (car.elev ?? 0)) > 2) continue;
       const rx = o.pos.x - car.pos.x, rz = o.pos.z - car.pos.z, ahead = rx * fx + rz * fz;
@@ -1098,13 +1107,14 @@ export class TrafficSystem {
       const lat = rx * -fz + rz * fx, clear = (o.halfW ?? 1.2) + hw + 0.4;
       if (Math.abs(lat) >= clear) continue; // not in our way
       const w = lat > 0 ? lat - clear : lat + clear; // out past its street side
-      if (Math.abs(w) > Math.abs(want)) want = w;
+      if (Math.abs(w) > Math.abs(kWant)) kWant = w;
       end = Math.max(end, ahead + o.half);
       room = Math.min(room, ahead - o.half - car.half);
     }
-    if (!want) return null;
+    if (!kWant) return zWait;
+    const want = Math.abs(kWant) > Math.abs(zoneWant) ? kWant : zoneWant || kWant;
     const off = this.lanesFor(car.edge)[car.lane] ?? 0;
-    if (Math.abs(off + want) > car.edge.w / 2 - hw - 0.15) return null; // the street's too narrow: it waits (and in the end edges by)
+    if (Math.abs(off + want) > car.edge.w / 2 - hw - 0.15) return zWait; // the street's too narrow: it waits (and in the end edges by)
     if (Math.abs(car.passOff ?? 0) < Math.abs(want) * 0.5) { // not out yet: only into a free strip
       const v = this._pv ?? (this._pv = {});
       const inStrip = (qx, qz, vx, vz) => {
@@ -1115,12 +1125,82 @@ export class TrafficSystem {
       for (const q of this.cars) {
         if (q === car || q.kerb || !(q.path || q.parked) || Math.abs((q.elev ?? 0) - (car.elev ?? 0)) > 2) continue;
         this.velocityOf(q, v);
-        if (inStrip(q.pos.x, q.pos.z, v.x, v.z)) return room;
+        if (inStrip(q.pos.x, q.pos.z, v.x, v.z)) return zWait != null ? Math.min(zWait, room) : room;
       }
-      if (Math.abs((player.elev ?? 0) - (car.elev ?? 0)) < 2 && inStrip(player.pos.x, player.pos.z, player.vel.x, player.vel.y)) return room;
+      if (Math.abs((player.elev ?? 0) - (car.elev ?? 0)) < 2 && inStrip(player.pos.x, player.pos.z, player.vel.x, player.vel.y)) return zWait != null ? Math.min(zWait, room) : room;
     }
     car.passWant = want;
+    return zWait;
+  }
+
+  /**
+   * Crane-recovery merge: a car on the scene's edge and direction begins shifting into the nearest
+   * same-side open lane well before the blocked kerb strip, and stays there until its tail is past.
+   * Holds a few lengths back if the open lane has no safe gap; returns that gap-hold distance (or null).
+   */
+  recoveryZonePass(car, player) {
+    car.zoneMerge = false;
+    const zones = this.recoveryZones;
+    if (!zones?.length) return null;
+    const lanes = this.lanesFor(car.edge), laneBase = lanes[car.lane] ?? 0;
+    const off = car.passOff ?? 0;
+    for (const z of zones) {
+      if (car.edge !== z.edge || car.dir !== z.dir) continue;
+      const dx = car.pos.x - z.x, dz = car.pos.z - z.z, along = dx * z.dx + dz * z.dz;
+      if (along < -z.ahead || along > z.behind) continue;
+      if (laneBase > z.openLat + 0.15) { // in a lane the recovery scene blocks
+        const want = z.openLat - laneBase;
+        const merged = off <= want + 0.45;
+        const started = off < -0.35; // already easing out: finish the shift rather than stalling mid-way
+        if (merged || started || this.zoneMergeClear(car, z, want, player)) {
+          car.passWant = want;
+          car.zoneMerge = true;
+          return null;
+        }
+        return -along - z.halfLen - car.half; // room (m) from our nose to the scene's near face: hold a few lengths back for a gap
+      }
+      car.passWant = 0;
+      return null; // already in an open lane
+    }
     return null;
+  }
+
+  /** Is a gap open across the lanes between the car's current offset and `want` (plus the open lane ahead/behind)? */
+  zoneMergeClear(car, zone, want, player) {
+    const fx = car.pos.dx, fz = car.pos.dz, rx = -fz, rz = fx;
+    const hw = (car.model.width ?? 2.3) / 2, cur = car.passOff ?? 0;
+    const v = this._zv ?? (this._zv = {});
+    const inSweep = (qx, qz, vx, vz, qhalf, qhw) => {
+      const dx = qx - car.pos.x, dz = qz - car.pos.z;
+      const a = dx * fx + dz * fz, l = dx * rx + dz * rz;
+      const margin = hw + qhw + 0.5;
+      // sweep only the lane(s) left of us: our own lane centre (and anything right of it) is the car-following
+      // queue's business, so a queue in the kerb lanes does not block itself from merging one by one
+      if (l < Math.min(cur, want) - margin || l > cur - 0.6) return false;
+      const va = vx * fx + vz * fz;
+      const behind = qhalf + car.half + 10 + Math.max(0, va - car.speed) * 1.2;
+      const ahead = qhalf + car.half + 6 + Math.max(0, car.speed - va) * 0.5;
+      return a > -behind && a < ahead;
+    };
+    for (const q of this.cars) {
+      if (q === car || q.recoveryZone === zone || !(q.path || q.parked) || Math.abs((q.elev ?? 0) - (car.elev ?? 0)) > 2) continue;
+      this.velocityOf(q, v);
+      const qOff = q.zoneMerge ? (q.passOff ?? 0) : 0;
+      const qx = q.pos.x - q.pos.dz * qOff, qz = q.pos.z + q.pos.dx * qOff;
+      if (inSweep(qx, qz, v.x, v.z, q.half, (q.model?.width ?? 2.3) / 2)) return false;
+    }
+    if (player && Math.abs((player.elev ?? 0) - (car.elev ?? 0)) < 2) {
+      if (inSweep(player.pos.x, player.pos.z, player.vel.x, player.vel.y, player.half ?? 2.2, (player.model?.width ?? 2.3) / 2)) return false;
+    }
+    return true;
+  }
+
+  /** Has a car merged far enough into the open lane to pass a recovery-scene obstacle? */
+  recoveryGoesBy(car, o) {
+    const zone = o.recoveryZone;
+    if (!zone || car.edge !== zone.edge || car.dir !== zone.dir) return false;
+    const laneBase = this.lanesFor(car.edge)[car.lane] ?? 0;
+    return laneBase + (car.passOff ?? 0) <= zone.openLat + 0.45;
   }
 
   /** Are we out far enough (car.passOff) to go by kerb stop `o` without touching it? */
