@@ -62,9 +62,11 @@ const ROUTE = {
   interceptMax: 35, // m down-route from the nearest spline point: maximum forward recovery intercept
   interceptPastBlock: 15, // m: a recovery intercept must be at least this far past any active roadblock
   roadblockDist: 50, // m from a roadblock gap: steer straight for the gap centre at full throttle
-  arcadeGrip: 9.8, // route racer lateral-grip multiplier (holds the baker's high arcade apex speeds)
+  paceMul: 1.05, // global rival pace multiplier: +5% top speed and spline/corner target speeds at every rank
+  arcadeGrip: 10.4, // route racer lateral-grip multiplier (~+6% from 9.8 to hold baked apexes at +5% pace)
   arcadeYaw: 5.2, // rad/s: route racer arcade turn-in rate (matches the baker's high apex-speed lines, with margin for top-rank pace up to 1.08×)
   arcadeSteer: 1.5, // route racer steering-gain scale so every personality tracks its apex
+  routeBrake: 1.07, // route racer braking-force multiplier (+7% to hold the baked braking zones at +5% pace)
   topGripBoost: 0.35, // extra lateral-grip margin at top rank (pace 1.00 -> 1.08) so it never slides wide
   slipGrip: 28, // 1/s: arcade tyre grip aligns velocity to the nose while preserving speed through apexes
   recoverNodeSpeed: 28, // m/s cap while routing via a forward road node toward the intercept
@@ -890,7 +892,8 @@ export class Pilot {
       k.w *= Math.exp(-1.6 * dt);
       return;
     }
-    const top = Math.max(0, car.cruise ?? 20), ram = !!car.ramming; // (a cruiser committed to a strike)
+    const baseTop = Math.max(0, car.cruise ?? 20), ram = !!car.ramming; // (a cruiser committed to a strike)
+    const top = baseTop * (routeAI ? ROUTE.paceMul : 1); // (rivals: +5% global pace across every rank)
     // a pursuit with a clear run at its quarry is not cornering: it goes straight at the car, and does not slow to
     // a turn radius for a point that is right there beside it (race-police.js)
     const chase = ram || !!(car.cop && car.hunting && ai.direct && car.leadCop !== false);
@@ -902,7 +905,7 @@ export class Pilot {
     // a pursuit cruiser is set up for a chase: the faster it runs, the harder it leans on its brakes, steering
     // and side grip (car.pursuit, race-police.js), so it holds a tight line at speed instead of running wide
     const pf = car.pursuit, fast = pf ? clamp01((Math.abs(vF) - pf.from) / pf.span) : 0;
-    const B = (car.brakeRate ?? 28) * mul * (1 + fast * (pf?.brake ?? 0));
+    const B = (car.brakeRate ?? 28) * mul * (routeAI ? ROUTE.routeBrake : 1) * (1 + fast * (pf?.brake ?? 0));
     // Route racers carry an arcade lateral-grip budget sized for the baker's high apex-speed floors; top-rank
     // pace (up to 1.08×) gets grip scaled with pace squared so it holds the same apexes without sliding wide.
     const pace = Math.max(1, ai.pace ?? 1);
@@ -913,8 +916,8 @@ export class Pilot {
     let want;
     if (routeAI) {
       // Rival racer on the pre-approved baked spline: full autonomous pace from the baked target speed
-      // profile × rank pace (1.00–1.08×). Real acceleration/braking and lateral grip do the rest — no
-      // artificial corner-speed throttle, no off-gas steering cut and no rubber-band speed override.
+      // profile × rank pace (1.00–1.08×) × global 1.05×. Real acceleration/braking and lateral grip do the
+      // rest — no artificial corner-speed throttle, no off-gas steering cut and no rubber-band speed override.
       if (car.hold) want = 0;
       else if (car.finished) {
         const rolled = (car.routeRoll = (car.routeRoll ?? 0) + Math.max(0, vF) * dt);
@@ -923,7 +926,7 @@ export class Pilot {
         want = top; // direct intercept / roadblock smash-through: full throttle, no lift
       } else {
         // Trust the baked spline's target speed when no dynamic hazard is ahead (no double-braking).
-        want = Math.min(top, Math.max(0, ai.routeSpeed ?? top) * (ai.pace ?? 1));
+        want = Math.min(top, Math.max(0, ai.routeSpeed ?? baseTop) * (ai.pace ?? 1) * ROUTE.paceMul);
         if (ai.followCap != null) want = Math.min(want, Math.max(4, ai.followCap));
       }
     } else {

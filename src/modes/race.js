@@ -7,7 +7,7 @@
 //   • Rival racers are true autonomous racing AI (ai-pilot.js): each follows the pre-approved baked
 //     Out-and-Back spline (outbound leg, turnaround loop, return leg) with smooth lookahead steering and
 //     real vehicle acceleration/braking. They run at full pace — the baked target-speed profile scaled
-//     1.00×–1.08× by Chicago Rank / difficulty — with no tow-rope, no player input mirroring and no
+//     1.00×–1.08× by Chicago Rank / difficulty, then +5% globally (1.05×–1.134× effective) — with no tow-rope, no player input mirroring and no
 //     artificial cornering speed throttle. A dynamic lateral lane-offset avoidance layer shifts them
 //     smoothly across lanes at speed to pass slower cars, civilian traffic, player wrecks/spins and active
 //     city events without slamming on the brakes or copying player crashes.
@@ -69,7 +69,7 @@ const RIVALS = [
   { variant: 1, color: '#e5283a', accel: 25, turnV: 29, persona: 'bruiser', name: 'RED' }, // red fastback: leans on you
   { variant: 2, color: '#34cf6a', accel: 26, turnV: 30, persona: 'wildcard', name: 'GREEN' }, // green winged coupe: quickest
 ];
-const RIVAL_TOP = 42; // m/s base top speed before the rank pace (1.00–1.08×) is applied
+const RIVAL_TOP = 42; // m/s base top speed before the rank pace (1.00–1.08×) and global +5% pace (ai-pilot ROUTE.paceMul) are applied
 // the districts over the river: a checkpoint or finish up here puts the north side on the course
 const NORTH = new Set(['RIVER NORTH', 'STREETERVILLE', 'NEAR NORTH SIDE', 'GOLD COAST']);
 const CAREER_KEY = 'cs-race-career'; // the persistent career: the rolling window, the streak, the all-time best
@@ -112,7 +112,7 @@ export const rankFor = (pts) => Math.round(RANK.worst - ((RANK.worst - RANK.best
 /** How hard a race is at a given heat (0 = the bottom of the ranking, RANK.heat = #1 in Chicago). */
 const level = (n) => {
   const heat = clamp(n / RANK.heat, 0, 1); // 0 at #25 in Chicago … 1 at #1
-  return { heat, pace: 1 + 0.08 * heat }; // rivals run 1.00×–1.08× the baked optimal pace by rank
+  return { heat, pace: 1 + 0.08 * heat }; // rank pace factor 1.00×–1.08× (the global +5% is applied once in ai-pilot ROUTE.paceMul)
 };
 const RANK_T = 0.25; // s between looks at the field (positions on the HUD)
 const ALERT_T = 3.5; // s the police alert holds the grid before the course map and the countdown
@@ -530,11 +530,12 @@ export class StreetRace {
     this.goal = { node: fin.node, dist: course.goals[lastGoal].dist, at, finale: fin.at ? this.finale(fin.node, fin.at) : null };
     this.goals = course.goals.map((g, i) => (i === lastGoal ? { ...g, finale: this.goal.finale } : { ...g }));
     this.checks = course.checks.map((c) => this.buildCheck(c));
-    const L = (this.lv = level(this.heat())); // (the rank sets the rivals' pace: 1.00×–1.08× the baked optimal)
+    const L = (this.lv = level(this.heat())); // (the rank sets the rivals' pace: 1.00×–1.08× rank × global 1.05× in ai-pilot)
     this.rivals = RIVALS.map((r, i) => {
       // (each rival holds its own grid lane off the line: see the grid-lane setup after attach below)
       const pet = PERSONAS[r.persona];
-      // rank/difficulty pace: 1.00× at #25, up to 1.04× / 1.06× / 1.08× across the three rivals at #1
+      // rank/difficulty pace: 1.05× at #25, up to 1.092× / 1.113× / 1.134× across the three rivals at #1
+      // (the single global +5% multiplier lives in ai-pilot ROUTE.paceMul; do not apply it again here)
       const pace = Math.min(1.08, 1 + (0.04 + 0.02 * i) * L.heat);
       const car = T.addRacer({ ...r, cruise: RIVAL_TOP * pace, accel: r.accel, turnV: r.turnV, wander: 0, edge: o.edge, dir: o.dir, lane: slots[i + 1][0], s: slots[i + 1][1], goal: this.goals[0] });
       car.leg = 0;
