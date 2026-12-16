@@ -1,5 +1,5 @@
 // car-select.js — the Car Selection Screen: a row of vehicle cards (car, mode, one-line blurb, a little
-// rendered portrait of the toy car). M (desktop) or the corner garage button opens it and pauses driving;
+// rendered portrait of the toy car, drawn in the active comic filter's look). M (desktop) or the corner garage button opens it and pauses driving;
 // M / Escape / Close dismisses it. ← → / A D or the side arrows cycle the focused card (wrapping), a
 // horizontal swipe does the same on touch screens, and Enter / Space or a click / tap on a card picks it:
 // the car is swapped, its mode starts (the previous mode's entities cleared) and the screen closes.
@@ -9,18 +9,21 @@ import * as THREE from 'three';
 import { buildCarModel } from './car.js';
 
 const SWIPE = 40; // px of horizontal travel that counts as a swipe
+const PORTRAIT_LINE = 6; // line reach multiplier for the 520×300 portraits: shown at half size, so the ink is drawn heavier
 
 export class CarSelect {
   /**
    * @param {{ modes: import('./modes/mode-manager.js').ModeManager, input: import('./input.js').Input,
-   *   renderer: THREE.WebGLRenderer, freeStats?: import('./modes/free-stats.js').FreeDriveStats }} deps
+   *   renderer: THREE.WebGLRenderer, freeStats?: import('./modes/free-stats.js').FreeDriveStats,
+   *   comic?: import('./comic.js').ComicFilter }} deps
    */
-  constructor({ modes, input, renderer, freeStats }) {
-    Object.assign(this, { modes, input, renderer, freeStats });
+  constructor({ modes, input, renderer, freeStats, comic }) {
+    Object.assign(this, { modes, input, renderer, freeStats, comic });
     this.list = modes.list(); // [{ id, name, mode, desc, car: [kind, colour] }]
     this.focus = 0;
     this.open = false;
     this.portraits = new Map();
+    this.portraitKey = null; // the filter the cached portraits were drawn with
 
     const el = (this.el = document.createElement('div'));
     el.id = 'car-select';
@@ -275,20 +278,37 @@ export class CarSelect {
     }
   }
 
-  /** Each card's toy-car portrait, rendered once with the game's own renderer and materials. */
+  /** Each card's toy-car portrait, rendered once per active filter with the game's own renderer and materials. */
   paintPortraits() {
+    const key = this.comic?.enabled ? this.comic.profile : 'off';
+    if (this.portraitKey !== key) { // the filter changed: the old pictures show the wrong look
+      this.portraits.clear();
+      this.portraitKey = key;
+    }
     this.list.forEach((c, i) => {
       if (this.portraits.has(c.id)) return;
       let url = '';
-      try { url = portrait(this.renderer, ...c.car); } catch (err) { console.warn('car portrait failed', err); }
+      try { url = portrait(this.renderer, ...c.car, this.comic); } catch (err) { console.warn('car portrait failed', err); }
       this.portraits.set(c.id, url);
       if (url) for (let v = i; v < this.cards.length; v += this.list.length) this.cards[v].querySelector('img').src = url;
     });
   }
 }
 
-/** Render one car model (three-quarter view from the front, above) to a transparent PNG data URL. */
-function portrait(renderer, kind, color, w = 520, h = 300) {
+let backdropGeo = null, backdropMat = null;
+/** A depth-only sphere behind the car for a filtered portrait: the filter treats an empty background as far
+ *  sky and thins the silhouette ink, while in the game the car always sits against the city (comic.js `sky`). */
+function backdrop(center) {
+  backdropGeo ??= new THREE.SphereGeometry(60, 16, 12);
+  backdropMat ??= new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.BackSide });
+  const m = new THREE.Mesh(backdropGeo, backdropMat);
+  m.position.copy(center);
+  return m;
+}
+
+/** Render one car model (three-quarter view from the front, above) to a transparent PNG data URL, through
+ *  the active comic filter when one is on, so the card shows the car in the look the game is using. */
+function portrait(renderer, kind, color, comic, w = 520, h = 300) {
   const scene = new THREE.Scene();
   scene.add(new THREE.HemisphereLight('#ffffff', '#9a8fc8', 1.5));
   const sun = new THREE.DirectionalLight('#ffffff', 2.4);
@@ -312,7 +332,13 @@ function portrait(renderer, kind, color, w = 520, h = 300) {
   renderer.setRenderTarget(rt);
   renderer.setClearColor(0x000000, 0);
   renderer.clear();
-  renderer.render(scene, cam);
+  if (comic?.enabled) {
+    m.root.traverse((o) => { if (o.name === 'contact-shadow') o.visible = false; }); // (drawn straight on the transparent target, the filter reads the shadow as an opaque dark patch)
+    scene.add(backdrop(c));
+    comic.renderTo(scene, cam, rt, w, h, PORTRAIT_LINE);
+  } else {
+    renderer.render(scene, cam);
+  }
   const px = new Uint8Array(w * h * 4);
   renderer.readRenderTargetPixels(rt, 0, 0, w, h, px);
   renderer.setRenderTarget(prevRT);

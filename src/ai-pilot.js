@@ -56,6 +56,11 @@ const ROUTE = {
   rejoinHold: 6, // s on the lanes before trying the spline again
   launchHold: 90, // m from the start line: hold the grid lane and follow the car ahead instead of diving across lanes
   turnHold: 45, // m before/through the turnaround loop: centre on the baked line and follow single file
+  straightMargin: 1.8, // m kept between the car side and the kerb on a straight corridor (car half-width + margin)
+  straightLead: 40, // m before a straight corridor where direct corridor steering replaces the whisker fan
+  straightLookBase: 3, // m: tight lookahead at a standstill on a straight corridor
+  straightLookSpeed: 0.22, // … plus this many m for every m/s
+  straightLookMin: 4, straightLookMax: 15,
   recoverOff: 6.5, // m off the baked spline: knocked loose, recover straight to a forward intercept
   recoverExit: 4.2, // m: close enough to the spline to hand steering back to the normal route line
   interceptMin: 25, // m down-route from the nearest spline point: minimum forward recovery intercept
@@ -247,6 +252,43 @@ export class Pilot {
       if (this.solid(x, z, r)) return false;
     }
     return true;
+  }
+
+  /** The straight-corridor run containing arc length `s` (including its steering approach), or null. */
+  straightAt(R, s) {
+    for (const seg of R.straights ?? []) if (s >= seg.s0 - ROUTE.straightLead && s <= seg.s1) return seg;
+    return null;
+  }
+
+  /** Maximum lateral lane offset that keeps a racer inside the straight street's width. */
+  corridorLane(seg) {
+    return Math.max(1.1, Math.min(ROUTE.maxLaneOff, (seg?.halfWidth ?? 5.6) - ROUTE.straightMargin));
+  }
+
+  /** Local street half-width on the route at arc length `s`, or null when no width profile exists. */
+  corridorHalfAt(R, s) {
+    const W = R?.widths;
+    if (!W || !W.length) return null;
+    if (s <= W[0].s) return W[0].half;
+    const last = W[W.length - 1];
+    if (s >= last.s) return last.half;
+    let lo = 0, hi = W.length - 1;
+    while (lo + 1 < hi) {
+      const mid = (lo + hi) >> 1;
+      if (W[mid].s <= s) lo = mid; else hi = mid;
+    }
+    const ha = W[lo].half, hb = W[hi].half;
+    if (ha == null) return hb;
+    if (hb == null) return ha;
+    return Math.min(ha, hb);
+  }
+
+  /** Widest safe lane offset at route arc length `s`: straight-corridor width or local road width. */
+  maxLaneAt(R, s, straight) {
+    const half = this.corridorHalfAt(R, s);
+    let off = straight ? this.corridorLane(straight) : ROUTE.maxLaneOff;
+    if (half != null) off = Math.min(off, this.corridorLane({ halfWidth: half }));
+    return off;
   }
 
   /** Nearest arc length on a spline leg to (x, z): coarse scan then half-metre refinement. */
@@ -475,6 +517,10 @@ export class Pilot {
       ai.splS = s;
       L.sample(s, _sp);
     }
+    const straight = this.straightAt(R, s);
+    ai.straight = straight;
+    const maxLane = this.maxLaneAt(R, s, straight);
+    ai.laneWant = Math.max(-maxLane, Math.min(maxLane, ai.laneWant));
     const wantRecover = off > ROUTE.recoverOff || (ai.recoverMode && off > ROUTE.recoverExit);
     if (wantRecover) {
       const adv = ROUTE.interceptMin + (ROUTE.interceptMax - ROUTE.interceptMin) * clamp01((off - ROUTE.recoverOff) / 14);
@@ -486,19 +532,39 @@ export class Pilot {
         const bp = this.splineNearest(L, gx, gz, lo, hi, 5);
         if (bp.s >= s - 4 && bp.s <= targetS + 10) targetS = Math.min(hi, Math.max(targetS, bp.s + ROUTE.interceptPastBlock));
       }
+      // On a straight corridor, keep the recovery intercept inside the corridor and NEVER fall back to
+      // the road-graph detour through forwardNodeToward (it can snap the car onto a perpendicular street).
+      if (straight) targetS = Math.min(targetS, Math.max(s + 8, Math.min(hi, straight.s1)));
       L.sample(targetS, _sp);
-      const tx = _sp.x, tz = _sp.z;
+      let tx = _sp.x, tz = _sp.z;
+      let clear = this.clearLine(x, z, tx, tz, 1.4);
+      if (straight && !clear) {
+        // Find the nearest clear point on the corridor; never route through the road graph here.
+        for (const ds of [10, 16, 24, 32, 40, 6, 0, -8]) {
+          const q = Math.max(0, Math.min(hi, s + ds));
+          L.sample(q, _sp);
+          if (this.clearLine(x, z, _sp.x, _sp.z, 1.4)) { targetS = q; tx = _sp.x; tz = _sp.z; clear = true; break; }
+        }
+        if (!clear) { L.sample(s, _sp); tx = _sp.x; tz = _sp.z; targetS = s; }
+      }
       ai.recoverMode = true; ai.recoverS = targetS; ai.recoverX = tx; ai.recoverZ = tz;
       ai.followCap = null;
-      const clear = this.clearLine(x, z, tx, tz, 1.4);
       if (clear) {
-        // Direct diagonal intercept: steer straight at the forward spline point at full throttle.
+        // Direct diagonal intercept to the forward corridor line at full throttle (no road-graph detour).
         ai.recoverDirect = true; ai.recoverBlocked = false; ai.recoverNode = null;
         ai.directAim = true; ai.fullThrottle = true; ai.blast = false;
         ai.ax = tx; ai.az = tz; ai.axBase = null; ai.routeSpeed = car.cruise ?? 42;
         return;
       }
-      // Building / solid wall in the way: take the shortest forward road node toward the intercept.
+      if (straight) {
+        // Blocked on a straight corridor: no road-graph detour and no full-throttle wall pin. Ease back
+        // toward the nearest corridor point with wall-aware whiskers steering at reduced speed.
+        ai.recoverDirect = false; ai.recoverBlocked = true; ai.recoverNode = null;
+        ai.directAim = false; ai.fullThrottle = false; ai.blast = false;
+        ai.ax = tx; ai.az = tz; ai.axBase = null; ai.routeSpeed = Math.min(car.cruise ?? 42, ROUTE.recoverNodeSpeed);
+        return;
+      }
+      // Building / solid wall in the way (off a straight corridor): take the shortest forward road node.
       const node = this.forwardNodeToward(x, z, tx, tz, _sp.dx, _sp.dz);
       ai.recoverDirect = false; ai.recoverBlocked = true; ai.recoverNode = node ? node.id : null;
       ai.directAim = false; ai.fullThrottle = false; ai.blast = false;
@@ -552,8 +618,13 @@ export class Pilot {
       }
       if (pick != null) ai.laneWant = pick;
     }
-    // smooth lookahead point along the spline; lateral offset is applied every frame in drive()
-    const look = Math.max(ROUTE.lookMin, Math.min(ROUTE.lookMax, ROUTE.lookBase + v * ROUTE.lookSpeed));
+    ai.laneWant = Math.max(-maxLane, Math.min(maxLane, ai.laneWant));
+    // smooth lookahead point along the spline; lateral offset is applied every frame in drive().
+    // On the straight itself the lookahead is shorter so lateral tracking stays tight to the road;
+    // through the lead-in corner keep the normal lookahead so the car turns in early enough.
+    const look = straight && s >= straight.s0
+      ? Math.max(ROUTE.straightLookMin, Math.min(ROUTE.straightLookMax, ROUTE.straightLookBase + v * ROUTE.straightLookSpeed))
+      : Math.max(ROUTE.lookMin, Math.min(ROUTE.lookMax, ROUTE.lookBase + v * ROUTE.lookSpeed));
     const targetS = s + look;
     if (targetS <= L.length) L.sample(targetS, _sp);
     else {
@@ -644,7 +715,8 @@ export class Pilot {
     const selfLat = (k.x - samp.x) * -samp.dz + (k.z - samp.z) * samp.dx; // (actual lateral position, not the aim)
     const needGap = (t) => myHalfW + t.halfW + 1.45; // (clear side-by-side margin: no paint trading)
     const inLane = (cand, t) => Math.abs(cand - t.lat) < needGap(t);
-    const maxOff = ROUTE.maxLaneOff;
+    const straight = this.straightAt(R, s0) ?? ai.straight;
+    const maxOff = this.maxLaneAt(R, s0, straight);
     const offsetClear = (cand) => {
       const q = this._qA ?? (this._qA = {});
       // Fine 1.5 m steps and a generous body margin so thin streetlight poles on the baked line
@@ -657,7 +729,7 @@ export class Pilot {
       }
       return true;
     };
-    const home = ai.laneHome ?? 0;
+    const home = Math.max(-maxOff, Math.min(maxOff, ai.laneHome ?? 0));
     const defaultLane = () => {
       if (offsetClear(home)) return home;
       for (const raw of [0, 1.4, -1.4, 2.7, -2.7, 4.2, -4.2, maxOff, -maxOff]) {
@@ -698,6 +770,7 @@ export class Pilot {
     // ahead when it is moving. Only a stopped or crawling obstacle in the lane triggers a lane change,
     // so the pack launches cleanly instead of all diving across the road for the same line at GO.
     const holdLane = (lan) => {
+      lan = Math.max(-maxOff, Math.min(maxOff, lan));
       const own = near.filter((t) => t.gap > -1.5 && t.gap < 14 && Math.abs(selfLat - t.lat) < myHalfW + t.halfW + 0.4);
       const hazard = own.some((t) => t.fixed || Math.abs(t.alongV) < 4);
       if (hazard) return false;
@@ -743,7 +816,7 @@ export class Pilot {
         cap = cap == null ? lim : Math.min(cap, lim);
       }
       ai.followCap = cap;
-      ai.laneWant = ai.laneOff;
+      ai.laneWant = Math.max(-maxOff, Math.min(maxOff, ai.laneOff));
     }
   }
 
@@ -820,11 +893,11 @@ export class Pilot {
     const P = T.player, hunting = car.cop && car.hunting;
     if (P && !hunting && Math.abs((P.elev ?? 0) - elev) < 2) obs.push({ x: P.pos.x - x, z: P.pos.z - z, vx: P.vel.x, vz: P.vel.y, r: 2.4 });
     const turnZone = !!ai.route && !ai.recoverMode && ai.splS != null && ai.route.outEnd != null && ai.splS >= ai.route.outEnd - ROUTE.turnHold && ai.splS <= ai.route.turnEnd;
-    if (turnZone) {
-      // Inside the tight turnaround, follow the pre-baked line directly (pure pursuit, like the baker):
-      // fanning the whiskers off nearby poles/walls there made cars steer wide and miss the loop. The
-      // route's turn offset already eases the line clear of any pole on the loop. Cars are still seen for
-      // braking; elsewhere route racers keep full static-obstacle whiskers.
+    const corridorLock = !!ai.straight && !ai.recoverMode;
+    if (turnZone || corridorLock) {
+      // Inside the tight turnaround or on a straight corridor, follow the baked line directly (pure
+      // pursuit). Do not fan the whiskers off the road: that cross-street capture bleed made rivals peel
+      // off a straight sprint. Lane-offset avoidance handles traffic/poles inside the same street width.
       ai.head = want;
       ai.clear = this.ray(x, z, want, need, v, 0, true);
       ai.nose = this.ray(x, z, k.yaw, Math.min(R, 30), v, 0, true);

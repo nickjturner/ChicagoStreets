@@ -251,7 +251,7 @@ async function start() {
   const eventPanel = new EventPanel(cityEvents);
   const freeStats = new FreeDriveStats({ map }); // Free Drive's lifetime stats (the garage's trophy panel)
   bridgeLift.stats = freeStats; // a jump off the leaves counts as a bridge jump there
-  const carSelect = new CarSelect({ modes, input, renderer, freeStats }); // the garage: pick a car, play its mode
+  const carSelect = new CarSelect({ modes, input, renderer, freeStats, comic }); // the garage: pick a car, play its mode
   input.on('KeyM', () => { hud.toggleBigMap(false); carSelect.show(); });
   hud.onModeClick = () => { hud.toggleBigMap(false); carSelect.toggle(); };
   // the big map (north up): Tab, or tap / click the minimap; driving waits while it's open

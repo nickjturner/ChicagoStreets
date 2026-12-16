@@ -129,7 +129,7 @@ export class HUD {
       </div>
       <button class="hud-fullscreen" type="button" title="Fullscreen" aria-label="Fullscreen"><svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="17" fill="#ffd84a"/><g fill="#4a2d7d"><g class="fs-out"><path d="M13 13h10L13 23z"/><path d="M31 31H21l10-10z"/></g><g class="fs-in"><path d="M21 21 21 11 11 21z"/><path d="M23 23 23 33 33 23z"/></g></g></svg></button>
       <div class="hud-toast outline-w"></div>
-      <div class="hud-card"><div class="hud-card-stars outline-y"></div><div class="hud-card-lines outline-w"></div></div>
+      <div class="hud-card"><div class="hud-card-stars outline-y"></div><div class="hud-card-lines outline-w"></div><div class="hud-card-result"><div class="hud-result-head"></div><div class="hud-result-rank"></div><div class="hud-result-streak"></div><div class="hud-result-standings"></div></div></div>
       <div class="hud-mission"><span class="hud-mission-heart"><svg viewBox="0 0 32 28" aria-hidden="true"><path d="M16 26.5 3.6 14.2C.4 11 .5 5.8 3.8 2.9c3-2.6 7.5-2.2 10.2.8L16 5.9l2-2.2c2.7-3 7.2-3.4 10.2-.8 3.3 2.9 3.4 8.1.2 11.3z" fill="#ff4a5a" stroke="#fff" stroke-width="2.6" stroke-linejoin="round"/></svg></span><span class="hud-mission-timer outline-w"></span><span class="hud-mission-meter"><i></i><b class="outline-w"></b></span><span class="hud-mission-tank outline-y"></span></div>
       <button class="hud-nos" type="button" aria-label="NOS">${NOS_SVG}</button>
       <div class="hud-help"><span>WASD / ARROWS drive</span> · <span>SPACE handbrake</span> · <span>SHIFT NOS (race)</span> · <span>R radio (hold: reset)</span> · <span>H siren</span> · <span>T time of day</span> · <span>M cars</span> · <span>TAB map</span></div>
@@ -158,6 +158,10 @@ export class HUD {
       card: root.querySelector('.hud-card'),
       cardStars: root.querySelector('.hud-card-stars'),
       cardLines: root.querySelector('.hud-card-lines'),
+      resultHead: root.querySelector('.hud-result-head'),
+      resultRank: root.querySelector('.hud-result-rank'),
+      resultStreak: root.querySelector('.hud-result-streak'),
+      resultStandings: root.querySelector('.hud-result-standings'),
       speed: root.querySelector('.hud-speed-num'),
       bar: root.querySelector('.hud-bar-fill'),
       gear: root.querySelector('.hud-gear'),
@@ -286,10 +290,49 @@ export class HUD {
   card(headline, lines = [], ms = 4500) {
     clearTimeout(this._cardT);
     const el = this.el.card;
-    if (!headline) { el.classList.remove('show'); return; }
+    if (!headline) { el.classList.remove('show', 'result'); return; }
+    el.classList.remove('result');
     this.el.cardStars.textContent = headline;
     this.el.cardLines.replaceChildren(...lines.map((t) => Object.assign(document.createElement('div'), { textContent: t })));
     el.classList.add('show');
+    this._cardT = setTimeout(() => el.classList.remove('show'), ms);
+  }
+
+  /**
+   * The street race's result card: a big coloured outcome headline, the Chicago rank, one compact streak
+   * pill and the four-place standings in an inset table. null clears it.
+   */
+  raceResult({ outcome, tone = 'gold', rank, delta = 0, streak = 0, rows = [] }, ms = 7000) {
+    clearTimeout(this._cardT);
+    const el = this.el.card;
+    if (!outcome) { el.classList.remove('show', 'result'); return; }
+    this.el.cardStars.textContent = '';
+    this.el.cardLines.replaceChildren();
+    const head = this.el.resultHead;
+    head.textContent = outcome;
+    head.className = `hud-result-head tone-${tone}`;
+    const rankEl = this.el.resultRank;
+    rankEl.replaceChildren(`#${rank} IN CHICAGO`);
+    if (delta > 0) rankEl.append(Object.assign(document.createElement('span'), { className: 'up', textContent: `▲ +${delta}` }));
+    else if (delta < 0) rankEl.append(Object.assign(document.createElement('span'), { className: 'down', textContent: `▼ ${delta}` }));
+    this.el.resultStreak.textContent = `STREAK ${streak}`;
+    this.el.resultStandings.replaceChildren(...rows.map((row) => {
+      const line = document.createElement('div');
+      line.className = `hud-result-row${row.you ? ' you' : ''}`;
+      const pos = Object.assign(document.createElement('span'), { className: 'hud-result-pos', textContent: String(row.place) });
+      const name = document.createElement('span');
+      name.className = 'hud-result-name';
+      if (row.color) {
+        const pip = document.createElement('i');
+        pip.className = 'hud-result-pip';
+        pip.style.background = row.color;
+        name.append(pip);
+      }
+      name.append(document.createTextNode(row.name));
+      line.append(pos, name);
+      return line;
+    }));
+    el.classList.add('result', 'show');
     this._cardT = setTimeout(() => el.classList.remove('show'), ms);
   }
 

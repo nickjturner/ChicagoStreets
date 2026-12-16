@@ -605,6 +605,111 @@ body:has(#car-select.show) #hud {
   line-height: 1.35;
   margin-top: 2px;
 }
+/* the street race's result card: headline, rank, one streak pill and the inset standings box */
+.hud-card-result {
+  display: none;
+}
+.hud-card.result {
+  width: min(340px, 88vw);
+  padding: 18px 24px 20px;
+  border-radius: 18px;
+  text-align: center;
+}
+.hud-card.result .hud-card-stars,
+.hud-card.result .hud-card-lines {
+  display: none;
+}
+.hud-card.result .hud-card-result {
+  display: block;
+}
+.hud-result-head {
+  font-size: 48px;
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  text-shadow:
+    0 3px 0 var(--purple), 3px 0 0 var(--purple), 0 -3px 0 var(--purple), -3px 0 0 var(--purple),
+    2px 2px 0 var(--purple), -2px 2px 0 var(--purple), 2px -2px 0 var(--purple), -2px -2px 0 var(--purple);
+}
+.hud-result-head.tone-gold { color: #FFD43B; }
+.hud-result-head.tone-silver { color: #E9ECEF; }
+.hud-result-head.tone-bronze { color: #F59F00; }
+.hud-result-head.tone-coral { color: #FF6B6B; }
+.hud-result-rank {
+  margin-top: 8px;
+  font-size: 17px;
+  letter-spacing: 0.08em;
+  line-height: 1.1;
+  color: #fff;
+  white-space: nowrap;
+}
+.hud-result-rank span {
+  margin-left: 8px;
+}
+.hud-result-rank .up { color: #3ddc84; }
+.hud-result-rank .down { color: #FF6B6B; }
+.hud-result-streak {
+  display: inline-block;
+  margin-top: 8px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  line-height: 1.2;
+  color: #E9ECEF;
+  white-space: nowrap;
+}
+.hud-result-standings {
+  margin-top: 14px;
+  padding: 10px 16px;
+  text-align: left;
+  background: rgba(15, 10, 30, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+}
+.hud-result-row {
+  display: grid;
+  grid-template-columns: 22px 1fr;
+  align-items: center;
+  column-gap: 10px;
+  padding: 7px 0;
+  font-size: 15px;
+  letter-spacing: 0.04em;
+  line-height: 1.25;
+}
+.hud-result-row + .hud-result-row {
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+.hud-result-pos {
+  font-weight: 800;
+  text-align: left;
+  color: rgba(255, 255, 255, 0.6);
+}
+.hud-result-row.you .hud-result-pos {
+  color: #FFD43B;
+}
+.hud-result-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-weight: 800;
+  color: #fff;
+  white-space: nowrap;
+}
+.hud-result-row.you .hud-result-name {
+  color: #FFD43B;
+}
+.hud-result-pip {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35);
+}
 
 .hud-radar {
   position: absolute;
@@ -863,6 +968,34 @@ body:has(#car-select.show) #hud {
   .hud-card {
     top: 92px;
     padding: 6px 16px 8px;
+  }
+  .hud-card.result {
+    padding: 10px 16px 12px;
+    border-radius: 14px;
+  }
+  .hud-result-head {
+    font-size: 32px;
+  }
+  .hud-result-rank {
+    margin-top: 4px;
+    font-size: 13px;
+  }
+  .hud-result-streak {
+    margin-top: 5px;
+    padding: 2px 10px;
+    font-size: 10px;
+  }
+  .hud-result-standings {
+    margin-top: 8px;
+    padding: 6px 12px;
+  }
+  .hud-result-row {
+    padding: 4px 0;
+    font-size: 12px;
+  }
+  .hud-result-pip {
+    width: 8px;
+    height: 8px;
   }
   .hud-bigmap-where {
     top: 8px;

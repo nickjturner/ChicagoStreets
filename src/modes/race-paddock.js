@@ -19,7 +19,7 @@ import { dancerMaterial } from '../materials.js';
 import { person, dance, pickSkin, HAIR, OUTFITS } from '../easter-eggs.js';
 import { groundAt } from '../terrain.js';
 import { SLAB_H, mulberry32 } from '../mapData.js';
-import { Polyline } from '../path.js';
+import { Polyline, offsetPolyline } from '../path.js';
 
 export const PADDOCK = {
   showDist: 185, // m: show the paddock when the player or a racer is inside this of the start node
@@ -99,18 +99,33 @@ export class RacePaddock {
     const T = this.tuning;
     const tier = (this.tier = paddockTier(rank, T));
     this.start = { x: startNode.x, z: startNode.z, node: startNode };
-    this.grid = { edge: grid.edge, dir: grid.dir, s0: grid.s0 ?? 0 };
+    this.grid = {
+      edge: grid.edge, dir: grid.dir, s0: grid.s0 ?? 0,
+      launchDist: grid.launchDist ?? grid.s0 ?? 0, launchEdge: grid.launchEdge ?? grid.edge,
+    };
     this.finishBox = finishBox;
     const rng = mulberry32(((Math.floor(Math.random() * 0x7fffffff) ^ (startNode.id * 2654435761)) >>> 0));
     const wantSpec = randInt(rng, tier.spectators);
     const wantCars = tier.carType ? randInt(rng, tier.cars) : 0;
 
-    // incident streets in the paddock's local frame
+    // incident streets in the paddock's local frame; the launch street is the actual opening road of
+    // the baked route (or the same-street continuation when the grid sits past a short split link)
+    const launchEdge = this.grid.launchEdge;
     const inc = (this.map.adjacency[startNode.id] ?? []).map((a) => {
       const e = a.edge;
       const pts = a.atStart ? e.pts : e.pts.slice().reverse(); // from the start junction outward
-      return { e, pts, line: new Polyline(pts.flat()), launch: e === grid.edge };
-    }).filter((x) => x.e.len > 10 && !x.e.closed);
+      return { e, pts, line: new Polyline(pts.flat()), launch: e === launchEdge || e === grid.edge };
+    }).filter((x) => !x.e.closed && (x.launch || x.e.len > 10));
+    // The opening road may continue past a short split link; let the crowd line the whole launch
+    // corridor in the route's actual opening direction instead of a perpendicular side street.
+    if (Array.isArray(grid.launchPts) && grid.launchPts.length >= 2) {
+      const launch = inc.find((x) => x.launch);
+      if (launch) {
+        launch.pts = grid.launchPts.map(([x, z]) => [x, z]);
+        launch.line = new Polyline(launch.pts.flat());
+        if (Number.isFinite(grid.launchW)) launch.e = { ...launch.e, w: Math.min(launch.e.w, grid.launchW) };
+      }
+    }
     inc.sort((a, b) => (a.launch ? -1 : 0) - (b.launch ? -1 : 0));
 
     // Side streets for the paddock: short links from the junction are followed straight along the same
@@ -379,7 +394,7 @@ export class RacePaddock {
       if (out.length >= want + 4) break;
       const ext = sideStreets?.find((s) => s.src === ed.e);
       const e = ext ? ext.e : ed.e, line = ext ? ext.line : ed.line;
-      const sEnd = Math.min(line.length - 2.5, ed.launch ? Math.max(32, this.grid.s0 + 34) : 64);
+      const sEnd = Math.min(line.length - 2.5, ed.launch ? Math.max(32, this.grid.launchDist + 34) : 64);
       let s = 4.5;
       while (s < sEnd && out.length < want + 4) {
         const p = {};
@@ -431,7 +446,11 @@ export class RacePaddock {
     if (g?.edge) {
       const lanes = Math.max(1, Math.min(2, T.lanesFor(g.edge).length || 1));
       for (let lane = 0; lane < lanes; lane++) {
-        const path = T.lanePath(g.edge, g.dir, lane);
+        // Full-length lane path (not clipped at the far junction), matching race.js grid placement so
+        // the whole grid stays protected even when the opening edge is a short split link.
+        const edgePts = g.dir > 0 ? g.edge.pts : g.edge.pts.slice().reverse();
+        const off = T.lanesFor(g.edge)[lane] ?? 0;
+        const path = new Polyline(offsetPolyline(edgePts, off).flat());
         const s0 = Math.max(0, (g.s0 ?? 0) - 10), s1 = Math.min(path.length, (g.s0 ?? 0) + 46);
         for (let s = s0; s <= s1; s += 2) {
           const q = {};
@@ -521,7 +540,7 @@ export class RacePaddock {
         if (placed.length >= want) break;
         const e = st.e, line = st.line;
         if (!line || line.length < 12) continue;
-        const sEnd = Math.min(line.length - 4, st.launch ? Math.max(34, (this.grid?.s0 ?? 0) + 38) : 64);
+        const sEnd = Math.min(line.length - 4, st.launch ? Math.max(34, (this.grid?.launchDist ?? this.grid?.s0 ?? 0) + 38) : 64);
         const sides = rng() < 0.5 ? [1, -1] : [-1, 1];
         // start clear of the junction mouth and short split links so the car's kerb line is unambiguous
         const maxW = st.segW?.length ? Math.max(e.w, ...st.segW) : e.w;

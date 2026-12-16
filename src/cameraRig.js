@@ -610,8 +610,8 @@ export class CameraRig {
    * cross no building — if it does, the body is pulled in along that line to just short of the first wall.
    * It comes in at once (no frame is spent inside one) and eases back out through the body's own damping.
    */
-  _keepClear() {
-    const v = this.view, p = this.pos;
+  _keepClear(p = this.pos) {
+    const v = this.view;
     const dx = p.x - v.x, dy = p.y - v.y, dz = p.z - v.z, dist = Math.hypot(dx, dy, dz);
     if (dist < 1e-3) return;
     const minX = Math.min(v.x, p.x), maxX = Math.max(v.x, p.x);
@@ -753,6 +753,7 @@ export class CameraRig {
     // of them) and trails a little at speed. Part of the car's velocity is fed forward so the trail at top
     // speed is exactly cfg.trail metres, at any frame rate.
     this._camPos(this.yaw, this.pitch, this._ideal, this.avoid.dist);
+    this._keepClear(this._ideal); // (keep the spot the body aims for clear of walls, before damping to it)
     const kp = k(FOLLOW.pos);
     if (instant) this.pos.copy(this._ideal);
     else if (dt > 0) {
@@ -761,7 +762,7 @@ export class CameraRig {
       this.pos.y += (this._ideal.y - this.pos.y) * kp;
       this.pos.z += (this._ideal.z + car.vel.y * ff - this.pos.z) * kp;
     }
-    this._keepClear(); // never inside a building, whatever the swing, the trail or the stretch does
+    this._keepClear(); // never inside a building, whatever the swing, the trail or the stretch does (safety check)
     this._lag.subVectors(this.pos, this._ideal);
     cam.position.copy(this.pos);
     if (this.shake > 0.001) {

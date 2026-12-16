@@ -51,6 +51,7 @@ uniform vec3 uLeafColor;  // and the soft edge it keeps is this dark green
 uniform float uThinInk;   // line weight on thin street furniture (lamp posts, signal arms, signposts): 0.2
 uniform float uEdge;      // edge cut: the depth curvature at which an edge reads as full ink
 uniform float uEdgeSoft;  // …and the width of the step either side of it (small = crisp ink, large = soft halo)
+uniform float uCutout;    // 1 = keep the background transparent (off-screen pictures, e.g. the car portraits)
 
 varying vec2 vUv;
 
@@ -123,9 +124,12 @@ float edgeStep( float curve ) {
   return smoothstep( uEdge - uEdgeSoft, uEdge + uEdgeSoft, curve );
 }
 
-void finish( vec3 draw, float ink, vec3 inkColor ) {
-  draw = mix( draw, inkColor, clamp( ink * uInk, 0.0, 1.0 ) );
-  gl_FragColor = vec4( pow( max( draw, 0.0 ), vec3( 2.2 ) ), 1.0 );
+void finish( vec3 draw, float ink, vec3 inkColor, float cover ) {
+  float k = clamp( ink * uInk, 0.0, 1.0 );
+  draw = mix( draw, inkColor, k );
+  // cover is the colour target's alpha (the material tag): with uCutout on, the picture keeps its transparent
+  // background, and the ink drawn just outside a silhouette carries its own weight as alpha
+  gl_FragColor = vec4( pow( max( draw, 0.0 ), vec3( 2.2 ) ), mix( 1.0, max( cover, k ), uCutout ) );
   #include <colorspace_fragment>
 }
 `;
@@ -135,7 +139,8 @@ const FRAG_INK = /* glsl */ `
 ${COMMON}
 
 void main() {
-  vec3 draw = display( texture2D( tDiffuse, vUv ).rgb );
+  vec4 tex = texture2D( tDiffuse, vUv );
+  vec3 draw = display( tex.rgb );
   vec2 px = 1.0 / uResolution;
   float z = viewZ( vUv );
 
@@ -149,7 +154,7 @@ void main() {
   float leaf = leafMask();
   float thin = thinMask( uLine * px );
   float ink = max( silhouette, border ) * mix( 1.0, uThinInk, thin );
-  finish( grade( draw ), ink * mix( 1.0, uLeafInk, leaf ), mix( uInkColor, uLeafColor, leaf ) );
+  finish( grade( draw ), ink * mix( 1.0, uLeafInk, leaf ), mix( uInkColor, uLeafColor, leaf ), tex.a );
 }
 `;
 
@@ -173,7 +178,8 @@ uniform float uCelNear;   // m: the cel is full strength inside this
 uniform float uCelFade;   // m: and gone past this (the buildings keep their own shading)
 
 void main() {
-  vec3 draw = display( texture2D( tDiffuse, vUv ).rgb ); // albedo + the mode's toon shading, kept
+  vec4 tex = texture2D( tDiffuse, vUv );
+  vec3 draw = display( tex.rgb ); // albedo + the mode's toon shading, kept
   vec2 px = 1.0 / uResolution;
   float z = viewZ( vUv );
   float close = 1.0 - smoothstep( uInkNear, uInkFar, z ); // 1 near the camera → 0 far off
@@ -207,7 +213,7 @@ void main() {
 
   // foliage keeps a soft dark-green edge instead of an ink rim (it would read as a flat sticker)
   float leaf = leafMask();
-  finish( grade( draw ), ink * mix( 1.0, uLeafInk, leaf ), mix( uInkColor, uLeafColor, leaf ) );
+  finish( grade( draw ), ink * mix( 1.0, uLeafInk, leaf ), mix( uInkColor, uLeafColor, leaf ), tex.a );
 }
 `;
 
@@ -289,7 +295,8 @@ float leafAt( vec2 s ) {
 }
 
 void main() {
-  vec3 base = display( texture2D( tDiffuse, vUv ).rgb );
+  vec4 tex = texture2D( tDiffuse, vUv );
+  vec3 base = display( tex.rgb );
   vec2 px = 1.0 / uResolution;
   float z = viewZ( vUv );
 
@@ -339,7 +346,7 @@ void main() {
   float ink = max( ink1, max( ink2, ink3 ) );
   float inkSum = max( ink1 + ink2 + ink3, 1e-4 );
   vec3 inkColor = ( ink1 * uTier1Color + ink2 * uInkColor + ink3 * uFoliageColor ) / inkSum;
-  finish( grade( draw ), ink, inkColor );
+  finish( grade( draw ), ink, inkColor, tex.a );
 }
 `;
 
@@ -468,6 +475,7 @@ export class ComicFilter {
       uThinInk: { value: PROFILES['semi-cel'].uThinInk },
       uEdge: { value: PROFILES['semi-cel'].uEdge },
       uEdgeSoft: { value: PROFILES['semi-cel'].uEdgeSoft },
+      uCutout: { value: 0 },
       // Filter 3's three tiers (see PROFILES.filter3)
       uTier1Ink: { value: PROFILES.filter3.uTier1Ink },
       uTier1Width: { value: PROFILES.filter3.uTier1Width },
@@ -624,6 +632,41 @@ export class ComicFilter {
     this.renderer.render(scene, camera);
     this.renderer.setRenderTarget(prev);
     this.renderer.render(this.scene, this.camera);
+  }
+
+  /**
+   * Draw a scene through the active look into an off-screen target (the Car Selection Screen portraits)
+   * instead of the canvas. `target` is width × height device pixels; the filter's own target is sized to
+   * match and restored afterwards, and the background stays transparent (uCutout). With the filter off it
+   * is a plain render into the target. `lineScale` multiplies the look's line reach for the picture: a
+   * small picture needs a heavier line to read like the full screen.
+   */
+  renderTo(scene, camera, target, width, height, lineScale = 1) {
+    const prev = this.renderer.getRenderTarget();
+    if (!this.enabled) {
+      this.renderer.setRenderTarget(target);
+      this.renderer.render(scene, camera);
+      this.renderer.setRenderTarget(prev);
+      return;
+    }
+    const prevW = this.cssWidth, prevH = this.cssHeight, prevLine = this.lineScale;
+    const dpr = this.renderer.getPixelRatio() * this.renderScale;
+    this.lineScale = lineScale;
+    this.setSize(width / dpr, height / dpr); // the filter's target is exactly width × height device pixels
+    this.uniforms.uCutout.value = 1;
+    this.uniforms.uNear.value = camera.near;
+    this.uniforms.uFar.value = camera.far;
+    try {
+      this.renderer.setRenderTarget(this.target);
+      this.renderer.render(scene, camera);
+      this.renderer.setRenderTarget(target);
+      this.renderer.render(this.scene, this.camera);
+    } finally {
+      this.uniforms.uCutout.value = 0;
+      this.lineScale = prevLine;
+      this.renderer.setRenderTarget(prev);
+      if (prevW) this.setSize(prevW, prevH);
+    }
   }
 
   setEnabled(on) {

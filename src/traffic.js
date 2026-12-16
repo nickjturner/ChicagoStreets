@@ -494,7 +494,7 @@ export class TrafficSystem {
    * Street race: a rival tuner on the grid — edge / dir / lane / s given — holding until the start.
    * `goal` = { node, dist } (shortest distances to the finish), shared by every racer.
    */
-  addRacer({ variant, color, edge, dir, lane, s, goal, cruise, wander, accel = 20, turnV = 20 }) {
+  addRacer({ variant, color, edge, dir, lane, s, goal, cruise, wander, accel = 20, turnV = 20, path = null }) {
     const model = buildCarModel('tuner', color, { variant });
     this.scene.add(model.root);
     const offsets = [1.45, 0, -1.45];
@@ -506,7 +506,7 @@ export class TrafficSystem {
       circles: offsets.map(() => ({ x: 0, z: 0, r: 1.1 })), speed: 0, stuck: 0, ghost: 0, path: null,
       weave: 0, weaveV: 0, weaveT: 0, boxed: 0, ram: 0,
     };
-    this.enterEdge(car, edge, dir, lane, s);
+    this.enterEdge(car, edge, dir, lane, s, path);
     car.path.sample(car.s, car.pos);
     car.yaw = null;
     this.place(car);

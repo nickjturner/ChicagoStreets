@@ -39,7 +39,7 @@ import { BOUNDARY_CLEAR } from '../traffic.js';
 import { PartBuilder, LAMP, setUnderglowNight } from '../car.js';
 import { vehicleMaterial, lampLevels } from '../materials.js';
 import { groundAt } from '../terrain.js';
-import { Polyline } from '../path.js';
+import { Polyline, offsetPolyline } from '../path.js';
 import { resolveLandmarkSpot } from '../landmark-anchor.js';
 import { RacePolice, policeFor } from './race-police.js';
 import { IMPACT_MAJOR, MPH } from './collisions.js';
@@ -168,6 +168,7 @@ export class StreetRace {
     traffic.onPlayerHit = (car, speed, closing, px, pz) => (car.cop ? this.police.hit(car, closing ?? 0) : prior?.(car, speed, closing, px, pz) ?? false);
     this.checks = [];
     this.gate = null;
+    this.recentRaceIds = []; // route ids played in this session (max 5, oldest evicted)
     this.spots = this.resolveSpots();
     this.links = new Map(); // node → the streets out of it, both ways (for the route line on the map)
     for (const d of traffic.directedAll) {
@@ -249,8 +250,9 @@ export class StreetRace {
   /**
    * The next Out-and-Back Landmark Race, selected STRICTLY from the Approved Routes List: only entries
    * with approved === true, valid baked waypoint legs and distance >= 600 m are considered. Unbaked or
-   * unapproved landmark pairs are ignored. Without `force`, one approved route is picked uniformly at random.
-   * `force` picks an approved route by landmark labels (or routeId) for testing; an unapproved pair returns null.
+   * unapproved landmark pairs are ignored. Without `force`, one approved route is picked uniformly at random
+   * from the routes not in the last five played this session (recentRaceIds). `force` picks an approved route
+   * by landmark labels (or routeId) for testing without changing the history; an unapproved pair returns null.
    */
   pickCourse(force = null) {
     const lm = this.spots;
@@ -277,10 +279,193 @@ export class StreetRace {
       return route ? make(route) : null; // strictly approved routes only
     }
     const open = (s) => !this.city?.eggs?.spawnBlocked?.(s.node.x, s.node.z); // not the parade's block
-    const pool = routes.filter((route) => open(byKind.get(route.startLandmarkId)) && open(byKind.get(route.turnaroundLandmarkId)));
-    // if every approved route touches a blocked block, still pick from the approved list
-    const pick = pool.length ? pool : routes;
-    return make(pick[Math.floor(Math.random() * pick.length)]);
+    const openRoutes = routes.filter((route) => open(byKind.get(route.startLandmarkId)) && open(byKind.get(route.turnaroundLandmarkId)));
+    const pickedUp = new Set(this.recentRaceIds);
+    const freshOpen = openRoutes.filter((r) => !pickedUp.has(r.id));
+    const freshAll = routes.filter((r) => !pickedUp.has(r.id));
+    const shuffle = (list) => {
+      const a = list.slice();
+      for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+      return a;
+    };
+    // Prefer open, unplayed routes; if a blocked block or a small pool leaves none, widen without
+    // ever picking one of the last five while another approved route is available.
+    const pools = [freshOpen, freshAll, openRoutes, routes];
+    let selected = null;
+    for (const pool of pools) {
+      if (!pool.length) continue;
+      for (const route of shuffle(pool)) {
+        const course = make(route);
+        if (course) { selected = { route, course }; break; }
+      }
+      if (selected) break;
+    }
+    if (!selected) return null;
+    this.recentRaceIds.push(selected.route.id);
+    while (this.recentRaceIds.length > 5) this.recentRaceIds.shift();
+    return selected.course;
+  }
+
+  /** Straight-corridor runs on a set of baked waypoints: consecutive segments within 12° over >= 150 m. */
+  buildStraights(wps) {
+    const cosT = Math.cos((12 * Math.PI) / 180), minLen = 150;
+    const out = [];
+    let s = 0, run = null;
+    const flush = (end) => {
+      if (run && end - run.s0 >= minLen) out.push({ s0: run.s0, s1: end, ux: run.ux, uz: run.uz });
+      run = null;
+    };
+    for (let i = 1; i < wps.length; i++) {
+      const dx = wps[i].x - wps[i - 1].x, dz = wps[i].z - wps[i - 1].z, len = Math.hypot(dx, dz);
+      if (len < 0.01) continue;
+      const ux = dx / len, uz = dz / len;
+      if (run && ux * run.ux + uz * run.uz > cosT) { /* continue the same straight */ }
+      else { flush(s); run = { s0: s, ux, uz }; }
+      s += len;
+    }
+    flush(s);
+    return out;
+  }
+
+  /** Width of the nearest road edge aligned with (ux, uz) at (x, z), or null when none is close. */
+  roadWidthAt(x, z, ux, uz) {
+    const edges = this.map.edges ?? [];
+    let best = null, bd = Infinity;
+    for (const e of edges) {
+      if (!e.ai || e.closed || e.len < 8 || !Number.isFinite(e.w)) continue;
+      let near = false;
+      for (const [px, pz] of e.pts) if (Math.abs(px - x) < 26 && Math.abs(pz - z) < 26) { near = true; break; }
+      if (!near) continue;
+      for (let i = 1; i < e.pts.length; i++) {
+        const [ax, az] = e.pts[i - 1], [bx, bz] = e.pts[i], dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1;
+        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
+        const d = Math.hypot(x - ax - dx * t, z - az - dz * t);
+        if (d > 22) continue;
+        const l = Math.sqrt(l2) || 1, align = Math.abs((dx / l) * ux + (dz / l) * uz);
+        if (align < 0.65) continue;
+        const score = d + (1 - align) * 8;
+        if (score < bd) { bd = score; best = e; }
+      }
+    }
+    return best ? best.w : null;
+  }
+
+  /** Street width along a straight corridor, sampled against the nearest aligned road edge. */
+  straightWidth(seg, line) {
+    const p = {};
+    let minW = Infinity;
+    for (const f of [0.1, 0.3, 0.5, 0.7, 0.9]) {
+      line.sample(seg.s0 + (seg.s1 - seg.s0) * f, p);
+      const w = this.roadWidthAt(p.x, p.z, seg.ux, seg.uz);
+      if (w != null) minW = Math.min(minW, w);
+    }
+    return Number.isFinite(minW) ? minW : 11.2;
+  }
+
+  /** Local street half-width profile along the whole route (used to keep every lane shift inside the road). */
+  buildWidths(wps) {
+    const out = [];
+    let s = 0;
+    for (let i = 1; i < wps.length; i++) {
+      const a = wps[i - 1], b = wps[i], dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz);
+      if (len < 0.01) continue;
+      const w = this.roadWidthAt((a.x + b.x) / 2, (a.z + b.z) / 2, dx / len, dz / len);
+      out.push({ s: s + len / 2, half: w == null ? null : w / 2 });
+      s += len;
+    }
+    return out;
+  }
+
+  /** Full-length lane path for grid placement (not clipped at the far junction, so short opening edges fit). */
+  gridLanePath(edge, dir, lane) {
+    const pts = dir > 0 ? edge.pts : edge.pts.slice().reverse();
+    const off = this.traffic.lanesFor(edge)[lane] ?? 0;
+    return new Polyline(offsetPolyline(pts, off).flat());
+  }
+
+  /**
+   * The starting grid on the opening street of the baked route. It follows the actual opening baked step
+   * and spline tangent (never the crow-flies bearing to the finish), continuing along the same street if
+   * the first split link is too short for the grid. Also returns the opening launch corridor for the paddock.
+   */
+  launchGrid(course) {
+    const T = this.traffic, map = this.map, { start, racerRoute } = course;
+    if (!racerRoute?.line) return null;
+    const L = racerRoute.line;
+    const p0 = L.sample(0, {}), p25 = L.sample(Math.min(25, L.length), {});
+    const tX = p25.x - p0.x, tZ = p25.z - p0.z, tL = Math.hypot(tX, tZ) || 1;
+    const tx = tX / tL, tz = tZ / tL;
+    const edgeAlign = (edge, dir) => {
+      const pts = dir > 0 ? edge.pts : edge.pts.slice().reverse();
+      if (pts.length < 2) return false;
+      const dx = pts[1][0] - pts[0][0], dz = pts[1][1] - pts[0][1], l = Math.hypot(dx, dz) || 1;
+      return (dx / l) * tx + (dz / l) * tz >= Math.cos((30 * Math.PI) / 180);
+    };
+    const fits = (edge, dir) => {
+      const from = map.nodes[dir > 0 ? edge.a : edge.b];
+      const pad = (from?.clear ?? 8) + 6, n = T.lanesFor(edge).length;
+      return edge.len >= pad + (n >= 2 ? 9 + 5 : 24 + 5);
+    };
+    const steps = course.steps ?? [];
+    let startIdx = steps.findIndex((st) => st.d && (st.d.from === start.node.id || st.d.edge.a === start.node.id || st.d.edge.b === start.node.id));
+    if (startIdx < 0) startIdx = 0;
+    let chosen = null;
+    for (let i = startIdx; i < steps.length; i++) {
+      const d = steps[i].d;
+      if (!d || !d.edge || d.edge.closed || !d.edge.ai) continue;
+      if (!edgeAlign(d.edge, d.dir)) break; // never skip a corner to a later straight
+      if (fits(d.edge, d.dir)) { chosen = { d, s0: steps[i].s0 ?? 0 }; break; }
+    }
+    if (!chosen) { // fallback: an edge out of the start junction matching the route's opening tangent
+      let best = null, bd = Infinity;
+      for (const q of T.outAll[start.node.id] ?? []) {
+        if (q.edge.closed || !q.edge.ai || !fits(q.edge, q.dir) || !edgeAlign(q.edge, q.dir)) continue;
+        const path = T.lanePath(q.edge, q.dir, 0);
+        path.sample(0, _p);
+        const d = Math.hypot(_p.x - p0.x, _p.z - p0.z);
+        if (d < bd) { bd = d; best = q; }
+      }
+      if (!best) return null;
+      chosen = { d: best, s0: 0 };
+    }
+    const d = chosen.d, edge = d.edge, dir = d.dir;
+    const fromNode = map.nodes[dir > 0 ? edge.a : edge.b];
+    const startPad = (fromNode?.clear ?? 8) + 6;
+    const nLanes = T.lanesFor(edge).length;
+    const slots = nLanes >= 2
+      ? [[0, startPad + 9], [1, startPad + 9], [0, startPad], [1, startPad]] // two rows of two, player front left
+      : [[0, startPad + 24], [0, startPad + 16], [0, startPad + 8], [0, startPad]];
+    // The first baked road segment (incident to the start junction) names the paddock's launch street,
+    // even when the grid sits on a same-street continuation just past a short split link.
+    const first = steps[startIdx]?.d;
+    const launchEdge = first?.edge ?? edge, launchDir = first?.dir ?? dir;
+    const launchPts = [];
+    const addPt = (q) => {
+      const last = launchPts[launchPts.length - 1];
+      if (!last || Math.hypot(q[0] - last[0], q[1] - last[1]) > 0.8) launchPts.push([q[0], q[1]]);
+    };
+    let launchW = Infinity, launchLen = 0;
+    for (let i = startIdx; i < steps.length; i++) {
+      const st = steps[i].d;
+      if (!st || !st.edge || st.edge.closed) continue;
+      if (i > startIdx && !edgeAlign(st.edge, st.dir)) break;
+      const pts = st.dir > 0 ? st.edge.pts : st.edge.pts.slice().reverse();
+      for (const q of pts) addPt(q);
+      launchW = Math.min(launchW, st.edge.w ?? 11.2);
+      launchLen = 0;
+      for (let k = 1; k < launchPts.length; k++) launchLen += Math.hypot(launchPts[k][0] - launchPts[k - 1][0], launchPts[k][1] - launchPts[k - 1][1]);
+      if (i > startIdx && launchLen >= 95) break;
+    }
+    if (launchPts.length < 2) {
+      const pts = launchDir > 0 ? launchEdge.pts : launchEdge.pts.slice().reverse();
+      for (const q of pts) addPt(q);
+      launchW = launchEdge.w ?? 11.2;
+      launchLen = 0;
+      for (let k = 1; k < launchPts.length; k++) launchLen += Math.hypot(launchPts[k][0] - launchPts[k - 1][0], launchPts[k][1] - launchPts[k - 1][1]);
+    }
+    if (!Number.isFinite(launchW)) launchW = launchEdge.w ?? 11.2;
+    const launchDist = (chosen.s0 ?? 0) + startPad + (nLanes >= 2 ? 9 : 24);
+    return { edge, dir, nLanes, slots, s0: startPad, from: fromNode, launchEdge, launchDir, launchPts, launchW, launchDist, launchLen };
   }
 
   /**
@@ -314,7 +499,7 @@ export class StreetRace {
       const u = (q - s[lo]) / (s[hi] - s[lo] || 1);
       return speeds[lo] + (speeds[hi] - speeds[lo]) * u;
     };
-    return { line, wpS: s, wpV: speeds, outEnd, turnEnd, total: line.length, speedAt, routeId: route.id };
+    return { line, wpS: s, wpV: speeds, outEnd, turnEnd, total: line.length, speedAt, routeId: route.id, straights: this.buildStraights(wps), widths: this.buildWidths(wps) };
   }
 
   /**
@@ -380,6 +565,7 @@ export class StreetRace {
       { node: a.node, dist: this.goalDist(a.node) }, // return: turnaround → start/finish
     ];
     const racerRoute = route ? this.buildRacerRoute(route) : null;
+    if (racerRoute) for (const seg of racerRoute.straights ?? []) seg.halfWidth = this.straightWidth(seg, racerRoute.line) / 2;
     let line = [], steps = [], legS = [0], routeLen = 0, courseLegs = legs;
     if (racerRoute) {
       // The pre-approved baked route is the single source of truth for the race geometry: map line,
@@ -494,36 +680,20 @@ export class StreetRace {
     this.course = course;
     const { start, fin, turn } = course;
     const at = fin.at ?? fin.node; // where the finish line really is (back at the Start/Finish landmark)
-    const dist = course.goals[0].dist; // (the grid faces the turnaround landmark)
     const T = this.traffic;
-    // grid candidates: each street out of the start junction long enough for the grid — or, where the first
-    // street is only a short link (to the far carriageway of a boulevard), the street that carries on from it
-    const ok = (q) => !q.edge.closed && dist[q.to] != null;
-    const opts = [];
-    for (const q of T.outAll[start.node.id] ?? []) {
-      if (!ok(q)) continue;
-      if (q.edge.len > 40) { opts.push({ o: q, from: start.node, cost: q.edge.len + dist[q.to] }); continue; }
-      for (const q2 of T.outAll[q.to] ?? []) if (ok(q2) && q2.to !== start.node.id && q2.edge.len > 40) opts.push({ o: q2, from: this.map.nodes[q.to], cost: q.edge.len + q2.edge.len + dist[q2.to] });
-    }
-    if (!opts.length) { this.course = null; this.state = 'done'; this.next = 0.5; return; }
-    // of those about as short as the best route, start on the one that faces the checkpoint (so the grid isn't
-    // pointing away from the objective with everyone turning round at GO)
-    const best = Math.min(...opts.map((c) => c.cost));
-    const bx = course.goals[0].node.x - start.node.x, bz = course.goals[0].node.z - start.node.z, bl = Math.hypot(bx, bz) || 1;
-    const facing = (c) => {
-      const path = T.lanePath(c.o.edge, c.o.dir, 0);
-      path.sample(Math.min(path.length, 40), _p);
-      const dx = _p.x - start.node.x, dz = _p.z - start.node.z, l = Math.hypot(dx, dz) || 1;
-      return (dx * bx + dz * bz) / (l * bl);
+    // The starting grid follows the baked route's actual opening edge and spline tangent — never the
+    // crow-flies bearing to the turnaround, which could face a perpendicular street or the wrong way.
+    const grid = this.launchGrid(course);
+    if (!grid) { this.course = null; this.state = 'done'; this.next = 0.5; return; }
+    const lanePaths = new Map();
+    const gridPath = (lane) => {
+      let p = lanePaths.get(lane);
+      if (!p) { p = this.gridLanePath(grid.edge, grid.dir, lane); lanePaths.set(lane, p); }
+      return p;
     };
-    const near = opts.filter((c) => c.cost <= best * 1.15 + 60);
-    near.sort((a, b) => facing(b) - facing(a) || a.cost - b.cost);
-    const o = near[0].o, lanes = T.lanesFor(o.edge).length, s0 = (near[0].from.clear ?? 8) + 6;
-    const slots = lanes >= 2
-      ? [[0, s0 + 9], [1, s0 + 9], [0, s0], [1, s0]] // two rows of two, the player front left
-      : [[0, s0 + 24], [0, s0 + 16], [0, s0 + 8], [0, s0]];
-    const [pl, ps] = slots[0];
-    T.lanePath(o.edge, o.dir, pl).sample(ps, _p);
+    const s0 = grid.s0;
+    const [pl, ps] = grid.slots[0];
+    gridPath(pl).sample(ps, _p);
     this.player.reset(_p.x, _p.z, Math.atan2(_p.dx, _p.dz));
     this.player.vel.set(0, 0);
     const lastGoal = course.goals.length - 1;
@@ -537,7 +707,8 @@ export class StreetRace {
       // rank/difficulty pace: 1.05× at #25, up to 1.092× / 1.113× / 1.134× across the three rivals at #1
       // (the single global +5% multiplier lives in ai-pilot ROUTE.paceMul; do not apply it again here)
       const pace = Math.min(1.08, 1 + (0.04 + 0.02 * i) * L.heat);
-      const car = T.addRacer({ ...r, cruise: RIVAL_TOP * pace, accel: r.accel, turnV: r.turnV, wander: 0, edge: o.edge, dir: o.dir, lane: slots[i + 1][0], s: slots[i + 1][1], goal: this.goals[0] });
+      const slot = grid.slots[i + 1], path = gridPath(slot[0]);
+      const car = T.addRacer({ ...r, cruise: RIVAL_TOP * pace, accel: r.accel, turnV: r.turnV, wander: 0, edge: grid.edge, dir: grid.dir, lane: slot[0], s: Math.min(slot[1], path.length - 0.05), path, goal: this.goals[0] });
       car.leg = 0;
       car.name = r.name; // (BLUE, RED, GREEN: the name on the result card's finishing order)
       car.persona = r.persona; // (its colour's personality: Technician, Bruiser, Wildcard)
@@ -578,7 +749,11 @@ export class StreetRace {
     this.label = `${start.label} · out and back to ${turn.label}`;
     const rank = this.rank(), streak = this.current();
     // the start/finish paddock: rank-scaled crowd and parked cars at the Start/Finish landmark
-    this.paddock.build({ startNode: start.node, grid: { edge: o.edge, dir: o.dir, s0, from: near[0].from }, finishBox: this.box, rank });
+    this.paddock.build({
+      startNode: start.node,
+      grid: { edge: grid.edge, dir: grid.dir, s0, from: grid.from, launchEdge: grid.launchEdge, launchDir: grid.launchDir, launchPts: grid.launchPts, launchW: grid.launchW, launchDist: grid.launchDist },
+      finishBox: this.box, rank,
+    });
     // the police: stationed along the course by rank (where, is for the player to find out)
     this.police.setup(course, rank);
     this.hud.toast(`#${rank} IN CHICAGO${streak ? ` · STREAK ${streak}` : ''}: ${this.label}`, 3600, 'dispatch');
@@ -1188,23 +1363,25 @@ export class StreetRace {
 
   /**
    * The race goes into the career: the window, the streak and the rank. One card says how it went (no banner
-   * as well): the place, the new rank with the places gained or lost, the streak, and the named rivals behind
-   * it on the finishing order.
+   * as well): the outcome headline, the new Chicago rank (with places gained or lost when they change), the
+   * streak once, and the four-place standings in an inset table.
    */
   endRace(place) {
     this.calm();
     this.hud.showNos(false);
     const r = this.recordResult(place === 'busted' ? 'busted' : place);
-    const busted = place === 'busted', win = place === 1;
-    const arrow = r.delta > 0 ? `▲ +${r.delta}` : r.delta < 0 ? `▼ ${r.delta}` : '–';
-    const head = win ? `WIN · STREAK ${r.streak}` : busted ? 'BUSTED' : `${ORD(place).toUpperCase()} PLACE`;
-    this.hud.card(head, [
-      `#${r.rank} IN CHICAGO  ${arrow}`,
-      `STREAK ${r.streak} · BEST STREAK ${r.best}`,
-      ...(win && r.streak > 1 && r.streak === r.best ? ['NEW BEST STREAK!'] : []),
-      ...(!win && r.was ? [`STREAK LOST AT ${r.was}`] : []),
-      ...this.leaderboard().map((row) => `${ORD(row.place).toUpperCase()}  ${row.name}`),
-    ], 7000);
+    const busted = place === 'busted';
+    const outcome = busted ? 'BUSTED' : place === 1 ? 'WIN' : place === 2 ? '2ND' : place === 3 ? '3RD' : 'LAST';
+    const tone = busted || place >= 4 ? 'coral' : place === 1 ? 'gold' : place === 2 ? 'silver' : 'bronze';
+    const pip = new Map(RIVALS.map((rv) => [rv.name, rv.color]));
+    const pretty = (name) => name.charAt(0).toUpperCase() + name.slice(1).toLowerCase();
+    const rows = this.leaderboard().map((row) => ({
+      place: row.place,
+      name: pretty(row.name),
+      you: row.name === 'YOU',
+      color: row.name === 'YOU' ? '#FFD43B' : pip.get(row.name),
+    }));
+    this.hud.raceResult({ outcome, tone, rank: r.rank, delta: r.delta, streak: r.streak, rows }, 7000);
     // the police come out (or come back) at #15: the word is out before the next race
     if (policeFor(r.rank).stations && !policeFor(r.before).stations) this.alertDue = true;
   }
