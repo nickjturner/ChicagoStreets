@@ -10,19 +10,24 @@
 //     back down once the last boat is clear of its span. So the wave walks down the river in order.
 //   • The boats move briskly and adjacent bridge triggers overlap slightly, so the wave crosses the Loop
 //     bridges in about 4 minutes. Each individual lift is still slow, and the leaves pause at a jumpable
-//     ramp angle on the way up and again on the way down (a 10–14 s window around 20°–45°): a fast car
-//     can take the ramp and fly the gap (a Blues Brothers bridge jump). Fall short — or drive into the
-//     open gap — and the river takes the car.
+//     ramp angle on the way up and again on the way down: a fast car can take the ramp and fly the gap (a
+//     Blues Brothers bridge jump). The flight is worked out from the bridge (launch()): just enough arc to
+//     clear the far tip and come down on its leaf. Mistime it — too slow, or with the leaves climbing on
+//     past the pause — or drive into the open gap, and the river takes the car.
+//   • Every street bascule lifts; the two halves of a twin carriageway (State, Wabash, Michigan, Columbus,
+//     Roosevelt) swing together.
 //   • Civilian traffic brakes and queues behind the red warning posts at each approach.
+//   • Wells St and Lake St are double-deck bascules: their leaves carry the 'L' tracks up with them, and
+//     the trains hold at the bridge while it is up (the leaves wait for a train already on the span).
 //
 // Live tuning: `bridgeLift.tuning` in the console. Preview: ?flotilla=1 starts a wave a few seconds in,
 // ?flotillaChance=0.5 sets another chance, ?flotillaDir=in|out|random forces a direction (also
 // ?flotillaBoats=5).
 import * as THREE from 'three';
 import { PartBuilder } from './car.js';
-import { vehicleMaterial, tagTier1 } from './materials.js';
-import { liftableBridges } from './bridges.js';
-import { WATER_Y, inPoly, mulberry32 } from './mapData.js';
+import { vehicleMaterial, tagTier1, PALETTE } from './materials.js';
+import { liftableBridges, lBridges, deckExtent, L_DECK } from './bridges.js';
+import { WATER_Y, SLAB_H, inPoly, mulberry32 } from './mapData.js';
 import { groundAt } from './terrain.js';
 import { beam } from './easter-eggs.js';
 import { logEvent } from './event-log.js';
@@ -56,16 +61,17 @@ export const FLOTILLA = {
   clearPast: 26, // m past a span before the last boat counts as clear
   rampTilt: 42 * DEG, // the jumpable ramp angle the leaves pause at
   maxTilt: 68 * DEG, // a bascule leaf never stands right up
-  driveMax: 30 * DEG, // steeper than this the leaf is a wall, not a ramp
+  driveMax: 56 * DEG, // steeper than this the leaf is a wall, not a ramp (between the pause and this, a ramp too steep to make)
   bellGap: 2.1, // s between the warning bell's rings
   hornGap: 8, // s between the flotilla's distant horn blasts
   hornRange: 900, // m the horns carry
-  boostMph: 50, // mph: a faster hit on a rising leaf gets the launch boost
-  boostGain: 0.35, // how much extra launch climb (0.35 = +35%)
+  makeMph: 45, // mph along the span off the tip: the least that clears the gap (slower comes up short)
+  clearTip: 1, // m the tyres clear the far leaf's tip by, at the make speed
+  landExtra: 3, // m further down the far leaf a car at full speed lands than one at the make speed
+  minGap: 1.5, // m: a narrower gap between the tips is a crest the car rolls over, not a jump
 };
 
 const DECK_Y = 0.04; // top of the grated deck (bridges.js)
-const WALK = 3; // m: walkway either side, as bridges.js builds them
 const GATE_BACK = 7; // m: how far off the trunnion the warning posts (and the traffic queue) stand
 const LAMP_GEO = new THREE.BoxGeometry(0.34, 0.34, 0.34);
 const POST_GEO = (() => {
@@ -204,10 +210,28 @@ function riverSpine(map) {
   return arcLine(chain);
 }
 
+/** Lateral offset (along the span's right, -uz / ux) of the nearest point of a polyline to (x, z). */
+function lateralTo(pts, x, z, ux, uz) {
+  let best = { d: Infinity, l: 0 };
+  for (let i = 1; i < pts.length; i++) {
+    const [ax, az] = pts[i - 1], [bx, bz] = pts[i];
+    const dx = bx - ax, dz = bz - az;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+    const px = ax + dx * t - x, pz = az + dz * t - z;
+    const d = Math.hypot(px, pz);
+    if (d < best.d) best = { d, l: px * -uz + pz * ux };
+  }
+  return best.l;
+}
+
 /** The crossings that can lift, ordered from the river mouth (Lake Michigan) inland. */
 function orderedBridges(map) {
   const spine = riverSpine(map);
+  const legs = map.elevated?.legs ?? {};
+  const { wells, lake } = lBridges(map); // Wells St and Lake St: double-deck bascules, the 'L' up top
   const list = liftableBridges(map).map((br, i) => {
+    const leg = wells.includes(br) ? legs.wells : lake.includes(br) ? legs.lake : null;
+    const ext = deckExtent(map, br);
     const pts = br.pts;
     const [x0, z0] = pts[0], [x1, z1] = pts[pts.length - 1];
     const len = Math.hypot(x1 - x0, z1 - z0) || 1;
@@ -223,41 +247,96 @@ function orderedBridges(map) {
       deckY: (groundAt(x0 + ux * (len * 0.12), z0 + uz * (len * 0.12)) + groundAt(x0 + ux * (len * 0.88), z0 + uz * (len * 0.88))) / 2,
       rot: Math.atan2(ux, uz),
       hw: br.w / 2,
-      outer: br.w / 2 + WALK,
+      // the deck's cross-section (offsets to the span's right): walkways only on the sides facing out (a twin
+      // carriageway's inner side reaches half across the slot to its partner's leaf)
+      g0: ext.g0, g1: ext.g1, l0: ext.l0, l1: ext.l1, walks: ext.sides.map(Boolean),
+      outer: Math.max(-ext.l0, ext.l1),
+      style: /michigan/i.test(br.name ?? '') ? 'stone' : leg ? 'l' : 'truss',
       hinge: [len * 0.12, len * 0.88],
       leafLen: len * 0.38,
       steel: ['#8b929c', '#58705f', '#9a5040'][i % 3],
       s: spine ? arcOf(spine, cx, cz).s : -cx, // (no spine: order west-to-east by x)
+      // the 'L' on the upper deck: where its centreline runs at each hinge and at mid-span (m to the span's right)
+      l: leg ? { lat: [0.12, 0.5, 0.88].map((f) => lateralTo(leg, x0 + ux * len * f, z0 + uz * len * f, ux, uz)) } : null,
     };
   });
   return list.sort((a, b) => a.s - b.s);
 }
 
-// --- one bascule leaf's deck ----------------------------------------------------------------------
-function leafGeom(len, hw, outer, steel) {
+// --- one bascule leaf --------------------------------------------------------------------------------
+/** A box between two x extents (laterals: any order), y0…y1, z0…z1. */
+const xBox = (pb, xa, xb, y0, y1, z0, z1, color) => pb.box((xa + xb) / 2, (y0 + y1) / 2, (z0 + z1) / 2, Math.abs(xb - xa), y1 - y0, z1 - z0, color);
+
+/**
+ * One leaf of crossing `c`, in its pivot's frame: +z up the leaf from the trunnion toward mid-river, y up from the
+ * deck top. `mirror`: the leaf's x runs to the span's left (the first leaf; the second is turned round), so every
+ * lateral offset l (to the span's right) lands at x = −l there. The deck is the crossing's own cross-section
+ * (bridges.js deckExtent: a twin carriageway's half has a walkway on its outer side only), and its sides are steel
+ * pony trusses, DuSable's stone balustrade, or (Wells St, Lake St) through trusses up to an upper deck carrying the
+ * 'L' tracks. `track`: the 'L' centreline's offset at the trunnion and at the leaf's tip.
+ */
+function leafGeom(c, len, mirror, track, E) {
   const pb = new PartBuilder();
-  const w = outer * 2;
-  pb.box(0, -0.72, len / 2, w, 1.36, len, '#5f6772');
-  pb.box(0, -0.02, len / 2, w - 0.08, 0.1, len - 0.08, '#77808e');
-  for (let x = -hw + 0.4; x < hw - 0.25; x += 0.55) pb.box(x, 0.035, len / 2, 0.14, 0.02, len - 0.6, '#9aa3b2'); // grating ribs
-  for (const s of [-1, 1]) {
-    pb.box((s * (hw + outer)) / 2, 0.0, len / 2, outer - hw - 0.25, 0.24, len - 0.2, '#c3bda9'); // walkway
-    pb.box(s * (hw + 0.08), 0.3, len / 2, 0.14, 0.4, len - 0.2, '#8b929c'); // kerb rail
+  const X = (l) => (mirror ? -l : l);
+  const { g0, g1, l0, l1, hw, steel } = c;
+  xBox(pb, X(l0), X(l1), -1.4, -0.04, 0, len, '#5f6772');
+  xBox(pb, X(g0 + 0.04), X(g1 - 0.04), -0.07, 0.03, 0.04, len - 0.04, '#77808e');
+  for (let l = g0 + 0.4; l < g1 - 0.25; l += 0.55) pb.box(X(l), 0.035, len / 2, 0.14, 0.02, len - 0.6, '#9aa3b2'); // grating ribs
+  const edges = []; // the outer edges (walkway sides): [lateral of the edge, ±1 outward]
+  if (c.walks[0]) edges.push([l0, -1]);
+  if (c.walks[1]) edges.push([l1, 1]);
+  for (const [edge, o] of edges) {
+    xBox(pb, X(edge - o * 0.12), X(o * (hw + 0.12)), -0.12, 0.12, 0.1, len - 0.1, c.style === 'stone' ? '#b7aa8f' : '#c3bda9'); // walkway
+    pb.box(X(o * (hw + 0.08)), 0.3, len / 2, 0.14, 0.4, len - 0.2, '#8b929c'); // kerb rail
   }
-  // side trusses: deep at the trunnion, shallow where the leaves meet
-  const top = (z) => 6.2 - 4.8 * (z / len);
-  for (const s of [-1, 1]) {
-    const l = s * (outer + 0.4);
-    beam(pb, [l, 0.45, 0], [l, 0.45, len], 0.5, steel);
+  const Y0 = 0.45;
+  for (const [edge, o] of edges) {
+    const l = X(edge + o * 0.4);
+    if (c.style === 'stone') { // DuSable: a limestone balustrade with a darker coping
+      pb.box(l, 0.55, len / 2, 0.55, 1.1, len - 0.2, '#e6d8bc');
+      pb.box(l, 1.2, len / 2, 0.75, 0.2, len - 0.2, '#cdbd9c');
+      for (let z = 1.5; z < len - 1; z += 10) pb.box(l, 0.75, z, 0.9, 1.5, 0.9, '#cdbd9c');
+      continue;
+    }
+    // pony trusses deep at the trunnion and shallow where the leaves meet; through trusses under an 'L'
+    const top = c.style === 'l' ? () => L_DECK.beamBottom : (z) => 6.2 - 4.8 * (z / len);
+    beam(pb, [l, Y0, 0], [l, Y0, len], 0.5, steel);
     beam(pb, [l, top(0), 0], [l, top(len), len], 0.55, steel);
     const n = Math.max(3, Math.round(len / 5.5));
     for (let i = 0; i <= n; i++) {
       const z = (len * i) / n;
-      beam(pb, [l, 0.45, z], [l, top(z), z], 0.3, steel);
+      beam(pb, [l, Y0, z], [l, top(z), z], 0.3, steel);
       if (i === n) break;
       const z2 = (len * (i + 1)) / n;
-      if (i < n / 2) beam(pb, [l, 0.45, z], [l, top(z2), z2], 0.24, steel);
-      else beam(pb, [l, 0.45, z2], [l, top(z), z], 0.24, steel);
+      if (i < n / 2) beam(pb, [l, Y0, z], [l, top(z2), z2], 0.24, steel);
+      else beam(pb, [l, Y0, z2], [l, top(z), z], 0.24, steel);
+    }
+  }
+  if (c.style === 'l' && track) {
+    // the upper deck: cross girders and chords on the trusses, then each track's plate girders, ties and rails,
+    // following the 'L' centreline (skewed boxes, so the line meets its fixed approach and the other leaf)
+    const Yb = L_DECK.beamBottom, Yt = L_DECK.beamTop, Yg = 7.4, Ytie = 7.62, Yr = E.railTop;
+    const n = Math.max(3, Math.round(len / 5.5));
+    const span = c.l1 - c.l0 + 1.7;
+    for (let i = 0; i <= n; i++) pb.box(X((c.l0 + c.l1) / 2), (Yb + Yt) / 2, Math.max(0.4, Math.min(len - 0.4, (len * i) / n)), span, Yt - Yb, 0.8, steel);
+    for (const [edge, o] of edges) beam(pb, [X(edge + o * 0.45), Yt + 0.1, 0], [X(edge + o * 0.45), Yt + 0.1, len], 0.5, steel);
+    const lat = (z) => track[0] + ((track[1] - track[0]) * z) / len;
+    const skew = (la, lb, y0, y1, color) => { // a run the length of the leaf between laterals la…lb (at the trunnion)
+      const d = track[1] - track[0], cs = [];
+      for (let i = 0; i < 8; i++) {
+        const z = i & 4 ? len : 0;
+        cs.push([X((i & 1 ? lb : la) + (i & 4 ? d : 0)), i & 2 ? y1 : y0, z]);
+      }
+      if (mirror) for (const q of [0, 2, 4, 6]) [cs[q], cs[q + 1]] = [cs[q + 1], cs[q]]; // (keep +x on bit 0)
+      pb.hexa(cs, color);
+    };
+    for (const off of [-E.trackOffset, E.trackOffset]) {
+      const at = track[0] + off;
+      for (const g of [-1, 1]) {
+        skew(at + g * 1.065 - 0.185, at + g * 1.065 + 0.185, Yt, Yg, '#546a66'); // plate girders
+        skew(at + g * 0.76 - 0.08, at + g * 0.76 + 0.08, Ytie, Yr, PALETTE.rail);
+      }
+      for (let z = 0.6; z < len; z += 1.3) pb.box(X(lat(z) + off), (Yg + Ytie) / 2, z, 2.6, Ytie - Yg, 0.45, PALETTE.tie);
     }
   }
   return pb.build().geometry;
@@ -311,6 +390,60 @@ function sailboatRig(seed) {
 }
 
 // --- the event ------------------------------------------------------------------------------------
+/**
+ * Advance one bridge's leaf cycle by dt: warn, ramp up, hold at the ramp angle, open, wait for the boats (and,
+ * at the warning, for a train on an 'L' span: `e.hold`), back down with a second hold. True once it's closed.
+ */
+function advanceLeaf(e, dt, T) {
+  e.t += dt;
+  switch (e.phase) {
+    case 'warn':
+      if (e.t >= T.warn) {
+        if (e.hold) e.t = T.warn;
+        else { e.phase = 'raise'; e.t = 0; }
+      }
+      break;
+    case 'raise':
+      e.angle = T.rampTilt * smooth01(e.t / T.rampUp);
+      if (e.t >= T.rampUp) { e.phase = 'rampHold'; e.t = 0; e.angle = T.rampTilt; }
+      break;
+    case 'rampHold':
+      e.angle = T.rampTilt; // the jumpable window: the leaves stand at the stunt angle
+      if (e.t >= T.rampHold) { e.phase = 'raiseUp'; e.t = 0; }
+      break;
+    case 'raiseUp':
+      e.angle = T.rampTilt + (T.maxTilt - T.rampTilt) * smooth01(e.t / T.raise);
+      if (e.t >= T.raise) { e.phase = 'open'; e.t = 0; e.angle = T.maxTilt; }
+      break;
+    case 'open':
+      e.angle = T.maxTilt;
+      if (e.cleared && (e.holdT += dt) >= T.holdAfter) { e.phase = 'lower'; e.t = 0; }
+      break;
+    case 'lower':
+      e.angle = T.maxTilt - (T.maxTilt - T.rampTilt) * smooth01(e.t / (T.lower * 0.35));
+      if (e.t >= T.lower * 0.35) { e.phase = 'lowerHold'; e.t = 0; e.angle = T.rampTilt; }
+      break;
+    case 'lowerHold':
+      e.angle = T.rampTilt; // a second look at the ramp on the way down
+      if (e.t >= T.lowerPause) { e.phase = 'lowerDown'; e.t = 0; }
+      break;
+    case 'lowerDown':
+      e.angle = T.rampTilt * (1 - smooth01(e.t / (T.lower * 0.65)));
+      if (e.t >= T.lower * 0.65) { e.angle = 0; return true; }
+      break;
+    default:
+      break;
+  }
+  return false;
+}
+
+/** Is (x, z) inside a train gate's box (a span's length plus a little, across its deck)? */
+export function inGate(g, x, z) {
+  const dx = x - g.x0, dz = z - g.z0;
+  const t = dx * g.ux + dz * g.uz, l = dx * -g.uz + dz * g.ux;
+  return t >= g.t0 && t <= g.t1 && l >= g.l0 && l <= g.l1;
+}
+
 export class BridgeLift {
   constructor({ map, city, traffic, effects, player, canFire, rng = Math.random } = {}) {
     this.map = map;
@@ -338,6 +471,9 @@ export class BridgeLift {
 
     this.cands = orderedBridges(map); // geographic order, river mouth first
     this.list = this.cands.map((c) => this.make(c));
+    // the two halves of a twin carriageway (State, Wabash, Michigan, Columbus, Roosevelt) lift as one bridge
+    for (const e of this.list) e.group = this.list.filter((o) => o.c.name === e.c.name && Math.hypot(o.c.cx - e.c.cx, o.c.cz - e.c.cz) < 40);
+    this.trains = null; // the 'L' (main.js): trains hold at Wells St and Lake St while those leaves are up
 
     this.wave = null; // { dir, route, boats, travel, next, hornT, fate }
     this.rollT = 0; // s of active play counted toward the real-time schedule
@@ -353,7 +489,7 @@ export class BridgeLift {
       player.rampAt = (x, z) => this.leafAt(x, z);
       player.onWater = (x, z) => this.wet(x, z);
       player.splash = () => this.splash();
-      player.rampBoost = () => this.boost(); // a fast hit on a rising leaf launches a little higher
+      player.rampLaunch = () => this.launch(); // off a leaf's tip into the gap: the jump's arc
     }
   }
 
@@ -407,7 +543,11 @@ export class BridgeLift {
       .sort((a, b) => a.s - b.s);
     // a wave is only worth running if the flotilla really reaches the bridges
     if (!travel.length) { this.clearWave(); return false; }
-    this.wave = { dir, route, boats, travel, next: 0, hornT: 0, fate: 'run', fixed: this.fixedSpans(route) };
+    // each bridge's place in the wave (a twin carriageway's two halves are one bridge), and where it stands
+    let gi = -1;
+    travel.forEach((t, k) => { if (!k || !t.e.group.includes(travel[k - 1].e)) gi++; t.gi = gi; });
+    const sOf = new Map(travel.map((t) => [t.e, t.s]));
+    this.wave = { dir, route, boats, travel, sOf, next: 0, hornT: 0, fate: 'run', fixed: this.fixedSpans(route) };
     logEvent('spawn', 'flotilla', { dir: dir === 'in' ? 'lake→river' : 'river→lake', boats: n, dist: this.player ? Math.hypot(route.pts[route.pts.length - 1][0] - this.player.pos.x, route.pts[route.pts.length - 1][1] - this.player.pos.z) : null });
     return true;
   }
@@ -447,7 +587,7 @@ export class BridgeLift {
   }
 
   /**
-   * The crossings on the route that never lift (DuSable, Wabash, State …): the boats fold their rigs to
+   * The crossings on the route that never lift (Lake Shore Drive's high spans): the boats fold their rigs to
    * pass under them, the way a Chicago sailor does for a low bridge.
    */
   fixedSpans(route) {
@@ -496,11 +636,17 @@ export class BridgeLift {
   make(c) {
     const e = {
       c, tilt: [], wall: [], posts: [], obstacles: null, lampMat: null,
-      phase: 'closed', t: 0, angle: 0, cleared: false, holdT: 0, age: 0, bell: 0, blinkT: 0,
+      phase: 'closed', t: 0, angle: 0, cleared: false, holdT: 0, age: 0, bell: 0, blinkT: 0, hold: false,
     };
+    // an 'L' bridge: trains stop short of it (train.js) while it's anything but down, and it waits for one on it
+    if (c.l) {
+      e.gate = { x0: c.x0, z0: c.z0, ux: c.ux, uz: c.uz, t0: -4, t1: c.len + 4, l0: c.l0 - 1, l1: c.l1 + 1, blocked: () => e.phase !== 'closed' };
+    }
     const node = new THREE.Group();
     node.name = `bridge-leaves-${c.i}`;
-    const geo = leafGeom(c.leafLen, c.hw, c.outer, c.steel);
+    // (the first leaf's x runs to the span's left, the turned-round second one's to its right; an 'L' leaf's
+    // tracks run from where the line crosses its trunnion to where it crosses mid-span)
+    const geos = [0, 1].map((s) => leafGeom(c, c.leafLen, !s, c.l ? (s ? [c.l.lat[2], c.l.lat[1]] : [c.l.lat[0], c.l.lat[1]]) : null, this.map.elevated));
     for (const s of [0, 1]) {
       const along = c.hinge[s];
       const pivot = new THREE.Group();
@@ -508,7 +654,7 @@ export class BridgeLift {
       pivot.position.set(c.x0 + c.ux * along, c.deckY, c.z0 + c.uz * along);
       pivot.rotation.y = c.rot + (s ? Math.PI : 0); // local +z always runs up the leaf toward mid-river
       const tilt = new THREE.Group();
-      const mesh = new THREE.Mesh(geo, vehicleMaterial());
+      const mesh = new THREE.Mesh(geos[s], vehicleMaterial());
       mesh.name = `bridge-leaf-mesh-${c.i}-${s}`;
       mesh.castShadow = mesh.receiveShadow = true;
       tilt.add(mesh);
@@ -517,21 +663,36 @@ export class BridgeLift {
       node.add(pivot);
       e.tilt.push(tilt);
       // a raised leaf is a wall, not a ramp: switched on once it stands up steeply
-      const wall = this.city.world.addPolygon(rectRing(pivot.position.x, pivot.position.z, c.rot, c.outer + 0.6, 0.5));
+      const mid = (c.l0 + c.l1) / 2;
+      const wall = this.city.world.addPolygon(rectRing(pivot.position.x - c.uz * mid, pivot.position.z + c.ux * mid, c.rot, (c.l1 - c.l0) / 2 + 0.6, 0.5));
       if (wall) wall.off = true;
       e.wall.push(wall);
     }
     this.group.add(node);
 
     // a red warning lamp on a post either side of the roadway at both approaches (no gate arms: the
-    // lamps and the bell do the warning, and civilian traffic slows to a stop behind them)
+    // lamps and the bell do the warning, and civilian traffic slows to a stop behind them). Each post stands
+    // on the walkway just outside the kerb, on solid footing (never out over the river or in a bridgehouse),
+    // at the height of the paving under it.
     e.lampMat = tagTier1(new THREE.MeshBasicMaterial({ color: 0x51110d })); // (the movable bridge's warning lamps: Tier 1)
+    const world = this.city.world, surface = this.city.surface;
     for (const s of [0, 1]) {
-      const along = s === 0 ? c.hinge[0] - GATE_BACK : c.hinge[1] + GATE_BACK;
       const rot = c.rot + (s ? Math.PI : 0);
+      const toward = s === 0 ? 1 : -1; // toward the hinge, out along the solid approach span
       for (const l of [-1, 1]) {
+        if (!c.walks[l < 0 ? 0 : 1]) continue; // (a twin's inner side: its partner's posts stand across the road)
+        const lat = l * (c.hw + 0.9);
+        let along = s === 0 ? c.hinge[0] - GATE_BACK : c.hinge[1] + GATE_BACK;
+        const at = (a) => [c.x0 + c.ux * a - c.uz * lat, c.z0 + c.uz * a + c.ux * lat];
+        for (let k = 0; k < 16; k++) {
+          const [x, z] = at(along);
+          const onSpan = along >= 0.5 && along <= c.len - 0.5; // the approach slab is solid all the way out
+          if ((onSpan || !wetAt(this.map, x, z)) && surface.heightAt(x, z) >= SLAB_H - 0.01 && !world.hits(x, z, 0.3)) break;
+          along += toward * 0.5;
+        }
+        const [px, pz] = at(along);
         const g = new THREE.Group();
-        g.position.set(c.x0 + c.ux * along - c.uz * l * (c.outer + 0.5), c.deckY, c.z0 + c.uz * along + c.ux * l * (c.outer + 0.5));
+        g.position.set(px, groundAt(px, pz) + surface.heightAt(px, pz), pz);
         g.rotation.y = rot;
         const post = new THREE.Mesh(POST_GEO, vehicleMaterial());
         post.castShadow = true;
@@ -601,13 +762,14 @@ export class BridgeLift {
     // the wave walks the river in order: warn each span as the lead boat comes on, with each later
     // bridge starting slightly earlier so adjacent warning/lift triggers overlap
     while (w.next < w.travel.length) {
-      const leadDist = (T.leadSeconds + T.waveOverlap * w.next) * T.boatSpeed;
+      const leadDist = (T.leadSeconds + T.waveOverlap * w.travel[w.next].gi) * T.boatSpeed;
       if (lead < w.travel[w.next].s - leadDist) break;
       this.warnBridge(w.travel[w.next].e);
       w.next++;
     }
-    // the leaves stay up until the last boat is well past the span
-    for (const t of w.travel) if (!t.e.cleared && tail > t.s + T.clearPast) t.e.cleared = true;
+    // the leaves stay up until the last boat is well past the span (past both halves of a twin, which come
+    // down together)
+    for (const t of w.travel) if (!t.e.cleared && t.e.group.every((m) => tail > (w.sOf.get(m) ?? t.s) + T.clearPast)) t.e.cleared = true;
     // the flotilla is away: drop the boats once the tail boat is out of the channel, and let the last
     // bridge finish its descent before the event is over
     if (w.fate === 'run' && tail > w.route.total + 24) {
@@ -632,7 +794,12 @@ export class BridgeLift {
     if (d < T.hornRange) this.audio.sfx.boatHorn(d);
   }
 
+  /** Start a bridge's cycle (both halves of a twin carriageway at once, so they swing together). */
   warnBridge(e) {
+    for (const m of e.group ?? [e]) this.warnOne(m, m === e);
+  }
+
+  warnOne(e, log = true) {
     if (e.phase !== 'closed') return;
     e.phase = 'warn';
     e.t = 0;
@@ -648,6 +815,7 @@ export class BridgeLift {
     });
     this.traffic?.obstacles?.push(...e.obstacles);
     this.traffic?.clearEdges?.([c.edge]); // nothing left standing on the leaves
+    if (!log) return;
     this.ring(e);
     const p = this.player?.pos;
     logEvent('spawn', 'bridge', { street: c.edge?.name, dist: p ? Math.hypot(c.cx - p.x, c.cz - p.z) : null });
@@ -657,51 +825,17 @@ export class BridgeLift {
   stepBridge(e, dt) {
     if (e.phase === 'closed') return;
     const T = this.tuning;
-    e.t += dt;
     e.age += dt;
     e.blinkT += dt;
     // the bell: a ring every BELL_GAP while the leaves are still on their way up
     if (e.phase === 'warn' || e.phase === 'raise' || e.phase === 'rampHold') {
       if ((e.bell -= dt) <= 0) { e.bell = T.bellGap; this.ring(e); }
     }
-    switch (e.phase) {
-      case 'warn':
-        if (e.t >= T.warn) { e.phase = 'raise'; e.t = 0; }
-        break;
-      case 'raise':
-        e.angle = T.rampTilt * smooth01(e.t / T.rampUp);
-        if (e.t >= T.rampUp) { e.phase = 'rampHold'; e.t = 0; e.angle = T.rampTilt; }
-        break;
-      case 'rampHold':
-        e.angle = T.rampTilt; // the jumpable window: the leaves stand at the stunt angle
-        if (e.t >= T.rampHold) { e.phase = 'raiseUp'; e.t = 0; }
-        break;
-      case 'raiseUp':
-        e.angle = T.rampTilt + (T.maxTilt - T.rampTilt) * smooth01(e.t / T.raise);
-        if (e.t >= T.raise) { e.phase = 'open'; e.t = 0; e.angle = T.maxTilt; }
-        break;
-      case 'open':
-        e.angle = T.maxTilt;
-        if (e.cleared && (e.holdT += dt) >= T.holdAfter) { e.phase = 'lower'; e.t = 0; }
-        break;
-      case 'lower':
-        e.angle = T.maxTilt - (T.maxTilt - T.rampTilt) * smooth01(e.t / (T.lower * 0.35));
-        if (e.t >= T.lower * 0.35) { e.phase = 'lowerHold'; e.t = 0; e.angle = T.rampTilt; }
-        break;
-      case 'lowerHold':
-        e.angle = T.rampTilt; // a second look at the ramp on the way down
-        if (e.t >= T.lowerPause) { e.phase = 'lowerDown'; e.t = 0; }
-        break;
-      case 'lowerDown':
-        e.angle = T.rampTilt * (1 - smooth01(e.t / (T.lower * 0.65)));
-        if (e.t >= T.lower * 0.65) {
-          e.angle = 0;
-          this.closeBridge(e);
-          return;
-        }
-        break;
-      default:
-        break;
+    // an 'L' bridge's leaves wait for a train already out on the span
+    e.hold = e.phase === 'warn' && !!e.gate && this.trainOn(e.gate);
+    if (advanceLeaf(e, dt, T)) {
+      this.closeBridge(e);
+      return;
     }
     this.setVisual(e);
   }
@@ -795,7 +929,8 @@ export class BridgeLift {
     const dx = x - c.x0, dz = z - c.z0;
     const t = dx * c.ux + dz * c.uz; // m along the span
     if (t < c.hinge[0] || t > c.hinge[1]) return null; // the fixed approach slabs have the street surface
-    if (Math.abs(dx * -c.uz + dz * c.ux) > c.outer + 0.5) return null;
+    const lat = dx * -c.uz + dz * c.ux;
+    if (lat < c.l0 - 0.5 || lat > c.l1 + 0.5) return null;
     const base = c.deckY + DECK_Y;
     const a = e.angle;
     if (a < 0.004) return base;
@@ -814,7 +949,9 @@ export class BridgeLift {
     if (onA && onB) return base + Math.min(rise(alongA), rise(alongB));
     if (onA) return at(alongA);
     if (onB) return at(alongB);
-    return WATER_Y - 1.4; // the gap: the river is below, and nothing holds the car up
+    // the gap: a sliver between the tips is a crest the car rolls over; a real gap has nothing under it at all
+    if (c.hinge[1] - c.hinge[0] - 2 * reach < this.tuning.minGap) return base + c.leafLen * Math.sin(a);
+    return WATER_Y - 1.4;
   }
 
   /** t along a bridge's span (0…1) for a point on it, or null when the point is off that bridge. */
@@ -822,7 +959,8 @@ export class BridgeLift {
     const dx = x - c.x0, dz = z - c.z0;
     const t = (dx * c.ux + dz * c.uz) / c.len;
     if (t < -0.02 || t > 1.02) return null;
-    if (Math.abs(dx * -c.uz + dz * c.ux) > c.outer + 2) return null;
+    const lat = dx * -c.uz + dz * c.ux;
+    if (lat < c.l0 - 2 || lat > c.l1 + 2) return null;
     return Math.max(0, Math.min(1, t));
   }
 
@@ -839,19 +977,72 @@ export class BridgeLift {
     return (this.map.water ?? []).some((w) => inPoly(x, z, w));
   }
 
-  /** car.js asks this as the car leaves a leaf: a fast hit on a rising leaf launches a little higher. */
-  boost() {
-    const p = this.player;
-    if (!p) return 0;
-    if (Math.abs(p.speed) * 2.237 < this.tuning.boostMph) return 0;
-    const hit = this.spanUnder(p.pos.x, p.pos.z);
-    if (!hit) return 0;
-    const a = hit.e.angle;
-    if (a < 0.12 || a > this.tuning.driveMax) return 0;
-    return this.tuning.boostGain;
+  // --- the 'L' trains ------------------------------------------------------------------------------
+  /** The spans the 'L' crosses (Wells St, Lake St): train.js holds its trains short of them while they lift. */
+  trainGates() {
+    return this.list.filter((e) => e.gate).map((e) => e.gate);
+  }
+
+  /** Is a train out on this gate's span? */
+  trainOn(g) {
+    return (this.trains?.trains ?? []).some((tr) => tr.points.some((p) => inGate(g, p.x, p.z)));
   }
 
   // --- the jump ------------------------------------------------------------------------------------
+  /**
+   * The bridge's own jump, for a car going `v` m/s along the span: the gravity of the arc that leaves the
+   * ramp-angle leaf along its slope, clears the far tip by `clearTip` and comes down a few metres onto the far
+   * leaf's down-slope (a little further down the faster it goes). Worked out for the ramp-angle pause, so that is
+   * when the jump works: arc and gap are matched there, not to whatever the leaves are doing now.
+   */
+  jumpGravity(c, v) {
+    const T = this.tuning, a = T.rampTilt, s0 = Math.tan(a);
+    const reach = c.leafLen * Math.cos(a), gap = c.hinge[1] - c.hinge[0] - 2 * reach;
+    // y = s0·x − k·x² from the near tip; landing D past the far tip, on its leaf (y = −D·s0)
+    const kOf = (D) => (s0 * (gap + 2 * D)) / ((gap + D) * (gap + D));
+    const need = Math.min(T.clearTip, 0.3 + 0.05 * gap);
+    const maxD = reach * 0.75;
+    let D = 0.5;
+    while (D < maxD && s0 * gap - kOf(D) * gap * gap < need) D += 0.25;
+    const vMake = T.makeMph / 2.237, vTop = Math.max(vMake + 1, this.player?.phys?.maxSpeed ?? 44);
+    D = Math.min(maxD, D + T.landExtra * Math.max(0, Math.min(1, (v - vMake) / (vTop - vMake))));
+    return Math.max(9.81, 2 * kOf(D) * v * v);
+  }
+
+  /**
+   * car.js asks this the moment the car runs off a leaf's tip into the open gap. The arc is the bridge's own
+   * (jumpGravity) rather than the raw climb, which at speed would throw the car tens of metres up, so the
+   * jump is a matter of timing and speed:
+   *   • at the ramp-angle pause (or lower, on the way up or down) and at `makeMph` or more along the span, the
+   *     car clears the far tip and lands on the far leaf's down-slope;
+   *   • slower, the same arc comes up short; steeper (the leaves climbing on past the pause, or not yet back
+   *     down to it), the climb costs speed and the gap is wider — either way the river takes the car.
+   * Returns { vy, y, g, scale } — the climb (m/s) and height to fly from, the flight's gravity, and what the
+   * car's speed is cut to — or null if the car isn't over a lifting span's gap.
+   */
+  launch() {
+    const p = this.player;
+    const hit = p && this.spanUnder(p.pos.x, p.pos.z);
+    if (!hit) return null;
+    const e = hit.e, c = e.c, T = this.tuning, a = e.angle;
+    if (a < 0.02) return null;
+    const along = p.vel.x * c.ux + p.vel.y * c.uz; // m/s along the span (+ toward its far end)
+    const dir = along < 0 ? -1 : 1, vs = Math.abs(along);
+    const vMake = T.makeMph / 2.237;
+    // (a car short of the make speed flies the barely-made arc's gravity: the same shape, shorter, into the river)
+    const g = this.jumpGravity(c, Math.max(vs, vMake));
+    // off the leaf along its slope; steeper than the ramp angle, the climb has cost it speed
+    const scale = Math.min(1, Math.cos(a) / Math.cos(T.rampTilt));
+    const vx = vs * scale, vy = vx * Math.tan(a);
+    // from the tip itself (the car is already up to a frame past it): the same arc at any frame rate
+    const reach = c.leafLen * Math.cos(a);
+    const tip = dir > 0 ? c.hinge[0] + reach : c.hinge[1] - reach;
+    const t = (p.pos.x - c.x0) * c.ux + (p.pos.z - c.z0) * c.uz;
+    const tau = vx > 0.5 ? Math.max(0, (t - tip) * dir) / vx : 0;
+    const y = c.deckY + DECK_Y + c.leafLen * Math.sin(a) + vy * tau - 0.5 * g * tau * tau;
+    return { vy: vy - g * tau, y, g, scale };
+  }
+
   /** Watch for the car leaving a leaf and coming down: a landing across the span is a jump. */
   track(player) {
     const flying = !!player.flying;

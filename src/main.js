@@ -21,7 +21,7 @@ import { Input } from './input.js';
 import { TouchControls, isTouchDevice } from './touch-controls.js';
 import { Winter } from './winter.js';
 import { PipeSpill } from './pipe-spill.js';
-import { BridgeLift } from './bridge-lift.js';
+import { BridgeLift, inGate } from './bridge-lift.js';
 import { AmbientEvents } from './ambient.js';
 import { EventPanel } from './event-log.js';
 import { ModeManager } from './modes/mode-manager.js';
@@ -190,6 +190,8 @@ async function start() {
   // a rare dynamic city event: a river bascule lifts (bell, traffic stopped, the Blues Brothers jump)
   const bridgeLift = new BridgeLift({ map, city, traffic, effects, player });
   scene.add(bridgeLift.group);
+  bridgeLift.trains = train; // Wells St and Lake St carry the 'L': trains hold short while they lift
+  train.setGates(bridgeLift.trainGates(), inGate);
 
   if (city.freightTrain) city.freightTrain.focus = player.pos; // the freight train comes by where you are
   const rig = new CameraRig(camera, city.occluders, { width: window.innerWidth, height: window.innerHeight }); // framing scales with the viewport, not the touch flag

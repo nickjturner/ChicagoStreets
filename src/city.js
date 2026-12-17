@@ -12,7 +12,7 @@ import { buildGrantParkSouth, GRANT_PARK_SOUTH, COURTS } from './museum-campus.j
 import { buildRails } from './rails.js';
 import { buildMetraElectric, buildUnionCut } from './metra.js';
 import { buildPrintersRow, buildDearbornParkWall } from './south-loop.js';
-import { buildBridges, markOpenBridges, liftableBridges, L_DECK } from './bridges.js';
+import { buildBridges, markOpenBridges, liftableBridges, lBridges, L_DECK } from './bridges.js';
 import { initTerrain, drapeGeometry, liftBox, groundAt } from './terrain.js';
 import { Decks } from './roads.js';
 import { buildRiverwalk, RW_Y } from './riverwalk.js';
@@ -848,6 +848,46 @@ function resample(pts, step) {
   return out;
 }
 
+/**
+ * A polyline with the stretches over the given spans ({x0, z0, ux, uz, t0, t1, half}: t0…t1 along the span's axis,
+ * within `half` of it) cut out: the runs either side, each ending exactly at the span's edge.
+ */
+function offLeaves(pts, spans) {
+  if (!spans.length || pts.length < 2) return [pts];
+  const along = (sp, p) => (p[0] - sp.x0) * sp.ux + (p[1] - sp.z0) * sp.uz;
+  const across = (sp, p) => Math.abs((p[0] - sp.x0) * -sp.uz + (p[1] - sp.z0) * sp.ux);
+  const inside = (p) => spans.some((sp) => { const t = along(sp, p); return t > sp.t0 + 1e-6 && t < sp.t1 - 1e-6 && across(sp, p) < sp.half; });
+  // break each leg where it crosses a span's ends
+  const fine = [pts[0]];
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i], cuts = [];
+    for (const sp of spans) {
+      const ta = along(sp, a), tb = along(sp, b);
+      for (const t of [sp.t0, sp.t1]) {
+        if ((ta - t) * (tb - t) >= 0) continue;
+        const k = (t - ta) / (tb - ta), p = [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
+        if (across(sp, p) < sp.half) cuts.push([k, p]);
+      }
+    }
+    cuts.sort((p, q) => p[0] - q[0]).forEach(([, p]) => fine.push(p));
+    fine.push(b);
+  }
+  const runs = [];
+  let run = [];
+  for (let i = 1; i < fine.length; i++) {
+    const a = fine[i - 1], b = fine[i];
+    if (inside([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2])) { // over a leaf: leave it out
+      if (run.length > 1) runs.push(run);
+      run = [];
+      continue;
+    }
+    if (!run.length) run.push(a);
+    run.push(b);
+  }
+  if (run.length > 1) runs.push(run);
+  return runs;
+}
+
 function buildElevated(ctx) {
   const { map, B, world, overheads } = ctx;
   const E = map.elevated;
@@ -856,9 +896,17 @@ function buildElevated(ctx) {
   const lift = E.liftAt, fr = map.freight;
   // where a leg crosses the freight line it spans the whole embankment (no columns among the tracks)
   const overRail = (x, z) => { const inward = Math.min(x - fr.b.minX, z - fr.b.minZ, fr.b.maxZ - z); return inward > -4 && inward < fr.W + 4; };
+  // the Wells St and Lake St bascules lift the 'L' with them: their leaves carry its track (bridge-lift.js),
+  // so the fixed structure stops at each trunnion
+  const { wells, lake } = lBridges(map);
+  const liftL = liftableBridges(map).filter((b) => wells.includes(b) || lake.includes(b));
+  const leafSpans = liftL.map((b) => {
+    const [x0, z0] = b.pts[0], [x1, z1] = b.pts[b.pts.length - 1];
+    const L = Math.hypot(x1 - x0, z1 - z0) || 1;
+    return { x0, z0, ux: (x1 - x0) / L, uz: (z1 - z0) / L, t0: L * 0.12, t1: L * 0.88, half: b.w / 2 + 12 };
+  });
   // --- track structure: twin girders, ties and rails for both tracks of every piece ----------------
-  for (const piece of E.pieces) {
-    const pts0 = piece.kind === 'junction' ? piece.pts.slice(1, -1) : piece.pts; // junctions: just the curve
+  for (const piece of E.pieces) for (const pts0 of offLeaves(piece.kind === 'junction' ? piece.pts.slice(1, -1) : piece.pts, leafSpans)) { // junctions: just the curve
     if (pts0.length < 2) continue;
     // legs that climb over the freight line: resample finely so the girders bend smoothly up the ramp
     const climbs = pts0.some((p) => lift(p[0], p[1]) > 0.01);

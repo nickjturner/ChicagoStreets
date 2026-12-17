@@ -119,11 +119,16 @@ and each bascule gives way as the lead boat comes on: red warning lamps flash on
 leaves swing up, the boats pass, and the leaves come back down once the last boat is clear. Boats move at 11 m/s and
 adjacent bridge triggers overlap slightly, so the wave crosses the Loop bridges in about 4 minutes. Boats fold their
 rigs for the crossings that never lift. Civilian traffic brakes and queues behind the warning posts, with no gate arms
-to get in your way. Each bridge's lift is still slow, with a 10–14 second jumpable ramp window around 20°–45° on
-the way up and again on the way down: hit one fast and you fly the gap, Blues Brothers style (a little higher above
-50 mph), and it counts as a bridge jump in Free Drive. Fall short, or drive into the open gap, and the car goes into
-the river with a splash and turns up again on the road on the bank it jumped from. The Kinzie St bridge stands
-raised for good, like the Ida B. Wells crossing, and the 'L'-carrying Wells and Lake spans never lift. On the minimap
+to get in your way. Every street bascule lifts — both halves of the twin carriageways (State, Wabash, Michigan,
+Columbus, Roosevelt) together — and the double-deck Wells St and Lake St bridges take the 'L' tracks up with their
+leaves, while the trains wait short of them (a train already on the span holds the leaves down until it's across).
+Each bridge's lift is still slow, and the leaves pause at a 42° ramp on the way up and again on the way down: take
+it at 45 mph or more and you fly the gap, Blues Brothers style — a short arc worked out from the bridge itself, just
+clearing the far tip and touching down a few metres down the far leaf (a little further the faster you go) — and it
+counts as a bridge jump in Free Drive. Mistime it and the river has you: too slow and the arc comes up short; too late
+(or too early on the way down), with the leaves steeper than the ramp, the climb costs speed and the gap is too wide
+(past 56° a leaf is a wall). Fall in and the car goes into the river with a splash and turns up again on the road on
+the bank it jumped from. The Kinzie St bridge stands raised for good, like the Ida B. Wells crossing. On the minimap
 a warning bridge flashes amber, a moving one red, and an open one cyan, so an active wave can be seen walking down
 the river. Preview with `?flotilla=1`; `?flotillaChance=0.5` sets another chance, `?flotillaDir=in|out|random`
 forces the direction, and `bridgeLift.tuning` (including `gracePeriod`, `rollInterval`, `boatSpeed` and

@@ -6,7 +6,8 @@
 //   • Green Line up from the South Side, north on Wabash, west on Lake and out over the Lake St bridge
 //     (and the other way on the next trip)
 // Trains keep right-hand running, ease into every station they pass, and hold back if another
-// train occupies the track ahead (block signalling, so they never overlap at Tower 18). The legs run on
+// train occupies the track ahead (block signalling, so they never overlap at Tower 18), and stop short of the
+// Wells St and Lake St bridges while their leaves are up (bridge-lift.js). The legs run on
 // past the model's frame: a train leaving the map rolls off the edge car by car and is gone.
 import * as THREE from 'three';
 import { PartBuilder, assembleVehicle } from './car.js';
@@ -155,6 +156,13 @@ class CtaTrain {
       if (d < -2) continue;
       lim = Math.min(lim, Math.max(0, d));
     }
+    // a movable bridge ahead that's lifting: stop short of it (once on it, run on through — it waits for us)
+    for (const gt of this.trips[this.trip].gates ?? []) {
+      if (!gt.gate.blocked()) continue;
+      let d = gt.s - this.head;
+      if (this.closed) { d = ((d % P) + P) % P; if (d > P / 2) d -= P; }
+      if (d >= 0) lim = Math.min(lim, Math.max(0, d - 4));
+    }
     // block signal: anything of another train on our track ahead
     for (let ds = 2; ds <= 70; ds += 3) {
       const s = this.head + ds;
@@ -265,6 +273,23 @@ class CtaTrain {
   positions() {
     return this.cars.filter((c) => c.visible).map((c) => c.position);
   }
+
+  /** Where each trip's track runs onto each gate's span (arc length of the way in). */
+  setGates(gates, inside) {
+    const tmp = {};
+    for (const t of this.trips) {
+      t.gates = [];
+      for (const gate of gates) {
+        let was = false;
+        for (let s = 0; s <= t.path.length; s += 1) {
+          t.path.sample(s, tmp);
+          const now = inside(gate, tmp.x, tmp.z);
+          if (now && !was) t.gates.push({ gate, s });
+          was = now;
+        }
+      }
+    }
+  }
 }
 
 /** All CTA services on the 'L'. */
@@ -278,6 +303,11 @@ export class LTrains {
 
   update(dt) {
     for (const t of this.trains) t.update(dt, this.trains);
+  }
+
+  /** Movable spans to hold the trains short of while they're up: [{ blocked(), … }] and a point-in-span test. */
+  setGates(gates, inside) {
+    for (const t of this.trains) t.setGates(gates, inside);
   }
 
   positions() {

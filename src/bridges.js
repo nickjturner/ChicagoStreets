@@ -43,17 +43,15 @@ function segmentRect(ax, az, bx, bz, half) {
 }
 
 /**
- * The crossings that can lift (bridge-lift.js swings their leaves): the standard single-deck bascules over
- * the river. Never the raised-for-good Kinzie St and Ida B. Wells / Eisenhower crossings, the 'L'-carrying
- * spans, a high bridge over a slip, or half of a twin carriageway.
+ * The crossings that can lift (bridge-lift.js swings their leaves): every street bascule over the river —
+ * both halves of a twin carriageway (State, Wabash, Michigan, Columbus, Roosevelt: they lift together) and the
+ * double-deck Wells St and Lake St bridges with the 'L' on top. Never the raised-for-good Kinzie St and Ida B.
+ * Wells / Eisenhower crossings, or a high bridge over a slip (Lake Shore Drive).
  */
 export function liftableBridges(map) {
-  const { wells, lake } = lBridges(map);
-  const skip = new Set([...wells, ...lake]);
   return (map.bridges ?? []).filter((b) => {
-    if (!b.name || skip.has(b) || /kinzie/i.test(b.name)) return false;
+    if (!b.name || OPEN_BRIDGE.test(b.name)) return false;
     if (b.h != null || !(b.w >= 6.5)) return false;
-    if (!b.sides?.[0] || !b.sides?.[1]) return false;
     const e = map.edges[b.edge];
     if (!e || e.closed || e.openBridge || e.minor) return false;
     const [x0, z0] = b.pts[0], [x1, z1] = b.pts[b.pts.length - 1];
@@ -78,6 +76,51 @@ export function lBridges(map) {
     return best < b.w / 2 + 3;
   }) : []);
   return { wells: onLeg(legs.wells), lake: onLeg(legs.lake) };
+}
+
+/**
+ * A crossing's cross-section, as offsets to the right of its centreline: the roadway grating g0…g1 (a twin
+ * carriageway's inner side reaches across half the slot to meet its partner), and the deck's outer edges
+ * l0…l1 (a walkway on each side that faces the outside, `walk` wide). bridge-lift.js builds its leaves to it.
+ */
+export function deckExtent(map, br) {
+  const sides = br.sides ?? [1, 1];
+  const hw = br.w / 2, walk = /michigan/i.test(br.name ?? '') ? 4.5 : 3;
+  const [x0, z0] = br.pts[0], [x1, z1] = br.pts[br.pts.length - 1];
+  const L = Math.hypot(x1 - x0, z1 - z0) || 1;
+  const rx = -(z1 - z0) / L, rz = (x1 - x0) / L;
+  const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
+  const fill = [0, 0];
+  for (const [i, s] of [[0, -1], [1, 1]]) {
+    if (sides[i]) continue;
+    let best = Infinity;
+    for (const o of map.bridges) {
+      if (o === br) continue;
+      const d = distToPts(mx, mz, o.pts);
+      const side = ((o.pts[0][0] + o.pts[o.pts.length - 1][0]) / 2 - mx) * rx + ((o.pts[0][1] + o.pts[o.pts.length - 1][1]) / 2 - mz) * rz;
+      if (Math.sign(side) !== s || d > hw + o.w / 2 + 12) continue;
+      best = Math.min(best, d - o.w / 2 - hw);
+    }
+    fill[i] = Number.isFinite(best) ? Math.max(0, best / 2 + 0.08) : 0.2;
+  }
+  const g0 = sides[0] ? -hw : -hw - fill[0], g1 = sides[1] ? hw : hw + fill[1];
+  return { sides, hw, walk, g0, g1, l0: sides[0] ? -hw - walk : g0, l1: sides[1] ? hw + walk : g1 };
+}
+
+/** The stretch of a polyline between arc lengths s0 and s1. */
+function subLine(pts, s0, s1) {
+  const cum = [0];
+  for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  const at = (s) => {
+    let i = 1;
+    while (i < cum.length - 1 && cum[i] < s) i++;
+    const k = (s - cum[i - 1]) / Math.max(1e-6, cum[i] - cum[i - 1]);
+    return [pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * k, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * k];
+  };
+  const out = [at(s0)];
+  for (let i = 1; i < pts.length - 1; i++) if (cum[i] > s0 && cum[i] < s1) out.push(pts[i]);
+  out.push(at(s1));
+  return out;
 }
 
 // --- side structures -------------------------------------------------------------------------
@@ -155,43 +198,29 @@ function buildBridge(ctx, br, kind, { high = false, lift = false } = {}) {
   const { B, world, surface, map } = ctx;
   if (br.pts.length < 2) return;
   const pts = br.pts;
-  const sides = br.sides ?? [1, 1]; // 0 = that side faces the twin carriageway
-  const hw = br.w / 2;
-  const walk = kind === 'dusable' ? 4.5 : 3;
+  // (twin carriageways — dual bridges — close the slot between them with grating so the pair reads and
+  // drives as one wide deck: deckExtent's g0 / g1)
+  const { sides, hw, walk, g0, g1 } = deckExtent(map, br); // sides: 0 = that side faces the twin carriageway
   const outer = hw + walk;
   const steel = STEELS[hash(br.name || `${pts[0]}`) % STEELS.length];
-
-  // Twin carriageways (dual bridges) close the slot between them with grating so the pair reads and
-  // drives as one wide deck.
   const [x0, z0] = pts[0], [x1, z1] = pts[pts.length - 1];
   const L = Math.hypot(x1 - x0, z1 - z0) || 1;
   const ux = (x1 - x0) / L, uz = (z1 - z0) / L, rx = -uz, rz = ux;
   const rot = Math.atan2(ux, uz);
   const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
-  const fill = [0, 0];
-  for (const [i, s] of [[0, -1], [1, 1]]) {
-    if (sides[i]) continue;
-    let best = Infinity;
-    for (const o of map.bridges) {
-      if (o === br) continue;
-      const d = distToPts(mx, mz, o.pts);
-      const side = ((o.pts[0][0] + o.pts[o.pts.length - 1][0]) / 2 - mx) * rx + ((o.pts[0][1] + o.pts[o.pts.length - 1][1]) / 2 - mz) * rz;
-      if (Math.sign(side) !== s || d > hw + o.w / 2 + 12) continue;
-      best = Math.min(best, d - o.w / 2 - hw);
-    }
-    fill[i] = Number.isFinite(best) ? Math.max(0, best / 2 + 0.08) : 0.2;
-  }
-  const g0 = sides[0] ? -hw : -hw - fill[0], g1 = sides[1] ? hw : hw + fill[1];
 
   // open steel grating over the river (it laps ~1–2 m onto the banks, over the street asphalt). A liftable
-  // bridge's leaves come from bridge-lift.js, which swings them: only its fixed approaches are built here.
+  // bridge's leaves come from bridge-lift.js, which swings them: only its fixed approach spans are built here,
+  // as solid decks — asphalt like the street they carry on, a steel slab under it, walkways on the outer sides.
   const Lp = plLength(pts);
   const band = [L * 0.12, L * 0.88];
-  if (lift) {
-    B.grateRibbon(pts, 1, band[0], g0, g1, 0.04, '#9aa3b2');
-    B.grateRibbon(pts, band[1], Lp - 1, g0, g1, 0.04, '#9aa3b2');
-  } else B.grateRibbon(pts, 1, Lp - 1, g0, g1, 0.04, '#9aa3b2');
-  surface.addPolygon(ribbonPoly(pts, g0, g1), 0.04); // tyres sit exactly on the grate
+  const approaches = lift ? [subLine(pts, 0.5, band[0]), subLine(pts, band[1], Lp - 0.5)] : [];
+  if (!lift) B.grateRibbon(pts, 1, Lp - 1, g0, g1, 0.04, '#9aa3b2');
+  for (const ap of approaches) {
+    B.sweep(flat(ap), false, g0, g1, -1.2, 0, DECK_STEEL, { cast: false });
+    B.sweep(flat(ap), false, g0, g1, 0, 0.04, PALETTE.asphalt, { cast: false, surface: 'asphalt' });
+  }
+  surface.addPolygon(ribbonPoly(pts, g0, g1), 0.04); // tyres sit exactly on the grate (the leaves: bridge-lift.js)
   if (!lift) {
     // what shows through the grid: longitudinal girders + floor beams (no solid slab)
     for (let l = g0 + 0.35; l <= g1 - 0.3; l += 2.4) B.sweep(flat(pts), false, l - 0.18, l + 0.18, -1.5, -0.02, DECK_STEEL);
@@ -202,12 +231,15 @@ function buildBridge(ctx, br, kind, { high = false, lift = false } = {}) {
       B.obox(cx + rx * lc, -0.75, cz + rz * lc, g1 - g0, 0.6, 0.35, rot, DECK_STEEL, { cast: false });
     }
   }
-  // solid walkways on the outer edges (steel pan under concrete); the leaves carry their own
+  // solid walkways on the outer edges (steel pan under concrete); the leaves carry their own, so a lifting
+  // bridge has them on its fixed approach spans only
   [[-outer, -hw], [hw, outer]].forEach(([l0, l1], i) => {
-    if (!sides[i] || lift) return;
-    B.sweep(flat(pts), false, l0 - (i ? 0 : 0.5), l1 + (i ? 0.5 : 0), -1.6, -0.3, DECK_STEEL);
-    B.sweep(flat(pts), false, l0, l1, -0.3, SLAB_H, kind === 'dusable' ? STONE_DARK : PALETTE.sidewalk);
-    surface.addPolygon(ribbonPoly(pts, l0, l1), SLAB_H);
+    if (!sides[i]) return;
+    for (const run of lift ? approaches : [pts]) {
+      B.sweep(flat(run), false, l0 - (i ? 0 : 0.5), l1 + (i ? 0.5 : 0), -1.6, -0.3, DECK_STEEL);
+      B.sweep(flat(run), false, l0, l1, -0.3, SLAB_H, kind === 'dusable' ? STONE_DARK : PALETTE.sidewalk);
+      surface.addPolygon(ribbonPoly(run, l0, l1), SLAB_H);
+    }
   });
 
   // bascule leaf joint at mid-span (a heavy steel seam across the grid) + stone trunnion piers
@@ -222,20 +254,36 @@ function buildBridge(ctx, br, kind, { high = false, lift = false } = {}) {
     B.obox(px, (WATER_Y - 0.5 - 1.8) / 2, pz, outer * 2 + 1.5, -1.8 - (WATER_Y - 0.5), 3.2, rot, STONE_DARK, { cast: false });
   }
 
-  // side structures + colliders (outer edges only)
+  // side structures + colliders (outer edges only). A lifting bridge's leaves carry their own trusses /
+  // balustrades; its fixed approaches keep DuSable's balustrade (and the 'L' bridges a portal, below).
   for (const s of [-1, 1]) {
     if (!sides[s < 0 ? 0 : 1]) continue;
     const o = s * (outer + 0.45);
     const ax = x0 + rx * o, az = z0 + rz * o, bx = x1 + rx * o, bz = z1 + rz * o;
-    if (kind === 'dusable') balustrade(B, ax, az, bx, bz);
-    else if (kind === 'l') truss(B, ax, az, bx, bz, steel, () => L_DECK.beamBottom);
+    if (kind === 'dusable') {
+      if (!lift) balustrade(B, ax, az, bx, bz);
+      else for (const [a, b] of [[0.5, band[0]], [band[1], L - 0.5]]) balustrade(B, ax + ux * a, az + uz * a, ax + ux * b, az + uz * b);
+    } else if (kind === 'l' && !lift) truss(B, ax, az, bx, bz, steel, () => L_DECK.beamBottom);
     else if (!lift) truss(B, ax, az, bx, bz, steel, (t) => 2.6 + 3.4 * Math.abs(2 * t - 1) ** 1.25);
     const line = offsetPolyline(pts, o);
     for (let i = 1; i < line.length; i++) world.addPolygon(segmentRect(line[i - 1][0], line[i - 1][1], line[i][0], line[i][1], 0.5));
   }
 
+  // a lifting 'L' bridge: the leaves carry the upper deck; each fixed approach span holds the tracks up to the
+  // hinge on a portal frame near the bank (kept clear of the leaf's heel as it swings back)
+  if (kind === 'l' && lift) {
+    for (const d of [1.2, L - 1.2]) {
+      const cx = x0 + ux * d, cz = z0 + uz * d;
+      for (const s of [-1, 1]) {
+        const o = s * (outer + 0.45);
+        B.obox(cx + rx * o, L_DECK.beamBottom / 2, cz + rz * o, 0.55, L_DECK.beamBottom, 0.55, rot, steel);
+      }
+      B.obox(cx, (L_DECK.beamBottom + L_DECK.beamTop) / 2, cz, (outer + 0.45) * 2 + 0.6, L_DECK.beamTop - L_DECK.beamBottom, 0.8, rot, steel);
+    }
+  }
+
   // 'L' trestle: cross beams on top of the through-trusses carry the elevated tracks
-  if (kind === 'l') {
+  if (kind === 'l' && !lift) {
     const n = Math.max(3, Math.round(L / 5.5));
     for (let i = 0; i <= n; i++) {
       const t = i / n, cx = x0 + ux * L * t, cz = z0 + uz * L * t;
@@ -245,7 +293,9 @@ function buildBridge(ctx, br, kind, { high = false, lift = false } = {}) {
       const o = s * (outer + 0.45);
       B.beam(x0 + rx * o, L_DECK.beamTop + 0.1, z0 + rz * o, x1 + rx * o, L_DECK.beamTop + 0.1, z1 + rz * o, 0.5, steel); // upper chords
     }
-    ctx.overheads.push({
+  }
+  if (kind === 'l') {
+    ctx.overheads.push({ // (the camera's x-ray volume under the upper deck: a lifting one's leaves carry it)
       minX: Math.min(x0, x1) - outer, maxX: Math.max(x0, x1) + outer, minY: L_DECK.beamBottom, maxY: 8,
       minZ: Math.min(z0, z1) - outer, maxZ: Math.max(z0, z1) + outer,
     });

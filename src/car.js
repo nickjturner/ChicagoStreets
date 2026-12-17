@@ -948,11 +948,12 @@ export class PlayerCar {
     this.rampAt = null; // a lifting bridge's leaf under (x, z) (bridge-lift.js), or null
     this.onWater = null; // is (x, z) over the river? (bridge-lift.js)
     this.splash = null; // the river took the car (bridge-lift.js splashes and respawns it)
-    this.rampBoost = null; // launch boost off a rising bascule leaf (bridge-lift.js), 0 / none otherwise
+    this.rampLaunch = null; // the jump off a bascule leaf's tip (bridge-lift.js): { vy, y, g, scale } or null
     this.flying = false; // off a bridge ramp: ballistic until a deck is under us or the river takes us
     this.vy = 0;
-    this._climb = 0;
+    this.flightG = 9.81; // the flight's gravity (a bridge jump's arc is the bridge's own: bridge-lift.js)
     this.flightPitch = 0;
+    this.landTilt = 0; // pitch left over from the flight, eased off after a landing
     this.elev = 0; // height of the raised deck we're driving on (0 = street level)
     this.deck = null;
     this.locked = false; // stabilizers down (Fire Dispatch turret mode): the truck holds where it stopped
@@ -965,6 +966,8 @@ export class PlayerCar {
     this.deck = null;
     this.flying = false;
     this.vy = 0;
+    this.landTilt = 0;
+    this._landFrom = null;
     this.ride = this.city.surface.heightAt(x, z);
     this.pos.set(x, groundAt(x, z) + this.ride, z);
     this._snapContact = true;
@@ -1071,6 +1074,8 @@ export class PlayerCar {
     const steps = Math.max(1, Math.ceil(dt / (1 / 120)));
     const h = dt / steps;
     this.impact = 0;
+    this._fromX = this.pos.x;
+    this._fromZ = this.pos.z;
     for (let i = 0; i < steps; i++) this.step(h, input, traffic);
     const b = this.city.bounds;
     if (!Number.isFinite(this.pos.x) || this.pos.x < b.minX || this.pos.x > b.maxX || this.pos.z < b.minZ || this.pos.z > b.maxZ)
@@ -1080,26 +1085,28 @@ export class PlayerCar {
     else {
       const yBefore = this.pos.y;
       this.updateContact(dt);
-      // the road fell away under us (the tip of a lifting bridge leaf): take the ramp's climb into the air
-      const climb = Math.max(-25, Math.min(25, (this.pos.y - yBefore) / Math.max(dt, 1e-4)));
-      if (yBefore - this.pos.y > 0.65 && Math.abs(this.speed) > 2) {
-        this.flying = true;
-        // the climb we had while the wheels were still on the leaf, plus the small high-speed kick off a
-        // rising bascule leaf (bridge-lift.js decides when: a fast car on a jumpable ramp angle)
-        this.vy = Math.max(0, this._climb) * (1 + (this.rampBoost?.() ?? 0));
-        this.flightPitch = this.groundPitch ?? 0;
-        this.pos.y = yBefore;
+      // a landing: the nose eases from its flight attitude onto the deck rather than snapping to it
+      if (this._landFrom != null) {
+        this.landTilt = this._landFrom - (this.groundPitch ?? 0);
+        this._landFrom = null;
       }
-      this._climb = climb;
-      // no floor at all under us (the open gap of a lifted bridge): fall for it
+      // off the tip of a lifted bridge's leaf, with no floor under us: the jump (bridge-lift.js gives the arc),
+      // or just the drop for a car that crept off the end
       const floor = this.rampAt?.(this.pos.x, this.pos.z);
-      if (!this.flying && floor != null && floor <= WATER_Y) {
+      if (floor != null && floor <= WATER_Y) {
+        const jump = Math.abs(this.speed) > 2 ? this.rampLaunch?.() : null;
         this.flying = true;
-        this.vy = 0;
+        this.pos.y = jump?.y ?? yBefore; // (fall for it from where we were, rather than snapping down)
+        this.vy = jump?.vy ?? 0;
+        this.flightG = jump?.g ?? 9.81;
+        if (jump && jump.scale < 1) {
+          this.vel.multiplyScalar(jump.scale);
+          this.speed *= jump.scale;
+        }
         this.flightPitch = this.groundPitch ?? 0;
-        this.pos.y = yBefore; // fall for it from where we were, rather than snapping down
       }
     }
+    this.landTilt *= Math.exp(-dt * 11);
     this.updateVisual(dt);
     this.emitEffects(dt, input);
     // brake lights while slowing on the brake or the handbrake (not while reversing on S)
@@ -1123,6 +1130,13 @@ export class PlayerCar {
   step(dt, input, traffic) {
     const P = this.phys ?? PHYS;
     input.vehicleSpeed = this.speed; // (touch controls: braking hard while steering at speed = the handbrake)
+    if (this.flying) {
+      // in the air the tyres have nothing to push on: no throttle, brakes or steering — it carries on as it left
+      this.pos.x += this.vel.x * dt;
+      this.pos.z += this.vel.y * dt;
+      this.collide(traffic);
+      return;
+    }
     const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
     const rx = -fz, rz = fx;
     let vF = this.vel.x * fx + this.vel.y * fz;
@@ -1400,9 +1414,12 @@ export class PlayerCar {
 
   /** In the air off a bridge ramp: fall until a deck is under us, or the river takes the car. */
   fly(dt) {
-    this.vy -= 9.81 * dt;
+    this.vy -= (this.flightG ?? 9.81) * dt;
     this.pos.y += this.vy * dt;
-    this.groundPitch = this.flightPitch ?? 0;
+    // the nose follows the flight path, so it comes down pointing at the far leaf's slope
+    const vF = Math.abs(this.speed) > 1 ? this.speed : this.speed < 0 ? -1 : 1;
+    this.flightPitch += (-Math.atan(this.vy / vF) - this.flightPitch) * Math.min(1, dt * 9);
+    this.groundPitch = this.flightPitch;
     this.groundRoll = 0;
     if (this.pos.y <= WATER_Y + 0.45 && this.onWater?.(this.pos.x, this.pos.z)) {
       this.flying = false; // in the river: bridge-lift.js splashes and puts us back on the road
@@ -1411,11 +1428,23 @@ export class PlayerCar {
       return;
     }
     const sup = this.supportAt(this.pos.x, this.pos.z);
-    if (this.pos.y <= sup) { // a deck under us again (the far leaf, or the far bank)
+    if (this.pos.y <= sup) {
+      // came up short: out of the gap into the end of the far leaf, below its tip — knocked back, and down
+      const from = this.rampAt?.(this._fromX, this._fromZ);
+      if (from != null && from <= WATER_Y && sup - this.pos.y > 0.4) {
+        this.pos.x = this._fromX;
+        this.pos.z = this._fromZ;
+        this.vel.multiplyScalar(-0.15);
+        this.speed *= -0.15;
+        this.impact = Math.max(this.impact, 8);
+        return;
+      }
+      // a deck under us again (the far leaf, or the far bank)
       this.pos.y = sup;
       this.flying = false;
       this.vy = 0;
       this._snapContact = true;
+      this._landFrom = this.flightPitch;
     }
   }
 
@@ -1424,7 +1453,7 @@ export class PlayerCar {
     r.position.copy(this.pos);
     r.rotation.order = 'YXZ';
     r.rotation.y = this.heading;
-    r.rotation.x = this.groundPitch ?? 0;
+    r.rotation.x = (this.groundPitch ?? 0) + (this.landTilt ?? 0);
     r.rotation.z = this.groundRoll ?? 0;
   }
 
