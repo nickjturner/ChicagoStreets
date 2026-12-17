@@ -1,6 +1,7 @@
 // roads.js — the multi-level street network: raised decks where a street really passes over another
 // (Lake Shore Drive's viaducts over Illinois / Grand / Randolph, the Congress–Eisenhower structure over
-// Franklin, Wacker and Canal, Orleans over Kinzie, Wabash over North Water …).
+// Franklin, Wacker and Canal …) and the flat street-level lids over sunk tunnels (Michigan over Grand, Wabash
+// over Hubbard and Illinois).
 //
 // The bake gives every raised edge a height profile `prof` (cm above street grade, evenly sampled
 // along the edge). Here we build the decks (asphalt top, slab or solid embankment, parapets, piers,

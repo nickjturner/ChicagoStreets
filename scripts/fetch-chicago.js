@@ -508,17 +508,40 @@ const SURFACE = [
   { name: 'N Rush St', box: [65, 80, -640, -595] }, // under the Gwen's plaza bridge in the North Bridge building
 ];
 const DIVES = [
-  { name: /^E (Kinzie|North Water) St$/, mouth: [-56.4, -391.5], under: 30 }, // Kinzie dives under Upper Wabash (kept raised over the tunnel's first `under` m)
+  // Kinzie dives under Wabash (`under: n` would hold the avenue up as a deck over the tunnel's first n m; Wabash
+  // stays at street level here, so the tunnel mouth opens under its kerb like Illinois's under Michigan)
+  { name: /^E (Kinzie|North Water) St$/, mouth: [-56.4, -391.5] },
   { name: /^E Illinois St$/, mouth: [151, -575] }, // Illinois dives under Michigan
 ];
 const DIVE_LEN = 36;
-// HOLD: an upper-level avenue kept at full deck height along a stretch (no sag between its crossings)
-const HOLD = [{ name: 'N Wabash Ave', box: [-60, -25, -572, -390] }]; // Upper Wabash: Kinzie tunnel → Illinois
+// HOLD: an upper-level avenue kept at full deck height along a stretch (no sag between its crossings), as
+// { name, box: [x0, x1, z0, z1] }. Wabash used to be held up Kinzie → Illinois; the user wants it at street level
+// from the river to Grand (2026-12-17), so none for now.
+const HOLD = [];
 // LIDS: the avenue stays flat (a slab `y` m up, no parapets) and the street below drops the whole clearance
 // into a tunnel beneath it. DIPS: a street held down at `depth` along a stretch (its ramps at `grade`; only
-// junctions stay at grade) — Grand's tunnel under the Shops at North Bridge and Michigan.
-const LIDS = [{ upper: 'N Michigan Ave', lower: 'E Grand Ave', y: 0.08 }];
-const DIPS = [{ name: 'E Grand Ave', box: [100, 192, -675, -655], depth: 4.92, grade: 0.12 }];
+// junctions stay at grade) — Grand's tunnel under the Shops at North Bridge and Michigan; Hubbard and Illinois
+// under Wabash (user, 2026-12-17: Wabash flat at street level, both cross streets tunnel under it, ramps at the
+// 7 % real-viaduct ceiling — each trench box spans Wabash's carriageway + sidewalks so the floor is level under
+// the whole slab; the ramps stop short of the State and Rush junctions, which stay at grade).
+const LIDS = [
+  { upper: 'N Michigan Ave', lower: 'E Grand Ave', y: 0.08 },
+  { upper: 'N Wabash Ave', lower: 'E Hubbard St', y: 0.08 },
+  { upper: 'N Wabash Ave', lower: 'E Illinois St', y: 0.08 },
+];
+const DIPS = [
+  { name: 'E Grand Ave', box: [100, 192, -675, -655], depth: 4.92, grade: 0.12 },
+  { name: 'E Hubbard St', box: [-47, -23, -490, -474], depth: 4.92, grade: 0.07 },
+  { name: 'E Illinois St', box: [-50, -26, -580, -564], depth: 4.92, grade: 0.07 },
+];
+// CROSS: where OSM carries one street over another on a bridge but the street should cross it at grade, the
+// two share one junction node at `at` (the under-street's vertex there snaps onto the over-street's) and the
+// over-street's bridge pieces within `reach` m become plain streets (no bridge / layer), so nothing is raised
+// and traffic turns there; `signal` puts traffic lights on the new junction (OSM has none for a bridge). Orleans
+// over Kinzie by the Merchandise Mart (user, 2026-12-17: flatten the Mart's surroundings — no viaduct, no deck on
+// the Kinzie service drive beside the Mart).
+const CROSS = [{ over: 'N Orleans St', under: 'W Kinzie St', at: [-890, -375], reach: 45, signal: true }];
+const crossSignals = []; // OSM node ids of CROSS junctions that get traffic lights
 // JOINS: a street OSM leaves dead-ended a few metres short of another at the same level (where the hidden
 // lower level surfaces between them) is carried on to meet it at the vertex `to`; the portal at its old
 // end stays open (no barricade, no ramp pit).
@@ -885,6 +908,26 @@ UTURNS.forEach((u, k) => {
   roads.push({ id: -9200 - k, ids: [a.id, b.id], pts: [a.p, b.p], name: from.r.name, cls: from.r.cls, w: u.len, lanes: 1, one: 1, bridge: 0, layer: 0, ai: from.r.ai, uturn: 1 });
   console.log(`• u-turn: ${from.r.name} — a ${u.len} m opening through the median at ${a.p} → ${b.p} (${r1(Math.hypot(b.p[0] - a.p[0], b.p[1] - a.p[1]))} m across)`);
 });
+for (const c of CROSS) {
+  const d = ([x, z]) => Math.hypot(x - c.at[0], z - c.at[1]);
+  const vertexNear = (name) => {
+    let best = null;
+    for (const r of roads) {
+      if (r.name !== name) continue;
+      r.pts.forEach((p, i) => { if (d(p) < 6 && (!best || d(p) < best.d)) best = { r, i, d: d(p) }; });
+    }
+    return best;
+  };
+  const o = vertexNear(c.over), u = vertexNear(c.under);
+  if (!o || !u) { console.warn(`  ! cross ${c.over} × ${c.under}: no vertex of each within 6 m of ${c.at}`); continue; }
+  // (every way through the under-street's vertex: two OSM ways of it usually meet there)
+  const was = u.r.ids[u.i];
+  for (const r of roads) r.ids.forEach((id, i) => { if (id === was) { r.ids[i] = o.r.ids[o.i]; r.pts[i] = o.r.pts[o.i]; } });
+  if (c.signal) crossSignals.push(o.r.ids[o.i]);
+  const flat = roads.filter((r) => r.name === c.over && (r.bridge || r.layer > 0) && r.pts.some((p) => d(p) < c.reach));
+  for (const r of flat) { r.bridge = 0; r.layer = 0; }
+  console.log(`• at-grade crossing: ${c.under} meets ${c.over} at ${o.r.pts[o.i].map(r1)} (${flat.length} bridge way(s) of ${c.over} made plain street)`);
+}
 const refs = new Map();
 for (const r of roads) r.ids.forEach((id, i) => refs.set(id, (refs.get(id) ?? 0) + (i === 0 || i === r.ids.length - 1 ? 2 : 1)));
 const isGraphNode = (id) => (refs.get(id) ?? 0) >= 2;
@@ -951,6 +994,10 @@ for (const n of nodes.values()) {
     if (d < bd) { bd = d; best = i; }
   });
   if (best >= 0 && !gNodes[best].signal) { gNodes[best].signal = 1; signalCount++; }
+}
+for (const id of crossSignals) {
+  const i = nodeIndex.get(id);
+  if (i != null && degree[i] >= 3 && !gNodes[i].signal) { gNodes[i].signal = 1; signalCount++; }
 }
 console.log(`• roads: ${roads.length} ways → ${edges.length} edges, ${gNodes.length} nodes, ${signalCount} signalised junctions (${fuelLanesDropped} gas-station pump lanes dropped)`);
 
