@@ -158,7 +158,7 @@ export class Pilot {
       const [d, n] = pop();
       if (d > dist[n]) continue;
       for (const { from, edge } of this.rev.get(n) ?? []) {
-        if (edge.closed) continue;
+        if (edge.closed || edge.lifting) continue; // (a river bridge that's lifting: no way over)
         const nd = d + (cost ? cost(edge) : edge.len);
         if (nd < (dist[from] ?? Infinity)) { dist[from] = nd; push([nd, from]); }
       }
@@ -357,7 +357,7 @@ export class Pilot {
   bestOut(id, dist) {
     let best = null, bc = Infinity;
     for (const o of this.traffic.outAll[id] ?? []) {
-      if (o.edge.closed || dist[o.to] == null) continue;
+      if (o.edge.closed || o.edge.lifting || dist[o.to] == null) continue;
       const c = o.edge.len + dist[o.to];
       if (c < bc) { bc = c; best = o; }
     }

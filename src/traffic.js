@@ -114,7 +114,8 @@ export class TrafficSystem {
     }
     this.markTraps();
     this.laneCache = new Map();
-    this.obstacles = []; // { x, z, ux, uz, hw, hd }: roadblocks (the crane's pipe drop) that ordinary cars stop at
+    this.obstacles = []; // { x, z, ux, uz, hw, hd, y?, ix?, iz? }: roadblocks (the crane's pipe drop, a lifting bridge's
+    // gates: those only for cars heading in along ix / iz) that ordinary cars stop at — and emergency vehicles at a bridge
     this.cars = FLEET.map((spec, i) => {
       const model = buildCarModel(spec.kind, spec.color);
       model.root.visible = false;
@@ -260,11 +261,13 @@ export class TrafficSystem {
 
   chooseNext(edge, dir, node, curLane = null, fromPath = null, car = null) {
     const out = car?.racer ? this.outAll : this.out; // racers take one-ways either way
-    let opts = out[node].filter((o) => !(o.edge === edge && o.dir === -dir) && !o.edge.closed); // closed = a parade block
+    // (closed = a parade block; a bridge that's lifting is no way through for a run, a chase or a racer either)
+    const shut = (o) => o.edge.closed || (o.edge.lifting && (car?.agile || car?.dest));
+    let opts = out[node].filter((o) => !(o.edge === edge && o.dir === -dir) && !shut(o));
     // no dead ends while there's another way on: a fleeing car that took one would have to U-turn back
     // into the cruiser (racers route by their own distance table instead)
     if (!car?.racer) { const open = opts.filter((o) => !o.trap); if (open.length) opts = open; }
-    if (!opts.length && car?.agile) opts = out[node].filter((o) => !o.edge.closed); // a fleeing car / racer U-turns
+    if (!opts.length && car?.agile) opts = out[node].filter((o) => !shut(o)); // a fleeing car / racer U-turns
     // a pursuer on its quarry's tail takes the very street the quarry took (it never loses the scent)
     const step = car?.follow && opts.length ? this.followStep(car, edge, dir, node) : null;
     if (step) return this.laneOnto(step, edge, dir, curLane, fromPath, car);
@@ -575,11 +578,36 @@ export class TrafficSystem {
     car.path = null;
   }
 
-  /** A street block just closed (a parade): recycle every car on it or about to turn into it. */
-  clearEdges(edges) {
+  /**
+   * A blocked road (the crane's pipe drop, a lifting bridge's gates) is a solid band across the carriageway: brake
+   * for it, then stop dead at it. `blocked` also keeps the "wedged" fallback from ghosting a car through. A bridge's
+   * gates only stop cars heading onto it, never one driving off; `gatesOnly`: just those (emergency vehicles).
+   */
+  stopForObstacles(car, target, fx, fz, gatesOnly = false) {
+    for (const o of this.obstacles) {
+      if (gatesOnly && o.ix == null) continue;
+      if (o.y != null && Math.abs((car.elev ?? 0) - o.y) > 2) continue; // up on a deck (or under one): not ours
+      if (o.ix != null && fx * o.ix + fz * o.iz < 0.2) continue; // leaving the bridge, not heading onto it
+      const rx = o.x - car.pos.x, rz = o.z - car.pos.z;
+      const ahead = rx * fx + rz * fz; // is it in front of us at all
+      if (ahead <= 0 || ahead > 30) continue;
+      if (Math.abs(rx * -o.uz + rz * o.ux) > o.hw + 1.2) continue; // not in our part of the road
+      car.blocked = true; // queued at a blocked road: never ghost through it
+      const gap = ahead - car.half - o.hd - 0.8; // our nose to the near face of the block
+      target = Math.min(target, Math.sqrt(2 * 8 * Math.max(0, gap)));
+      if (gap < 0.4) { target = 0; car.speed = 0; }
+    }
+    return target;
+  }
+
+  /**
+   * A street block just closed (a parade): recycle every car on it or about to turn into it. `keepAgile`: leave
+   * the emergency vehicles and chases be (a lifting bridge waits for them to get across instead).
+   */
+  clearEdges(edges, { keepAgile = false } = {}) {
     const set = new Set(edges), p = this.player?.pos ?? { x: 0, z: 0 };
     for (const car of this.cars) {
-      if (!car.path || car.knock) continue;
+      if (!car.path || car.knock || (keepAgile && car.agile)) continue;
       if (set.has(car.edge) || set.has(car.next?.edge)) this.spawnNear(car, p.x, p.z, 110, 220);
     }
   }
@@ -972,8 +1000,11 @@ export class TrafficSystem {
     }
     car.blocked = false;
     car.passWant = 0;
-    if (car.agile && !(car.phase > 0)) target = this.steerSuspect(car, target, dt, player);
-    else if (car.ghost <= 0) {
+    if (car.agile && !(car.phase > 0)) {
+      target = this.steerSuspect(car, target, dt, player);
+      // not even a siren gets a car over a bridge that's lifting: it pulls up at the gates
+      target = this.stopForObstacles(car, target, car.pos.dx, car.pos.dz, true);
+    } else if (car.ghost <= 0) {
       const fx = car.pos.dx, fz = car.pos.dz;
       const look = car.mode === 'turn' ? 11 : 28;
       const selfOff = car.passOff ?? 0; // a car shifted into another lane sees obstacles from where it really is
@@ -1004,19 +1035,7 @@ export class TrafficSystem {
         if (car.speed < 0.5) car.waiting = true;
       }
       if (Math.abs(car.passOff ?? 0) > 0.3) target = Math.min(target, 8); // going round it at a crawl
-      // a blocked road (the crane's pipe drop) is a solid band across the carriageway: brake for it, then
-      // stop dead at the pipes. `blocked` also keeps the "wedged" fallback from ghosting a car through.
-      for (const o of this.obstacles) {
-        if (o.y != null && Math.abs((car.elev ?? 0) - o.y) > 2) continue; // up on a deck (or under one): not ours
-        const rx = o.x - car.pos.x, rz = o.z - car.pos.z;
-        const ahead = rx * fx + rz * fz; // is it in front of us at all
-        if (ahead <= 0 || ahead > 30) continue;
-        if (Math.abs(rx * -o.uz + rz * o.ux) > o.hw + 1.2) continue; // not in our part of the road
-        car.blocked = true; // queued at a blocked road: never ghost through it
-        const gap = ahead - car.half - o.hd - 0.8; // our nose to the near face of the pipes
-        target = Math.min(target, Math.sqrt(2 * 8 * Math.max(0, gap)));
-        if (gap < 0.4) { target = 0; car.speed = 0; }
-      }
+      target = this.stopForObstacles(car, target, fx, fz);
     } else car.ghost -= dt;
 
     const po = car.passOff ?? 0, rate = Math.min(1.6, Math.max(0.25 + car.speed * 0.4, car.zoneMerge ? 1.1 : 0)); // (merging round a crane scene keeps shifting even when held to a crawl)

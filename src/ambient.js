@@ -642,6 +642,17 @@ export class AmbientEvents {
     return { type, x: car.pos.x, z: car.pos.z, age: 0, life: LIFE[type], far: 320, cars: [car], lead: car, legs, edge: first.edge };
   }
 
+  /**
+   * A river bridge has started or finished lifting (bridge-lift.js): every run still out works its quickest way
+   * again, round a bridge that's up or back over one that's down.
+   */
+  reroute() {
+    for (const ev of this.events) {
+      for (const car of ev.cars ?? []) if (car.dest) car.dest = { ...car.dest, dist: this.distancesTo(car.dest.node) };
+      for (const leg of ev.legs ?? []) leg.dist = this.distancesTo(leg.node);
+    }
+  }
+
   /** The junction nearest (x, z) that traffic can drive on from (no dead ends, no closed blocks), or null. */
   nodeNear(x, z) {
     let best = null, bd = Infinity;
@@ -697,7 +708,7 @@ export class AmbientEvents {
       const [dn, n] = pop();
       if (dn > dist[n]) continue;
       for (const { from, d } of this.rev[n]) {
-        if (d.edge.closed) continue;
+        if (d.edge.closed || d.edge.lifting) continue; // (no way over a bridge that's lifting)
         const nd = dn + d.edge.len;
         if (nd < (dist[from] ?? Infinity)) { dist[from] = nd; push([nd, from]); }
       }

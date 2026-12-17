@@ -213,6 +213,7 @@ async function start() {
   const audio = new GameAudio({ hud });
   city.craneSites.audio = audio; // the cable snap and the thud
   bridgeLift.audio = audio; // the warning bell, and the splash when a jump falls short
+  bridgeLift.onLiftChange = () => ambient.reroute(); // emergency runs work their way round a bridge that's up
   // R: a tap turns the radio dial, holding it resets the car onto the road
   let rDown = null, rDone = false, bikeHits = 0;
   input.on('KeyR', () => { rDown = performance.now(); rDone = false; }, () => { if (rDown != null && !rDone) audio.nextStation(); rDown = null; });

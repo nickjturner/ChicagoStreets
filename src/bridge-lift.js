@@ -646,6 +646,7 @@ export class BridgeLift {
   }
 
   resetBridge(e) {
+    if (e.c?.edge) delete e.c.edge.lifting;
     e.phase = 'closed';
     e.t = 0;
     e.angle = 0;
@@ -854,6 +855,7 @@ export class BridgeLift {
   /** Start a bridge's cycle (both halves of a twin carriageway at once, so they swing together). */
   warnBridge(e) {
     for (const m of e.group ?? [e]) this.warnOne(m, m === e);
+    this.onLiftChange?.(); // (the emergency runs out work their way round it)
   }
 
   warnOne(e, log = true) {
@@ -865,13 +867,19 @@ export class BridgeLift {
     e.cleared = false;
     e.holdT = 0;
     const c = e.c;
-    // civilian traffic brakes and queues at both bridge entrances (the gates are scenery: the player goes through)
+    // traffic brakes and queues at both bridge entrances, emergency vehicles too (the gates are scenery: the player
+    // goes through); a gate stops only cars heading onto the bridge (ix, iz), never one driving off it
     e.obstacles = [0, 1].map((s) => {
       const along = s === 0 ? c.hinge[0] - GATE_BACK - 2 : c.hinge[1] + GATE_BACK + 2;
-      return { x: c.x0 + c.ux * along, z: c.z0 + c.uz * along, ux: c.ux, uz: c.uz, hw: c.outer + 1.5, hd: 1.2, ...(c.h > 0.5 ? { y: c.h } : {}) };
+      return {
+        x: c.x0 + c.ux * along, z: c.z0 + c.uz * along, ux: c.ux, uz: c.uz, ix: s ? -c.ux : c.ux, iz: s ? -c.uz : c.uz,
+        hw: c.outer + 1.5, hd: 1.2, ...(c.h > 0.5 ? { y: c.h } : {}),
+      };
     });
     this.traffic?.obstacles?.push(...e.obstacles);
-    this.traffic?.clearEdges?.([c.edge]); // nothing left standing on the leaves
+    // nothing left standing on the leaves — but an ambulance or a chase out on it gets across first (the leaves wait)
+    this.traffic?.clearEdges?.([c.edge], { keepAgile: true });
+    if (c.edge) c.edge.lifting = true; // (no way over it for a run or a chase: traffic.js, ambient.js, ai-pilot.js)
     if (!log) return;
     this.ring(e);
     const p = this.player?.pos;
@@ -888,8 +896,8 @@ export class BridgeLift {
     if (e.phase === 'warn' || e.phase === 'raise' || e.phase === 'rampHold') {
       if ((e.bell -= dt) <= 0) { e.bell = T.bellGap; this.ring(e); }
     }
-    // an 'L' bridge's leaves wait for a train already out on the span
-    e.hold = e.phase === 'warn' && !!e.gate && this.trainOn(e.gate);
+    // the leaves wait for an 'L' train or an emergency vehicle already out on the span
+    e.hold = e.phase === 'warn' && ((!!e.gate && this.trainOn(e.gate)) || this.sirenOn(e.c));
     if (advanceLeaf(e, dt, T)) {
       this.closeBridge(e);
       return;
@@ -914,6 +922,7 @@ export class BridgeLift {
 
   closeBridge(e) {
     if (e.c) logEvent('clear', 'bridge', { street: e.c.edge?.name, age: Math.round(e.age) });
+    if (e.c?.edge?.lifting) { delete e.c.edge.lifting; this.onLiftChange?.(); }
     e.phase = 'closed';
     e.t = 0;
     e.angle = 0;
@@ -1038,6 +1047,17 @@ export class BridgeLift {
   /** The spans the 'L' crosses (Wells St, Lake St): train.js holds its trains short of them while they lift. */
   trainGates() {
     return this.list.filter((e) => e.gate).map((e) => e.gate);
+  }
+
+  /** Is an emergency vehicle or a chase (traffic.js's agile cars) out on this crossing, at its deck's level? */
+  sirenOn(c) {
+    for (const car of this.traffic?.cars ?? []) {
+      if (!car.agile || !car.path || car.knock || Math.abs((car.elev ?? 0) - c.h) > 2) continue;
+      const dx = car.pos.x - c.x0, dz = car.pos.z - c.z0;
+      const t = dx * c.ux + dz * c.uz, l = dx * -c.uz + dz * c.ux;
+      if (t >= -3 && t <= c.len + 3 && l >= c.l0 - 2 && l <= c.l1 + 2) return true;
+    }
+    return false;
   }
 
   /** Is a train out on this gate's span? */
