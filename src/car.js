@@ -953,7 +953,10 @@ export class PlayerCar {
     this.vy = 0;
     this.flightG = 9.81; // the flight's gravity (a bridge jump's arc is the bridge's own: bridge-lift.js)
     this.flightPitch = 0;
-    this.landTilt = 0; // pitch left over from the flight, eased off after a landing
+    this.landTilt = 0; // pitch left over from the flight, slammed down after a landing …
+    this.landLift = 0; // … and height (the nose comes down onto the deck behind the rear wheels)
+    this.land = null; // { t, T, tilt, lift }: that slam
+    this.thump = 0; // a hard landing's jolt for the camera (main.js shakes it, then clears it)
     this.elev = 0; // height of the raised deck we're driving on (0 = street level)
     this.deck = null;
     this.locked = false; // stabilizers down (Fire Dispatch turret mode): the truck holds where it stopped
@@ -967,6 +970,8 @@ export class PlayerCar {
     this.flying = false;
     this.vy = 0;
     this.landTilt = 0;
+    this.landLift = 0;
+    this.land = null;
     this._landFrom = null;
     this.ride = this.city.surface.heightAt(x, z);
     this.pos.set(x, groundAt(x, z) + this.ride, z);
@@ -1083,11 +1088,11 @@ export class PlayerCar {
     this.updateLevel(dt);
     if (this.flying) this.fly(dt); // off a bridge ramp: in the air until a deck or the river takes us
     else {
-      const yBefore = this.pos.y;
+      const yBefore = this.pos.y, pitchBefore = this.groundPitch ?? 0;
       this.updateContact(dt);
-      // a landing: the nose eases from its flight attitude onto the deck rather than snapping to it
+      // a landing: rear wheels first, then the nose slams down onto the deck
       if (this._landFrom != null) {
-        this.landTilt = this._landFrom - (this.groundPitch ?? 0);
+        this.land = { t: 0, T: 0.32, tilt: this._landFrom.pitch - (this.groundPitch ?? 0), lift: this._landFrom.y - this.pos.y };
         this._landFrom = null;
       }
       // off the tip of a lifted bridge's leaf, with no floor under us: the jump (bridge-lift.js gives the arc),
@@ -1096,6 +1101,7 @@ export class PlayerCar {
       if (floor != null && floor <= WATER_Y) {
         const jump = Math.abs(this.speed) > 2 ? this.rampLaunch?.() : null;
         this.flying = true;
+        this._airT = 0;
         this.pos.y = jump?.y ?? yBefore; // (fall for it from where we were, rather than snapping down)
         this.vy = jump?.vy ?? 0;
         this.flightG = jump?.g ?? 9.81;
@@ -1103,10 +1109,15 @@ export class PlayerCar {
           this.vel.multiplyScalar(jump.scale);
           this.speed *= jump.scale;
         }
-        this.flightPitch = this.groundPitch ?? 0;
+        this.flightPitch = jump?.pitch ?? pitchBefore; // (the ramp's angle, held all the way across)
       }
     }
-    this.landTilt *= Math.exp(-dt * 11);
+    if (this.land) { // (falling faster and faster, like a nose coming down: 1 − (t/T)²)
+      const L = this.land, f = Math.max(0, 1 - (L.t / L.T) ** 2);
+      this.landTilt = L.tilt * f;
+      this.landLift = L.lift * f;
+      if ((L.t += dt) > L.T) { this.land = null; this.landTilt = this.landLift = 0; this.thump = Math.max(this.thump, 0.55); }
+    }
     this.updateVisual(dt);
     this.emitEffects(dt, input);
     // brake lights while slowing on the brake or the handbrake (not while reversing on S)
@@ -1416,10 +1427,7 @@ export class PlayerCar {
   fly(dt) {
     this.vy -= (this.flightG ?? 9.81) * dt;
     this.pos.y += this.vy * dt;
-    // the nose follows the flight path, so it comes down pointing at the far leaf's slope
-    const vF = Math.abs(this.speed) > 1 ? this.speed : this.speed < 0 ? -1 : 1;
-    this.flightPitch += (-Math.atan(this.vy / vF) - this.flightPitch) * Math.min(1, dt * 9);
-    this.groundPitch = this.flightPitch;
+    this.groundPitch = this.flightPitch; // (it holds the ramp's angle all the way across)
     this.groundRoll = 0;
     if (this.pos.y <= WATER_Y + 0.45 && this.onWater?.(this.pos.x, this.pos.z)) {
       this.flying = false; // in the river: bridge-lift.js splashes and puts us back on the road
@@ -1427,11 +1435,20 @@ export class PlayerCar {
       this.splash?.();
       return;
     }
-    const sup = this.supportAt(this.pos.x, this.pos.z);
-    if (this.pos.y <= sup) {
+    // held at that angle, one end of the car hangs lowest: whichever pair of wheels meets the deck first lands it
+    const fx = Math.sin(this.heading), fz = Math.cos(this.heading), wz = this.model.wheelZ, p = this.flightPitch;
+    const hx = Math.cos(p) * wz, hy = -Math.sin(p) * wz; // (pitch < 0 is nose up: the front wheels sit higher)
+    const travel = this.vel.x * fx + this.vel.y * fz;
+    this._airT = (this._airT ?? 0) + dt;
+    let touched = false;
+    for (const s of [-1, 1]) {
+      if (this._airT < 0.2 && s * travel < 0) continue; // (the trailing wheels are still just clearing the ramp's lip)
+      const x = this.pos.x + fx * hx * s, z = this.pos.z + fz * hx * s, y = this.pos.y + hy * s;
+      const sup = this.supportAt(x, z);
+      if (y > sup) continue;
       // came up short: out of the gap into the end of the far leaf, below its tip — knocked back, and down
-      const from = this.rampAt?.(this._fromX, this._fromZ);
-      if (from != null && from <= WATER_Y && sup - this.pos.y > 0.4) {
+      const from = this.rampAt?.(x - (this.pos.x - this._fromX), z - (this.pos.z - this._fromZ));
+      if (from != null && from <= WATER_Y && sup - y > 0.4) {
         this.pos.x = this._fromX;
         this.pos.z = this._fromZ;
         this.vel.multiplyScalar(-0.15);
@@ -1439,18 +1456,22 @@ export class PlayerCar {
         this.impact = Math.max(this.impact, 8);
         return;
       }
-      // a deck under us again (the far leaf, or the far bank)
-      this.pos.y = sup;
-      this.flying = false;
-      this.vy = 0;
-      this._snapContact = true;
-      this._landFrom = this.flightPitch;
+      touched = true;
     }
+    if (!touched) return;
+    // down on a deck again (the far leaf, or the far bank): the body settles onto it from where it was
+    const from = { pitch: this.flightPitch, y: this.pos.y };
+    this.pos.y = this.supportAt(this.pos.x, this.pos.z);
+    this.flying = false;
+    this.vy = 0;
+    this._snapContact = true;
+    this._landFrom = from;
   }
 
   syncModel() {
     const r = this.model.root;
     r.position.copy(this.pos);
+    r.position.y += this.landLift ?? 0;
     r.rotation.order = 'YXZ';
     r.rotation.y = this.heading;
     r.rotation.x = (this.groundPitch ?? 0) + (this.landTilt ?? 0);

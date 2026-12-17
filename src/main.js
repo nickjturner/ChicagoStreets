@@ -401,6 +401,7 @@ async function start() {
     bridgeLift.update(dt, player); // the flotilla wave: real-time roll, boats, leaves, the jump
     pipeSpill.update(dt, player); // the flatbed's spilled pipes (live pipes shove the car: before the hit shake below)
     // hit feedback: a Major hit (15 mph or more) shakes the camera hard, a Minor one under 15 mph lightly
+    if (player.thump) { rig.addShake(player.thump); player.thump = 0; } // a bridge jump's landing
     if (player.impact >= IMPACT_MAJOR) rig.addShake(Math.min(1.2, 0.3 + (player.impact - IMPACT_MAJOR) * 0.06));
     else if (player.impact >= IMPACT_TOUCH) rig.addShake(0.1);
     const smashed = city.props.update(dt, player);

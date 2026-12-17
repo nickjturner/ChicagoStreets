@@ -44,14 +44,15 @@ function segmentRect(ax, az, bx, bz, half) {
 
 /**
  * The crossings that can lift (bridge-lift.js swings their leaves): every street bascule over the river —
- * both halves of a twin carriageway (State, Wabash, Michigan, Columbus, Roosevelt: they lift together) and the
- * double-deck Wells St and Lake St bridges with the 'L' on top. Never the raised-for-good Kinzie St and Ida B.
- * Wells / Eisenhower crossings, or a high bridge over a slip (Lake Shore Drive).
+ * both halves of a twin carriageway (State, Wabash, Michigan, Columbus, Roosevelt and Lake Shore Drive up on
+ * its viaduct: they lift together) and the double-deck Wells St and Lake St bridges with the 'L' on top. Never
+ * the raised-for-good Kinzie St and Ida B. Wells / Eisenhower crossings, or the Drive's short spans over the
+ * Ogden Slip.
  */
 export function liftableBridges(map) {
   return (map.bridges ?? []).filter((b) => {
     if (!b.name || OPEN_BRIDGE.test(b.name)) return false;
-    if (b.h != null || !(b.w >= 6.5)) return false;
+    if (!(b.w >= 6.5)) return false;
     const e = map.edges[b.edge];
     if (!e || e.closed || e.openBridge || e.minor) return false;
     const [x0, z0] = b.pts[0], [x1, z1] = b.pts[b.pts.length - 1];
@@ -415,11 +416,12 @@ export function buildBridges(ctx) {
     // a high bridge carrying a raised street (e.g. Lake Shore Drive over the Ogden Slip): the whole
     // structure rides at the viaduct height, standing on tall piers down to the water
     const mark = ctx.B.mark();
-    buildBridge(ctx, br, kind, { high: true });
+    const lift = liftSet.has(br); // (the Drive's river spans lift up there on the viaduct)
+    buildBridge(ctx, br, kind, { high: true, lift });
     ctx.B.shiftSince(mark, br.h);
     const [x0, z0] = br.pts[0], [x1, z1] = br.pts[br.pts.length - 1];
     const L = Math.hypot(x1 - x0, z1 - z0) || 1, ux = (x1 - x0) / L, uz = (z1 - z0) / L, rx = -uz, rz = ux;
-    for (const t of [0.12, 0.5, 0.88]) for (const sd of [-1, 1]) {
+    for (const t of lift ? [0.12, 0.88] : [0.12, 0.5, 0.88]) for (const sd of [-1, 1]) {
       const px = x0 + ux * L * t + rx * sd * (br.w / 2 + 1), pz = z0 + uz * L * t + rz * sd * (br.w / 2 + 1);
       ctx.B.box(px - 0.8, WATER_Y - 0.5, pz - 0.8, px + 0.8, br.h - 1.6, pz + 0.8, STONE_DARK);
     }

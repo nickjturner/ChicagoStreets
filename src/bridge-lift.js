@@ -11,11 +11,13 @@
 //   • The boats move briskly and adjacent bridge triggers overlap slightly, so the wave crosses the Loop
 //     bridges in about 4 minutes. Each individual lift is still slow, and the leaves pause at a jumpable
 //     ramp angle on the way up and again on the way down: a fast car can take the ramp and fly the gap (a
-//     Blues Brothers bridge jump). The flight is worked out from the bridge (launch()): just enough arc to
-//     clear the far tip and come down on its leaf. Mistime it — too slow, or with the leaves climbing on
-//     past the pause — or drive into the open gap, and the river takes the car.
+//     Blues Brothers bridge jump): a short leap worked out from the bridge (launch()), nose up all the way
+//     across, rear wheels down first on the far leaf. Leaves too steep to make are a wall; too slow, or
+//     driving into the open gap, and the river takes the car.
 //   • Every street bascule lifts; the two halves of a twin carriageway (State, Wabash, Michigan, Columbus,
-//     Roosevelt) swing together.
+//     Roosevelt, and Lake Shore Drive up on its viaduct) swing together.
+//   • The flotilla is on the river's fleet (boat-traffic.js): it keeps its line astern, the tours and taxis give
+//     it way, and boats meeting head-on stand off to starboard.
 //   • Civilian traffic brakes and queues behind the red warning posts at each approach.
 //   • Wells St and Lake St are double-deck bascules: their leaves carry the 'L' tracks up with them, and
 //     the trains hold at the bridge while it is up (the leaves wait for a train already on the span).
@@ -31,6 +33,7 @@ import { WATER_Y, SLAB_H, inPoly, mulberry32 } from './mapData.js';
 import { groundAt } from './terrain.js';
 import { beam } from './easter-eggs.js';
 import { logEvent } from './event-log.js';
+import { fleet } from './boat-traffic.js';
 
 const DEG = Math.PI / 180;
 const params = new URLSearchParams(typeof location !== 'undefined' ? location.search : '');
@@ -61,11 +64,13 @@ export const FLOTILLA = {
   clearPast: 26, // m past a span before the last boat counts as clear
   rampTilt: 42 * DEG, // the jumpable ramp angle the leaves pause at
   maxTilt: 68 * DEG, // a bascule leaf never stands right up
-  driveMax: 56 * DEG, // steeper than this the leaf is a wall, not a ramp (between the pause and this, a ramp too steep to make)
+  driveMax: 44 * DEG, // steeper than this the gap can't be made: the leaf is a wall, not a ramp
   bellGap: 2.1, // s between the warning bell's rings
   hornGap: 8, // s between the flotilla's distant horn blasts
   hornRange: 900, // m the horns carry
   makeMph: 45, // mph along the span off the tip: the least that clears the gap (slower comes up short)
+  airSpeed: 0.8, // the leap flies at this share of the run-up's speed …
+  airMax: 27, // … and no faster than this (m/s): a leap you can watch, not a blur
   clearTip: 1, // m the tyres clear the far leaf's tip by, at the make speed
   landExtra: 3, // m further down the far leaf a car at full speed lands than one at the make speed
   minGap: 1.5, // m: a narrower gap between the tips is a crest the car rolls over, not a jump
@@ -225,13 +230,21 @@ function lateralTo(pts, x, z, ux, uz) {
 }
 
 /** The crossings that can lift, ordered from the river mouth (Lake Michigan) inland. */
-function orderedBridges(map) {
+function orderedBridges(map, decks) {
   const spine = riverSpine(map);
   const legs = map.elevated?.legs ?? {};
   const { wells, lake } = lBridges(map); // Wells St and Lake St: double-deck bascules, the 'L' up top
   const list = liftableBridges(map).map((br, i) => {
     const leg = wells.includes(br) ? legs.wells : lake.includes(br) ? legs.lake : null;
     const ext = deckExtent(map, br);
+    // a span up on a viaduct (Lake Shore Drive): its deck's own height above grade at the trunnions
+    const deckH = (f) => {
+      if (br.h == null) return 0;
+      const d = decks?.byEdge?.get(map.edges[br.edge]);
+      const x = br.pts[0][0] + (br.pts[br.pts.length - 1][0] - br.pts[0][0]) * f, z = br.pts[0][1] + (br.pts[br.pts.length - 1][1] - br.pts[0][1]) * f;
+      return d ? decks.heightAt(d, decks.nearest(d, x, z, {}).s) : br.h;
+    };
+    const h = (deckH(0.12) + deckH(0.88)) / 2;
     const pts = br.pts;
     const [x0, z0] = pts[0], [x1, z1] = pts[pts.length - 1];
     const len = Math.hypot(x1 - x0, z1 - z0) || 1;
@@ -244,7 +257,8 @@ function orderedBridges(map) {
       x0, z0, len, ux, uz, cx, cz,
       // the deck is level over the water: its height is the mean of the two abutments, so the street
       // meets it with no more than a road-iron lip where the approach grades up to it
-      deckY: (groundAt(x0 + ux * (len * 0.12), z0 + uz * (len * 0.12)) + groundAt(x0 + ux * (len * 0.88), z0 + uz * (len * 0.88))) / 2,
+      deckY: (groundAt(x0 + ux * (len * 0.12), z0 + uz * (len * 0.12)) + groundAt(x0 + ux * (len * 0.88), z0 + uz * (len * 0.88))) / 2 + h,
+      h, // (m above grade: 0 at street level)
       rot: Math.atan2(ux, uz),
       hw: br.w / 2,
       // the deck's cross-section (offsets to the span's right): walkways only on the sides facing out (a twin
@@ -469,7 +483,7 @@ export class BridgeLift {
     this.boatGroup.name = 'flotilla-boats';
     this.group.add(this.boatGroup);
 
-    this.cands = orderedBridges(map); // geographic order, river mouth first
+    this.cands = orderedBridges(map, city.decks); // geographic order, river mouth first
     this.list = this.cands.map((c) => this.make(c));
     // the two halves of a twin carriageway (State, Wabash, Michigan, Columbus, Roosevelt) lift as one bridge
     for (const e of this.list) e.group = this.list.filter((o) => o.c.name === e.c.name && Math.hypot(o.c.cx - e.c.cx, o.c.cz - e.c.cz) < 40);
@@ -575,7 +589,17 @@ export class BridgeLift {
       }
       pts = [...ext, ...pts];
     }
-    const route = arcLine(pts); // (the channel centreline is already smooth: no corner-cutting here)
+    // (rounded the way the tour boats' loops are, boats.js, so the flotilla's line runs true to their lanes)
+    for (let k = 0; k < 2; k++) {
+      const out = [pts[0]];
+      for (let i = 0; i < pts.length - 1; i++) {
+        const [ax, az] = pts[i], [bx, bz] = pts[i + 1];
+        out.push([ax * 0.75 + bx * 0.25, az * 0.75 + bz * 0.25], [ax * 0.25 + bx * 0.75, az * 0.25 + bz * 0.75]);
+      }
+      out.push(pts[pts.length - 1]);
+      pts = out;
+    }
+    const route = arcLine(pts);
     if (dir === 'out') {
       route.pts.reverse();
       const cum = [0];
@@ -587,8 +611,8 @@ export class BridgeLift {
   }
 
   /**
-   * The crossings on the route that never lift (Lake Shore Drive's high spans): the boats fold their rigs to
-   * pass under them, the way a Chicago sailor does for a low bridge.
+   * Any crossing on the route that never lifts: the boats fold their rigs to pass under it, the way a Chicago
+   * sailor does for a low bridge.
    */
   fixedSpans(route) {
     const out = [];
@@ -609,6 +633,7 @@ export class BridgeLift {
   /** Take the flotilla's boats out of the scene (and free their geometry). */
   disposeBoats(w) {
     for (const b of w?.boats ?? []) {
+      fleet.remove(b.ship);
       this.boatGroup.remove(b.group);
       b.group.traverse((o) => { if (o.geometry) o.geometry.dispose?.(); });
     }
@@ -664,7 +689,9 @@ export class BridgeLift {
       e.tilt.push(tilt);
       // a raised leaf is a wall, not a ramp: switched on once it stands up steeply
       const mid = (c.l0 + c.l1) / 2;
-      const wall = this.city.world.addPolygon(rectRing(pivot.position.x - c.uz * mid, pivot.position.z + c.ux * mid, c.rot, (c.l1 - c.l0) / 2 + 0.6, 0.5));
+      const ring = rectRing(pivot.position.x - c.uz * mid, pivot.position.z + c.ux * mid, c.rot, (c.l1 - c.l0) / 2 + 0.6, 0.5);
+      // (up on a viaduct, a wall only cars up on the deck feel)
+      const wall = c.h > 0.5 && this.city.decks ? this.city.decks.world.addPolygon(ring, { y: c.h }) : this.city.world.addPolygon(ring);
       if (wall) wall.off = true;
       e.wall.push(wall);
     }
@@ -684,7 +711,11 @@ export class BridgeLift {
         const lat = l * (c.hw + 0.9);
         let along = s === 0 ? c.hinge[0] - GATE_BACK : c.hinge[1] + GATE_BACK;
         const at = (a) => [c.x0 + c.ux * a - c.uz * lat, c.z0 + c.uz * a + c.ux * lat];
-        for (let k = 0; k < 16; k++) {
+        for (let k = 0; k < 16 && c.h > 0.5; k++) { // up on a viaduct: on the approach span's walkway
+          if (along >= 0.6 && along <= c.len - 0.6) break;
+          along += toward * 0.5;
+        }
+        for (let k = 0; k < 16 && c.h <= 0.5; k++) {
           const [x, z] = at(along);
           const onSpan = along >= 0.5 && along <= c.len - 0.5; // the approach slab is solid all the way out
           if ((onSpan || !wetAt(this.map, x, z)) && surface.heightAt(x, z) >= SLAB_H - 0.01 && !world.hits(x, z, 0.3)) break;
@@ -692,7 +723,7 @@ export class BridgeLift {
         }
         const [px, pz] = at(along);
         const g = new THREE.Group();
-        g.position.set(px, groundAt(px, pz) + surface.heightAt(px, pz), pz);
+        g.position.set(px, groundAt(px, pz) + (c.h > 0.5 ? c.h + SLAB_H : surface.heightAt(px, pz)), pz);
         g.rotation.y = rot;
         const post = new THREE.Mesh(POST_GEO, vehicleMaterial());
         post.castShadow = true;
@@ -721,7 +752,15 @@ export class BridgeLift {
     group.add(node);
     group.visible = false;
     this.boatGroup.add(group);
-    return { group, node, rig, s, speed: this.tuning.boatSpeed * (0.97 + rng() * 0.05), fold: 0, phase: rng() * 6 };
+    // on the river's fleet (boat-traffic.js), with right of way over the tours and taxis
+    const ship = fleet.add({ id: `flotilla-${i}`, rank: 3, hl: 9.2 * k, hw: 2.4 * k, active: false });
+    const boat = { group, node, rig, s, speed: this.tuning.boatSpeed * (0.97 + rng() * 0.05), v: this.tuning.boatSpeed, fold: 0, phase: rng() * 6, ship, off: 0 };
+    ship.at = (t, out) => { // where the flotilla's line takes it next (other boats look ahead along it)
+      const q = sampleRoute(this.wave.route, boat.s + boat.v * t), L = Math.hypot(q.dx, q.dz) || 1;
+      out.hx = q.dx / L; out.hz = q.dz / L;
+      out.x = q.x - out.hz * boat.off; out.z = q.z + out.hx * boat.off;
+    };
+    return boat;
   }
 
   // --- per frame ----------------------------------------------------------------------------------
@@ -744,13 +783,31 @@ export class BridgeLift {
   stepWave(dt) {
     const w = this.wave, T = this.tuning;
     let lead = -Infinity, tail = Infinity;
+    // in line astern: never closer than a boat length or so to the one ahead, and nothing in the water ahead
+    const order = w.boats.slice().sort((a, b) => b.s - a.s);
+    order.forEach((b, i) => {
+      const ahead = order[i - 1];
+      let want = b.speed;
+      if (ahead) want = Math.min(want, Math.max(0, ahead.v + (ahead.s - b.s - T.boatGap * 0.8) * 0.5));
+      if (b.ship.active) want = fleet.limit(b.ship, want);
+      b.v += Math.max(-3, Math.min(1.5, (want - b.v) * 2)) * dt;
+      b.v = Math.max(0, Math.min(b.v, want + 0.3));
+    });
     for (const b of w.boats) {
-      b.s += b.speed * dt;
+      b.s += b.v * dt;
       const p = sampleRoute(w.route, b.s);
+      // (standing off the line to starboard to pass a boat coming the other way, then back onto it)
+      const off = b.ship.active ? fleet.dodge(b.ship, b.off) : 0;
+      b.off += Math.max(-1.6 * dt, Math.min(1.6 * dt, off - b.off));
+      const pl = Math.hypot(p.dx, p.dz) || 1;
+      p.x -= (p.dz / pl) * b.off;
+      p.z += (p.dx / pl) * b.off;
       b.group.position.set(p.x, WATER_Y + Math.sin(this.clock * 1.1 + b.phase) * 0.07, p.z);
       b.group.rotation.y = Math.atan2(p.dx, p.dz);
       b.group.rotation.z = Math.sin(this.clock * 1.4 + b.phase) * 0.012;
       b.group.visible = b.s > 8 && b.s < w.route.total - 6;
+      const L = Math.hypot(p.dx, p.dz) || 1;
+      Object.assign(b.ship, { x: p.x, z: p.z, hx: p.dx / L, hz: p.dz / L, speed: b.v, active: b.group.visible });
       // fold the rig for a crossing that never lifts
       let folded = false;
       for (const f of w.fixed) if (Math.abs(b.s - f.s) < f.half + 10) { folded = true; break; }
@@ -811,7 +868,7 @@ export class BridgeLift {
     // civilian traffic brakes and queues at both bridge entrances (the gates are scenery: the player goes through)
     e.obstacles = [0, 1].map((s) => {
       const along = s === 0 ? c.hinge[0] - GATE_BACK - 2 : c.hinge[1] + GATE_BACK + 2;
-      return { x: c.x0 + c.ux * along, z: c.z0 + c.uz * along, ux: c.ux, uz: c.uz, hw: c.outer + 1.5, hd: 1.2 };
+      return { x: c.x0 + c.ux * along, z: c.z0 + c.uz * along, ux: c.ux, uz: c.uz, hw: c.outer + 1.5, hd: 1.2, ...(c.h > 0.5 ? { y: c.h } : {}) };
     });
     this.traffic?.obstacles?.push(...e.obstacles);
     this.traffic?.clearEdges?.([c.edge]); // nothing left standing on the leaves
@@ -939,7 +996,7 @@ export class BridgeLift {
     const alongA = t - c.hinge[0], alongB = c.hinge[1] - t;
     // a smooth road-to-bridge hinge: the leaf's rise eases in over its first metre instead of stepping
     const hinge = (s) => base + rise(s) * smooth01(s / 1.1);
-    const g = groundAt(x, z) + DECK_Y; // the street at the hinge: never a lip the tyres catch on
+    const g = groundAt(x, z) + c.h + DECK_Y; // the street at the hinge: never a lip the tyres catch on
     const at = (s) => {
       const rise0 = hinge(s);
       if (s < 1.1) return g + (rise0 - base);
@@ -990,35 +1047,36 @@ export class BridgeLift {
 
   // --- the jump ------------------------------------------------------------------------------------
   /**
-   * The bridge's own jump, for a car going `v` m/s along the span: the gravity of the arc that leaves the
-   * ramp-angle leaf along its slope, clears the far tip by `clearTip` and comes down a few metres onto the far
-   * leaf's down-slope (a little further down the faster it goes). Worked out for the ramp-angle pause, so that is
-   * when the jump works: arc and gap are matched there, not to whatever the leaves are doing now.
+   * The arc of the jump off one leaf's tip toward the other, for the leaves as they stand (`a` the near leaf,
+   * `af` the far one) and a car whose wheels sit `wz` either side of its middle, flying at `vx` m/s along the
+   * span. The car keeps the ramp's nose-up angle all the way across, so its rear wheels hang lowest: the arc
+   * carries them over the far tip with `clearTip` to spare and sets them down a few metres down the far leaf
+   * (a little further for a faster car, `boost` 0…1). Height over distance from the near tip: y = s0·x − k·x².
+   * Returns { s0, k }.
    */
-  jumpGravity(c, v) {
-    const T = this.tuning, a = T.rampTilt, s0 = Math.tan(a);
-    const reach = c.leafLen * Math.cos(a), gap = c.hinge[1] - c.hinge[0] - 2 * reach;
-    // y = s0·x − k·x² from the near tip; landing D past the far tip, on its leaf (y = −D·s0)
-    const kOf = (D) => (s0 * (gap + 2 * D)) / ((gap + D) * (gap + D));
-    const need = Math.min(T.clearTip, 0.3 + 0.05 * gap);
-    const maxD = reach * 0.75;
+  jumpArc(c, a, af, wz, boost) {
+    const T = this.tuning, s0 = Math.tan(a), tf = Math.tan(af);
+    const gap = c.hinge[1] - c.hinge[0] - c.leafLen * (Math.cos(a) + Math.cos(af));
+    const hT = c.leafLen * (Math.sin(af) - Math.sin(a)); // the far tip, over the near one
+    const back = wz * Math.cos(a), drop = wz * Math.sin(a); // the rear wheels, behind and below the middle
+    const kOf = (D) => { const x = gap + D + back; return (s0 * x - (hT - D * tf + drop)) / (x * x); };
+    const clear = (k) => { const x = gap + back; return s0 * x - k * x * x - drop - hT; };
+    const need = Math.min(T.clearTip, 0.3 + 0.05 * gap), maxD = c.leafLen * Math.cos(af) * 0.75;
     let D = 0.5;
-    while (D < maxD && s0 * gap - kOf(D) * gap * gap < need) D += 0.25;
-    const vMake = T.makeMph / 2.237, vTop = Math.max(vMake + 1, this.player?.phys?.maxSpeed ?? 44);
-    D = Math.min(maxD, D + T.landExtra * Math.max(0, Math.min(1, (v - vMake) / (vTop - vMake))));
-    return Math.max(9.81, 2 * kOf(D) * v * v);
+    while (D < maxD && clear(kOf(D)) < need) D += 0.25;
+    D = Math.min(maxD, D + T.landExtra * boost);
+    return { s0, k: Math.max(1e-3, kOf(D)) };
   }
 
   /**
-   * car.js asks this the moment the car runs off a leaf's tip into the open gap. The arc is the bridge's own
-   * (jumpGravity) rather than the raw climb, which at speed would throw the car tens of metres up, so the
-   * jump is a matter of timing and speed:
-   *   • at the ramp-angle pause (or lower, on the way up or down) and at `makeMph` or more along the span, the
-   *     car clears the far tip and lands on the far leaf's down-slope;
-   *   • slower, the same arc comes up short; steeper (the leaves climbing on past the pause, or not yet back
-   *     down to it), the climb costs speed and the gap is wider — either way the river takes the car.
-   * Returns { vy, y, g, scale } — the climb (m/s) and height to fly from, the flight's gravity, and what the
-   * car's speed is cut to — or null if the car isn't over a lifting span's gap.
+   * car.js asks this the moment the car runs off a leaf's tip into the open gap: the leap. It is the bridge's
+   * own arc (jumpArc) rather than the raw climb, which at speed would throw the car tens of metres up. The car
+   * holds its nose-up angle across, a little slower than it hit the ramp (`airSpeed`, up to `airMax`), and
+   * comes down rear wheels first on the far leaf. A leaf too steep to make is a wall (`driveMax`), so the jump
+   * is a matter of speed: under `makeMph` along the span the same arc comes up short, into the river.
+   * Returns { vy, y, g, scale, pitch } — the climb (m/s) and height to fly from, the flight's gravity, what the
+   * car's speed is cut to, and the leaf's angle under the car (its pitch, nose up < 0) — or null if the car isn't
+   * over a lifting span's gap.
    */
   launch() {
     const p = this.player;
@@ -1028,19 +1086,35 @@ export class BridgeLift {
     if (a < 0.02) return null;
     const along = p.vel.x * c.ux + p.vel.y * c.uz; // m/s along the span (+ toward its far end)
     const dir = along < 0 ? -1 : 1, vs = Math.abs(along);
-    const vMake = T.makeMph / 2.237;
-    // (a car short of the make speed flies the barely-made arc's gravity: the same shape, shorter, into the river)
-    const g = this.jumpGravity(c, Math.max(vs, vMake));
-    // off the leaf along its slope; steeper than the ramp angle, the climb has cost it speed
-    const scale = Math.min(1, Math.cos(a) / Math.cos(T.rampTilt));
-    const vx = vs * scale, vy = vx * Math.tan(a);
+    const vMake = T.makeMph / 2.237, vTop = Math.max(vMake + 1, p.phys?.maxSpeed ?? 44);
+    const air = (v) => Math.min(T.airMax, v * T.airSpeed); // the leap is a little slower than the run-up
+    const vx = air(vs), vm = air(Math.max(vs, vMake));
+    const wz = p.model?.wheelZ ?? 1.5;
+    // the far leaf may still be moving: plan for where it will be when the car comes down on it
+    const boost = Math.max(0, Math.min(1, (vs - vMake) / (vTop - vMake)));
+    let arc = this.jumpArc(c, a, a, wz, boost);
+    for (let i = 0; i < 2; i++) {
+      const reach = c.leafLen * Math.cos(a), gap = c.hinge[1] - c.hinge[0] - 2 * reach;
+      arc = this.jumpArc(c, a, this.angleAfter(e, (gap + 6) / vm), wz, boost);
+    }
+    // (a car short of the make speed flies a heavier arc than the barely-made one: shorter, into the river)
+    const short = vs < vMake ? (vMake / Math.max(1, vs)) ** 2 : 1;
+    const g = Math.max(9.81, 2 * arc.k * vm * vm * short), k = vx > 0.5 ? g / (2 * vx * vx) : arc.k;
     // from the tip itself (the car is already up to a frame past it): the same arc at any frame rate
     const reach = c.leafLen * Math.cos(a);
     const tip = dir > 0 ? c.hinge[0] + reach : c.hinge[1] - reach;
-    const t = (p.pos.x - c.x0) * c.ux + (p.pos.z - c.z0) * c.uz;
-    const tau = vx > 0.5 ? Math.max(0, (t - tip) * dir) / vx : 0;
-    const y = c.deckY + DECK_Y + c.leafLen * Math.sin(a) + vy * tau - 0.5 * g * tau * tau;
-    return { vy: vy - g * tau, y, g, scale };
+    const past = Math.max(0, ((p.pos.x - c.x0) * c.ux + (p.pos.z - c.z0) * c.uz - tip) * dir);
+    const y = c.deckY + DECK_Y + c.leafLen * Math.sin(a) + arc.s0 * past - k * past * past;
+    const up = (Math.sin(p.heading) * c.ux + Math.cos(p.heading) * c.uz) * dir; // (the nose points up the leaf)
+    return { vy: vx * (arc.s0 - 2 * k * past), y, g, scale: vs > 0.5 ? vx / vs : 1, pitch: -Math.atan(arc.s0 * up) };
+  }
+
+  /** The leaf angle `secs` from now (the cycle run ahead on a copy, boats clearing as they are now). */
+  angleAfter(e, secs) {
+    if (e.phase === 'closed') return 0;
+    const st = { phase: e.phase, t: e.t, angle: e.angle, cleared: e.cleared, holdT: e.holdT, hold: e.hold };
+    for (let k = 0; k < secs; k += 0.05) if (advanceLeaf(st, Math.min(0.05, secs - k), this.tuning)) return 0;
+    return st.angle;
   }
 
   /** Watch for the car leaving a leaf and coming down: a landing across the span is a jump. */

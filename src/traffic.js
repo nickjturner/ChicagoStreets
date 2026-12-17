@@ -1007,6 +1007,7 @@ export class TrafficSystem {
       // a blocked road (the crane's pipe drop) is a solid band across the carriageway: brake for it, then
       // stop dead at the pipes. `blocked` also keeps the "wedged" fallback from ghosting a car through.
       for (const o of this.obstacles) {
+        if (o.y != null && Math.abs((car.elev ?? 0) - o.y) > 2) continue; // up on a deck (or under one): not ours
         const rx = o.x - car.pos.x, rz = o.z - car.pos.z;
         const ahead = rx * fx + rz * fz; // is it in front of us at all
         if (ahead <= 0 || ahead > 30) continue;

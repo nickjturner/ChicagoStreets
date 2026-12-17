@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import { PartBuilder, assembleVehicle } from './car.js';
 import { vehicleMaterial } from './materials.js';
 import { Polyline, offsetPolyline } from './path.js';
+import { fleet } from './boat-traffic.js';
 import { WATER_Y, mulberry32, inPoly } from './mapData.js';
 
 const HULL = '#3f3f6e', STRIPE = '#d54751', DECK = '#d69547', WHITE = '#f4f2f6', GLASS = '#a9c9ec', FOAM = '#effdff';
@@ -128,7 +129,8 @@ const RUNS = [7, 21]; // water-taxi service hours (Chicago time)
 const LAKE_RUN = [[1560, -568], [1700, -528], [1900, -515], [2030, -470], [2075, -330], [2070, 0], [1980, 420], [1720, 850], [1520, 1150], [1440, 1340], [1420, 1432]];
 // the North Branch basin west of Wolf Point: a short architecture-tour loop that runs under the Orleans
 // St bridge (the only crossing no main-river loop reaches). Points checked against the water polygons.
-const NORTH_BRANCH_RUN = [[-640, -208], [-720, -204], [-800, -198], [-856, -192], [-872, -180], [-856, -168], [-800, -172], [-720, -178], [-640, -184]];
+// (its east turn stands well clear of the main loops' west turn, so the two never swing through each other)
+const NORTH_BRANCH_RUN = [[-715, -204.3], [-800, -198], [-856, -192], [-872, -180], [-856, -168], [-800, -172], [-715, -178.4]];
 const LAKE_DOCKS = [{ x: 1561, z: -586, along: 'x', land: -1 }, { x: 1420, z: 1450, along: 'x', land: 1 }]; // pontoon centres; land = the shore side (±z)
 
 /** The two lake-run stops: a pontoon with fenders, piles and a stair up the wall, a yellow ticket booth and sign. */
@@ -214,8 +216,20 @@ export class Boats {
       return cur.length > best.length ? cur : best;
     };
     const lines = [map.river.main, map.river.branch].filter((l) => l && l.length >= 2).map((l) => smooth(trim(onWater(smooth(l, 2)), 20), 2)).filter((p) => lengthOf(p) >= 120);
-    const tourLoops = lines.map((pts) => new Polyline(loopAround(pts, 9), true));
-    const taxiLoops = lines.map((pts) => new Polyline(loopAround(pts, 13), true));
+    // the Main Branch loops turn round short of Wolf Point: the flotilla swings into the South Branch there, and
+    // the North Branch run (below) has the water by Orleans St
+    if (lines[0] && map.river.main?.length) {
+      const [wx, wz] = map.river.main.reduce((a, q) => (q[0] < a[0] ? q : a));
+      const west = Math.hypot(lines[0][0][0] - wx, lines[0][0][1] - wz) < Math.hypot(lines[0].at(-1)[0] - wx, lines[0].at(-1)[1] - wz);
+      const pts = west ? lines[0] : lines[0].slice().reverse();
+      let acc = 0, i = 1;
+      while (i < pts.length - 2 && acc < 70) { acc += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); i++; }
+      lines[0] = west ? pts.slice(i - 1) : pts.slice(i - 1).reverse();
+    }
+    // (keep-right lanes, far enough apart that a taxi overtakes a tour boat with water between them; the
+    // flotilla takes the middle of the channel)
+    const tourLoops = lines.map((pts) => new Polyline(loopAround(pts, 8), true));
+    const taxiLoops = lines.map((pts) => new Polyline(loopAround(pts, 15), true));
     const make = (built, name) => {
       const g = assembleVehicle(built);
       g.name = name;
@@ -231,7 +245,20 @@ export class Boats {
     ];
     const TAXI = { hull: '#ffcc12', band: '#1a1c24', roof: '#1a1c24' };
     this.boats = [];
-    const add = (path, s, speed, group, taxi = false) => this.boats.push({ path, s, speed, cruise: speed, group, taxi, dwell: 0, phase: this.boats.length * 1.7, lastStop: -1, berth: null, moored: false, hidden: false });
+    // (each on the river's fleet, boat-traffic.js: its footprint, so nothing sails through it, and where its
+    // loop takes it next, so other boats can look ahead along it)
+    const add = (path, s, speed, group, taxi = false) => {
+      const b = {
+        path, s, speed, cruise: speed, group, taxi, dwell: 0, phase: this.boats.length * 1.7, lastStop: -1, berth: null, moored: false, hidden: false, off: 0,
+        ship: fleet.add({ id: group.name, rank: taxi ? 1 : 2, ...(taxi ? { hl: 7.2, hw: 2.3 } : /tour-0/.test(group.name) ? { hl: 10.2, hw: 2.9 } : { hl: 12.2, hw: 3.2 }) }),
+      };
+      const q = {};
+      b.ship.at = (t, out) => {
+        b.path.sample(b.s + b.speed * t, q);
+        out.x = q.x - q.dz * b.off; out.z = q.z + q.dx * b.off; out.hx = q.dx; out.hz = q.dz;
+      };
+      this.boats.push(b);
+    };
     const main = tourLoops[0], branch = tourLoops[1];
     if (main) {
       const L = main.length;
@@ -280,6 +307,7 @@ export class Boats {
     }
     this.t = 0;
     this._p = {};
+    this.fleet = fleet; // (the river's rules of the road: for the inspector)
     this.update(0);
   }
 
@@ -313,6 +341,7 @@ export class Boats {
       }
     }
     for (const b of this.boats) {
+      b.ship.active = !b.hidden;
       if (b.hidden) continue;
       const P = b.path.length;
       // keep station behind the boat ahead on the same loop
@@ -332,10 +361,28 @@ export class Boats {
           if (d < 0.6 && st !== b.lastStop) { b.dwell = 6; b.lastStop = st; b.speed = 0; }
         }
       }
+      target = fleet.limit(b.ship, target); // nothing in the water ahead
+      // and nothing that outranks it coming through the water its own path swings across in the next moments
+      if (target > 0) {
+        const ahead = this._ahead ?? (this._ahead = Array.from({ length: 10 }, () => ({}))), v = Math.max(b.speed, 2);
+        for (let i = 0; i < ahead.length; i++) {
+          const t = (i + 1) * 0.6;
+          b.path.sample(b.s + v * t, p);
+          Object.assign(ahead[i], { x: p.x - p.dz * b.off, z: p.z + p.dx * b.off, hx: p.dx, hz: p.dz, t });
+        }
+        const tc = fleet.conflict(b.ship, ahead);
+        if (tc < Infinity) target = Math.min(target, Math.max(0, (tc - 1.5) * 0.8));
+      }
       b.speed += Math.max(-1.5, Math.min(0.8, target - b.speed)) * dt * 2;
-      b.speed = Math.max(0, b.speed);
+      b.speed = Math.max(0, Math.min(b.speed, target + 0.3));
       b.s += b.speed * dt;
       b.path.sample(b.s, p);
+      // standing off the lane to let a boat by (and easing back once it's past)
+      const off = b.moored || b.dwell > 0 ? 0 : fleet.dodge(b.ship, b.off);
+      b.off += Math.max(-1.6 * dt, Math.min(1.6 * dt, off - b.off));
+      p.x += -p.dz * b.off;
+      p.z += p.dx * b.off;
+      Object.assign(b.ship, { x: p.x, z: p.z, hx: p.dx, hz: p.dz, speed: b.speed, active: true });
       const g = b.group;
       if (g.userData.wake) g.userData.wake.visible = b.speed > 0.6;
       g.position.set(p.x, WATER_Y, p.z);
