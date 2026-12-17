@@ -10,6 +10,7 @@ import { GEO, place } from './builder.js';
 import { PALETTE, toon } from './materials.js';
 import { groundAt } from './terrain.js';
 import { HEIGHT_SCALE, SLAB_H } from './mapData.js';
+import { VIEW_CEILING } from './cameraRig.js';
 import { CAMPUS_BUILDERS } from './museum-campus.js';
 import { SOUTH_LOOP_BUILDERS } from './south-loop.js';
 import { RIVER_NORTH_BUILDERS } from './river-north.js';
@@ -194,22 +195,33 @@ function insetRing(ring, d) {
 }
 insetRing.flip = (ring, d) => insetRing(ring.slice().reverse(), d);
 
-let petalGeo = null;
-/** Marina City's scalloped "corncob" balcony slab (outer radius 10.4, inner cusp 8.3). */
-function petalGeometry() {
-  if (petalGeo) return petalGeo;
-  const shape = new THREE.Shape();
-  const N = 16, K = 6;
-  for (let i = 0; i < N * K; i++) {
-    const a = (i / (N * K)) * Math.PI * 2;
-    const rad = 8.3 + 2.1 * Math.sqrt(Math.sin(((i % K) / K) * Math.PI));
-    if (i === 0) shape.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
-    else shape.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+let petalGeo = null, petalOpenGeo = null;
+/**
+ * Marina City's scalloped "corncob" balcony slab (outer radius 10.4, inner cusp 8.3): 16 scallops of 4 points
+ * (252 triangles; 6 points made 380 and the extra facets never read; 3 turns the scallops into a zig-zag).
+ * `open`: the same slab without its top face (190), for slabs above VIEW_CEILING: the camera is always below them,
+ * so a top face there only ever faces away (and the sun's shadow pass draws the undersides, not the tops).
+ */
+function petalGeometry(open = false) {
+  if (!petalGeo) {
+    const shape = new THREE.Shape();
+    const N = 16, K = 4;
+    for (let i = 0; i < N * K; i++) {
+      const a = (i / (N * K)) * Math.PI * 2;
+      const rad = 8.3 + 2.1 * Math.sqrt(Math.sin(((i % K) / K) * Math.PI));
+      if (i === 0) shape.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
+      else shape.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+    }
+    shape.closePath();
+    const D = 0.34;
+    petalGeo = new THREE.ExtrudeGeometry(shape, { depth: D, bevelEnabled: false, curveSegments: 1 }).rotateX(-Math.PI / 2); // depth → +y
+    petalGeo.clearGroups();
+    const pos = petalGeo.getAttribute('position').array, keep = [];
+    for (let t = 0; t < pos.length; t += 9) if (!(pos[t + 1] > D - 1e-3 && pos[t + 4] > D - 1e-3 && pos[t + 7] > D - 1e-3)) for (let k = 0; k < 9; k++) keep.push(pos[t + k]);
+    petalOpenGeo = new THREE.BufferGeometry();
+    petalOpenGeo.setAttribute('position', new THREE.Float32BufferAttribute(keep, 3));
   }
-  shape.closePath();
-  petalGeo = new THREE.ExtrudeGeometry(shape, { depth: 0.34, bevelEnabled: false, curveSegments: 1 }).rotateX(-Math.PI / 2);
-  petalGeo.clearGroups();
-  return petalGeo;
+  return open ? petalOpenGeo : petalGeo;
 }
 
 // --- blocky low-poly lettering (geometry, no textures) ------------------------------------------
@@ -315,10 +327,10 @@ const BUILDERS = {
   // Marina City: twin corncobs — 19 floors of open parking spiral, then scalloped balconies.
   marina({ B, world, occluders }, m) {
     const H = 179 * HEIGHT_SCALE, FH = H / 61, s = m.r / 10.4;
-    const petal = petalGeometry();
+    const g0 = groundAt(m.x, m.z);
     B.geometry(GEO.cyl16, place(m.x, H / 2, m.z, 6.4 * s, H, 6.4 * s), '#d8d0e6');
     for (let f = 0; f < 19; f++) B.geometry(GEO.cyl16, place(m.x, (f + 1) * FH - 0.2, m.z, 9.4 * s, 0.4, 9.4 * s), '#c2bcd8');
-    for (let f = 19; f < 60; f++) B.geometry(petal, place(m.x, (f + 1) * FH - 0.55, m.z, s, 0.55 / 0.34, s), '#faf6fb');
+    for (let f = 19; f < 60; f++) B.geometry(petalGeometry(g0 + (f + 1) * FH > VIEW_CEILING), place(m.x, (f + 1) * FH - 0.55, m.z, s, 0.55 / 0.34, s), '#faf6fb');
     B.geometry(GEO.cyl16, place(m.x, H + 0.5, m.z, 9 * s, 1, 9 * s), '#faf6fb');
     B.box(m.x - 2.5 * s, H + 1, m.z - 2.5 * s, m.x + 2.5 * s, H + 3, m.z + 2.5 * s, PALETTE.hvac2);
     world.addCircle(m.x, m.z, m.r);

@@ -2,6 +2,7 @@
 // Boxes (AABB), circles and arbitrary polygons (for future OSM footprints) live in a
 // uniform spatial hash; dynamic bodies are approximated by a chain of circles, which
 // slide cleanly along walls and round off corners so nothing ever snags.
+import { inRing } from './ring.js';
 
 const cellKey = (ix, iz) => ((ix + 4096) << 13) | (iz + 4096);
 
@@ -221,14 +222,6 @@ function circleVsPolygon(x, z, r, pts) {
   return { nx, nz, depth: r - d };
 }
 
-const inRing = (x, z, ring) => {
-  let inside = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [xi, zi] = ring[i], [xj, zj] = ring[j];
-    if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
-  }
-  return inside;
-};
 
 /** Ground height lookup (raised sidewalks, park lawns, bridge walkways) for ride height & prop placement. */
 export class SurfaceMap {

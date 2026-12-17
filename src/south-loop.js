@@ -17,11 +17,12 @@ const centroid = (ring) => { let x = 0, z = 0; for (const p of ring) { x += p[0]
 const bbox = (ring) => { let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const [x, z] of ring) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); } return { x0, x1, z0, z1 }; };
 const signedArea = (r) => { let a = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += (r[j][0] + r[i][0]) * (r[j][1] - r[i][1]); return a / 2; };
 
-/** A band round a ring's outside (cornices, string courses, balcony lips): a ribbon, never a filled slab. */
-function band(B, ring, out, y0, y1, color, opts = { cast: false }) {
+/** A band round a ring's outside (cornices, string courses, balcony lips): a ribbon, never a filled slab. `flush`: it
+ *  ends at or under the wall's top, so its inner side is always inside the wall and gets no face. */
+function band(B, ring, out, y0, y1, color, opts = { cast: false }, flush = false) {
   const n = ring.length, [ax, az] = ring[0], [bx, bz] = ring[1 % n], L = Math.hypot(bx - ax, bz - az) || 1;
   const leftIn = inRing((ax + bx) / 2 - ((bz - az) / L) * 0.3, (az + bz) / 2 + ((bx - ax) / L) * 0.3, ring); // is +lateral inside?
-  B.sweep(ring.flat(), true, leftIn ? -out : -0.05, leftIn ? 0.05 : out, y0, y1, color, opts);
+  B.sweep(ring.flat(), true, leftIn ? -out : -0.05, leftIn ? 0.05 : out, y0, y1, color, flush ? { ...opts, buried: leftIn ? 'l1' : 'l0' } : opts);
 }
 /** Sutherland–Hodgman: the part of a ring where f(p) ≥ 0 (f linear). */
 function clipRing(ring, f) {
@@ -43,7 +44,7 @@ export const SOUTH_LOOP_BUILDERS = {
     const rings = (lm.outlines ?? []).filter((r) => r.length >= 6).sort((a, b) => Math.abs(signedArea(a)) - Math.abs(signedArea(b)));
     if (!rings.length) return;
     const ring = rings[0], FL = 3.2; // the apartments: the smaller outline (the larger takes in the garage and atrium)
-    for (const r of rings.slice(1)) { B.building({ outer: r, holes: [] }, 0, FL * 3, CONCRETE_DK, { style: 1, color: GLASS }, '#c9c3bd'); band(B, r, 0.5, FL * 3 - 0.5, FL * 3, LIP); }
+    for (const r of rings.slice(1)) { B.building({ outer: r, holes: [] }, 0, FL * 3, CONCRETE_DK, { style: 1, color: GLASS }, '#c9c3bd'); band(B, r, 0.5, FL * 3 - 0.5, FL * 3, LIP, undefined, true); }
     // terraced bands along the building's length (taller toward the middle)
     const bb0 = bbox(ring), alongZ = bb0.z1 - bb0.z0 >= bb0.x1 - bb0.x0, a0 = alongZ ? bb0.z0 : bb0.x0, a1 = alongZ ? bb0.z1 : bb0.x1;
     const FLOORS = [7, 10, 13, 10, 7], nb = FLOORS.length;
@@ -56,7 +57,7 @@ export const SOUTH_LOOP_BUILDERS = {
       B.building({ outer: r, holes: [] }, 0, FL * 2, CONCRETE_DK, { style: 1, color: GLASS }, CONCRETE_DK);
       B.building({ outer: r, holes: [] }, FL * 2, H, CONCRETE, { style: 1, color: GLASS }, '#cfc9c3');
       const rl = thin(r, 2.5);
-      for (let f = 2; f <= FLOORS[k]; f++) band(B, rl, f === FLOORS[k] ? 0.9 : 0.75, f * FL - (f === FLOORS[k] ? 1.0 : 0.22), f * FL, LIP); // lips; a parapet on top
+      for (let f = 2; f <= FLOORS[k]; f++) band(B, rl, f === FLOORS[k] ? 0.9 : 0.75, f * FL - (f === FLOORS[k] ? 1.0 : 0.22), f * FL, LIP, undefined, true); // lips; a parapet on top
     }
     const H = Math.max(...FLOORS) * FL;
     for (const r of rings) world.addPolygon(r);

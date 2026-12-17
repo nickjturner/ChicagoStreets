@@ -297,8 +297,9 @@ export class StaticBuilder {
       const rx = -dz, rz = dx;
       this._quad(b, P(i, l0, y1), P(i, l1, y1), P(j, l1, y1), P(j, l0, y1), 0, 1, 0);
       if (opts.sides === false) continue; // flat ribbon (curb caps, paint)
-      this._quad(b, P(i, l1, y0), P(j, l1, y0), P(j, l1, y1), P(i, l1, y1), rx, 0, rz);
-      this._quad(b, P(i, l0, y0), P(j, l0, y0), P(j, l0, y1), P(i, l0, y1), -rx, 0, -rz);
+      // (buried: 'l0' / 'l1' = that side is sunk in a wall and never seen, so it gets no face)
+      if (opts.buried !== 'l1') this._quad(b, P(i, l1, y0), P(j, l1, y0), P(j, l1, y1), P(i, l1, y1), rx, 0, rz);
+      if (opts.buried !== 'l0') this._quad(b, P(i, l0, y0), P(j, l0, y0), P(j, l0, y1), P(i, l0, y1), -rx, 0, -rz);
     }
     if (!closed && opts.sides !== false) {
       for (const [i, k] of [[0, 1], [n - 1, n - 2]]) {

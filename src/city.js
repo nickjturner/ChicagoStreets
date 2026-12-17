@@ -162,8 +162,25 @@ export async function buildCity(map) {
     for (const [x, z] of b.o) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
     return { b, x0, x1, z0, z1 };
   });
+  // (filed by 64 m square, so a probe looks only at the boxes round it, not all two thousand)
+  const BCELL = 64, bCells = new Map(), bKey = (ix, iz) => ix * 65536 + iz;
+  for (const e of bBoxes)
+    for (let ix = Math.floor(e.x0 / BCELL); ix <= Math.floor(e.x1 / BCELL); ix++)
+      for (let iz = Math.floor(e.z0 / BCELL); iz <= Math.floor(e.z1 / BCELL); iz++) {
+        const k = bKey(ix, iz);
+        (bCells.get(k) ?? bCells.set(k, []).get(k)).push(e);
+      }
+  const nearBoxes = (x, z, r) => {
+    const p = Math.abs(r) + 1e-6, out = [];
+    for (let ix = Math.floor((x - p) / BCELL); ix <= Math.floor((x + p) / BCELL); ix++)
+      for (let iz = Math.floor((z - p) / BCELL); iz <= Math.floor((z + p) / BCELL); iz++) {
+        const list = bCells.get(bKey(ix, iz));
+        if (list) for (const e of list) out.push(e);
+      }
+    return out;
+  };
   ctx.insideBuilding = (x, z, r = 0) =>
-    bBoxes.some(({ b, x0, x1, z0, z1 }) => x > x0 - r && x < x1 + r && z > z0 - r && z < z1 + r &&
+    nearBoxes(x, z, r).some(({ b, x0, x1, z0, z1 }) => x > x0 - r && x < x1 + r && z > z0 - r && z < z1 + r &&
       [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]].some(([dx, dz]) => inRing(x + dx, z + dz, b.o))) ||
     (map.landmarks ?? []).some((l) => l.outlines?.some((o) => inRing(x, z, o)));
 

@@ -24,6 +24,7 @@ export const FRINGE = 110; // the model carries on about a block past the map ed
 export const L_LIFT = 4.9;
 const MINOR = new Set(['service']);
 import { filletPolyline } from './path.js';
+import { inRing } from './ring.js';
 
 // CTA route colours (official palette)
 export const CTA = {
@@ -52,14 +53,7 @@ const polyLength = (pts) => {
   return L;
 };
 
-export function inRing(x, z, ring) {
-  let inside = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [xi, zi] = ring[i], [xj, zj] = ring[j];
-    if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
-  }
-  return inside;
-}
+export { inRing }; // (ring.js: indexed for big rings, same answers)
 export const inPoly = (x, z, p) => inRing(x, z, p.outer) && !p.holes.some((h) => inRing(x, z, h));
 /** Distance from (x, z) to the segment a → b ([x, z] each). */
 function distToSeg(x, z, [ax, az], [bx, bz]) {
