@@ -7,8 +7,9 @@
 //   • Alarm 4 — a bigger building fire: three hotspots on a taller building that spread to neighbouring
 //     sections and parked cars, ~a full tank, ~75 s.
 //   • Alarm 5 — a landmark fire (a building from a curated pool): five hotspots spread round its walls,
-//     ~130% of a tank (so it cannot be done in one tank), and a point that was put out slowly re-ignites
-//     while others still burn, ~90 s.
+//     ~130% of a tank (so it cannot be done in one tank). Embers can relight a put-out point after a
+//     ~24 s cooldown, at low intensity and only from a nearby blaze; active hotspots are capped so
+//     clearing one side of the building reduces spread pressure, ~90 s.
 //
 // TURRET MODE. Stop the engine inside a fire zone (under 3 mph, within DEPLOY_R of a burning point) and the
 // stabilizers go down: the truck locks and the roof deck gun becomes a 360° water cannon. A / D or the
@@ -33,12 +34,20 @@
 import * as THREE from 'three';
 import { BOUNDARY_CLEAR } from '../traffic.js';
 import { lampLevels, getGradientMap, tagTier1 } from '../materials.js';
-import { inRing } from '../mapData.js';
+import { inRing, SLAB_H } from '../mapData.js';
 import { buildCarModel } from '../car.js';
 import { Polyline, angleDiff } from '../path.js';
 import { groundAt } from '../terrain.js';
 import { dumpsterModel } from '../dumpster.js';
 import { nextCallDelay } from './police.js';
+
+// Final alarm (landmark): ember spread / reignition tuning
+const FINALE_COOLDOWN = 24; // s a put-out hotspot cools before an adjacent blaze can relight it (20–30 s grace)
+const FINALE_CHANCE = 0.12; // chance per second that an eligible ember relights
+const FINALE_INTENSITY = 0.3; // a relit hotspot starts at 30% intensity, not a full blaze
+const FINALE_RADIUS = 26; // m: max ember spread reach from an active hotspot
+const FINALE_MAX_ACTIVE = 4; // cap on simultaneous burning hotspots from spread
+const REFILL_RING_Y = SLAB_H + 0.08; // ring sits just above curb / sidewalk height, clear of the road
 
 /**
  * The five alarms of a shift: what burns, its hotspots, the water it takes (share of a full tank), and the
@@ -49,7 +58,7 @@ const SHIFT = [
   { kind: 'small', hot: 1, water: [0.25, 0.25], work: 20 },
   { kind: 'storefront', hot: 2, water: [0.7, 0.72], work: 45, minH: 8, cars: 3, spread: 9 },
   { kind: 'building', hot: 3, water: [0.95, 1], work: 60, minH: 14, big: true, cars: 2, sections: 2, spread: 7 },
-  { kind: 'landmark', hot: 5, water: [1.3, 1.3], work: 90, reignite: 26 },
+  { kind: 'landmark', hot: 5, water: [1.3, 1.3], work: 90, reignite: FINALE_COOLDOWN },
 ];
 // Alarm 5's pool: real buildings only (no fountains, sculptures, open parks or firehouses)
 const LANDMARK_POOL = [
@@ -150,10 +159,11 @@ export class FireDispatch {
     this.deployRing.visible = this.aimDot.visible = false;
     scene.add(this.deployRing, this.aimDot);
     // hydrant refill cue: a blue pulsing ring on the road round the truck while it takes water
-    this.refillMat = new THREE.MeshBasicMaterial({ color: '#39a8ff', transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false });
+    this.refillMat = new THREE.MeshBasicMaterial({ color: '#39a8ff', transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     this.refillRing = new THREE.Mesh(new THREE.RingGeometry(3.5, 4.35, 56).rotateX(-Math.PI / 2), this.refillMat);
     this.refillRing.name = 'fire-refill-ring';
     this.refillRing.visible = false;
+    this.refillRing.renderOrder = 1;
     scene.add(this.refillRing);
     // pooled particles: flames (unlit cones), smoke (toon puffs), water (unlit streaks)
     const inst = (geo, mat, n, name) => {
@@ -734,7 +744,7 @@ export class FireDispatch {
     return best;
   }
 
-  /** Heat left alone: the next parked car (or neighbouring section) catches, and a finale point creeps back. */
+  /** Heat left alone: the next parked car (or neighbouring section) catches, and a finale ember creeps back. */
   spreadFire(dt, f) {
     if (f.spreadDelay && f.latent.length && !this.stream) {
       f.spreadT = (f.spreadT ?? 0) + dt;
@@ -747,14 +757,19 @@ export class FireDispatch {
         this.hud.cue('fail'); // (no mid-dispatch banner: the HUD already tracks the live call)
       }
     }
-    if (f.reignite) for (const h of f.hot) {
+    if (!f.reignite) return;
+    const live = f.hot.filter((q) => q.intensity > 0);
+    if (!live.length) return;
+    for (const h of f.hot) {
       if (h.intensity > 0) continue;
-      h.out = (h.out ?? 0) + dt;
-      if (h.out >= f.reignite && f.hot.some((q) => q.intensity > 0)) {
-        h.intensity = 0.55;
-        h.out = 0;
-        this.hud.cue('fail');
-      }
+      h.out = (h.out ?? 0) + dt; // cooldown / grace period after it was put out
+      if (h.out < f.reignite || live.length >= FINALE_MAX_ACTIVE) continue;
+      if (!live.some((q) => Math.hypot(q.x - h.x, q.z - h.z) <= FINALE_RADIUS)) continue;
+      if (Math.random() >= FINALE_CHANCE * dt) continue; // slow per-tick relight chance
+      h.intensity = FINALE_INTENSITY;
+      h.out = 0;
+      live.push(h);
+      this.hud.cue('fail');
     }
   }
 
@@ -786,7 +801,7 @@ export class FireDispatch {
     this.refillRing.visible = this.refilling;
     if (!this.refilling) return;
     const p = this.player.pos, pulse = 0.5 + 0.5 * Math.sin(this.clock * 6);
-    this.refillRing.position.set(p.x, groundAt(p.x, p.z) + 0.08, p.z);
+    this.refillRing.position.set(p.x, groundAt(p.x, p.z) + REFILL_RING_Y, p.z);
     const s = 0.92 + 0.16 * pulse;
     this.refillRing.scale.set(s, 1, s);
     this.refillMat.opacity = 0.34 + 0.42 * pulse;
