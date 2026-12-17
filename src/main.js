@@ -354,13 +354,11 @@ async function start() {
   // --- main loop -----------------------------------------------------------------------------
   let last = performance.now(), clock = 0;
   let paused = false; // (set by syncPause: no animation frames while a menu is up or the tab is hidden)
-  // Touch mode: 30 FPS frame pacing. A 31.5 ms slot (1000 / 30 plus a small margin) lands each rendered
-  // frame on every second 60 Hz VSync tick without drifting into a double-dropped 66 ms frame. Desktop stays
-  // uncapped at the display's native rate (60 Hz+).
-  const MAX_DT = 0.05; // s: clamp accumulated time so a background-tab switch never teleports objects
-  const TARGET_FRAME_MS = 1000 / 30;
-  const VSYNC_SLOT_MS = TARGET_FRAME_MS + 1.5; // 31.5 ms
-  let simAccum = 0; // s accumulated since the last rendered frame (mobile 30 FPS mode)
+  // Touch mode: lock the render to every second hardware VSync (33.33 ms at 60 Hz) by skipping every odd
+  // requestAnimationFrame callback. No timer gate, so there is no VSync phase drift into 33 / 50 ms frames.
+  // Desktop stays uncapped at the display's native rate (60 Hz+).
+  const MAX_DT = 0.05; // s: clamp elapsed time so a background-tab switch never teleports objects
+  let rafTick = 0; // rAF callback count (touch: render on even ticks only)
   /** Proximity sound for the spot (x, z): easter-egg music, Millennium Park events, patio chatter. */
   function soundLevels(x, z) {
     const levels = city.parkEvents.soundLevels(x, z, city.eggs.soundLevels(x, z));
@@ -369,14 +367,11 @@ async function start() {
     return levels;
   }
   function frame(now) {
-    const elapsedMs = Math.max(0, now - last);
-    if (mobile && elapsedMs < VSYNC_SLOT_MS) return; // still inside the current 30 Hz slot: skip the whole frame
+    if (mobile && (rafTick++ & 1)) return; // touch: skip every odd VSync tick -> exact 2-VSync cadence
+    // True elapsed time since the last rendered frame, clamped to <= 0.05 s. If a frame runs long (say
+    // 50 ms), physics and the camera's exponential damping advance by that exact dt with no velocity lurch.
+    const dt = Math.min(Math.max((now - last) / 1000, 0), MAX_DT);
     last = now;
-    // Accumulated, clamped fixed-step dt: vehicle physics, traffic and particles all advance by the same
-    // clean step every rendered frame (<= 0.05 s), even after a paused tab or a slow frame.
-    simAccum = Math.min(simAccum + elapsedMs / 1000, MAX_DT);
-    const dt = simAccum;
-    simAccum = 0;
     clock += dt;
     if ((sizeClock -= dt) <= 0) { sizeClock = 0.25; settle(); } // a viewport that changed without telling us
 
@@ -498,7 +493,7 @@ async function start() {
       audio.suspend();
     } else {
       last = performance.now(); // no catch-up burst on the way back
-      simAccum = 0;
+      rafTick = 0;
       renderer.setAnimationLoop(frame);
       audio.resume();
     }
