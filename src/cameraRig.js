@@ -62,6 +62,11 @@ export const CHASE = {
 // Phones in landscape: the short, wide screen makes the desktop framing feel distant, so sit closer and
 // slightly tighter. (Still well under VIEW_CEILING, which assumes the desktop rig.)
 export const CHASE_MOBILE = { ...CHASE, base: 30, trail: 4, closeAt: 0.16, fovMin: 52, fovMax: 60, nosFov: 2, skyPitch: 12, skyDrop: 1.5 }; // phones: closer (user); less trail, as the low angle shows far more for it; a touch more open-road tilt for the narrower lens
+// Camera framing follows the viewport itself, not the touch / mobile flag: a tablet shares the touch flag
+// with a phone but its big screen needs the desktop camera distance. The short edge picks the framing
+// smoothly (tight phone zoom below 500 px, full desktop pull-back from 700 px) and the aspect ratio adds
+// extra distance on narrow (4:3 tablet) screens so the horizontal road sightline matches a 16:9 desktop.
+const PHONE_SHORT = 500, TABLET_SHORT = 700, REF_ASPECT = 16 / 9;
 
 // View adjustments tried when the car is hidden, cheapest first (yaw swing vs. tilting up).
 const YAW_STEPS = [0, -14, 14, -28, 28, -42, 42, -56, 56, -70, 70].map((d) => d * DEG);
@@ -124,6 +129,25 @@ const POSE = { time: 3, out: 1.4, back: 3, height: 5, maxBack: 34, minBack: 11, 
 // minBack m — never up: tilting round a point that far off would crane it high and lose the bus)
 const POSE_PULLS = [0, 0.25, 0.5, 0.75, 1];
 const smooth01 = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
+/** Chase-camera tuning for a viewport (CSS pixels): phone framing on small screens, desktop framing on
+ *  tablets / desktops, blended smoothly by short edge, with a small aspect-ratio pull-back on 4:3 screens. */
+export function chaseConfigForViewport(width = window.innerWidth, height = window.innerHeight) {
+  const w = width > 0 ? width : 1280, h = height > 0 ? height : 720;
+  const shortEdge = Math.min(w, h), aspect = w / Math.max(1, h);
+  const size = smooth01((shortEdge - PHONE_SHORT) / (TABLET_SHORT - PHONE_SHORT));
+  const aspectPull = 1 + Math.max(0, REF_ASPECT - aspect) * 0.22;
+  const mix = (a, b) => a + (b - a) * size;
+  return {
+    ...CHASE,
+    base: mix(CHASE_MOBILE.base, CHASE.base) * aspectPull,
+    trail: mix(CHASE_MOBILE.trail, CHASE.trail),
+    closeAt: mix(CHASE_MOBILE.closeAt, CHASE.closeAt),
+    fovMin: mix(CHASE_MOBILE.fovMin, CHASE.fovMin),
+    fovMax: mix(CHASE_MOBILE.fovMax, CHASE.fovMax),
+    skyPitch: mix(CHASE_MOBILE.skyPitch, CHASE.skyPitch),
+    skyDrop: mix(CHASE_MOBILE.skyDrop, CHASE.skyDrop),
+  };
+}
 /** Steady lag (seconds of travel) of an exponential damper `x += (goal - x)·(1 - e^(-k·dt))` chasing a goal
  *  that moves at constant speed: dt / (e^(k·dt) - 1). It tends to 1/k but shifts a little with frame rate,
  *  so the rig feeds the car's velocity forward by the difference and frames identically at 60 Hz or 144 Hz. */
@@ -140,11 +164,11 @@ export const VIEW_CEILING =
 export class CameraRig {
   /**
    * @param {THREE.PerspectiveCamera} camera  @param {Array} occluders solid AABBs {minX..maxZ}
-   * @param {{mobile?: boolean}} [opts] mobile = the closer phone framing
+   * @param {{width?: number, height?: number}} [opts] initial viewport size (defaults to the window)
    */
-  constructor(camera, occluders, { mobile = false } = {}) {
+  constructor(camera, occluders, { width = window.innerWidth, height = window.innerHeight } = {}) {
     this.camera = camera;
-    this.cfg = mobile ? CHASE_MOBILE : CHASE;
+    this.cfg = chaseConfigForViewport(width, height);
     this.occluders = occluders;
     this.ceilings = []; // tall structures the car can drive under (the Old Post Office over the Eisenhower)
     this.liftPitch = 0; // extra downward tilt while lifted over one
@@ -217,6 +241,11 @@ export class CameraRig {
     this._pAim = new THREE.Vector3(); // (the pursuit framing's look-at: your rear, partway out to the cruiser)
     this._pC = new THREE.Vector3(); // (the cruiser's spot)
     this._pts = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  }
+
+  /** Recompute camera framing after the viewport changes (size or orientation). */
+  setViewport(width = window.innerWidth, height = window.innerHeight) {
+    this.cfg = chaseConfigForViewport(width, height);
   }
 
   addShake(amount) {

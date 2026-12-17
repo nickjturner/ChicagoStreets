@@ -1160,6 +1160,31 @@ body:has(#car-select.show) #hud {
   display: none; /* no keyboard hints on a phone */
 }
 
+/* touch devices: keep the top-row HUD clear of the status bar / notch */
+.touch-device .hud-loc,
+.touch-device .hud-tr,
+.touch-device .hud-clock,
+.touch-device .hud-pills,
+.touch-device .hud-mission {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+.touch-device .hud-radar {
+  top: calc(40px + env(safe-area-inset-top, 0px));
+}
+/* tablets (short edge >= 700px): sit a further 24px below the built-in time / Wi-Fi / battery row */
+@media (min-width: 700px) and (min-height: 700px) {
+  .touch-device .hud-loc,
+  .touch-device .hud-tr,
+  .touch-device .hud-clock,
+  .touch-device .hud-pills,
+  .touch-device .hud-mission {
+    padding-top: calc(env(safe-area-inset-top, 0px) + 24px);
+  }
+  .touch-device .hud-radar {
+    top: calc(64px + env(safe-area-inset-top, 0px));
+  }
+}
+
 /* touch controls: every layer a thumb can land on owns the gesture (no scroll / zoom), with no expensive
    backdrop blur behind any of them */
 .touch-device,
