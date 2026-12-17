@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { WATER_Y } from './mapData.js';
 import { groundOn, liftWeight, drapeArrays } from './drape.js';
+import { inRing } from './ring.js';
 
 export const BRIDGE_RISE = 1.8; // m — decks sit clearly above the banks (and ~7 m over the water)
 const BRIDGE_FALL = 58; // m — distance over which an approach eases back to grade (≤ ~5.5 % slope)
@@ -49,6 +50,22 @@ export function initTerrain(map) {
       const r = BRIDGE_FALL + br.w / 2;
       return { ax, az, bx, bz, x0: Math.min(ax, bx) - r, x1: Math.max(ax, bx) + r, z0: Math.min(az, bz) - r, z1: Math.max(az, bz) + r, core: br.w / 2 };
     });
+  // levelled zones (bake: map.flats — DuSable Park): the ground inside is set flat at `y`, easing back to the street
+  // grade within `blend` m of each soft road's kerb, so the roads beside it keep their own grade
+  const flats = (map.flats ?? []).map((f) => {
+    let fx0 = Infinity, fx1 = -Infinity, fz0 = Infinity, fz1 = -Infinity;
+    for (const [px, pz] of f.outer) { fx0 = Math.min(fx0, px); fx1 = Math.max(fx1, px); fz0 = Math.min(fz0, pz); fz1 = Math.max(fz1, pz); }
+    return { ...f, fx0, fx1, fz0, fz1 };
+  });
+  const kerbDist = (x, z, soft) => {
+    let best = Infinity;
+    for (const { pts, half } of soft) for (let k = 1; k < pts.length; k++) {
+      const [ax, az] = pts[k - 1], dx = pts[k][0] - ax, dz = pts[k][1] - az;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+      best = Math.min(best, Math.hypot(x - ax - dx * t, z - az - dz * t) - half);
+    }
+    return best;
+  };
   for (let j = 0; j < nz; j++) {
     const z = z0 + j * CELL;
     for (let i = 0; i < nx; i++) {
@@ -61,7 +78,13 @@ export function initTerrain(map) {
         const d = Math.max(0, Math.hypot(x - s.ax - dx * t, z - s.az - dz * t) - s.core);
         if (d < BRIDGE_FALL) rise = Math.max(rise, BRIDGE_RISE * smoother(1 - d / BRIDGE_FALL));
       }
-      h[j * nx + i] = dem(x, z) + rise;
+      let v = dem(x, z) + rise;
+      for (const f of flats) {
+        if (x < f.fx0 || x > f.fx1 || z < f.fz0 || z > f.fz1 || !inRing(x, z, f.outer)) continue;
+        const w = f.soft?.length ? smoother(Math.max(0, Math.min(1, kerbDist(x, z, f.soft) / f.blend))) : 1;
+        v += (f.y - v) * w;
+      }
+      h[j * nx + i] = v;
     }
   }
   grid = { x0, z0, nx, nz, cell: CELL, h };

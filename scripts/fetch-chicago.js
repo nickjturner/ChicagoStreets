@@ -512,12 +512,34 @@ const DIVES = [
   // stays at street level here, so the tunnel mouth opens under its kerb like Illinois's under Michigan)
   { name: /^E (Kinzie|North Water) St$/, mouth: [-56.4, -391.5] },
   { name: /^E Illinois St$/, mouth: [151, -575] }, // Illinois dives under Michigan
+  // Post Pl dives under Wacker (user, 2026-12-17: it used to dead-end against Upper Wacker's south kerb, its end
+  // poking through onto the avenue): OSM stops it 6 m short of the kerb, so `extend` carries it on to the mouth
+  // first and the pit's portal opens right under Wacker's kerb
+  { name: /^N Post Pl$/, mouth: [-709, -113], extend: 8 },
+  // two links that run down a median and end where the lower level begins (user, 2026-12-17: their pits, dug along the
+  // hidden tunnel's line, came out as short stubby slots that didn't read as the road going down): each link dives in
+  // its own lane instead — Randolph Dr's median link into Lower Randolph by Stetson (boxed in by the U-turn loop round
+  // its end) and Upper Wacker's median slip lane into Lower Wacker by Field Blvd
+  { way: 230772157, mouth: [379, 153] },
+  { way: 124538354, mouth: [699, -212] },
+  // …and beside it Randolph Dr's westbound lanes, which come up out of Lower Randolph there: they climb out of their
+  // own pit instead of starting from sawhorses across the lanes
+  { way: 24220275, mouth: [378, 143] },
 ];
 const DIVE_LEN = 36;
+const diveMatch = (dv, r) => (dv.way ? r.id === dv.way : dv.name.test(r.name ?? '')); // (a dive names its street, or an unnamed link by OSM way)
 // HOLD: an upper-level avenue kept at full deck height along a stretch (no sag between its crossings), as
-// { name, box: [x0, x1, z0, z1] }. Wabash used to be held up Kinzie → Illinois; the user wants it at street level
-// from the river to Grand (2026-12-17), so none for now.
-const HOLD = [];
+// { name (or way: OSM id), box: [x0, x1, z0, z1] }. Wabash used to be held up Kinzie → Illinois; the user wants it at
+// street level from the river to Grand (2026-12-17).
+// The Outer Drive Bridge (user, 2026-12-17: "raised from south of the river until it passes Navy Pier … raised over the
+// point, not connected to Water St"): Lake Shore Drive rides one level viaduct from the river's south bank over the
+// river, DuSable Park, the Ogden Slip, Illinois and Grand, coming down north of Grand; both river spans become fixed
+// high bridges. The Navy Pier exit ramp stays up with it across the slip, then comes down to Illinois.
+const LSD_NAME = 'N Jean Baptiste Point DuSable Lake Shore Dr';
+const HOLD = [
+  { name: LSD_NAME, box: [985, 1040, -702, -258] },
+  { way: 24800188, box: [1010, 1060, -530, -365] }, // the Navy Pier exit ramp
+];
 // LIDS: the avenue stays flat (a slab `y` m up, no parapets) and the street below drops the whole clearance
 // into a tunnel beneath it. DIPS: a street held down at `depth` along a stretch (its ramps at `grade`; only
 // junctions stay at grade) — Grand's tunnel under the Shops at North Bridge and Michigan; Hubbard and Illinois
@@ -555,6 +577,67 @@ const UTURNS = [
   // the median boxed cars in there — its last 15 m (50 ft) before the wall opened up to turn back south
   { name: /Lake Shore Dr$/, cls: 'motorway', at: [141.4, -2091.5], to: [123, -2088], len: 15 },
 ];
+// LAKE SHORE DRIVE SOUTH OF THE RIVER, simplified for play (user, 2026-12-17: "we don't want to match the real
+// structure, especially the 2 tier bridge — the real road is a mess"): the Drive runs flat from the Outer Drive
+// Bridge to its one overpass over Randolph. DROP_WAYS are the real interchange's links that came off it there — the
+// Lower LSD ↔ Lower Wacker ramps (in the game every one of them ended at a barricaded pit, and the southbound deck
+// had to climb 5 m off the bridge to fly over them), the lakeside link down to Lower LSD from Randolph Dr, and Upper
+// Wacker's slip lane from the Drive along the Riverwalk. LINKS (below) lays Wacker on east at grade to meet it.
+const DROP_WAYS = new Set([
+  24952978, 24955148, 79715561, 79715562, 23888716, 48785391, // Lower LSD ↔ Lower Wacker ramps by the bridge's south end
+  230777335, 124538356, // Wacker → southbound LSD, down the median to Randolph
+  24955112, 1178481543, // the Drive → Upper Wacker slip lane along the Riverwalk
+  59583576, 48784576, 187346254, // Randolph Dr → Lower LSD along the lakeside
+  // north of the river, the Lower LSD link up the median from the Ogden Slip to Grand (it started at a dead end in the
+  // median and merged into the northbound lanes at a junction pinned at street level: a 3.9 m drop in 21 m off the deck)
+  992412468, 59583578,
+  // Water St ends at its turning circle by the 400 Lake Shore towers (user, 2026-12-17): the short streets that ran on
+  // east from the circle toward the Drive go (the Drive passes overhead on its viaduct, no way up to it)
+  1361811956, 1361811957, 1361811959, 1491867954,
+]);
+// TRIM_WAYS: a way cut short at its vertex nearest `at`, as { id, at: [x, z] }, keeping the part from its first
+// point. (The 400 Lake Shore driveway that ran on under the Drive into DuSable Park used to be trimmed here; since
+// 2026-12-17 Water St ends at its turning circle and the whole driveway is in DROP_WAYS.)
+const TRIM_WAYS = [];
+// SOLID_PARAPETS: where a deck's parapet is a solid concrete barrier (taller, no open steel railing) — boxes
+// [x0, x1, z0, z1]. The Drive's viaduct over DuSable Park (user, 2026-12-17), river bridge to the Ogden Slip.
+const SOLID_PARAPETS = [[985, 1065, -500, -330]];
+// ENCLOSED_DECKS: decks walled solid down to the ground along both sides (with colliders), open only where a street
+// at grade passes underneath — nobody drives into the dead space under them (user, 2026-12-17). Boxes [x0, x1, z0, z1]:
+// the Outer Drive viaduct north of the river (its Grand Ave / Illinois St underpasses stay open) and the Drive's
+// overpass at the top of Randolph (Randolph Dr and the links beneath it stay open).
+const ENCLOSED_DECKS = [[930, 1115, -945, -175], [820, 1070, -110, 330]];
+// DIVIDERS: a continuous concrete wall down the median between a local road and the carriageways beside it, so nobody
+// cuts across: the local N Lake Shore Dr and the Drive from Erie St to the north corner (user, 2026-12-17). `corridor`
+// names the roads on the far side (the Drive and the links between them); the wall stands midway between the kerbs
+// and opens only where it would stand on another street (Chicago Ave crossing both; the links joining at Erie and
+// Chestnut).
+const DIVIDERS = [{ local: 'N Lake Shore Dr', corridor: /(Jean Baptiste Point DuSable Lake Shore Dr|_link)$/, x0: 500, z0: -1690, z1: -948 }];
+// UNIFORM: carriageways held at one width / lane count along a stretch (`box` [x0, x1, z0, z1] holds the whole way).
+// Along Grant Park OSM steps the Drive between 4, 5 and 6 lanes for the turn bays at Monroe and Jackson; every step
+// left a 1.7 m jog in the kerb, the median and the park's edge (user, 2026-12-17: "road edges, medians and park
+// boundaries sit flush") — so the Drive keeps the 5 lanes it runs on south to the Museum Campus.
+// The local N Lake Shore Dr from Erie St to the north corner is held to 13 m / 4 lanes: at OSM's 15.6 m its pavement ran
+// into the Drive's (up to 2 m of overlap), leaving no median for the dividing wall (DIVIDERS) to stand in.
+const UNIFORM = [
+  { name: /Lake Shore Dr$/, cls: 'trunk', box: [600, 900, 280, 1240], w: 18, lanes: 5 },
+  { name: /^N Lake Shore Dr$/, cls: /^(tertiary|residential)$/, box: [500, 960, -1700, -940], w: 13, lanes: 4 },
+  // the Upper Wacker → Lower Wacker ramp by Michigan Ave: OSM's 14 m / 4 lanes ran 1–2.3 m into Upper Wacker's own lanes,
+  // so its pit was trimmed narrower than the ramp and the pit wall stood in its lanes
+  { way: 48785119, w: 7.8, lanes: 2 },
+];
+// LINKS: hand-laid at-grade streets. A plain [x, z] point is a new vertex; { at: [x, z] } joins the street there —
+// an existing vertex within 1.5 m, or else spliced into the nearest street line within 2.5 m — and `signal` lights
+// that junction.
+const LINKS = [
+  // Wacker Dr carries on east from Field Blvd to Lake Shore Drive at grade, meets the southbound lanes, crosses the
+  // median and meets the northbound lanes (both junctions signalised), and the Breakwater Access road along the
+  // river mouth comes in opposite it. It bends south to meet the Drive 88 m short of the Outer Drive Bridge, so the
+  // Drive climbs from the junction onto the raised bridge at ~5.5 % (the real-viaduct grade)
+  { name: 'E Wacker Dr', cls: 'tertiary', w: 14, pts: [{ at: [731, -202] }, [800, -203.5], [900, -202.5], [935, -200], [960, -193.5], [983, -181], { at: [1004.7, -172], signal: true }, { at: [1024.1, -172], signal: true }] },
+  { name: 'N Breakwater Access', cls: 'service', w: 6, pts: [{ at: [1024.1, -172] }, { at: [1042.7, -192.4] }] },
+];
+const droppedIds = new Set(); // node ids of DROP_WAYS (a turning circle keeps them as junction points)
 const surfaced = (t, pts) => SURFACE.some((c) => shortName(t.name) === c.name && pts.every(([x, z]) => x >= c.box[0] && x <= c.box[1] && z >= c.box[2] && z <= c.box[3]));
 // OPEN BLOCKS: a block that a hand-placed parking lot (LOTS, below) fills whole. The service alleys and
 // driveways OSM draws across it are dropped, so the lot reads as one open field instead of roads through it.
@@ -640,6 +723,24 @@ for (const w of ways.values()) {
     ai: AI_CLASSES.has(t.highway) && !t.construction_site ? 1 : 0,
     ...(lift ? { surfaced: 1 } : {}),
   });
+}
+{
+  const before = roads.length;
+  for (let i = roads.length - 1; i >= 0; i--) if (DROP_WAYS.has(roads[i].id)) { for (const id of roads[i].ids) droppedIds.add(id); roads.splice(i, 1); }
+  for (const t of TRIM_WAYS) {
+    const r = roads.find((q) => q.id === t.id);
+    const i = r ? r.pts.findIndex(([x, z]) => Math.hypot(x - t.at[0], z - t.at[1]) < 1.5) : -1;
+    if (i < 1) { console.warn(`  ! trim ${t.id}: no vertex near ${t.at}`); continue; }
+    r.pts = r.pts.slice(0, i + 1); r.ids = r.ids.slice(0, i + 1);
+  }
+  let evened = 0;
+  for (const u of UNIFORM) for (const r of roads) {
+    if (u.way) { if (r.id === u.way && (r.w !== u.w || r.lanes !== u.lanes)) { r.w = u.w; r.lanes = u.lanes; evened++; } continue; }
+    const [x0, x1, z0, z1] = u.box;
+    if (!u.name.test(r.name ?? '') || !(u.cls instanceof RegExp ? u.cls.test(r.cls) : r.cls === u.cls) || !r.pts.every(([x, z]) => x >= x0 && x <= x1 && z >= z0 && z <= z1)) continue;
+    if (r.w !== u.w || r.lanes !== u.lanes) { r.w = u.w; r.lanes = u.lanes; evened++; }
+  }
+  console.log(`• simplified Lake Shore Drive south of the river: ${before - roads.length} interchange link ways dropped; ${evened} carriageway ways evened to one width along Grant Park`);
 }
 // --- the south end: Lake Shore Drive swings west at Balbo round the (moved-up) Field Museum, Solidarity Dr
 // runs out along the causeway to the Adler, and nothing runs on south of Roosevelt Rd (the freight line is
@@ -802,10 +903,18 @@ console.log(`• stacked decks: ${stacked.length} lower-level roads + ${stackedP
 // the Lower Wacker portals below). Any piece of the street beyond the mouth goes with it.
 const diveRamps = [];
 DIVES.forEach((dv, k) => {
+  // (`extend`: a street whose end stops within that many metres of the mouth is carried on to it)
+  if (dv.extend) for (const r of roads) {
+    if (!diveMatch(dv, r)) continue;
+    const near = ([x, z]) => Math.hypot(x - dv.mouth[0], z - dv.mouth[1]);
+    const last = r.pts.length - 1, p = [r1(dv.mouth[0]), r1(dv.mouth[1])];
+    if (near(r.pts[last]) < dv.extend && near(r.pts[last]) > 0.5) { r.pts.push(p); r.ids.push(`dive${k}-mouth`); }
+    else if (near(r.pts[0]) < dv.extend && near(r.pts[0]) > 0.5) { r.pts.unshift(p); r.ids.unshift(`dive${k}-mouth`); }
+  }
   // the street reaching the mouth with room for the whole ramp behind it
   let best = null;
   for (const r of roads) {
-    if (!dv.name.test(r.name ?? '')) continue;
+    if (!diveMatch(dv, r)) continue;
     const L = plLength(r.pts);
     let acc = 0, m = null;
     for (let i = 1; i < r.pts.length; i++) {
@@ -835,7 +944,7 @@ DIVES.forEach((dv, k) => {
   const [ex, ez] = ramp[ramp.length - 1], [fx, fz] = ramp[ramp.length - 2];
   for (let i = roads.length - 1; i >= 0; i--) {
     const o = roads[i];
-    if (o === r || !dv.name.test(o.name ?? '') || plLength(o.pts) > DIVE_LEN + 10) continue;
+    if (o === r || !diveMatch(dv, o) || plLength(o.pts) > DIVE_LEN + 10) continue;
     const ends = [o.pts[0], o.pts[o.pts.length - 1]];
     const at = ends.findIndex(([x, z]) => Math.hypot(x - ex, z - ez) < 1.5);
     if (at < 0) continue;
@@ -908,6 +1017,37 @@ UTURNS.forEach((u, k) => {
   roads.push({ id: -9200 - k, ids: [a.id, b.id], pts: [a.p, b.p], name: from.r.name, cls: from.r.cls, w: u.len, lanes: 1, one: 1, bridge: 0, layer: 0, ai: from.r.ai, uturn: 1 });
   console.log(`• u-turn: ${from.r.name} — a ${u.len} m opening through the median at ${a.p} → ${b.p} (${r1(Math.hypot(b.p[0] - a.p[0], b.p[1] - a.p[1]))} m across)`);
 });
+LINKS.forEach((lk, k) => {
+  const ids = [], pts = [];
+  let joined = 0;
+  lk.pts.forEach((q, j) => {
+    if (Array.isArray(q)) { ids.push(`link-${k}-${j}`); pts.push([r1(q[0]), r1(q[1])]); return; }
+    const [x, z] = q.at;
+    let hit = null; // an existing vertex
+    for (const r of roads) r.pts.forEach((p, i) => { const d = Math.hypot(p[0] - x, p[1] - z); if (d < 1.5 && (!hit || d < hit.d)) hit = { d, id: r.ids[i], p }; });
+    if (!hit) { // a street line: splice a vertex in
+      let best = null;
+      for (const r of roads) for (let i = 1; i < r.pts.length; i++) {
+        const [ax, az] = r.pts[i - 1], dx = r.pts[i][0] - ax, dz = r.pts[i][1] - az;
+        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+        const p = [ax + dx * t, az + dz * t], d = Math.hypot(x - p[0], z - p[1]);
+        if (d < 2.5 && (!best || d < best.d)) best = { r, i, p, d };
+      }
+      if (best) {
+        const p = [r1(best.p[0]), r1(best.p[1])], id = `link-${k}-${j}`;
+        best.r.pts.splice(best.i, 0, p);
+        best.r.ids.splice(best.i, 0, id);
+        hit = { id, p };
+      }
+    }
+    if (!hit) { console.warn(`  ! link ${lk.name}: nothing to join at ${q.at}`); ids.push(`link-${k}-${j}`); pts.push([r1(x), r1(z)]); return; }
+    joined++;
+    ids.push(hit.id); pts.push(hit.p);
+    if (q.signal) crossSignals.push(hit.id);
+  });
+  roads.push({ id: -9300 - k, ids, pts, name: lk.name, cls: lk.cls, w: lk.w, lanes: Math.max(2, Math.round(lk.w / 3.6)), one: 0, bridge: 0, layer: 0, ai: AI_CLASSES.has(lk.cls) ? 1 : 0 });
+  console.log(`• link: ${lk.name} laid at grade ${pts[0]} → ${pts[pts.length - 1]} (${r1(plLength(pts))} m, ${joined} junction(s))`);
+});
 for (const c of CROSS) {
   const d = ([x, z]) => Math.hypot(x - c.at[0], z - c.at[1]);
   const vertexNear = (name) => {
@@ -930,6 +1070,9 @@ for (const c of CROSS) {
 }
 const refs = new Map();
 for (const r of roads) r.ids.forEach((id, i) => refs.set(id, (refs.get(id) ?? 0) + (i === 0 || i === r.ids.length - 1 ? 2 : 1)));
+// a closed way (a turning circle) keeps the vertices where dropped streets used to leave it as graph nodes — with no
+// junction left but its own ends it would fold to a zero-length edge and drop out of the graph
+for (const r of roads) if (r.ids.length > 3 && r.ids[0] === r.ids[r.ids.length - 1]) for (const id of r.ids.slice(1, -1)) if (droppedIds.has(id)) refs.set(id, Math.max(2, refs.get(id) ?? 0));
 const isGraphNode = (id) => (refs.get(id) ?? 0) >= 2;
 const nodeIndex = new Map();
 const gNodes = [];
@@ -1123,7 +1266,7 @@ for (const dr of diveRamps) {
 for (const h of HOLD) {
   const [x0, x1, z0, z1] = h.box;
   for (const e of edges) {
-    if (e.road.name !== h.name || e.road.cls === 'service') continue;
+    if ((h.way ? e.road.id !== h.way : e.road.name !== h.name) || e.road.cls === 'service') continue;
     const L = edgeLen.get(e);
     for (let s = 0; s <= L; s += 6) {
       const [x, z] = plSample(e.pts, s);
@@ -1183,14 +1326,20 @@ function upProfiles(T, steep, base = () => null, nodeBase = () => 0, final = fal
   // the other approach ramps up to it at the normal grade, rather than the deck diving onto a bascule
   const extra = [];
   const upsOf = (e) => [...gradeX.filter((c) => c.upper === e).map((c) => ({ s: c.sU, T: T(c), half: c.half ?? 0 })), ...extra.filter((x) => x.e === e)];
+  const lowWet = new Map(); // edge → [first low span's start, last one's end] (final pass)
   const rawFn = (e) => {
     const L = edgeLen.get(e), hA = nodeH[e.a], hB = nodeH[e.b];
     const ups = upsOf(e), downs = gradeX.filter((c) => c.lower === e).map((c) => c.sL);
     const b = base(e); // floor profile (≤ 0) or null for plain grade
     const floorAt = (s) => (b ? profAt(b, L, s) : 0);
+    // the line between the end nodes the deck never drops below — across a low river span it comes down to the
+    // deck and back up on the far side (a straight line from node to node humped the Drive up between the Outer
+    // Drive Bridge and the Ogden Slip)
+    const wet = lowWet.get(e);
+    const lin = wet ? (s) => (s < wet[0] ? hA * (1 - s / wet[0]) : s > wet[1] ? hB * ((s - wet[1]) / (L - wet[1] || 1)) : 0) : (s) => hA + (hB - hA) * (s / L);
     const raw = (s) => {
       const f = floorAt(s);
-      let y = Math.max(f, hA + (hB - hA) * (s / L));
+      let y = Math.max(f, lin(s));
       for (const c of ups) y = Math.max(y, c.T - GRADE * Math.max(0, Math.abs(s - c.s) - (c.half ?? 0))); // (a lid stays flat over the street below)
       y = Math.min(y, hA + steep * s, hB + steep * (L - s)); // always lands on its end nodes
       for (const sc of downs) y = Math.min(y, floorAt(sc) + steep * Math.abs(s - sc)); // never over its own underpass
@@ -1224,6 +1373,24 @@ function upProfiles(T, steep, base = () => null, nodeBase = () => 0, final = fal
     }
     if (!extra.length) break;
   }
+  // A deck comes down onto a low river span at most at `spanG` — the real-viaduct ceiling on the Drive / motorways (a
+  // 12 % kink at speed off the Outer Drive Bridge read as broken), `steep` on city streets — and the nodes either side
+  // are held to the same limit, so the next edge starts where this one ends (a node left above the clamp used to put
+  // a step in the deck there).
+  const spanG = (e) => (/^(motorway|trunk)/.test(e.road.cls) ? Math.min(steep, MAX_GRADE) : steep);
+  if (final) for (const [e, ranges] of wetRanges) {
+    const { raw } = rawFn(e), L = edgeLen.get(e), G = spanG(e);
+    for (const [a, b] of ranges) {
+      if (Math.min(raw(a), raw(b)) > 3) continue; // (a high bridge: no clamp)
+      const w = lowWet.get(e);
+      lowWet.set(e, w ? [Math.min(w[0], a), Math.max(w[1], b)] : [a, b]);
+      for (const [n, cap] of [[e.a, G * a], [e.b, G * (L - b)]]) {
+        const h = Math.max(nodeBase(n), Math.min(nodeH[n], cap));
+        if (h < nodeH[n] - 0.01) console.log(`    bridge approach: node at ${gNodes[n].x.toFixed(0)},${gNodes[n].z.toFixed(0)} held to ${h.toFixed(2)} m (was ${nodeH[n].toFixed(2)}) beside the ${e.road.name || e.road.cls} span`);
+        nodeH[n] = h;
+      }
+    }
+  }
   const out = new Map();
   for (const e of edges) {
     const { raw, floorAt, ups, hA, hB, L } = rawFn(e);
@@ -1242,7 +1409,7 @@ function upProfiles(T, steep, base = () => null, nodeBase = () => 0, final = fal
       let y = raw(s);
       for (const sp of spans) {
         const dist = s < sp.a ? sp.a - s : s > sp.b ? s - sp.b : 0;
-        y = sp.H ? (dist === 0 ? sp.H : y) : Math.min(y, steep * dist);
+        y = sp.H ? (dist === 0 ? sp.H : y) : Math.min(y, (final ? spanG(e) : steep) * dist);
       }
       ys.push(Math.max(floorAt(s), y));
     }
@@ -1553,6 +1720,14 @@ if (metra) {
   if (squares.length) fill = boolOp(ClipType.ctDifference, pathsOf(fill), normPaths(squares));
   for (const p of fill) greenFeatures.push({ outer: p.outer, holes: p.holes, tags: { leisure: 'park', name: 'Grant Park' }, id: 'metra-lawn', lawnOnly: true });
 }
+// DuSable Park (user, 2026-12-17): the peninsula between the river mouth, the lake, the Ogden Slip and the Drive is
+// a lawn (OSM leaves it bare paving) inside a paved promenade along its seawall and the Drive's sidewalk. Lawn only
+// — as parkland it would drop its one OSM shed before that shed's turn on the height dice, moving ~470 other
+// buildings' heights; the shed goes after its draw instead (PARK_GONE). Its ground is levelled (map.flats).
+const DUSABLE_AT = [1085, -420];
+const dusableBlock = blocks.find((b) => inPoly(DUSABLE_AT[0], DUSABLE_AT[1], b));
+if (dusableBlock) for (const p of offsetPolys([dusableBlock], -5).filter(bigEnough(400))) greenFeatures.push({ outer: p.outer, holes: p.holes, tags: { leisure: 'park', name: 'DuSable Park' }, id: 'dusable-park', lawnOnly: true });
+else console.warn('  ! DuSable Park: no sidewalk block on the peninsula');
 const byName = new Map();
 for (const f of greenFeatures) {
   const k = f.tags.leisure === 'park' && f.tags.name ? f.tags.name : '';
@@ -2148,6 +2323,7 @@ const YARD_GONE = new Set([
   210541833, 210541834, 210541835, 210541836, // ComEd Transfer Yard Buildings
   210542752, 210542796, 1043321748, 1168380784, // sheds in the yard
 ]);
+const PARK_GONE = new Set([1361811960]); // DuSable Park's one OSM building (an untagged shed that stood as a 22 m guessed block)
 const buildings = [];
 const footprints = []; // ground-level footprints → colliders
 let inParkDropped = 0, clipped = 0, estimated = 0, withParts = 0, spans = 0;
@@ -2199,7 +2375,7 @@ for (const o of [...outlines, ...orphanParts]) {
   const est = !(H > 0);
   if (est) estimated++;
   const height = est ? estimateH(o.A) : H;
-  if (YARD_GONE.has(o.id)) continue; // (the yards' and the switchyard's sheds: gone, after their draw on the height dice, so no other building's height moves)
+  if (YARD_GONE.has(o.id) || PARK_GONE.has(o.id)) continue; // (the yards' and the switchyard's sheds: gone, after their draw on the height dice, so no other building's height moves)
   const base = { id: o.id, H: r1(height) };
   if (est) base.est = 1;
   if (o.colour) base.c = o.colour;
@@ -2412,9 +2588,9 @@ console.log(`• colliders: ${colliders.buildings.length} building rings (from $
 
 // --- barricades: Lower Wacker portals + map-boundary exits -------------------------------------
 const barricades = [];
-const addBarricade = (x, z, ax, az, length, kind) => {
+const addBarricade = (x, z, ax, az, length, kind, own = false) => {
   if (x < minX + 2 || x > maxX - 2 || z < minZ + 2 || z > maxZ - 2) return;
-  if (barricades.some((b) => Math.hypot(b.x - x, b.z - z) < 12)) return;
+  if (!own && barricades.some((b) => Math.hypot(b.x - x, b.z - z) < 12)) return; // (`own`: a dive's, its street's own pit — two can sit side by side)
   const L = Math.hypot(ax, az) || 1;
   const rec = { x: r1(x), z: r1(z), ax: +(ax / L).toFixed(3), az: +(az / L).toFixed(3), len: r1(length), kind };
   barricades.push(rec);
@@ -2483,18 +2659,24 @@ for (const [id, uw] of undergroundNodes) {
     if (rec) rec.through = 1; // beside a through street: only meaningful if a ramp pit gets carved
     pitStart = off + 0.6;
   }
-  if (rec && tunnel.length >= 2) portalRamps.push({ rec, p, tunnel, pitStart, w: rampW, id });
+  // a street running into its own pit: the pit carries on its carriageway (its width, lanes and one-way paint) so it
+  // reads as the same road going down, not a wider / narrower slot cut beside it (user, 2026-12-17); a fork of links
+  // or a through street keeps the tunnel's own size
+  const feeder = deadEnd && uses.length === 1 ? uses[0].r : null;
+  const lane = feeder ? { w: feeder.w, lanes: feeder.lanes, one: feeder.one ? 1 : 0 } : { w: rampW, lanes: Math.max(1, parseInt(uw.tags.lanes, 10) || Math.round(rampW / 3.6)), one: onewayDir(uw.tags) ? 1 : 0 };
+  if (rec && tunnel.length >= 2) portalRamps.push({ rec, p, tunnel, pitStart, ...lane, id });
 }
 for (const dr of diveRamps) {
   const [px, pz] = dr.top, [qx, qz] = dr.back, L = Math.hypot(qx - px, qz - pz) || 1, back = Math.min(4, L * 0.5);
-  const rec = addBarricade(px + ((qx - px) / L) * back, pz + ((qz - pz) / L) * back, -(qz - pz), qx - px, dr.road.w + 1, 'lower-wacker');
-  if (rec) { trimBarricade(rec, dr.road); portalRamps.push({ rec, p: dr.top, tunnel: dr.ramp, pitStart: 0, w: dr.road.w, id: dr.id }); }
+  const rec = addBarricade(px + ((qx - px) / L) * back, pz + ((qz - pz) / L) * back, -(qz - pz), qx - px, dr.road.w + 1, 'lower-wacker', true);
+  if (rec) { trimBarricade(rec, dr.road); portalRamps.push({ rec, p: dr.top, tunnel: dr.ramp, pitStart: 0, w: dr.road.w, lanes: dr.road.lanes, one: dr.road.one ? 1 : 0, id: dr.id }); }
 }
 // Carve each ramp pit: the first ~36 m of the tunnel approach, kept clear of buildings, water and
 // every street except the one feeding the portal (so nothing else ever floats over the hole).
 const RAMP_LEN = 36, RAMP_DEPTH = 3.8;
 const blockedForPits = [...footprints, ...landmarkOutlines.map((l) => ({ outer: l.outer, holes: [] })), ...water, ...bridgeClear]; // never in a bridge approach
 const ramps = [];
+let trimmedPits = 0;
 for (const pr of portalRamps) {
   const L = plLength(pr.tunnel);
   if (L < pr.pitStart + 12) continue;
@@ -2521,8 +2703,15 @@ for (const pr of portalRamps) {
   let reach = 0;
   for (let s = 0; s <= len; s += 0.5) { const [x, z] = plSample(pts, s); if (inPoly(x, z, pit[0])) reach = s; else if (s > 2) break; }
   if (reach < 10) continue;
+  // the hole ends at the tunnel mouth: nothing dug past where the ramp goes under (a walled slot left beyond the
+  // mouth beside the next street read as concrete across the road — Randolph at Field Blvd)
+  if (reach < len - 0.5) {
+    const upTo = bufferLines([{ pts: plSub(pts, 0, reach + 0.4), half: pr.w / 2 + 0.05 }], EndType.etOpenButt);
+    const kept = boolOp(ClipType.ctIntersection, normPaths(pit), normPaths(upTo)).filter(bigEnough(30)).sort((a, b) => Math.abs(area(b.outer)) - Math.abs(area(a.outer)));
+    if (kept.length) { pit = kept.slice(0, 1); trimmedPits++; }
+  }
   pr.rec.ramp = ramps.length;
-  ramps.push({ pts: rp(plSub(pts, 0, reach).filter((q, i, a) => i === 0 || Math.hypot(q[0] - a[i - 1][0], q[1] - a[i - 1][1]) > 0.05)), w: r1(pr.w), depth: RAMP_DEPTH * Math.min(1, reach / RAMP_LEN) + 0.0, poly: roundPoly(pit[0]) });
+  ramps.push({ pts: rp(plSub(pts, 0, reach).filter((q, i, a) => i === 0 || Math.hypot(q[0] - a[i - 1][0], q[1] - a[i - 1][1]) > 0.05)), w: r1(pr.w), lanes: pr.lanes, one: pr.one, depth: RAMP_DEPTH * Math.min(1, reach / RAMP_LEN) + 0.0, poly: roundPoly(pit[0]) });
 }
 if (ramps.length) {
   const pitPaths = normPaths(ramps.map((r) => r.poly));
@@ -2544,7 +2733,7 @@ if (ramps.length) {
   }
   for (const b of barricades) { delete b.through; delete b.drop; }
   ramps.forEach((r, i) => { r.barricade = barricades.findIndex((b) => b.ramp === i); });
-  console.log(`• Lower Wacker: ${ramps.length} ramp pits carved into tunnel mouths (of ${portalRamps.length} portals); ${before - barricades.length} through-street portals without a ramp left open`);
+  console.log(`• Lower Wacker: ${ramps.length} ramp pits carved into tunnel mouths (of ${portalRamps.length} portals, ${trimmedPits} trimmed back to the mouth); ${before - barricades.length} through-street portals without a ramp left open`);
 }
 // --- CTA subway entrances: Red Line under State St, Blue Line under Dearborn St (Loop stations) -----
 // Real stairwells cut into the sidewalk next to the curb, just past each station corner's crosswalk.
@@ -3078,6 +3267,101 @@ if (!elevation) console.warn('  ! elevation: no source reachable — the city st
 const osmOf = [];
 for (const [k, i] of nodeIndex) if (typeof k === 'number' || /^\d+$/.test(String(k))) osmOf[i] = Number(k);
 
+// --- levelled ground (terrain.js): inside a zone the relief is set to `y`, easing back to the street grade within
+// `blend` m of the kerb of each `soft` road. DuSable Park lies between two bridges' approach rises (the Outer Drive
+// Bridge, the Ogden Slip) and the slope down to the river mouth — 3.3 m of warp across a flat lawn — so it's levelled
+// at its middle's ground height, the seawall level all round, blending up to the Drive along its west side.
+const flats = [];
+{
+  const blk = blocks.find((b) => inPoly(DUSABLE_AT[0], DUSABLE_AT[1], b));
+  if (blk) {
+    const zone = offsetPolys([blk], 3).sort((a, b) => Math.abs(area(b.outer)) - Math.abs(area(a.outer)))[0]; // (+3 m: the seawall and its railing)
+    const demAt = (x, z) => {
+      if (!elevation) return 0;
+      const { x0, z0, step, cols, rows, cm } = elevation;
+      const fx = Math.max(0, Math.min(cols - 1.001, (x - x0) / step)), fz = Math.max(0, Math.min(rows - 1.001, (z - z0) / step));
+      const c = Math.floor(fx), r = Math.floor(fz), tx = fx - c, tz = fz - r, v = (cc, rr) => cm[rr * cols + cc] / 100;
+      return (v(c, r) * (1 - tx) + v(c + 1, r) * tx) * (1 - tz) + (v(c, r + 1) * (1 - tx) + v(c + 1, r + 1) * tx) * tz;
+    };
+    const near = (e) => e.road.cls !== 'service' && e.pts.some(([x, z]) => segDist(x, z, zone.outer.concat([zone.outer[0]])) < e.road.w / 2 + 8);
+    const soft = edges.filter(near).map((e) => ({ pts: rp(e.pts), half: r1(e.road.w / 2) }));
+    flats.push({ name: 'DuSable Park', outer: rp(zone.outer), y: r1(demAt(...DUSABLE_AT) * 100) / 100, blend: 10, soft });
+    console.log(`• levelled ground: DuSable Park at ${flats[0].y} m (${soft.length} road edges blend it back to grade)`);
+  }
+}
+
+// --- dividing walls (DIVIDERS) ----------------------------------------------------------------------------
+const dividers = [];
+for (const dv of DIVIDERS) {
+  const inZ = ([x, z]) => x >= dv.x0 && z >= dv.z0 && z <= dv.z1;
+  const locals = edges.filter((e) => e.road.name === dv.local && e.pts.some(inZ));
+  const corridor = edges.filter((e) => e.road.name !== dv.local && dv.corridor.test(e.road.name || e.road.cls));
+  const others = edges.filter((e) => e.road.name !== dv.local && !dv.corridor.test(e.road.name || e.road.cls)); // (streets across the median)
+  const near = (list, x, z, pad) => list.filter((o) => { const b = bboxOf(o.pts); return x > b.x0 - pad && x < b.x1 + pad && z > b.z0 - pad && z < b.z1 + pad; });
+  const runs = [];
+  for (const e of locals) {
+    const L = plLength(e.pts), hw = e.road.w / 2;
+    let run = null;
+    const flush = () => {
+      if (!run) return;
+      // smooth the offset along the run (the nearest kerb can flip between a link and the Drive), then place the wall
+      const sm = run.map((q, i) => { const w = run.slice(Math.max(0, i - 2), i + 3); return w.reduce((a, b) => a + b.off, 0) / w.length; });
+      // (split — never bridge — where the wall would stand on a street crossing the median)
+      let piece = [];
+      run.forEach((q, i) => {
+        const wx = q.x + q.nx * sm[i], wz = q.z + q.nz * sm[i];
+        if (near(others, wx, wz, 12).some((o) => segDist(wx, wz, o.pts) < o.road.w / 2 + 0.6)) { if (piece.length >= 2) runs.push(piece); piece = []; } else piece.push([wx, wz]);
+      });
+      if (piece.length >= 2) runs.push(piece);
+      run = null;
+    };
+    for (let s = 0; s <= L + 1e-6; s += 2) {
+      const [x, z] = plSample(e.pts, s), [x0, z0] = plSample(e.pts, Math.max(0, s - 1)), [x1, z1] = plSample(e.pts, Math.min(L, s + 1));
+      const tl = Math.hypot(x1 - x0, z1 - z0) || 1, nx = -(z1 - z0) / tl, nz = (x1 - x0) / tl;
+      let best = null;
+      if (inZ([x, z])) for (const o of near(corridor, x, z, 50)) {
+        const d = segDist(x, z, o.pts) - o.road.w / 2;
+        if (d > 45 || (best && d >= best.d)) continue;
+        // which side of the local road it lies on: probe a point a little toward each side
+        const side = segDist(x + nx * 3, z + nz * 3, o.pts) < segDist(x - nx * 3, z - nz * 3, o.pts) ? 1 : -1;
+        best = { d, side };
+      }
+      // a road closer than that is merging in (a link joining at a junction): left open (where the pavements merely
+      // overlap a little — the Chestnut link — the wall stands at the local kerb and the link keeps ~3 m of lane)
+      if (best && best.d > hw - 2.2) {
+        // midway across the median, never inside the local road's own kerb (where the pavements overlap it stands at the kerb)
+        const off = Math.max(hw + 0.3, (hw + best.d) / 2);
+        (run ??= []).push({ x, z, nx: nx * best.side, nz: nz * best.side, off });
+      } else flush();
+    }
+    flush();
+  }
+  // pieces meet up end to end (either way round) where the local road carries on through a node, bridging gaps of a
+  // few metres unless a street crosses there
+  const joined = runs.map((r) => r.slice());
+  for (let merged = true; merged; ) {
+    merged = false;
+    for (let i = 0; i < joined.length && !merged; i++) for (let j = 0; j < joined.length && !merged; j++) {
+      if (i === j) continue;
+      const a = joined[i], b = joined[j];
+      for (const [ra, rb] of [[false, false], [false, true], [true, false], [true, true]]) {
+        const A = ra ? a.slice().reverse() : a, Bq = rb ? b.slice().reverse() : b;
+        const [ex, ez] = A[A.length - 1], [sx, sz] = Bq[0], mx = (ex + sx) / 2, mz = (ez + sz) / 2;
+        if (Math.hypot(ex - sx, ez - sz) > 6 || near(others, mx, mz, 12).some((o) => segDist(mx, mz, o.pts) < o.road.w / 2 + 0.6)) continue;
+        joined[i] = [...A, ...Bq];
+        joined.splice(j, 1);
+        merged = true;
+        break;
+      }
+    }
+  }
+  for (const r of joined) {
+    const pts = r.filter((q, i) => i === 0 || Math.hypot(q[0] - r[i - 1][0], q[1] - r[i - 1][1]) > 0.3); // (joins leave a doubled point)
+    if (plLength(pts) >= 6) dividers.push({ pts: rp(simplify(pts, 0.15)) });
+  }
+  console.log(`• dividing wall: ${dv.local} — ${dividers.length} run(s), ${r1(dividers.reduce((a, d) => a + plLength(d.pts), 0))} m`);
+}
+
 // --- write -----------------------------------------------------------------------------------
 const out = {
   meta: {
@@ -3138,6 +3422,10 @@ const out = {
     legs: { ...(wellsLeg ? { wells: wellsLeg } : {}), ...(lakeLeg ? { lake: lakeLeg } : {}), ...(southLeg ? { south: southLeg } : {}) },
   },
   ...(elevation ? { elevation } : {}),
+  enclosedDecks: ENCLOSED_DECKS.map(([x0, x1, z0, z1]) => ({ x0, x1, z0, z1 })), // decks walled down to the ground (roads.js)
+  dividers, // median walls {pts} (city.js)
+  solidParapets: SOLID_PARAPETS.map(([x0, x1, z0, z1]) => ({ x0, x1, z0, z1 })), // decks with solid concrete barriers (roads.js)
+  flats, // levelled ground zones {name, outer, y, blend, soft: [{pts, half}]} (terrain.js)
 };
 await mkdir(path.dirname(OUT_FILE), { recursive: true });
 const json = JSON.stringify(out);

@@ -207,6 +207,7 @@ export async function buildCity(map, { focus = null } = {}) {
   buildMarkings(ctx);
   buildBridges(ctx);
   buildRailings(ctx);
+  ctx.dividers = buildDividers(ctx); // the concrete wall down the median between the local N Lake Shore Dr and the Drive
   buildLandmarks(ctx);
   await breathe();
   buildGrantParkSouth(ctx, [...(map.landmarks?.some((l) => l.kind === 'field') ? GRANT_PARK_SOUTH : []), ...COURTS]); // ballfields down by Roosevelt; tennis / pickleball where they really are
@@ -455,9 +456,14 @@ function buildMarkings({ map, B, decks }) {
   const dashes = (pl, s0, s1, l, color) => {
     for (let s = s0 + 1; s + 3 <= s1 - 1; s += 7.5) strip(pl, s, s + 3, l - 0.08, l + 0.08, color);
   };
-  // where highway links merge or fork (every street meeting there a *_link) nobody crosses on foot and nobody
-  // stops: no zebras, no stop bars (their arms meet at shallow angles, so the stripes would pile up)
-  const rampJoin = (n) => map.adjacency[n.id].every(({ edge }) => /_link$/.test(edge.cls ?? ''));
+  // where highway links merge or fork (every street meeting there a *_link, or a link joining a one-way carriageway
+  // of the Drive / a motorway away from any lights) nobody crosses on foot and nobody stops: no zebras, no stop bars
+  // (their arms meet at shallow angles, so the stripes would pile up)
+  const rampJoin = (n) => {
+    const arms = map.adjacency[n.id];
+    return arms.every(({ edge }) => /_link$/.test(edge.cls ?? '')) ||
+      (!n.signal && arms.every(({ edge }) => /_link$/.test(edge.cls ?? '') || (/^(motorway|trunk)$/.test(edge.cls ?? '') && edge.one)));
+  };
   for (const e of map.edges) {
     if (e.minor || e.len < 6 || e.openBridge || noPaint.has(e)) continue;
     lift = (s) => decks.edgeY(e, s);
@@ -490,6 +496,30 @@ function buildMarkings({ map, B, decks }) {
       for (let l = -hw + 1; l <= hw - 0.99; l += 1.6) strip(pl, s, s + 2.8, l - 0.4, l + 0.4, PALETTE.laneWhite);
     }
   }
+}
+
+/**
+ * Median dividing walls (bake: map.dividers — the local N Lake Shore Dr and the Drive, Erie St to the north corner):
+ * a plain concrete wall with a coping, solid to every car ('tall', like the Dearborn Park wall) and kept clear of
+ * lamps, hydrants and props.
+ */
+function buildDividers({ map, B, world, keepClear }) {
+  const H = 1.15, T = 0.45, WALL = '#cfc9bd', CAP = '#e2ddd2';
+  let length = 0;
+  for (const dv of map.dividers ?? []) {
+    const pts = dv.pts;
+    if (pts.length < 2) continue;
+    B.sweep(pts.flat(), false, -T / 2, T / 2, 0, H, WALL);
+    B.sweep(pts.flat(), false, -T / 2 - 0.06, T / 2 + 0.06, H, H + 0.1, CAP, { cast: false });
+    for (let i = 1; i < pts.length; i++) {
+      const [ax, az] = pts[i - 1], [bx, bz] = pts[i], L = Math.hypot(bx - ax, bz - az) || 1, nx = (-(bz - az) / L) * (T / 2 + 0.05), nz = ((bx - ax) / L) * (T / 2 + 0.05);
+      const it = world.addPolygon([[ax + nx, az + nz], [bx + nx, bz + nz], [bx - nx, bz - nz], [ax - nx, az - nz]], 'tall');
+      if (it) it.wall = true; // (a patient or a fare is never put on the far side of it)
+      keepClear.push({ poly: [[ax + nx * 3, az + nz * 3], [bx + nx * 3, bz + nz * 3], [bx - nx * 3, bz - nz * 3], [ax - nx * 3, az - nz * 3]] });
+      length += L;
+    }
+  }
+  return { runs: (map.dividers ?? []).length, length: Math.round(length) };
 }
 
 function buildRailings({ map, B }) {
@@ -1024,14 +1054,26 @@ function buildRamps({ map, B, world, surface }) {
         UP, PALETTE.asphalt, { cast: false, surface: 'asphalt', sunk: true }
       );
       surface.addSlope(a.x, a.z, b.x, b.z, hw, ya, yb, r.poly.outer); // drivable — down as far as the barricade
-      if (Math.floor(s / 2) % 2 === 0) {
-        const w = 0.12;
-        B.face(
-          [a.x + a.dz * w, ya + 0.02, a.z - a.dx * w], [a.x - a.dz * w, ya + 0.02, a.z + a.dx * w],
-          [b.x - b.dz * w, yb + 0.02, b.z + b.dx * w], [b.x + b.dz * w, yb + 0.02, b.z - b.dx * w],
-          UP, PALETTE.laneYellow, { cast: false, offset: -2, sunk: true }
-        );
+    }
+    // the street's own lane paint carries on down the ramp (buildMarkings' style): a one-way's white lane dashes, or a
+    // two-way's double yellow centre line plus white dashes between its lanes
+    const paint = (s0, s1, l0, l1, color) => {
+      for (let s = s0; s < s1 - 0.01; s += 1) {
+        const e1 = Math.min(s1, s + 1);
+        pl.sample(s, a);
+        pl.sample(e1, b);
+        const ya = yAt(s) + 0.02, yb = yAt(e1) + 0.02;
+        B.face([a.x - a.dz * l0, ya, a.z + a.dx * l0], [a.x - a.dz * l1, ya, a.z + a.dx * l1], [b.x - b.dz * l1, yb, b.z + b.dx * l1], [b.x - b.dz * l0, yb, b.z + b.dx * l0], UP, color, { cast: false, offset: -2, sunk: true });
       }
+    };
+    const dashes = (l) => { for (let s = 1; s + 3 <= L - 0.5; s += 7.5) paint(s, s + 3, l - 0.08, l + 0.08, PALETTE.laneWhite); };
+    const rw = r.w / 2, lanes = Math.max(1, r.lanes ?? Math.round(r.w / 3.6));
+    if (r.one ?? 0) {
+      for (let k = 1; k < lanes; k++) dashes(-rw + (k * r.w) / lanes);
+    } else {
+      for (const off of [-0.24, 0.24]) paint(0, L - 0.5, off - 0.09, off + 0.09, PALETTE.laneYellow);
+      const per = Math.max(1, Math.floor(lanes / 2));
+      for (let k = 1; k < per; k++) for (const sg of [-1, 1]) dashes((sg * k * rw) / per);
     }
     // concrete retaining walls lining the pit + a stone parapet at street level (not across the entry)
     const ring = r.poly.outer;
@@ -1068,19 +1110,30 @@ function buildRamps({ map, B, world, surface }) {
     const ux = b.dx, uz = b.dz, rx = -uz, rz = ux, rot = Math.atan2(ux, uz), yF = yAt(L);
     const at = (along, lat) => [b.x + ux * along + rx * lat, b.z + uz * along + rz * lat];
     const H = -yF;
-    let [ox, oz] = at(0.6, 0);
-    B.obox(ox, yF + (H - 0.7) / 2, oz, r.w - 0.4, H - 0.7, 0.4, rot, dark, { cast: false, glow: true, sunk: true });
-    for (const s of [-1, 1]) {
-      const [jx, jz] = at(0.1, s * (r.w / 2 + 0.15));
-      B.obox(jx, yF + H / 2, jz, 1.0, H, 1.0, rot, stoneC, { sunk: true });
+    // the pit's real span across the mouth (it narrows where another street passes over the tunnel's edge): the
+    // portal frame fits that span, so no stone reaches out under the neighbouring road, and the frame's top sits just
+    // under street level, so nothing ever shows through a road surface laid over it
+    let lo = Infinity, hi = -Infinity;
+    for (let t = -r.w; t <= r.w; t += 0.1) { const [px, pz] = at(-0.4, t); if (inRing(px, pz, ring)) { lo = Math.min(lo, t); hi = Math.max(hi, t); } }
+    if (!(hi > lo)) { lo = -r.w / 2; hi = r.w / 2; }
+    const cw = (lo + hi) / 2, span = hi - lo, TOP = -0.04;
+    let [ox, oz] = at(0.6, cw);
+    B.obox(ox, yF + (H - 0.7) / 2, oz, Math.max(0.5, span - 0.4), H - 0.7, 0.4, rot, dark, { cast: false, glow: true, sunk: true });
+    for (const t of [lo - 0.35, hi + 0.35]) {
+      const [jx, jz] = at(0.1, t);
+      B.obox(jx, yF + (H + TOP) / 2, jz, 0.7, H + TOP, 1.0, rot, stoneC, { sunk: true });
     }
-    [ox, oz] = at(0.1, 0);
-    B.obox(ox, -0.2, oz, r.w + 2.2, 1.2, 1.2, rot, stoneC);
-    [ox, oz] = at(-0.52, 0);
-    B.obox(ox, -0.25, oz, Math.min(r.w - 1, 5.5), 0.55, 0.05, rot, PALETTE.streetSign, { cast: false });
-    for (let k = -2; k <= 2; k++) {
-      const [tx, tz] = at(-0.56, k * 0.85);
-      B.obox(tx, -0.22, tz, 0.6, 0.16, 0.03, rot, PALETTE.signText, { cast: false });
+    [ox, oz] = at(0.1, cw);
+    B.obox(ox, TOP - 0.6, oz, span + 0.6, 1.2, 1.2, rot, stoneC); // the lintel over the opening
+    [ox, oz] = at(-0.52, cw);
+    const signW = Math.min(span - 1, 5.5);
+    if (signW > 1.5) {
+      B.obox(ox, -0.29, oz, signW, 0.5, 0.05, rot, PALETTE.streetSign, { cast: false });
+      for (let k = -2; k <= 2; k++) {
+        if (Math.abs(k * 0.85) + 0.3 > signW / 2) continue;
+        const [tx, tz] = at(-0.56, cw + k * 0.85);
+        B.obox(tx, -0.27, tz, 0.6, 0.16, 0.03, rot, PALETTE.signText, { cast: false });
+      }
     }
   }
 }
@@ -1287,9 +1340,30 @@ function buildFurniture(ctx) {
       }
       continue;
     }
+    const deck = ctx.decks?.byEdge?.get(e);
     for (let s = A.clear + 9; s < e.len - N.clear - 9; s += 32) {
       pl.sample(s, t);
       for (const side of [-1, 1]) {
+        // a raised road's lamps stand on its parapet, at deck level (never down on the ground beside the viaduct);
+        // none where the deck has no parapet (a junction, a river span, alongside another deck) unless it's near grade
+        const dy = deck ? ctx.decks.heightAt(deck, s) : 0;
+        if (dy > 0.03) {
+          const pp = ctx.decks.parapetAt(deck, s, side);
+          if (pp) {
+            const { x, z, y, top: base } = pp;
+            if (nearL(x, z) || placed.some(([px, pz]) => Math.abs(px - x) < 7 && Math.abs(pz - z) < 7)) continue;
+            placed.push([x, z]);
+            const dx = t.dz * side, dz = -t.dx * side, top = y + 7.2, armY = y + 7.75;
+            B.box(x - 0.14, base, z - 0.14, x + 0.14, top, z + 0.14, PALETTE.lampPost, THIN);
+            B.beam(x, top - 0.1, z, x + dx * 0.9, armY, z + dz * 0.9, 0.16, PALETTE.lampPost, THIN);
+            B.beam(x + dx * 0.9, armY, z + dz * 0.9, x + dx * 3.5, armY, z + dz * 3.5, 0.16, PALETTE.lampPost, THIN);
+            B.obox(x + dx * 3.1, armY - 0.17, z + dz * 3.1, 0.48, 0.3, 1.3, Math.atan2(dx, dz), PALETTE.lampHead, { lit: LAMP_GLOW });
+            B.geometry(POOL_DISC, place(x + dx * 3.1, y + 0.05, z + dz * 3.1, 4.4, 1, 4.4), '#251c0e', { pool: true });
+            B.geometry(POOL_DISC, place(x + dx * 3.1, y + 0.06, z + dz * 3.1, 2.5, 1, 2.5), '#1d160b', { pool: true });
+            continue;
+          }
+          if (dy > 0.6) continue;
+        }
         const off = side * (map.curbAt(e, side, t.x, t.z) + 0.8); // (behind a parking bay where there is one)
         const x = t.x - t.dz * off, z = t.z + t.dx * off;
         if (nearL(x, z) || placed.some(([px, pz]) => Math.abs(px - x) < 7 && Math.abs(pz - z) < 7)) continue;

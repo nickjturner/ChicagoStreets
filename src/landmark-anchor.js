@@ -4,7 +4,7 @@
 // point where its race route starts/turns) and a `frontage` point (the mesh's street-facing mouth). When
 // present, the race anchor snaps to the nearest drivable junction instead of the generic hub heuristic.
 // Wrigley uses this: its old hub heuristic picked N Rush & E Hubbard (node 767), ~58 m away, instead of
-// the N Michigan Ave frontage junction (node 2239). Other landmarks keep the original hub selection.
+// the N Michigan Ave frontage junction (OSM node 7022581176). Other landmarks keep the original hub selection.
 //
 // Pure JS (no DOM / THREE): shared by race.js (browser) and route-baker.js (Node CLI).
 

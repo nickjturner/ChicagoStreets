@@ -14,7 +14,9 @@ import { GEO, place } from './builder.js';
 
 const UP = [0, 1, 0];
 const SLAB = 0.9; // deck slab depth
-const PARAPET = 0.95, PAR_W = 0.36; // concrete parapet on each deck edge
+export const PARAPET = 0.95, PAR_W = 0.36; // concrete parapet on each deck edge
+const SOLID_H = 1.3;
+const TUNNEL_WALK = 2.2; // an enclosed deck's underpass: the street plus this much sidewalk each side, walled along both // a solid concrete barrier (no open railing) where the bake asks for one (map.solidParapets)
 // a raised road has to read as raised: pale concrete fascia + parapet, a dark steel railing on top,
 // darker girders under open spans and round columns on cap beams (bents) either side of every street below
 const FASCIA = '#d9d4ca', FASCIA_DARK = '#b9b3a6', WALL = '#c2bcaf', GIRDER = '#6c7488', COLUMN = '#c9c4b8', CAPBEAM = '#b3ad9f', STEEL = '#4b5566';
@@ -53,6 +55,33 @@ export class Decks {
   atLevel(y) {
     this._lvY = y;
     return (this._lvF ??= (it) => Math.abs((it.tag?.y ?? 0) - this._lvY) < 1.6);
+  }
+
+  /** Is this stretch of deck walled down to the ground (map.enclosedDecks: boxes {x0, x1, z0, z1})? */
+  enclosedAt(x, z) {
+    return (this.map.enclosedDecks ?? []).some((b) => x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1);
+  }
+
+  /** Is the parapet in a solid-barrier zone (map.solidParapets: boxes {x0, x1, z0, z1} — the Drive over DuSable Park)? */
+  solidAt(x, z) {
+    return (this.map.solidParapets ?? []).some((b) => x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1);
+  }
+
+  /**
+   * The parapet on side sd (±1) of deck d at arc length s, as build() draws it: { x, z (on its line), y (deck), top }
+   * or null where there is none (low ramp ends, raised junctions, river spans, alongside another deck at that height).
+   */
+  parapetAt(d, s, sd) {
+    const e = d.edge, hw = d.w / 2, map = this.map;
+    const raisedJ = (n) => (map.nodes[n].h ?? 0) > 0.05 && map.adjacency[n].filter((a) => !a.edge.minor).length >= 3;
+    if ((raisedJ(e.a) && s < hw + 6) || (raisedJ(e.b) && s > d.len - hw - 6)) return null;
+    if (d.wet.some(([a, b]) => s >= a - 2 && s <= b + 2)) return null;
+    const y = this.heightAt(d, s);
+    if (y <= 0.6) return null;
+    const P = this.sample(d, s, {});
+    const x = P.x - P.dz * sd * (hw + PAR_W / 2), z = P.z + P.dx * sd * (hw + PAR_W / 2);
+    if (this.query(x, z, []).some((c) => c.deck !== d && Math.abs(c.y - y) < 1.6)) return null;
+    return { x, z, y, top: y + (this.solidAt(x, z) ? SOLID_H : PARAPET) };
   }
 
   /** Height profile lookup by edge (0 for edges at grade). */
@@ -142,20 +171,28 @@ export class Decks {
         // sides: slab when the street passes underneath, solid embankment / ramp wall otherwise
         const overStreet = onStreet((P.x + Q.x) / 2, (P.z + Q.z) / 2, hw);
         const lid = Math.max(ya, yb) < OPEN_BELOW && sunkBelow((P.x + Q.x) / 2, (P.z + Q.z) / 2) < -1.5;
-        const openA = ya > OPEN_BELOW || overStreet || lid, openB = yb > OPEN_BELOW || overStreet || lid;
+        // an enclosed deck (map.enclosedDecks) is walled solid to the ground however high it rides — open only over a
+        // street that passes beneath it (its underpass)
+        const enclosed = this.enclosedAt((P.x + Q.x) / 2, (P.z + Q.z) / 2);
+        const segOpenA = (!enclosed && ya > OPEN_BELOW) || overStreet || lid, segOpenB = (!enclosed && yb > OPEN_BELOW) || overStreet || lid;
         const rot = Math.atan2(P.dx, P.dz), segLen = Math.hypot(Q.x - P.x, Q.z - P.z);
         for (const sd of [-1, 1]) {
-          const bA = lid ? ya - SLAB : openA ? Math.max(0, ya - SLAB) : 0, bB = lid ? yb - SLAB : openB ? Math.max(0, yb - SLAB) : 0;
           const nx = -P.dz * sd, nz = P.dx * sd;
           const mx = (P.x + Q.x) / 2 - P.dz * sd * (hw + PAR_W / 2), mz = (P.z + Q.z) / 2 + P.dx * sd * (hw + PAR_W / 2);
+          // an enclosed deck's side wall opens only where it crosses a street and its sidewalks: the underpass mouth
+          const sOpen = enclosed && (lid || onStreet(mx, mz, TUNNEL_WALK));
+          const openA = enclosed ? sOpen : segOpenA, openB = enclosed ? sOpen : segOpenB;
+          const bA = lid ? ya - SLAB : openA ? Math.max(0, ya - SLAB) : 0, bB = lid ? yb - SLAB : openB ? Math.max(0, yb - SLAB) : 0;
           const my = (ya + yb) / 2;
           // no wall between merging ramps / twin decks: skip where another deck carries on at this height
           // (heights within 0.45 m anywhere, or within 1.6 m where the two decks meet at a shared node)
           const meets = (o) => (s < 30 && (o.edge.a === e.a || o.edge.b === e.a)) || (s > d.len - 30 && (o.edge.a === e.b || o.edge.b === e.b));
           const shared = this.query(mx, mz, this._q2 ?? (this._q2 = [])).some((c) => c.deck !== d && (Math.abs(c.y - my) < 0.45 || (Math.abs(c.y - my) < 1.6 && meets(c.deck))));
           const parapet = Math.max(ya, yb) > 0.5 && !nearJunction(s) && !shared;
+          const solid = parapet && this.solidAt(mx, mz); // a solid concrete barrier, no open railing on top
           const o = parapet ? hw + PAR_W : hw; // the outer face sits on the parapet line
-          const topA = parapet ? ya + PARAPET : ya, topB = parapet ? yb + PARAPET : yb;
+          const ph = solid ? SOLID_H : PARAPET;
+          const topA = parapet ? ya + ph : ya, topB = parapet ? yb + ph : yb;
           // embankment / ramp wall below the slab line (solid stretches only), pale fascia from the slab up
           if (!openA || !openB) B.face(L(P, sd * o, 0), L(Q, sd * o, 0), L(Q, sd * o, Math.max(0, yb - SLAB)), L(P, sd * o, Math.max(0, ya - SLAB)), [nx, 0, nz], WALL);
           B.face(L(P, sd * o, Math.max(bA, ya - SLAB)), L(Q, sd * o, Math.max(bB, yb - SLAB)), L(Q, sd * o, topB), L(P, sd * o, topA), [nx, 0, nz], FASCIA);
@@ -165,10 +202,10 @@ export class Decks {
             B.face(L(P, sd * hw, ya), L(Q, sd * hw, yb), L(Q, sd * hw, topB), L(P, sd * hw, topA), [-nx, 0, -nz], FASCIA);
             B.face(L(P, sd * hw, topA), L(Q, sd * hw, topB), L(Q, sd * o, topB), L(P, sd * o, topA), UP, FASCIA);
             const rl = hw + PAR_W / 2, ry = 0.42;
-            B.face(L(P, sd * (rl - 0.05), topA + ry), L(Q, sd * (rl - 0.05), topB + ry), L(Q, sd * (rl + 0.05), topB + ry), L(P, sd * (rl + 0.05), topA + ry), UP, STEEL);
-            B.face(L(P, sd * (rl + 0.05), topA + ry - 0.08), L(Q, sd * (rl + 0.05), topB + ry - 0.08), L(Q, sd * (rl + 0.05), topB + ry), L(P, sd * (rl + 0.05), topA + ry), [nx, 0, nz], STEEL);
-            B.face(L(P, sd * (rl - 0.05), topA + ry - 0.08), L(Q, sd * (rl - 0.05), topB + ry - 0.08), L(Q, sd * (rl - 0.05), topB + ry), L(P, sd * (rl - 0.05), topA + ry), [-nx, 0, -nz], STEEL);
-            if (Math.round(s / step) % 2 === 0) {
+            if (!solid) B.face(L(P, sd * (rl - 0.05), topA + ry), L(Q, sd * (rl - 0.05), topB + ry), L(Q, sd * (rl + 0.05), topB + ry), L(P, sd * (rl + 0.05), topA + ry), UP, STEEL);
+            if (!solid) B.face(L(P, sd * (rl + 0.05), topA + ry - 0.08), L(Q, sd * (rl + 0.05), topB + ry - 0.08), L(Q, sd * (rl + 0.05), topB + ry), L(P, sd * (rl + 0.05), topA + ry), [nx, 0, nz], STEEL);
+            if (!solid) B.face(L(P, sd * (rl - 0.05), topA + ry - 0.08), L(Q, sd * (rl - 0.05), topB + ry - 0.08), L(Q, sd * (rl - 0.05), topB + ry), L(P, sd * (rl - 0.05), topA + ry), [-nx, 0, -nz], STEEL);
+            if (!solid && Math.round(s / step) % 2 === 0) {
               const [px, , pz] = L(P, sd * rl, 0);
               B.box(px - 0.05, topA, pz - 0.05, px + 0.05, topA + ry, pz + 0.05, STEEL, { cast: false });
             }
@@ -176,6 +213,10 @@ export class Decks {
             this.world.addPolygon(segRect(ax, az, bx, bz, 0.3), { y: my }); // parapets know their height
             // solid ramp walls also stop cars down at street level (never across another street's lanes)
             if (!openA && !openB && !onStreet((ax + bx) / 2, (az + bz) / 2, 0.5)) world.addPolygon(segRect(ax, az, bx, bz, 0.3), 'ground');
+          } else if (enclosed && !openA && !openB) {
+            // (no parapet up top — beside another deck, at a junction — but the wall below still shuts the ground off)
+            const ax = P.x - P.dz * sd * (hw - 0.15), az = P.z + P.dx * sd * (hw - 0.15), bx = Q.x - Q.dz * sd * (hw - 0.15), bz = Q.z + Q.dx * sd * (hw - 0.15);
+            if (!onStreet((ax + bx) / 2, (az + bz) / 2, 0.5)) world.addPolygon(segRect(ax, az, bx, bz, 0.3), 'ground');
           }
           // longitudinal girders under open spans (the steel that carries the deck across a street)
           if (openA && openB && ya > SLAB + 1.2 && yb > SLAB + 1.2) {
@@ -186,7 +227,7 @@ export class Decks {
         }
         void rot;
         // underside of the open slab
-        if (lid || (openA && openB && ya > SLAB && yb > SLAB)) B.face(L(P, -hw - PAR_W, ya - SLAB), L(Q, -hw - PAR_W, yb - SLAB), L(Q, hw + PAR_W, yb - SLAB), L(P, hw + PAR_W, ya - SLAB), [0, -1, 0], FASCIA_DARK);
+        if (lid || (segOpenA && segOpenB && ya > SLAB && yb > SLAB)) B.face(L(P, -hw - PAR_W, ya - SLAB), L(Q, -hw - PAR_W, yb - SLAB), L(Q, hw + PAR_W, yb - SLAB), L(P, hw + PAR_W, ya - SLAB), [0, -1, 0], FASCIA_DARK);
         // camera x-ray volumes, ~20 m chunks
         if (!chunk || s - chunk.s0 > 20) {
           chunk = { s0: s, box: { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity, minZ: Infinity, maxZ: -Infinity } };
@@ -220,6 +261,7 @@ export class Decks {
         if (y <= OPEN_BELOW + 0.3 || d.wet.some(([a, b]) => s > a - 2 && s < b + 2)) continue;
         this.sample(d, s, P);
         if (onStreet(P.x, P.z, 0.5) && hw < 9) continue; // the bent would stand in the street below
+        if (this.enclosedAt(P.x, P.z) && !onStreet(P.x, P.z, hw)) continue; // (inside the walls of an enclosed deck)
         const lats = hw > 7 ? [-(hw - 1.5), 0, hw - 1.5] : [-(hw - 1.4), hw - 1.4];
         const cols = [];
         for (const l of lats) {
@@ -236,6 +278,7 @@ export class Decks {
         }
         B.obox(P.x, capTop - capH / 2, P.z, (hw + 0.2) * 2, capH, 1.3, Math.atan2(P.dx, P.dz), CAPBEAM);
       }
+      this._tunnelWalls(d, streets, onStreet, B, world);
     }
     // junction pads where raised streets meet up on the deck
     for (const n of map.nodes) {
@@ -249,6 +292,50 @@ export class Decks {
         B.face([n.x, y, n.z], p0, p1, p1, UP, PALETTE.asphalt, { cast: false, surface: 'asphalt' });
         const bA = y > OPEN_BELOW ? y - SLAB : 0;
         B.face([p0[0], bA, p0[2]], [p1[0], bA, p1[2]], p1, p0, [Math.cos((a0 + a1) / 2), 0, Math.sin((a0 + a1) / 2)], PALETTE.elevated);
+      }
+    }
+  }
+
+  /**
+   * An enclosed deck's underpasses: where a street at grade crosses beneath it, a wall runs along each side of the
+   * street (TUNNEL_WALK m out from its kerb) from one side wall of the deck to the other, up to the slab — so the
+   * street passes through a closed tunnel and nobody turns off it into the space under the deck.
+   */
+  _tunnelWalls(d, streets, onStreet, B, world) {
+    const hw = d.w / 2;
+    for (let i = 1; i < d.pts.length; i++) {
+      const [ax, az] = d.pts[i - 1], [bx, bz] = d.pts[i], d1x = bx - ax, d1z = bz - az, l1 = Math.hypot(d1x, d1z) || 1;
+      for (const { o } of streets) {
+        for (let k = 1; k < o.pts.length; k++) {
+          const [cx, cz] = o.pts[k - 1], [ex, ez] = o.pts[k], d2x = ex - cx, d2z = ez - cz, den = d1x * d2z - d1z * d2x;
+          if (Math.abs(den) < 1e-9) continue;
+          const t = ((cx - ax) * d2z - (cz - az) * d2x) / den, u = ((cx - ax) * d1z - (cz - az) * d1x) / den;
+          if (t < 0 || t > 1 || u <= 0.01 || u >= 0.99) continue;
+          const X = [ax + d1x * t, az + d1z * t];
+          if (!this.enclosedAt(X[0], X[1])) continue;
+          const sX = d.cum[i - 1] + l1 * t, yX = this.heightAt(d, sX);
+          if (yX < OPEN_BELOW) continue; // (a low deck over a street is a lid / embankment end, not an underpass)
+          const l2 = Math.hypot(d2x, d2z) || 1, ux = d2x / l2, uz = d2z / l2, sin = Math.abs((d1x / l1) * uz - (d1z / l1) * ux);
+          const half = Math.min(40, (hw + PAR_W + 0.2) / Math.max(0.25, sin));
+          for (const side of [-1, 1]) {
+            const off = side * (o.w / 2 + TUNNEL_WALK), kx = X[0] - uz * off, kz = X[1] + ux * off;
+            const nx = -uz * side, nz = ux * side; // facing the street
+            // in pieces, stopping wherever another street's pavement passes (a link leaving the street under the deck)
+            const steps = Math.max(1, Math.ceil((half * 2) / 1)), free = [];
+            for (let k2 = 0; k2 <= steps; k2++) {
+              const f = -half + (half * 2 * k2) / steps, px = kx + ux * f, pz = kz + uz * f;
+              free.push(!onStreet(px, pz, 0.5) ? [px, pz] : null);
+            }
+            for (let k2 = 1; k2 < free.length; k2++) {
+              const p0 = free[k2 - 1], p1 = free[k2];
+              if (!p0 || !p1) continue;
+              const y0 = this.heightAt(d, this.nearest(d, p0[0], p0[1], {}).s) - SLAB, y1 = this.heightAt(d, this.nearest(d, p1[0], p1[1], {}).s) - SLAB;
+              B.face([p0[0], 0, p0[1]], [p1[0], 0, p1[1]], [p1[0], y1, p1[1]], [p0[0], y0, p0[1]], [-nx, 0, -nz], WALL);
+              B.face([p1[0], 0, p1[1]], [p0[0], 0, p0[1]], [p0[0], y0, p0[1]], [p1[0], y1, p1[1]], [nx, 0, nz], WALL);
+              world.addPolygon(segRect(p0[0], p0[1], p1[0], p1[1], 0.3), 'ground');
+            }
+          }
+        }
       }
     }
   }

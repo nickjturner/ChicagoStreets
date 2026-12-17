@@ -55,7 +55,8 @@ else {
   console.log(`  distances: mesh↔registry ${dMeshReg.toFixed(2)} m, registry↔race ${dRegRace.toFixed(2)} m, mesh↔race ${dist(meshFrontage, raceAnchor).toFixed(2)} m`);
   if (dMeshReg > 0.01) fail(`Wrigley mesh frontage and registry pin differ by ${dMeshReg.toFixed(2)} m`);
   if (dRegRace > 10) fail(`Wrigley registry pin and road-snapped race anchor differ by ${dRegRace.toFixed(2)} m`);
-  if (wrigleySpot.node.id !== 2239) fail(`Wrigley race anchor snapped to node ${wrigleySpot.node.id}, expected 2239 (N Michigan Ave)`);
+  // (by the junction's OSM node, not its index: indices shift whenever a re-bake adds or drops a street anywhere)
+  if (wrigleySpot.node.osm !== 7022581176) fail(`Wrigley race anchor snapped to node ${wrigleySpot.node.id} (OSM ${wrigleySpot.node.osm}), expected the N Michigan Ave junction (OSM 7022581176)`);
   if (!wrigley.layby) fail('Wrigley canonical layby missing');
   if (wrigley.frontage && Math.hypot(wrigley.frontage.x - 137.3, wrigley.frontage.z + 440.2) > 0.2) fail('Wrigley frontage gap mouth moved');
 }
