@@ -17,6 +17,16 @@ const RESTORE_AFTER = 30, RESTORE_DIST = 150; // s, m
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _axis = new THREE.Vector3();
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 
+/** Shrink a pole's vertex run in its merged mesh to a point (its positions kept in r.saved, for restore). */
+function collapse(r) {
+  const pos = r.mesh.geometry.getAttribute('position'), a = pos.array;
+  r.saved = a.slice(r.start * 3, r.end * 3);
+  const x0 = a[r.start * 3], y0 = a[r.start * 3 + 1], z0 = a[r.start * 3 + 2];
+  for (let k = r.start; k < r.end; k++) { a[k * 3] = x0; a[k * 3 + 1] = y0; a[k * 3 + 2] = z0; }
+  pos.addUpdateRange(r.start * 3, (r.end - r.start) * 3);
+  pos.needsUpdate = true;
+}
+
 export class Poles {
   constructor(world) {
     this.world = world;
@@ -40,20 +50,31 @@ export class Poles {
     return p.col;
   }
 
-  /** After the city is built: find every pole's vertex runs in the merged meshes under `root`. */
-  index(root) {
-    root.traverse((o) => {
+  /** After the city is built: find every pole's vertex runs in the merged meshes under `root` (but not under `skip`).
+   *  Streamed meshes (mesh-stream.js) come one at a time as they land: a pole already knocked down by then has the
+   *  new run collapsed straight away, so it comes back with the rest of it. */
+  index(root, skip = null) {
+    const visit = (o) => {
+      if (o === skip) return;
       const ids = o.isMesh && !o.isInstancedMesh ? o.geometry.getAttribute('pid') : null;
-      if (!ids) return;
-      const a = ids.array;
-      let run = null;
-      for (let i = 0; i <= a.length; i++) {
-        const id = i < a.length ? a[i] : -1;
-        if (run && id === run.id) continue;
-        if (run) this.list[run.id]?.runs.push({ mesh: o, start: run.start, end: i, pool: !!o.userData.pool });
-        run = id >= 0 ? { id, start: i } : null;
+      if (ids) {
+        const a = ids.array;
+        let run = null;
+        for (let i = 0; i <= a.length; i++) {
+          const id = i < a.length ? a[i] : -1;
+          if (run && id === run.id) continue;
+          const p = run ? this.list[run.id] : null;
+          if (p) {
+            const r = { mesh: o, start: run.start, end: i, pool: !!o.userData.pool };
+            p.runs.push(r);
+            if (p.smashed) collapse(r);
+          }
+          run = id >= 0 ? { id, start: i } : null;
+        }
       }
-    });
+      for (const c of o.children) visit(c);
+    };
+    visit(root);
   }
 
   /** Knock pole `id` off its footing, flying the way `vel` (x, z m/s) goes. False if it's already down. */
@@ -68,8 +89,7 @@ export class Poles {
     body.position.set(base.x, base.y + mid, base.z); // tumbles about its middle
     // merged-mesh parts: copy the vertices out (into body space), then collapse the originals
     for (const r of p.runs) {
-      const g = r.mesh.geometry, pos = g.getAttribute('position'), n = r.end - r.start;
-      r.saved = pos.array.slice(r.start * 3, r.end * 3);
+      const g = r.mesh.geometry;
       if (!r.pool) {
         const part = new THREE.BufferGeometry();
         for (const [name, attr] of Object.entries(g.attributes)) {
@@ -83,10 +103,7 @@ export class Poles {
         m.userData.own = true; // (its geometry goes with it)
         body.add(m);
       }
-      const a = pos.array, x0 = a[r.start * 3], y0 = a[r.start * 3 + 1], z0 = a[r.start * 3 + 2];
-      for (let k = r.start; k < r.end; k++) { a[k * 3] = x0; a[k * 3 + 1] = y0; a[k * 3 + 2] = z0; }
-      pos.addUpdateRange(r.start * 3, n * 3);
-      pos.needsUpdate = true;
+      collapse(r);
     }
     // instanced parts (the twin-globe lamps): a copy of the instance flies, the instance hides
     for (const it of p.inst) {

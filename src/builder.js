@@ -1,8 +1,12 @@
-// builder.js — batches static geometry into one merged mesh per material colour (mergeGeometries).
+// builder.js — batches static geometry into merged meshes: one per shader class per map square, the colours riding
+// on the vertices (the merging itself: mesh-work.js, off the main thread in the game: mesh-stream.js).
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { toonVC, toonFacade, toonSurface, toonLitVC, lightPoolVC, unlitVC, grateMaterial, fogSilhouetteMaterial, toonFoliageVC, toonThinVC, treeShadowMaterial } from './materials.js';
-import { drapeGeometry, groundAt } from './terrain.js';
+import { toonVC, toonFacade, toonSurface, toonLitVC, lightPoolVC, unlitVC, grateMaterial, toonFoliageVC, toonThinVC, treeShadowMaterial } from './materials.js';
+import { terrainGrid } from './terrain.js';
+import { WATER_Y } from './mapData.js';
+import { runPass } from './mesh-work.js';
+import { MeshStream, staticMesh, silhouetteMesh } from './mesh-stream.js';
 import { Polyline } from './path.js';
 
 // Box corners: bit0 -> +x, bit1 -> +y, bit2 -> +z.  Faces wound CCW seen from outside.
@@ -452,12 +456,12 @@ export class StaticBuilder {
     this._size(b, n0, span);
   }
 
-  build() {
-    const group = new THREE.Group();
-    group.name = 'static-city';
-    const out = new Map(); // mesh key → the triangles bound for that mesh, from every bucket of its class
-    const classes = new Map(); // class key → its shader and flags (classOf)
-    let triangles = 0;
+  /**
+   * The buckets as merging jobs for mesh-work.js (in bucket order), and the shader classes their meshes take:
+   * the part of the build that needs three.js — each bucket's pieces merged into one triangle list. The buckets go.
+   */
+  _jobs() {
+    const jobs = [], classes = new Map(); // class key → its shader and flags (classOf)
     for (const b of this.buckets.values()) {
       const geos = [];
       if (b.pos.length) {
@@ -486,62 +490,57 @@ export class StaticBuilder {
       if (!geos.length) continue;
       let merged = geos.length === 1 ? geos[0] : mergeGeometries(geos, false);
       for (const g of geos) if (g !== merged) g.dispose();
-      merged = drapeGeometry(merged, b.sunk); // onto the real ground relief (water stays flat; sunk = trench / ramp pieces ride it fully)
-      triangles += merged.getAttribute('position').count / 3;
-      route(merged, classOf(b, hasPid, classes), b.color, b.lit, out);
-      merged.dispose();
+      if (merged.index) merged = merged.toNonIndexed();
+      const cls = classOf(b, hasPid, classes);
+      jobs.push({
+        attrs: Object.entries(merged.attributes).map(([name, a]) => ({ name, array: a.array, itemSize: a.itemSize, normalized: a.normalized })),
+        sunk: b.sunk, // (sunk = trench / ramp pieces ride the ground fully; water stays flat)
+        cls: { key: cls.key, keep: cls.keep, vc: cls.vc, glows: cls.glows, exactNormals: cls.exactNormals, silhouette: cls.silhouette },
+        rgb: cls.vc ? srgbBytes(b.color) : null,
+        glowRgb: cls.glows ? srgbBytes(b.lit) : null,
+      });
     }
-    // One mesh per shader (and its offset / shadow flags) per map square, tall or low, small things or big:
-    // the colour rides on the vertices, so a square's hundred-odd colours draw in a handful of calls.
-    // (draw-distance.js: small things too small to make out from here aren't drawn; past the fog the low ones
-    // go, and a square wholly lost in it draws its tall ones as one fog-coloured silhouette)
-    const tall = new Map(); // map square → the positions of its tall pieces (its fog silhouette)
-    for (const p of out.values()) {
-      const geo = join(p);
-      p.chunks = null; // (let the pieces go as each mesh is made)
-      geo.computeBoundingSphere();
-      const mesh = new THREE.Mesh(geo, p.cls.material());
-      // (anything that glows is never cut for size, as a bright speck still shows: the lamp heads and lit
-      // windows down a long road at dusk — nor are the flower beds' blooms, which tint the beds in aggregate)
-      mesh.userData.feat = p.cls.keep ? Infinity : p.feat;
-      mesh.userData.part = p.part; // 'low' / 'high' (taller than TALL over the ground) / 'global' (giant triangles)
-      mesh.userData.cell = p.cell;
-      mesh.castShadow = p.cls.cast;
-      mesh.receiveShadow = p.cls.receive;
-      mesh.matrixAutoUpdate = false;
-      if (p.cls.pool) mesh.userData.pool = true; // (a smashed pole's light pool just goes; it doesn't fly)
-      group.add(mesh);
-      if (p.part === 'high' && p.cls.silhouette) (tall.get(p.cell) ?? tall.set(p.cell, []).get(p.cell)).push(geo.getAttribute('position').array);
-    }
-    for (const [cell, arrays] of tall) {
-      const pos = new Float32Array(arrays.reduce((s, a) => s + a.length, 0));
-      let o = 0;
-      for (const a of arrays) { pos.set(a, o); o += a.length; }
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-      geo.computeBoundingSphere();
-      const mesh = new THREE.Mesh(geo, fogSilhouetteMaterial());
-      mesh.name = 'fog-silhouette';
-      mesh.userData.silhouette = cell;
-      mesh.matrixAutoUpdate = false;
-      group.add(mesh);
-    }
-    this.stats = { meshes: group.children.length, triangles, silhouettes: tall.size };
     this.buckets.clear();
+    return { jobs, classes };
+  }
+
+  /**
+   * The static city, merged here and now: one mesh per shader (and its offset / shadow flags) per map square, tall
+   * or low, small things or big — the colour rides on the vertices, so a square's hundred-odd colours draw in a
+   * handful of calls — and a fog silhouette per square (mesh-work.js; draw-distance.js: small things too small to
+   * make out from here aren't drawn; past the fog the low ones go, and a square wholly lost in it draws its tall
+   * ones as one fog-coloured silhouette).
+   */
+  build() {
+    const { jobs, classes } = this._jobs();
+    const res = runPass(jobs, groundEnv());
+    const group = new THREE.Group();
+    group.name = 'static-city';
+    for (const m of res.meshes) group.add(staticMesh(m, classes));
+    for (const s of res.silhouettes) group.add(silhouetteMesh(s));
+    this.stats = { meshes: res.meshes.length + res.silhouettes.length, triangles: res.triangles, silhouettes: res.silhouettes.length };
     return group;
+  }
+
+  /**
+   * The same city, merged off the main thread a ring of map squares at a time round `focus` (mesh-stream.js): hook
+   * onMesh, then start() it; its group fills as the squares come in, and `near` resolves once those round the
+   * focus are in.
+   */
+  buildStreamed(focus) {
+    const { jobs, classes } = this._jobs();
+    const stream = new MeshStream(classes, focus, jobs, groundEnv());
+    this.stats = stream.stats;
+    return stream;
   }
 }
 
-// --- sorting the triangles into meshes ------------------------------------------------------------
-// Map squares CHUNK on a side, so frustum culling skips what's off-screen. 400 m, not smaller: the low chase
-// views (and the open-road tilt) can see to the horizon, where every mesh × square is a draw call.
-const CHUNK = 400;
-const TALL = 6; // m over the ground: taller pieces are 'high' (skyline: they get a fog silhouette)
-const SMALL = 2; // m: things smaller than this are filed apart (draw-distance.js drops them once under a pixel)
-const GLOBAL = 200; // m: triangles longer than this (the table, the plinth, the lake) aren't cut into squares
-// flat face normals in four bytes, not twelve (it pays for the colours) — but not on the facades: their window grid
-// is laid out along the wall from its normal times its world position, where a byte's rounding shifts it a window
-const QUANT_NORMALS = true;
+/** What the drape needs (mesh-work.js): the ground lookup grid and the water level. */
+function groundEnv() {
+  return { grid: terrainGrid() ?? { x0: 0, z0: 0, nx: 2, nz: 2, cell: 1e9, h: new Float32Array(4) }, waterY: WATER_Y };
+}
+
+// --- sorting the triangles into meshes (mesh-work.js does the sorting; these are the three.js ends) ------------
 
 /** The mesh class a bucket's triangles join (`classes`: this build's, by key): its shader and the flags that make
  *  a separate draw call. (Only the bucket's flags are kept, not the bucket: its vertex arrays go once it's filed.) */
@@ -570,51 +569,6 @@ function classOf(b, hasPid, classes) {
   return c;
 }
 
-/** File a bucket's (draped) triangles under out's mesh keys: class × map square × low / tall × small / big. */
-function route(geo, cls, color, glow, out) {
-  const pos = geo.getAttribute('position').array, size = geo.getAttribute('size').array, tris = pos.length / 9;
-  const names = Object.keys(geo.attributes).filter((n) => n !== 'size');
-  const attrs = names.map((n) => geo.attributes[n]);
-  const slot = new Int32Array(tris), groups = [], index = new Map();
-  for (let t = 0; t < tris; t++) {
-    const o = t * 9;
-    const ax = pos[o], ay = pos[o + 1], az = pos[o + 2], bx = pos[o + 3], by = pos[o + 4], bz = pos[o + 5], cx = pos[o + 6], cy = pos[o + 7], cz = pos[o + 8];
-    const e2 = Math.max((bx - ax) ** 2 + (by - ay) ** 2 + (bz - az) ** 2, (cx - bx) ** 2 + (cy - by) ** 2 + (cz - bz) ** 2, (ax - cx) ** 2 + (ay - cy) ** 2 + (az - cz) ** 2);
-    let key = -1; // -1: a giant triangle, kept whole
-    if (e2 <= GLOBAL * GLOBAL) {
-      const mx = (ax + bx + cx) / 3, mz = (az + bz + cz) / 3;
-      const high = Math.max(ay, by, cy) > groundAt(mx, mz) + TALL ? 1 : 0;
-      const small = !cls.keep && size[t * 3] < SMALL ? 1 : 0;
-      key = (((Math.floor(mx / CHUNK) + 512) * 1024 + (Math.floor(mz / CHUNK) + 512)) * 2 + high) * 2 + small;
-    }
-    let g = index.get(key);
-    if (g === undefined) { g = groups.length; index.set(key, g); groups.push({ key, n: 0, feat: 0, w: 0, arrays: null }); }
-    slot[t] = g;
-    const G = groups[g];
-    G.n++;
-    if (size[t * 3] > G.feat) G.feat = size[t * 3];
-  }
-  for (const G of groups) G.arrays = attrs.map((a) => new a.array.constructor(G.n * 3 * a.itemSize));
-  for (let t = 0; t < tris; t++) {
-    const G = groups[slot[t]];
-    for (let i = 0; i < attrs.length; i++) {
-      const src = attrs[i].array, dst = G.arrays[i], s = attrs[i].itemSize * 3, so = t * s, d = G.w * s;
-      for (let k = 0; k < s; k++) dst[d + k] = src[so + k];
-    }
-    G.w++;
-  }
-  for (const G of groups) {
-    const global = G.key < 0, cell = global ? null : Math.floor(G.key / 4);
-    const part = global ? 'global' : Math.floor(G.key / 2) % 2 ? 'high' : 'low';
-    const k = `${cls.key}#${G.key}`;
-    let o = out.get(k);
-    if (!o) out.set(k, (o = { cls, part, cell, chunks: [], n: 0, feat: 0 }));
-    o.chunks.push({ names, sizes: attrs.map((a) => a.itemSize), normalized: attrs.map((a) => a.normalized), arrays: G.arrays, n: G.n, color, glow });
-    o.n += G.n;
-    o.feat = Math.max(o.feat, global ? Infinity : G.feat);
-  }
-}
-
 const srgbCache = new Map();
 /** A colour's sRGB bytes as written ('#rrggbb' → r, g, b): the shader turns them linear (materials.js toonVC). */
 function srgbBytes(color) {
@@ -624,48 +578,6 @@ function srgbBytes(color) {
     srgbCache.set(color, (v = [(hex >> 16) & 255, (hex >> 8) & 255, hex & 255]));
   }
   return v;
-}
-
-/** One mesh's geometry from its chunks: their attributes end to end, plus the per-vertex colour. */
-function join(p) {
-  const geo = new THREE.BufferGeometry(), verts = p.n * 3;
-  const spec = new Map(); // name → [itemSize, normalized, typed-array constructor]
-  for (const c of p.chunks) c.names.forEach((nm, i) => { if (!spec.has(nm)) spec.set(nm, [c.sizes[i], c.normalized[i], c.arrays[i].constructor]); });
-  for (const [nm, [s, normalized, Ctor]] of spec) {
-    if (nm === 'normal' && QUANT_NORMALS && !p.cls.exactNormals) {
-      const q = new Int8Array(verts * 4);
-      let v = 0;
-      for (const c of p.chunks) {
-        const a = c.arrays[c.names.indexOf('normal')];
-        for (let i = 0; i < c.n * 3; i++, v++) {
-          q[v * 4] = Math.round(a[i * 3] * 127); q[v * 4 + 1] = Math.round(a[i * 3 + 1] * 127); q[v * 4 + 2] = Math.round(a[i * 3 + 2] * 127);
-        }
-      }
-      geo.setAttribute('normal', new THREE.BufferAttribute(q, 4, true));
-      continue;
-    }
-    const arr = new Ctor(verts * s);
-    let o = 0;
-    for (const c of p.chunks) {
-      const i = c.names.indexOf(nm), len = c.n * 3 * s;
-      if (i >= 0) arr.set(c.arrays[i], o);
-      else arr.fill(nm === 'pid' ? -1 : 0, o, o + len);
-      o += len;
-    }
-    geo.setAttribute(nm, new THREE.BufferAttribute(arr, s, normalized));
-  }
-  const bytes = (name, of) => {
-    const col = new Uint8Array(verts * 4);
-    let v = 0;
-    for (const c of p.chunks) {
-      const [r, g, b] = srgbBytes(of(c));
-      for (let i = 0; i < c.n * 3; i++, v++) { col[v * 4] = r; col[v * 4 + 1] = g; col[v * 4 + 2] = b; col[v * 4 + 3] = 255; }
-    }
-    geo.setAttribute(name, new THREE.BufferAttribute(col, 4, true));
-  };
-  if (p.cls.vc) bytes('color', (c) => c.color);
-  if (p.cls.glows) bytes('glow', (c) => c.glow);
-  return geo;
 }
 
 /** A geometry's biggest dimension (m). */

@@ -60,6 +60,26 @@ start()
     loading.textContent = `Couldn't start: ${err.message}`;
   });
 
+/** The State St curb outside the Chicago Theatre's marquee (where the player starts), or null. */
+function theatreKerb(map) {
+  const theatre = (map.landmarks ?? []).find((l) => l.kind === 'theatre');
+  if (!theatre) return null;
+  // the marquee hangs off the middle of the theatre's west (State St) wall
+  const pts = theatre.outlines.flat(), minX = Math.min(...pts.map((p) => p[0]));
+  const front = pts.filter((p) => p[0] < minX + 2), mz = front.reduce((a, p) => a + p[1], 0) / front.length;
+  let best = null;
+  for (const e of map.edges) {
+    if (e.minor || !/State/.test(e.name ?? '')) continue;
+    for (let i = 1; i < e.pts.length; i++) {
+      const [ax, az] = e.pts[i - 1], [bx, bz] = e.pts[i], dx = bx - ax, dz = bz - az;
+      const t = Math.max(0, Math.min(1, ((minX - ax) * dx + (mz - az) * dz) / (dx * dx + dz * dz || 1)));
+      const x = ax + dx * t, z = az + dz * t, d = Math.hypot(minX - x, mz - z);
+      if (!best || d < best.d) best = { d, x, z, w: e.w };
+    }
+  }
+  return best ? { x: best.x + best.w / 2 - 1.25, z: mz + 7 } : null; // east curb, northbound, marquee just ahead
+}
+
 async function start() {
   const map = await loadChicagoMap('./chicago-loop.json');
   clearBeefSite(map); // 666 N Orleans: the bake's low box gives way to the modelled beef stand and its lot
@@ -135,9 +155,12 @@ async function start() {
   );
 
   // --- world ---------------------------------------------------------------------------------
-  const city = await buildCity(map);
+  // (the city's meshes are merged nearest the start first, the rest coming in once you're playing: mesh-stream.js)
+  const startKerb = theatreKerb(map);
+  const city = await buildCity(map, { focus: startKerb ?? { x: 0, z: 0 } });
   scene.add(city.group);
   const drawDistance = new DrawDistance(city.group, city.model); // what's under a pixel, or lost in the fog, isn't drawn
+  city.meshes?.onMesh((m) => drawDistance.add(m)); // (and the meshes still to come, as they land)
 
   const signals = new Signals();
   const effects = { skids: new SkidMarks(scene), smoke: new Smoke(scene), sparks: new Sparks(scene) };
@@ -147,23 +170,7 @@ async function start() {
   const st = map.streets;
   player.placeOnRoad(map, st.Dearborn?.x ?? 0, (st.Washington?.z ?? -140) + 25, Math.PI);
   // Start parked at the State St curb outside the Chicago Theatre's marquee, facing north.
-  const theatre = (map.landmarks ?? []).find((l) => l.kind === 'theatre');
-  if (theatre) {
-    // the marquee hangs off the middle of the theatre's west (State St) wall
-    const pts = theatre.outlines.flat(), minX = Math.min(...pts.map((p) => p[0]));
-    const front = pts.filter((p) => p[0] < minX + 2), mz = front.reduce((a, p) => a + p[1], 0) / front.length;
-    let best = null;
-    for (const e of map.edges) {
-      if (e.minor || !/State/.test(e.name ?? '')) continue;
-      for (let i = 1; i < e.pts.length; i++) {
-        const [ax, az] = e.pts[i - 1], [bx, bz] = e.pts[i], dx = bx - ax, dz = bz - az;
-        const t = Math.max(0, Math.min(1, ((minX - ax) * dx + (mz - az) * dz) / (dx * dx + dz * dz || 1)));
-        const x = ax + dx * t, z = az + dz * t, d = Math.hypot(minX - x, mz - z);
-        if (!best || d < best.d) best = { d, x, z, w: e.w };
-      }
-    }
-    if (best) player.reset(best.x + best.w / 2 - 1.25, mz + 7, Math.PI); // east curb, northbound, marquee just ahead
-  }
+  if (startKerb) player.reset(startKerb.x, startKerb.z, Math.PI);
 
   const traffic = new TrafficSystem(scene, map, signals);
   traffic.effects = effects; // knocked cars leave skid marks on the road
@@ -432,6 +439,7 @@ async function start() {
     rig.pursuit = modes.race?.police?.cameraAim?.() ?? null; // a street race's nearest cruiser after you (chase framing)
     rig.update(dt, player);
     camera.updateMatrixWorld();
+    city.meshes?.step(mobile); // the far map squares, a few a frame, as the mesh worker sends them
     drawDistance.update(camera, renderer.domElement.height, scene.fog);
     city.parked.update(camera, drawDistance.minAngle); // parked cars: the full model close up, the six-box stand-in down the street, none under a pixel
     city.props.cull(camera, drawDistance.minAngle); // street props: only the ones near enough to make out
@@ -478,6 +486,9 @@ async function start() {
     }, soundLevels(player.pos.x, player.pos.z));
     comic.render(scene, camera); // (plain renderer.render when the comic filter is off)
   }
+  // the map squares round the start: the splash stays up until they're in (the rest stream in while you play)
+  await city.meshes?.near;
+  if (import.meta.env.DEV) city.meshes?.done.then((st) => console.info(`city meshes: start area in ${st.nearMs} ms, all in ${st.doneMs} ms`, st.rings));
   renderer.setAnimationLoop(frame);
 
   // --- pause: the tab / app is backgrounded, a full-screen menu is up, or the phone is in portrait ----

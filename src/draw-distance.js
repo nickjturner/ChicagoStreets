@@ -35,17 +35,21 @@ export class DrawDistance {
     this.extras = [];
     this.sil = new Map(); // map square → { mesh, box, active }
     root.updateMatrixWorld(true);
-    root.traverse((o) => {
-      if (o.userData.far) return this.track(o, o.userData.far);
-      if (!o.isMesh || (o.userData.silhouette == null && o.userData.feat == null)) return;
-      const b = bounds(o);
-      if (!b) return;
-      if (o.userData.silhouette != null) this.sil.set(o.userData.silhouette, { ...b, mesh: o, active: false });
-      else this.items.push({ ...b, mesh: o, feat: o.userData.feat, part: o.userData.part ?? 'low', cell: o.userData.cell });
-    });
+    root.traverse((o) => this.add(o));
     this.hidden = 0; // (counts, for the dev console)
     this.fogged = 0;
     this.minAngle = 0; // radians a pixel spans (props.js and street-parking.js size their reach with it)
+  }
+
+  /** Take in one more mesh (a static-city mesh or fog silhouette streamed in after the start: mesh-stream.js, or a
+   *  set with `userData.far`); its world matrix must be current. Anything else is left alone. */
+  add(o) {
+    if (o.userData.far) return this.track(o, o.userData.far);
+    if (!o.isMesh || (o.userData.silhouette == null && o.userData.feat == null)) return;
+    const b = bounds(o);
+    if (!b) return;
+    if (o.userData.silhouette != null) this.sil.set(o.userData.silhouette, { ...b, mesh: o, active: false });
+    else this.items.push({ ...b, mesh: o, feat: o.userData.feat, part: o.userData.part ?? 'low', cell: o.userData.cell });
   }
 
   /** Put an instanced / batched set under the pixel and fog rules (see the top of the file). */

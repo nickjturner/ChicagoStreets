@@ -4,6 +4,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { StaticBuilder, GEO, place } from './builder.js';
+import { cellAt } from './mesh-work.js';
+import { spawnMeshWorker } from './mesh-stream.js';
 import { treeAt } from './trees.js';
 import { buildLandmarks } from './landmarks.js';
 import { buildGrantParkSouth, GRANT_PARK_SOUTH, COURTS } from './museum-campus.js';
@@ -17,7 +19,7 @@ import { buildRiverwalk, RW_Y } from './riverwalk.js';
 import { buildBeaches } from './beaches.js';
 import { prepWashingtonSquare, buildWashingtonSquare } from './washington-square.js';
 import { buildProps } from './props.js';
-import { PALETTE, signalMaterials, beaconMaterials, lightPool, thinLampMaterial } from './materials.js';
+import { PALETTE, signalMaterials, beaconMaterials, lightPool, thinLampMaterial, toonVC } from './materials.js';
 import { Poles } from './poles.js';
 import { PartBuilder, LAMP } from './car.js';
 import { CollisionWorld, SurfaceMap } from './collision.js';
@@ -129,7 +131,11 @@ function paletteFor(b, rng) {
 // ===========================================================================================
 // (async: the build hands the main thread back between its heavier steps, so a phone turned mid-build is laid
 // out again within a step rather than after the whole build: breathe.js)
-export async function buildCity(map) {
+// focus: where the player starts. Given one (in the game), the static city's meshes are merged off the main thread,
+// nearest that spot first: city.meshes (mesh-stream.js) — await its `near` before the first frame, and step() it
+// each frame after. Without one (headless builds) they're merged here and now, all of them.
+export async function buildCity(map, { focus = null } = {}) {
+  if (focus) spawnMeshWorker(); // (loading while the city is laid out)
   applyWinterLook(FAMILIES); // January–February: snow on the ground and the roofs, slush on the streets
   prepFreight(map); // the freight corridor round the edge: streets and buildings trimmed back from it
   await breathe();
@@ -256,7 +262,16 @@ export async function buildCity(map) {
   ctx.parked.build(ctx);
   await breathe();
 
-  const group = B.build();
+  let group, meshes = null;
+  if (focus) {
+    meshes = B.buildStreamed(focus);
+    meshes.onMesh((m) => ctx.poles.index(m)); // where each pole's vertices ended up, as its square comes in
+    meshes.start();
+    buildStandIns(map, meshes); // plain masses for the far squares until they're in
+    group = new THREE.Group();
+    group.name = 'city';
+    group.add(meshes.group);
+  } else group = B.build();
   await breathe();
   group.add(props.group, eggs.group, popcorn.group, craneGroup);
   const mural = buildMuddyWatersMural(map); // Kobra's Muddy Waters, 17 N State St
@@ -266,7 +281,7 @@ export async function buildCity(map) {
   ctx.overheads.forEach(liftBox);
   group.add(signalGroup, beacons);
   for (const g of ctx.dynamic ?? []) group.add(g); // moving landmark parts (the Centennial Wheel)
-  ctx.poles.index(group); // where each pole's vertices ended up in the merged meshes
+  ctx.poles.index(group, meshes?.group); // where each pole's vertices ended up in the merged meshes (streamed: as they come)
   group.add(ctx.poles.group);
   const glints = new WaterGlints(map);
   group.add(glints.mesh);
@@ -308,7 +323,74 @@ export async function buildCity(map) {
     postOffice: ctx.postOffice,
     shops: ctx.shops,
     stats: B.stats,
+    meshes, // (the static city's meshes on their way in: mesh-stream.js; null once built here)
   };
+}
+
+/**
+ * Stand-ins for the map squares the mesh worker hasn't sent yet (mesh-stream.js): each building's outline (or its
+ * mapped parts) raised to its height in its own wall colour, flat roofed, and the tall landmarks the same way, one
+ * mesh a square. Only for the first second or two of play, while you're still at the start, and mostly seen through
+ * the fog — just so an open view across the city never shows a hole while the far squares come in.
+ */
+function buildStandIns(map, meshes) {
+  const squares = new Map(); // map square → { pos, nrm, col } (plain arrays)
+  const bytes = new Map(); // colour → its sRGB bytes
+  const rgb = (hex) => bytes.get(hex) ?? bytes.set(hex, ((h) => [(h >> 16) & 255, (h >> 8) & 255, h & 255])(new THREE.Color(hex).getHex())).get(hex);
+  const mass = (ring, y0, y1, wall, roof) => {
+    if (!ring || ring.length < 3 || !(y1 > y0)) return;
+    let cx = 0, cz = 0, area = 0;
+    for (const [x, z] of ring) { cx += x; cz += z; }
+    cx /= ring.length; cz /= ring.length;
+    const cell = cellAt(cx, cz);
+    if (meshes.ringOf(cell) === 0) return; // (in before the splash)
+    for (let i = 0; i < ring.length; i++) { const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length]; area += ax * bz - bx * az; }
+    const sq = squares.get(cell) ?? squares.set(cell, { pos: [], nrm: [], col: [] }).get(cell);
+    const g = groundAt(cx, cz), Y0 = y0 + g, Y1 = y1 + g;
+    // a hair inside the real one, so the two never fight where a building spans squares
+    const k = 0.985, pts = ring.map(([x, z]) => [cx + (x - cx) * k, cz + (z - cz) * k]);
+    const tri = (a, b, c, n, color) => {
+      // wound to face along n
+      const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+      if ((uy * vz - uz * vy) * n[0] + (uz * vx - ux * vz) * n[1] + (ux * vy - uy * vx) * n[2] < 0) [b, c] = [c, b];
+      for (const p of [a, b, c]) { sq.pos.push(p[0], p[1], p[2]); sq.nrm.push(n[0], n[1], n[2]); sq.col.push(...color, 255); }
+    };
+    const wc = rgb(wall), rc = rgb(roof), s = area > 0 ? 1 : -1;
+    for (let i = 0; i < pts.length; i++) {
+      const [ax, az] = pts[i], [bx, bz] = pts[(i + 1) % pts.length], L = Math.hypot(bx - ax, bz - az);
+      if (L < 1e-6) continue;
+      const n = [(s * (bz - az)) / L, 0, (-s * (bx - ax)) / L]; // outward
+      tri([ax, Y0, az], [bx, Y0, bz], [bx, Y1, bz], n, wc);
+      tri([ax, Y0, az], [bx, Y1, bz], [ax, Y1, az], n, wc);
+    }
+    const up = [0, 1, 0];
+    for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(pts.map(([x, z]) => new THREE.Vector2(x, z)), []))
+      tri([pts[a][0], Y1, pts[a][1]], [pts[b][0], Y1, pts[b][1]], [pts[c][0], Y1, pts[c][1]], up, rc);
+  };
+  for (const b of map.buildings) {
+    const { fam, wall } = paletteFor(b, mulberry32((b.id % 2147483646) + 1)); // (its own generator: as buildBuildings draws it)
+    if (b.parts?.length) for (const p of b.parts) mass(p.o, (p.m ?? 0) * HEIGHT_SCALE, p.H * HEIGHT_SCALE, p.c ? nearestWall(p.c).hex : wall, fam.roof);
+    else mass(b.o, (b.m ?? 0) * HEIGHT_SCALE, Math.max(4, b.H * HEIGHT_SCALE), wall, fam.roof);
+  }
+  for (const l of map.landmarks ?? []) {
+    if (l.kind === 'willis') {
+      const h = l.size / 2, c = Math.cos(l.rot ?? 0), sn = Math.sin(l.rot ?? 0);
+      mass([[-h, -h], [h, -h], [h, h], [-h, h]].map(([x, z]) => [l.x + x * c + z * sn, l.z - x * sn + z * c]), 0, 442 * HEIGHT_SCALE, '#5f5b8c', '#46426e');
+    } else if (l.H > 6) for (const o of l.outlines ?? []) mass(o, 0, l.H * HEIGHT_SCALE, '#b9ae9f', '#8f877c');
+  }
+  const mat = toonVC();
+  for (const [cell, sq] of squares) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(sq.pos, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(sq.nrm, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(sq.col), 4, true));
+    geo.computeBoundingSphere();
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.name = 'stand-in';
+    mesh.receiveShadow = true;
+    mesh.matrixAutoUpdate = false;
+    meshes.addStandIn(cell, mesh);
+  }
 }
 
 // --- ground ------------------------------------------------------------------------------------
