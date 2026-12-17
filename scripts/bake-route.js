@@ -1,15 +1,15 @@
 #!/usr/bin/env node
-// bake-route.js — headless CLI for the hazard-isolated Out-and-Back route baker.
+// bake-route.js — headless CLI for the hazard-isolated dual-bake Out-and-Back route baker.
 //
 // Usage:
-//   npm run bake-route -- --start=bean --turn=buckingham [--trials=140] [--seed=N] [--no-write]
-//   npm run bake-route -- --start=picasso --turn=cbot --write
+//   npm run bake-route -- --start=bean --turn=buckingham [--trials=450] [--seed=N] [--no-write]
+//   npm run bake-route -- --start=picasso --turn=wrigley --write
 //
 // It loads public/chicago-loop.json, builds the city headlessly to collect the solid street-prop
-// colliders (lamps, traffic lights, poles), runs bakeRoute() with 140 fast-forwarded trials by default,
-// filters wall collisions / stalls / out-of-bounds runs, and writes the fastest clean spline directly
-// into src/data/approved-race-routes.json (upsert by route id, approved: true). Use --no-write to print
-// the ready-to-paste entry instead.
+// colliders (lamps, traffic lights, poles), then runs bakeDualRoute(): 400–500 optimization iterations
+// for legalGpsRoute (civilian GPS seed: one-ways and legal turns obeyed) and 400–500 iterations for
+// outlawDirectRoute (pure physical road geometry seed: one-ways and turn restrictions ignored). It saves
+// the fastest clean spline of each pass as one dual-baked Approved Routes List entry.
 //
 // Optimization is hazard-isolated: no random police roadblocks or dynamic traffic are present during
 // the bake. Static buildings, water and solid street props are active.
@@ -17,7 +17,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { prepareMap } from '../src/mapData.js';
-import { bakeRoute } from '../src/route-baker.js';
+import { bakeDualRoute, BAKER, ROUTE_SET_DEFS } from '../src/route-baker.js';
 import { buildHeadlessCity, staticPoleColliders, staticPoleSummary } from './headless-city.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -33,7 +33,7 @@ const args = Object.fromEntries(
 );
 const start = args.start ?? 'bean';
 const turn = args.turn ?? 'buckingham';
-const trials = Number(args.trials ?? 140);
+const trials = Number(args.trials ?? BAKER.iterations);
 const seed = args.seed != null ? Number(args.seed) : undefined;
 const write = !args['no-write'] && args.write !== 'false';
 
@@ -44,24 +44,30 @@ const city = await buildHeadlessCity(map);
 const staticProps = staticPoleColliders(city);
 console.log(`  static props: ${staticProps.length} (${JSON.stringify(staticPoleSummary(staticProps))})`);
 const t0 = performance.now();
-const { entry, stats } = bakeRoute(map, start, turn, { trials, staticProps, ...(Number.isFinite(seed) ? { seed } : {}) });
+const { entry, stats } = bakeDualRoute(map, start, turn, { trials, staticProps, ...(Number.isFinite(seed) ? { seed } : {}) });
 const ms = Math.round(performance.now() - t0);
-console.log(`Baked ${start} -> ${turn}: ${stats.trials} trials, ${stats.clean} clean (${ms} ms)`);
-console.log(`  hazard isolation: police roadblocks ${stats.hazardIsolation.policeRoadblocks ? 'ON' : 'OFF'}, dynamic traffic ${stats.hazardIsolation.dynamicTraffic ? 'ON' : 'OFF'}, static props ${stats.hazardIsolation.staticPropCount}, corridor lock ${stats.hazardIsolation.corridorLock ? 'ON' : 'OFF'}`);
-console.log(`  rejected: wall ${stats.wall}, stall ${stats.stall}, oob ${stats.oob}, off-route ${stats.offRoute}, timeout ${stats.timeout}`);
-console.log(`  branches: out [${stats.outVariants.join(', ')}], return [${stats.retVariants.join(', ')}]`);
-console.log(`  search: ${stats.exploreTrials} explore + ${stats.mutateTrials} mutate top ${stats.mutateTop} (${stats.clean} clean, ${stats.corners} corner groups)`);
-console.log(`  fastest clean: ${entry.bestCleanTimeSec} s, ${entry.distanceMeters} m, winner ${JSON.stringify(stats.winning)}`);
-console.log(`  waypoints: outbound ${entry.outboundWaypoints.length}, turnaround ${entry.turnaroundWaypoints.length}, return ${entry.returnWaypoints.length}`);
+console.log(`Baked ${start} -> ${turn}: ${stats.iterations} iterations per route set (${ms} ms)`);
+for (const name of Object.keys(ROUTE_SET_DEFS)) {
+  const set = entry[name], st = stats[name];
+  console.log(`  ${name} [${set.rankRule}; seed ${set.seedMode}; one-ways ${set.onewayRule}; turns ${set.turnRule}]: ${st.trials} trials, ${st.clean} clean`);
+  console.log(`    hazard isolation: police roadblocks ${st.hazardIsolation.policeRoadblocks ? 'ON' : 'OFF'}, dynamic traffic ${st.hazardIsolation.dynamicTraffic ? 'ON' : 'OFF'}, static props ${st.hazardIsolation.staticPropCount}, corridor lock ${st.hazardIsolation.corridorLock ? 'ON' : 'OFF'}`);
+  console.log(`    seed legs: out ${st.seedLegs.outboundMeters} m, return ${st.seedLegs.returnMeters} m; rejected: wall ${st.wall}, stall ${st.stall}, oob ${st.oob}, off-route ${st.offRoute}, one-way ${st.oneWay}, timeout ${st.timeout}`);
+  console.log(`    fastest clean: ${set.bestCleanTimeSec} s, ${set.distanceMeters} m; waypoints: outbound ${set.outboundWaypoints.length}, turnaround ${set.turnaroundWaypoints.length}, return ${set.returnWaypoints.length}`);
+  console.log(`    search: ${st.exploreTrials} explore + ${st.mutateTrials} mutate top ${st.mutateTop} (${st.clean} clean, ${st.corners} corner groups); winner ${JSON.stringify(st.winning)}`);
+}
 
 if (write) {
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  manifest.version = 2;
+  manifest.topTierRank = manifest.topTierRank ?? 10;
+  manifest.bakeIterations = { min: BAKER.minIterations, max: BAKER.maxIterations };
+  manifest.description = 'Pre-approved, dual-baked Out-and-Back street race routes: legalGpsRoute for rank > 10 and outlawDirectRoute for rank <= 10. Live races select only entries with approved: true.';
   manifest.routes ??= [];
   const i = manifest.routes.findIndex((r) => r.id === entry.id);
   if (i >= 0) manifest.routes[i] = entry;
   else manifest.routes.push(entry);
   fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
-  console.log(`Saved approved route "${entry.id}" to src/data/approved-race-routes.json (${manifest.routes.length} route(s) in list)`);
+  console.log(`Saved dual-baked route "${entry.id}" to src/data/approved-race-routes.json (${manifest.routes.length} route(s) in list)`);
 } else {
   console.log('--- Approved Routes List entry (copy into src/data/approved-race-routes.json) ---');
   console.log(JSON.stringify(entry, null, 2));

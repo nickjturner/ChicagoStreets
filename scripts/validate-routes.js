@@ -393,42 +393,50 @@ function runSession(route, course, sessionIdx, doKnock) {
 }
 
 const routes = manifest.routes.filter((r) => !only || only.has(r.id));
-console.log(`Validating ${routes.length} route(s), ${sessionsPerRoute} session(s) each, active roadblocks (rank #1)…`);
-let failures = 0;
-for (const route of routes) {
-  const course = makeCourse(route);
-  const sessionResults = [];
-  for (let s = 0; s < sessionsPerRoute; s++) {
-    const doKnock = s === sessionsPerRoute - 1; // last session includes the off-course recovery test
-    const r = runSession(route, course, s, doKnock);
-    sessionResults.push(r);
-    const issues = [...r.blockIssues];
-    if (r.blocks < 1) issues.push('no roadblock placed');
-    if (!r.completed) issues.push('rival did not complete the route');
-    if (r.stalled) issues.push('rival stalled / left free driving');
-    if (r.roadblockHits > 0) issues.push(`${r.roadblockHits} solid roadblock cruiser hit(s)`);
-    if (r.worldHits > 0) issues.push(`${r.worldHits} static world hit(s)`);
-    if (r.maxLineOff > 6.5) issues.push(`line deviation ${r.maxLineOff} m > 6.5 m`);
-    for (const b of r.blockState) {
-      if (!b.blastSeen) issues.push('roadblock blast aim not engaged');
-      if (!b.crossed) issues.push('roadblock not crossed');
-      if (!b.gapPass) issues.push('did not pass through the sawhorse gap');
-      if (b.gapHorsesBroken < 1) issues.push('no gap sawhorse broken');
+const setOnly = args.set ? new Set(String(args.set).split(',')) : null;
+const routeSets = ['legalGpsRoute', 'outlawDirectRoute'].filter((n) => !setOnly || setOnly.has(n));
+console.log(`Validating ${routes.length} route(s) × ${routeSets.length} route set(s), ${sessionsPerRoute} session(s) each, active roadblocks (rank #1)…`);
+let failures = 0, validated = 0;
+for (const entry of routes) {
+  for (const setName of routeSets) {
+    const set = entry[setName];
+    if (!set) { failures++; console.log(`  ${entry.id}: missing ${setName}`); continue; }
+    const route = { ...entry, ...set, id: entry.id, routeSetName: setName };
+    const course = makeCourse(route);
+    const sessionResults = [];
+    validated++;
+    for (let s = 0; s < sessionsPerRoute; s++) {
+      const doKnock = s === sessionsPerRoute - 1; // last session includes the off-course recovery test
+      const r = runSession(route, course, s, doKnock);
+      sessionResults.push(r);
+      const issues = [...r.blockIssues];
+      if (r.blocks < 1) issues.push('no roadblock placed');
+      if (!r.completed) issues.push('rival did not complete the route');
+      if (r.stalled) issues.push('rival stalled / left free driving');
+      if (r.roadblockHits > 0) issues.push(`${r.roadblockHits} solid roadblock cruiser hit(s)`);
+      if (r.worldHits > 0) issues.push(`${r.worldHits} static world hit(s)`);
+      if (r.maxLineOff > 6.5) issues.push(`line deviation ${r.maxLineOff} m > 6.5 m`);
+      for (const b of r.blockState) {
+        if (!b.blastSeen) issues.push('roadblock blast aim not engaged');
+        if (!b.crossed) issues.push('roadblock not crossed');
+        if (!b.gapPass) issues.push('did not pass through the sawhorse gap');
+        if (b.gapHorsesBroken < 1) issues.push('no gap sawhorse broken');
+      }
+      if (r.knock) {
+        if (!r.knock.applied) issues.push('knock test spot not found');
+        if (!r.knock.triggered) issues.push('diagonal recovery not triggered');
+        if (!r.knock.direct) issues.push('recovery was not direct/diagonal');
+        if (!r.knock.cleared) issues.push('recovery did not return to the line');
+      }
+      if (issues.length) failures++;
+      const blockTxt = r.blockState.map((b, i) => `#${i + 1} gap=${b.gapW}m cars=${b.carCount} blast=${b.blastSeen ? 'Y' : 'N'} pass=${b.gapPass ? 'Y' : 'N'} horses=${b.gapHorsesBroken}`).join('; ') || 'none';
+      const knockTxt = r.knock ? ` knock=${r.knock.applied ? 'Y' : 'N'} recover=${r.knock.triggered ? (r.knock.direct ? 'diag' : 'node') : 'N'} cleared=${r.knock.cleared ? 'Y' : 'N'}${r.knock.clearTime != null ? ` (${r.knock.clearTime}s)` : ''}` : '';
+      console.log(`  ${`${entry.id}[${setName}]`.padEnd(38)} s${s + 1}: blocks=${r.blocks} [${blockTxt}] complete=${r.completed ? 'Y' : 'N'} t=${r.time}s lineOff=${r.maxLineOff}m hits(solid=${r.solidHits},rb=${r.roadblockHits},world=${r.worldHits},parked=${r.parkedHits})${knockTxt}${issues.length ? `  ISSUES: ${issues.join('; ')}` : '  OK'}`);
+      if (issues.length && r.hitItems.length) console.log(`      world hit items: ${r.hitItems.map(([k, n]) => `${k}×${n}`).join(', ')}`);
+      if (issues.length && r.hitEvents.length) console.log(`      hit events: ${r.hitEvents.map((e) => `t=${e.t} car=(${e.x},${e.z}) circle=(${e.cx},${e.cz}) off=${e.off} lane=${e.laneOff}/${e.laneWant} blast=${e.blast} recover=${e.recover} threats=${e.threats}`).join(' | ')}`);
+      if (issues.length && r.lineEvents.length) console.log(`      line events: ${r.lineEvents.map((e) => `t=${e.t} off=${e.off} s=${e.s} (${e.x},${e.z}) blast=${e.blast} recover=${e.recover}`).join(' | ')}`);
     }
-    if (r.knock) {
-      if (!r.knock.applied) issues.push('knock test spot not found');
-      if (!r.knock.triggered) issues.push('diagonal recovery not triggered');
-      if (!r.knock.direct) issues.push('recovery was not direct/diagonal');
-      if (!r.knock.cleared) issues.push('recovery did not return to the line');
-    }
-    if (issues.length) failures++;
-    const blockTxt = r.blockState.map((b, i) => `#${i + 1} gap=${b.gapW}m cars=${b.carCount} blast=${b.blastSeen ? 'Y' : 'N'} pass=${b.gapPass ? 'Y' : 'N'} horses=${b.gapHorsesBroken}`).join('; ') || 'none';
-    const knockTxt = r.knock ? ` knock=${r.knock.applied ? 'Y' : 'N'} recover=${r.knock.triggered ? (r.knock.direct ? 'diag' : 'node') : 'N'} cleared=${r.knock.cleared ? 'Y' : 'N'}${r.knock.clearTime != null ? ` (${r.knock.clearTime}s)` : ''}` : '';
-    console.log(`  ${route.id.padEnd(22)} s${s + 1}: blocks=${r.blocks} [${blockTxt}] complete=${r.completed ? 'Y' : 'N'} t=${r.time}s lineOff=${r.maxLineOff}m hits(solid=${r.solidHits},rb=${r.roadblockHits},world=${r.worldHits},parked=${r.parkedHits})${knockTxt}${issues.length ? `  ISSUES: ${issues.join('; ')}` : '  OK'}`);
-    if (issues.length && r.hitItems.length) console.log(`      world hit items: ${r.hitItems.map(([k, n]) => `${k}×${n}`).join(', ')}`);
-    if (issues.length && r.hitEvents.length) console.log(`      hit events: ${r.hitEvents.map((e) => `t=${e.t} car=(${e.x},${e.z}) circle=(${e.cx},${e.cz}) off=${e.off} lane=${e.laneOff}/${e.laneWant} blast=${e.blast} recover=${e.recover} threats=${e.threats}`).join(' | ')}`);
-    if (issues.length && r.lineEvents.length) console.log(`      line events: ${r.lineEvents.map((e) => `t=${e.t} off=${e.off} s=${e.s} (${e.x},${e.z}) blast=${e.blast} recover=${e.recover}`).join(' | ')}`);
   }
 }
-console.log(failures ? `\nVALIDATION FAILED: ${failures} session(s) with issues` : `\nVALIDATION PASSED: ${routes.length * sessionsPerRoute} session(s) clean`);
+console.log(failures ? `\nVALIDATION FAILED: ${failures} session(s) with issues` : `\nVALIDATION PASSED: ${validated * sessionsPerRoute} session(s) clean`);
 if (failures) process.exitCode = 1;

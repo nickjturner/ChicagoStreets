@@ -48,7 +48,7 @@ import { IMPACT_MAJOR, MPH } from './collisions.js';
 import { Pilot } from '../ai-pilot.js';
 import { TowRope } from '../tow-rope.js';
 import { RacePaddock, PADDOCK } from './race-paddock.js';
-import { approvedRoutes } from '../data/approved-race-routes.js';
+import { approvedRoutes, routeSetForRank, ROUTE_SETS } from '../data/approved-race-routes.js';
 
 // curated race landmarks (the Start/Finish and Turnaround candidates, filtered to the playable map bounds in resolveSpots)
 const LANDMARKS = [
@@ -140,6 +140,16 @@ export const pointsFor = (place) => RANK.points[place] ?? RANK.points[place >= 4
 export const windowPoints = (results) => clamp(results.reduce((sum, p) => sum + pointsFor(p), 0), RANK.min, RANK.max);
 /** The Chicago rank the points earn: a straight line from #25 (0 pts) to #1 in Chicago (100 pts). */
 export const rankFor = (pts) => Math.round(RANK.worst - ((RANK.worst - RANK.best) * clamp(pts, RANK.min, RANK.max)) / (RANK.max - RANK.min));
+
+/**
+ * The three rivals' individual Chicago ranks around the player's rank: slot 0 is one rank below the
+ * player (#r+1), slot 1 is #r, slot 2 is one rank above (#r−1). Around the Top 10 boundary this makes a
+ * single race include mixed rank tiers so each rival follows its own baked route set.
+ */
+export function rivalRanksFor(playerRank) {
+  const r = clamp(Math.round(Number(playerRank) || RANK.worst), RANK.best, RANK.worst);
+  return RIVALS.map((_, i) => clamp(r + 1 - i, RANK.best, RANK.worst));
+}
 
 /** How hard a race is at a given heat (0 = the bottom of the ranking, RANK.heat = #1 in Chicago). */
 const level = (n) => {
@@ -298,7 +308,7 @@ export class StreetRace {
       const legOut = this.goalDist(b.node)[a.node.id];
       const legRet = this.goalDist(a.node)[b.node.id];
       if (legOut == null || legRet == null) return null;
-      return this.makeCourse(a, b, [legOut, legRet], route);
+      return this.makeCourse(a, b, [legOut, legRet], route, routeSetForRank(this.rank()));
     };
     if (force?.routeId) {
       const route = routes.find((r) => r.id === force.routeId);
@@ -420,8 +430,10 @@ export class StreetRace {
    * and spline tangent (never the crow-flies bearing to the finish), continuing along the same street if
    * the first split link is too short for the grid. Also returns the opening launch corridor for the paddock.
    */
-  launchGrid(course) {
-    const T = this.traffic, map = this.map, { start, racerRoute } = course;
+  launchGrid(course, routeSetName = null) {
+    const T = this.traffic, map = this.map, { start } = course;
+    const set = routeSetName ?? course.primaryRouteSet ?? 'legalGpsRoute';
+    const racerRoute = course.racerRoutes?.[set] ?? course.racerRoute;
     if (!racerRoute?.line) return null;
     const L = racerRoute.line;
     const p0 = L.sample(0, {}), p25 = L.sample(Math.min(25, L.length), {});
@@ -438,7 +450,7 @@ export class StreetRace {
       const pad = (from?.clear ?? 8) + 6, n = T.lanesFor(edge).length;
       return edge.len >= pad + (n >= 2 ? 9 + 5 : 24 + 5);
     };
-    const steps = course.steps ?? [];
+    const steps = course.stepsBySet?.[set] ?? course.steps ?? [];
     let startIdx = steps.findIndex((st) => st.d && (st.d.from === start.node.id || st.d.edge.a === start.node.id || st.d.edge.b === start.node.id));
     if (startIdx < 0) startIdx = 0;
     let chosen = null;
@@ -504,7 +516,7 @@ export class StreetRace {
    * Build the rival racers' continuous Out-and-Back spline from a baked Approved Routes List entry:
    * outbound leg -> turnaround loop -> return leg, with the baked target-speed profile sampled by arc length.
    */
-  buildRacerRoute(route) {
+  buildRacerRoute(route, routeId = route.id ?? null, routeSetName = null) {
     const out = route.outboundWaypoints, turn = route.turnaroundWaypoints, ret = route.returnWaypoints;
     const wps = [...out, ...turn, ...ret];
     const flat = [], s = [0];
@@ -531,7 +543,7 @@ export class StreetRace {
       const u = (q - s[lo]) / (s[hi] - s[lo] || 1);
       return speeds[lo] + (speeds[hi] - speeds[lo]) * u;
     };
-    return { line, wpS: s, wpV: speeds, outEnd, turnEnd, total: line.length, speedAt, routeId: route.id, straights: this.buildStraights(wps), widths: this.buildWidths(wps) };
+    return { line, wpS: s, wpV: speeds, outEnd, turnEnd, total: line.length, speedAt, routeId, routeSet: routeSetName, straights: this.buildStraights(wps), widths: this.buildWidths(wps) };
   }
 
   /**
@@ -591,23 +603,38 @@ export class StreetRace {
   }
 
   /** Assemble the course object (outbound leg, turnaround loop, return leg, and the route map line). */
-  makeCourse(a, turn, legs, route = null) {
+  makeCourse(a, turn, legs, route = null, primaryRouteSet = 'legalGpsRoute') {
     const goals = [
       { node: turn.node, dist: this.goalDist(turn.node) }, // outbound: start → turnaround
       { node: a.node, dist: this.goalDist(a.node) }, // return: turnaround → start/finish
     ];
-    const racerRoute = route ? this.buildRacerRoute(route) : null;
-    if (racerRoute) for (const seg of racerRoute.straights ?? []) seg.halfWidth = this.straightWidth(seg, racerRoute.line) / 2;
-    let line = [], steps = [], legS = [0], routeLen = 0, courseLegs = legs;
+    let racerRoutes = null;
+    if (route) {
+      racerRoutes = {};
+      for (const name of ROUTE_SETS) if (route[name]) racerRoutes[name] = this.buildRacerRoute(route[name], route.id, name);
+      if (!Object.keys(racerRoutes).length) racerRoutes = null;
+    }
+    const primarySet = racerRoutes ? (racerRoutes[primaryRouteSet] ? primaryRouteSet : ROUTE_SETS.find((n) => racerRoutes[n])) : null;
+    const racerRoute = primarySet ? racerRoutes[primarySet] : null;
+    if (racerRoutes) {
+      for (const name of Object.keys(racerRoutes)) {
+        for (const seg of racerRoutes[name].straights ?? []) seg.halfWidth = this.straightWidth(seg, racerRoutes[name].line) / 2;
+      }
+    }
+    let line = [], steps = [], legS = [0], routeLen = 0, courseLegs = legs, stepsBySet = null;
     if (racerRoute) {
-      // The pre-approved baked route is the single source of truth for the race geometry: map line,
-      // leg boundaries, remaining-distance totals and police placement all follow the baked spline.
-      const wps = [...route.outboundWaypoints, ...route.turnaroundWaypoints, ...route.returnWaypoints];
+      // The primary baked route set is the source of truth for the player's course geometry: map line,
+      // leg boundaries, remaining-distance totals and police placement. Each rival follows its own
+      // rank-tier route set from course.racerRoutes.
+      stepsBySet = {};
+      for (const name of Object.keys(racerRoutes)) stepsBySet[name] = this.bakedSteps(route[name], racerRoutes[name]);
+      const primary = route[primarySet];
+      const wps = [...primary.outboundWaypoints, ...primary.turnaroundWaypoints, ...primary.returnWaypoints];
       line = wps.map((w) => [w.x, w.z]);
       routeLen = racerRoute.total;
       legS = [0, racerRoute.turnEnd, routeLen];
       courseLegs = [racerRoute.turnEnd, routeLen - racerRoute.turnEnd];
-      steps = this.bakedSteps(route, racerRoute);
+      steps = stepsBySet[primarySet] ?? [];
     }
     if (!steps.length) { // (fallback for a course without a baked route: shortest-path street steps)
       let from = a.node;
@@ -633,7 +660,10 @@ export class StreetRace {
       fin: a, // (kept as an alias for police / HUD code that reads course.fin)
       routeId: route?.id ?? null,
       approvedRoute: route, // the baked Approved Routes List entry this race is running
-      racerRoute, // rivals' pre-baked Out-and-Back spline
+      primaryRouteSet: primarySet, // route set that drives the player's course map, grid and police placement
+      racerRoute, // primary route set as a ready Out-and-Back spline
+      racerRoutes, // both baked route sets as ready splines: legalGpsRoute and outlawDirectRoute
+      stepsBySet, // street steps for each baked route set (police stations/roadblocks follow the primary set)
       checks: [{
         label: turn.label,
         node: turn.node,
@@ -721,15 +751,23 @@ export class StreetRace {
     // crow-flies bearing to the turnaround, which could face a perpendicular street or the wrong way.
     const grid = this.launchGrid(course);
     if (!grid) { this.course = null; this.state = 'done'; this.next = 0.5; return; }
-    const lanePaths = new Map();
-    const gridPath = (lane) => {
-      let p = lanePaths.get(lane);
-      if (!p) { p = this.gridLanePath(grid.edge, grid.dir, lane); lanePaths.set(lane, p); }
+    const lanePaths = new Map(); // launch grid -> lane -> Polyline
+    const gridPath = (g, lane) => {
+      let byLane = lanePaths.get(g);
+      if (!byLane) { byLane = new Map(); lanePaths.set(g, byLane); }
+      let p = byLane.get(lane);
+      if (!p) { p = this.gridLanePath(g.edge, g.dir, lane); byLane.set(lane, p); }
       return p;
+    };
+    const grids = new Map([[course.primaryRouteSet ?? 'legalGpsRoute', grid]]);
+    const gridFor = (setName) => {
+      let g = grids.get(setName);
+      if (g === undefined) { g = this.launchGrid(course, setName) ?? grid; grids.set(setName, g); }
+      return g;
     };
     const s0 = grid.s0;
     const [pl, ps] = grid.slots[0];
-    gridPath(pl).sample(ps, _p);
+    gridPath(grid, pl).sample(ps, _p);
     this.player.reset(_p.x, _p.z, Math.atan2(_p.dx, _p.dz));
     this.player.vel.set(0, 0);
     const lastGoal = course.goals.length - 1;
@@ -737,28 +775,38 @@ export class StreetRace {
     this.goals = course.goals.map((g, i) => (i === lastGoal ? { ...g, finale: this.goal.finale } : { ...g }));
     this.checks = course.checks.map((c) => this.buildCheck(c));
     const L = (this.lv = level(this.heat())); // (the rank sets the rivals' pace: 1.00×–1.08× rank × global 1.05× in ai-pilot)
+    const rivalRanks = rivalRanksFor(this.rank());
     this.rivals = RIVALS.map((r, i) => {
       // (each rival holds its own grid lane off the line: see the grid-lane setup after attach below)
       const pet = PERSONAS[r.persona];
       // rank/difficulty pace: 1.05× at #25, up to 1.092× / 1.113× / 1.134× across the three rivals at #1
       // (the single global +5% multiplier lives in ai-pilot ROUTE.paceMul; do not apply it again here)
       const pace = Math.min(1.08, 1 + (0.04 + 0.02 * i) * L.heat);
-      const slot = grid.slots[i + 1], path = gridPath(slot[0]);
-      const car = T.addRacer({ ...r, cruise: RIVAL_TOP * pace, accel: r.accel, turnV: r.turnV, wander: 0, edge: grid.edge, dir: grid.dir, lane: slot[0], s: Math.min(slot[1], path.length - 0.05), path, goal: this.goals[0] });
+      // individual rank tier picks the baked route: rank > 10 -> legalGpsRoute, rank <= 10 -> outlawDirectRoute
+      const rivalRank = rivalRanks[i];
+      const routeSet = routeSetForRank(rivalRank);
+      const g = gridFor(routeSet);
+      const slot = g.slots[i + 1] ?? g.slots[g.slots.length - 1], path = gridPath(g, slot[0]);
+      const car = T.addRacer({ ...r, cruise: RIVAL_TOP * pace, accel: r.accel, turnV: r.turnV, wander: 0, edge: g.edge, dir: g.dir, lane: slot[0], s: Math.min(slot[1], path.length - 0.05), path, goal: this.goals[0] });
       car.leg = 0;
       car.name = r.name; // (BLUE, RED, GREEN: the name on the result card's finishing order)
       car.persona = r.persona; // (its colour's personality: Technician, Bruiser, Wildcard)
       car.style = pet;
       car.pace = pace;
+      car.rank = rivalRank; // its own Chicago rank (drives route-tier selection)
+      car.routeSet = routeSet; // legalGpsRoute for rank > 10, outlawDirectRoute for rank <= 10
+      car.racerRoute = course.racerRoutes?.[routeSet] ?? course.racerRoute;
       car.speedMul = 1; // stock grip/brakes: the baked speed profile is already within the car's handling
       car.base = car.cruise;
       car.routeRoll = 0;
       return car;
     });
-    const line = course.racerRoute.line, sp = {}, outLegEnd = course.racerRoute.outEnd ?? course.racerRoute.turnEnd ?? line.length;
     for (const r of this.rivals) {
-      // autonomous racing AI on the pre-approved baked Out-and-Back spline (no catch-up assist, no player mirroring)
-      this.pilot.attach(r, null, { style: r.style, route: course.racerRoute, pace: r.pace });
+      // autonomous racing AI on its own rank-tier baked Out-and-Back spline (no catch-up assist, no
+      // player mirroring); mixed-rank races let each rival follow the route matching its rank tier.
+      const rr = r.racerRoute ?? course.racerRoute;
+      this.pilot.attach(r, null, { style: r.style, route: rr, pace: r.pace });
+      const sp = {}, line = rr.line, outLegEnd = rr.outEnd ?? rr.turnEnd ?? line.length;
       // Hold the car's own grid lane off the baked line. Starting every rival at laneOff 0 made them all
       // merge onto the centreline at GO and fight for the same line; keeping each car in its grid column
       // gives the pack a clear 3.7 m lane split off the launch. Search only the outbound leg: the grid
@@ -993,10 +1041,10 @@ export class StreetRace {
       if (this.state === 'race') this.clearTurnTraffic(dt);
       // rivals through the turnaround loop: flip from the outbound leg to the return leg when their
       // progress along the baked spline passes the end of the turnaround waypoints
-      const rt = this.course.racerRoute;
       for (const r of this.rivals) {
         if (r.finished || r.leg >= this.goals.length - 1) continue;
         const s = r.ai?.splS;
+        const rt = r.ai?.route ?? r.racerRoute ?? this.course.racerRoute;
         if (r.leg === 0 && s != null && s >= rt.turnEnd - 1.5) {
           r.leg = 1; r.goal = this.goals[1];
           if (r.ai) { r.ai.splLeg = 1; r.ai.anchor = null; }

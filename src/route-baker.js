@@ -1,27 +1,52 @@
-// route-baker.js — automated 100-run Out-and-Back route baker for the Approved Routes List.
+// route-baker.js — dual-bake Out-and-Back route baker for the Approved Routes List.
 //
-// Given a prepared map (loadChicagoMap / prepareMap) and two landmark ids, it:
+// Every approved course stores two baked route sets:
+//   • legalGpsRoute (rank > 10): seeded with standard civilian GPS routing on the legal directed road
+//     graph (one-way street flags obeyed, no illegal immediate U-turn / wrong-way turns), then tuned.
+//   • outlawDirectRoute (rank <= 10): seeded with pure physical road geometry (one-way flags and turn
+//     restrictions ignored), then tuned.
+//
+// Given a prepared map (loadChicagoMap / prepareMap) and two landmark ids, a bake pass:
 //   1. resolves the in-bounds Start/Finish and Turnaround landmark junctions,
-//   2. builds the quickest outbound and return road paths (one-ways taken either way) plus valid
-//      alternate street/alley branches,
-//   3. runs `trials` fast-forwarded Out-and-Back simulations (Outbound Leg -> Turnaround Loop -> Return
+//   2. builds the quickest outbound and return seed paths for the selected route set,
+//   3. runs 400–500 fast-forwarded Out-and-Back simulations (Outbound Leg -> Turnaround Loop -> Return
 //      Leg with varied corner entry speeds, apex offsets, corner cuts and branch choices),
 //   4. rejects any trial with a wall collision, stall, off-route drift or out-of-bounds flag,
-//   5. returns the fastest clean spline formatted directly for the Approved Routes List
-//      (id, landmark ids, approved: true, distanceMeters, bestCleanTimeSec and three waypoint legs).
+//   5. returns the fastest clean spline for that route set.
 //
-// Pure JS (no DOM / renderer): runs headless in Node via scripts/bake-route.js and in the browser via
-// window.__chicago.bakeRoute(startId, turnaroundId, trials = 100).
+// bakeDualRoute() runs both passes and returns the full Approved Routes List entry (id, landmark ids,
+// approved: true, legalGpsRoute and outlawDirectRoute, each with distanceMeters, bestCleanTimeSec and
+// three waypoint legs). Pure JS (no DOM / renderer): runs headless in Node via scripts/bake-route.js and
+// in the browser via window.__chicago.bakeRoute(startId, turnaroundId, trials).
 import { CollisionWorld } from './collision.js';
 import { Polyline } from './path.js';
 import { mulberry32 } from './mapData.js';
 import { resolveLandmarkSpot } from './landmark-anchor.js';
 
+export const ROUTE_SET_DEFS = {
+  legalGpsRoute: {
+    routeSet: 'legalGpsRoute',
+    rankRule: 'rank > 10',
+    seedMode: 'legal-gps',
+    onewayRule: 'obey',
+    turnRule: 'legal',
+  },
+  outlawDirectRoute: {
+    routeSet: 'outlawDirectRoute',
+    rankRule: 'rank <= 10',
+    seedMode: 'outlaw-direct',
+    onewayRule: 'ignore',
+    turnRule: 'ignore',
+  },
+};
+
 export const BAKER = {
-  trials: 140,
+  iterations: 450, // default optimization runs per route set (must stay in 400–500)
+  minIterations: 400,
+  maxIterations: 500,
   minDistanceMeters: 600,
-  minOneWayMeters: 800,
-  maxOneWayMeters: 2050, // Buckingham Fountain → Civic Opera House is ~2.01 km one-way (longest approved course)
+  minOneWayMeters: 600, // legal GPS detours can shorten one leg (e.g. Art Institute → Daley Plaza)
+  maxOneWayMeters: 2300, // legal one-way detours can lengthen a leg (Buckingham Fountain → Civic Opera House)
   wpStep: 12, // m between baked waypoints
   vMax: 40.5, // m/s straight-line profile cap (rivals scale this 1.00–1.08× by rank)
   cornerGrip: 20, // m/s² base curvature ceiling (arcade corner floors override the 90° turns)
@@ -125,13 +150,18 @@ export function resolveBakeSpot(map, landmarkId) {
   return spot ? { landmarkId, node: spot.node, label: spot.label, anchor: spot.anchor } : null;
 }
 
-/** Directed graph (both ways down every street, one-ways ignored — racers are not bound by them). */
-export function bakeGraph(map) {
+/**
+ * Directed seed graph. Outlaw mode takes both ways down every street (one-way flags and turn restrictions
+ * ignored). Legal mode obeys one-way flags (legal civilian GPS directions) and keeps short ai connector
+ * edges (>= 0.2 m) so legal paths can pass through tight junction links.
+ */
+export function bakeGraph(map, { legal = false } = {}) {
   const out = map.nodes.map(() => []);
   const rev = map.nodes.map(() => []);
   for (const e of map.edges) {
-    if (!e.ai || e.len < 8 || e.closed) continue;
+    if (!e.ai || e.closed || e.len < 0.2) continue;
     for (const dir of [1, -1]) {
+      if (legal && ((dir === 1 && e.one === -1) || (dir === -1 && e.one === 1))) continue;
       const from = dir > 0 ? e.a : e.b, to = dir > 0 ? e.b : e.a;
       const o = { edge: e, dir, from, to, len: e.len };
       out[from].push(o);
@@ -198,6 +228,74 @@ function pathSteps(graph, map, from, goal, dist, cost) {
   }
   if (n !== goal) return null;
   return steps;
+}
+
+/**
+ * Legal GPS seeding path (edge-state Dijkstra): obeys one-way street flags and refuses illegal immediate
+ * U-turns back along the street just used. Returns the directed steps from `fromId` to `toId` or null.
+ */
+function legalPathSteps(graph, fromId, toId) {
+  const inSteps = graph.out.map(() => []);
+  const all = [];
+  for (let from = 0; from < graph.out.length; from++) {
+    for (const o of graph.out[from]) { inSteps[o.to].push(o); all.push(o); }
+  }
+  const isReverse = (p, o) => p.edge === o.edge && p.dir === -o.dir;
+  const dist = new Map();
+  const heap = [];
+  const push = (it) => {
+    heap.push(it);
+    let i = heap.length - 1;
+    while (i > 0) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; }
+  };
+  const pop = () => {
+    const top = heap[0], last = heap.pop();
+    if (heap.length) {
+      heap[0] = last;
+      let i = 0;
+      for (;;) {
+        const l = 2 * i + 1, r = l + 1;
+        let m = i;
+        if (l < heap.length && heap[l][0] < heap[m][0]) m = l;
+        if (r < heap.length && heap[r][0] < heap[m][0]) m = r;
+        if (m === i) break;
+        [heap[m], heap[i]] = [heap[i], heap[m]];
+        i = m;
+      }
+    }
+    return top;
+  };
+  for (const o of all) if (o.to === toId) { dist.set(o, 0); push([0, o]); }
+  while (heap.length) {
+    const [d, o] = pop();
+    if (d > (dist.get(o) ?? Infinity)) continue;
+    for (const p of inSteps[o.from]) {
+      if (isReverse(p, o)) continue;
+      const nd = d + o.len;
+      if (nd < (dist.get(p) ?? Infinity)) { dist.set(p, nd); push([nd, p]); }
+    }
+  }
+  let best = null, bc = Infinity;
+  for (const s of graph.out[fromId]) {
+    const c = s.len + (dist.get(s) ?? Infinity);
+    if (c < bc) { bc = c; best = s; }
+  }
+  if (!best || !Number.isFinite(bc)) return null;
+  const steps = [best];
+  let cur = best;
+  let guard = 0;
+  while (cur.to !== toId && guard++ < 5000) {
+    let pick = null, pc = Infinity;
+    for (const o of graph.out[cur.to]) {
+      if (isReverse(cur, o)) continue;
+      const c = o.len + (dist.get(o) ?? Infinity);
+      if (c < pc) { pc = c; pick = o; }
+    }
+    if (!pick) return null;
+    steps.push(pick);
+    cur = pick;
+  }
+  return cur.to === toId ? steps : null;
 }
 
 function stepsToPts(map, fromNode, steps) {
@@ -334,8 +432,10 @@ function cutCorners(pts, cut, outsideLat, apexLat, clear = null) {
           let nx = u * nU[0] + tt * nV[0], nz = u * nU[1] + tt * nV[1];
           const nl = Math.hypot(nx, nz) || 1;
           nx /= nl; nz /= nl;
-          // outside at entry/exit, inside at the apex: a true Out-In-Out sweep
-          const lat = sgn * ls * (apexL * Math.sin(Math.PI * tt) - outL * Math.cos(Math.PI * tt) ** 2);
+          // out-in-out sweep that starts and ends exactly on the road centreline (so an exit offset can
+          // never drag the line diagonally onto the sidewalk along the next long straight)
+          const outShape = 2.2 * Math.sin(Math.PI * tt) * Math.cos(Math.PI * tt) ** 2;
+          const lat = sgn * ls * (apexL * Math.sin(Math.PI * tt) - outL * outShape);
           const q = [bx + nx * lat, bz + nz * lat];
           if (clear && !clear(q[0], q[1])) { ok = false; break; }
           curve.push(q);
@@ -531,7 +631,7 @@ function buildTrack(map, world, outBranch, retBranch, params) {
       const outTrim = trimPolyline(outPts, 0, outLen - r);
       pin = pointAt(outPts, outLen - r);
       if (sameStreet) {
-        const R = clamp(params.turnRadius * scale * 0.4, 4, 7.5);
+        const R = clamp(params.turnRadius * scale * 0.4, 2.6, 7.5);
         const turn = uTurnMerge(outPts, retPts, outLen, r, R, side);
         loopPts = turn.pts;
         retStartArc = turn.retStartArc;
@@ -543,27 +643,32 @@ function buildTrack(map, world, outBranch, retBranch, params) {
       }
       if (!loopPts.every(([x, z]) => loopClear(x, z))) continue;
       const retTrim = trimPolyline(retPts, retStartArc, retLen);
-      const raw = [...outTrim];
-      for (let i = 1; i < loopPts.length; i++) {
-        const last = raw[raw.length - 1];
-        if (Math.hypot(loopPts[i][0] - last[0], loopPts[i][1] - last[1]) > 0.18) raw.push(loopPts[i]);
-      }
-      for (const q of retTrim) {
+      // Resample each section separately and keep its boundary index, so the outbound / turnaround /
+      // return split stays attached to the exact pin and pout points after smoothing (a whole-line
+      // length ratio drifts when corners are smoothed and shifts the turnaround speed profile).
+      const raw = [...resamplePts(outTrim, 2.5)];
+      const outBoundary = raw.length - 1;
+      for (const q of resamplePts(loopPts, 2.5).slice(1)) {
         const last = raw[raw.length - 1];
         if (Math.hypot(q[0] - last[0], q[1] - last[1]) > 0.12) raw.push(q);
       }
-      const dense = smoothPts(resamplePts(raw, 2.5), 2);
+      const loopBoundary = raw.length - 1;
+      for (const q of resamplePts(retTrim, 2.5).slice(1)) {
+        const last = raw[raw.length - 1];
+        if (Math.hypot(q[0] - last[0], q[1] - last[1]) > 0.12) raw.push(q);
+      }
+      const dense = smoothPts(raw, 2);
       const flat = [];
       for (const p of dense) flat.push(p[0], p[1]);
       const line = new Polyline(flat);
       if (!lineClear(line, clear)) continue;
-      // keep the turnaround boundaries by scaling the raw concatenation arc lengths onto the smoothed line
-      const rawOutLen = polyLen(outTrim);
-      const rawLoopLen = polyLen(loopPts);
-      const rawTotal = rawOutLen + rawLoopLen + polyLen(retTrim);
-      const ratio = rawTotal > 0 ? line.length / rawTotal : 1;
-      const sPin = rawOutLen * ratio;
-      const sPout = Math.min(line.length - 0.5, (rawOutLen + rawLoopLen) * ratio);
+      const arcTo = (end) => {
+        let acc = 0;
+        for (let i = 1; i <= end; i++) acc += Math.hypot(dense[i][0] - dense[i - 1][0], dense[i][1] - dense[i - 1][1]);
+        return acc;
+      };
+      const sPin = arcTo(outBoundary);
+      const sPout = Math.min(line.length - 0.5, arcTo(loopBoundary));
       // Corridor adherence: outside the turnaround loop, the line must stay near the primary branch.
       // Corners may use the full out-in-out apex cut / clear-sidewalk line; straights stay centred.
       if (BAKER.corridorLock) {
@@ -600,6 +705,7 @@ function buildWaypoints(track, params) {
   const { line } = track;
   const total = line.length;
   const S = BAKER;
+  const sPin = track.sPin ?? 0, sPout = track.sPout ?? total;
   const svals = [];
   let s = 0;
   while (s < total - 0.8) {
@@ -607,7 +713,8 @@ function buildWaypoints(track, params) {
     // denser waypoints through corners and the turnaround loop, 12 m apart on straights
     const kNear = Math.max(Math.abs(kappaAt(line, s, total)), Math.abs(kappaAt(line, Math.min(total, s + 6), total)), Math.abs(kappaAt(line, Math.min(total, s + 12), total)));
     const R = 1 / Math.max(kNear, 1e-4);
-    const step = clamp(Math.sqrt(2 * R), 3, S.wpStep);
+    let step = clamp(Math.sqrt(2 * R), 2, S.wpStep);
+    if (s >= sPin - 2 && s <= sPout + 2) step = Math.min(step, 2.2); // tight turnaround loop stays finely sampled
     s = Math.min(total, s + step);
   }
   if (total - svals[svals.length - 1] < 1.5 && svals.length > 1) svals[svals.length - 1] = total;
@@ -632,7 +739,6 @@ function buildWaypoints(track, params) {
   const lateBrake = clamp(params.lateBrake ?? 16, S.lateBrakeMin, S.lateBrakeMax);
   const cornerFloor = clamp(params.cornerFloor ?? 0.85, S.cornerFloorMin, S.cornerFloorMax);
   const floorV = cornerFloor * vMax;
-  const sPin = track.sPin ?? 0, sPout = track.sPout ?? total;
   const inTurn = (q) => q >= sPin - 1.5 && q <= sPout + 1.5;
   // curvature corner groups outside the turnaround loop (90° street turns)
   const groups = [];
@@ -800,10 +906,10 @@ function simulateTrial(map, world, track, profile, pace = BAKER.sim.pace ?? 1) {
   return { clean, time: clean ? t : Infinity, flags, endS: s, dist: minDist };
 }
 
-/** Deterministic hash of an id pair for the bake seed. */
-function seedFor(startId, turnId) {
+/** Deterministic hash of a route set and landmark pair for the bake seed. */
+function seedFor(startId, turnId, routeSet = 'legalGpsRoute') {
   let h = 2166136261 >>> 0;
-  for (const ch of `bake:${startId}->${turnId}`) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; }
+  for (const ch of `bake:${routeSet}:${startId}->${turnId}`) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; }
   return h >>> 0;
 }
 
@@ -821,9 +927,11 @@ function normalizeStaticProps(opts) {
 }
 
 /**
- * Bake one Out-and-Back route: run `trials` fast-forwarded simulations and return the fastest clean
- * spline as an Approved Routes List entry plus trial statistics.
+ * Bake one Out-and-Back route set: run 400–500 fast-forwarded simulations and return the fastest clean
+ * spline for the selected seed mode (legalGpsRoute or outlawDirectRoute) plus trial statistics.
  *
+ * Legal seeding follows the civilian GPS directed road graph (one-way flags obeyed, no illegal immediate
+ * U-turn). Outlaw seeding uses pure physical road geometry (one-way flags and turn restrictions ignored).
  * Optimization is hazard-isolated: the bake world contains static map geometry and solid street-prop
  * colliders (lamps, traffic lights, poles) only. Random police roadblocks and dynamic traffic are never
  * added during optimization; they are exercised by the separate multi-session validation pass.
@@ -831,27 +939,38 @@ function normalizeStaticProps(opts) {
  * @param {object} map prepared map (loadChicagoMap in the browser, prepareMap in Node)
  * @param {string} startId Start/Finish landmark id (map.landmarks kind or id)
  * @param {string} turnId Turnaround landmark id
- * @param {{ trials?: number, seed?: number, staticProps?: Array<{x:number,z:number,r?:number,kind?:string}>, city?: object }} [opts]
+ * @param {{ trials?: number, seed?: number, routeSet?: 'legalGpsRoute' | 'outlawDirectRoute', staticProps?: Array<{x:number,z:number,r?:number,kind?:string}>, city?: object }} [opts]
  */
 export function bakeRoute(map, startId, turnId, opts = {}) {
-  const trials = Math.max(1, Math.floor(opts.trials ?? BAKER.trials));
+  const routeSet = opts.routeSet ?? 'legalGpsRoute';
+  const def = ROUTE_SET_DEFS[routeSet];
+  if (!def) throw new Error(`Unknown route set: ${routeSet}`);
+  const legal = routeSet === 'legalGpsRoute';
+  const trials = clamp(Math.floor(opts.trials ?? BAKER.iterations), BAKER.minIterations, BAKER.maxIterations);
   const a = resolveBakeSpot(map, startId);
   const b = resolveBakeSpot(map, turnId);
   if (!a) throw new Error(`Unknown or out-of-bounds start landmark: ${startId}`);
   if (!b) throw new Error(`Unknown or out-of-bounds turnaround landmark: ${turnId}`);
   if (a.node.id === b.node.id) throw new Error(`Start and turnaround landmarks share a junction: ${startId} / ${turnId}`);
-  const graph = bakeGraph(map);
+  const graph = bakeGraph(map, { legal });
   const staticProps = normalizeStaticProps(opts);
   const world = bakeWorld(map, staticProps);
   const baseCost = (edge) => edge.len;
-  const outDist = distancesTo(graph.rev, b.node.id, baseCost);
-  if (!Number.isFinite(outDist[a.node.id])) throw new Error(`No road route from ${startId} to ${turnId}`);
-  const outSteps = pathSteps(graph, map, a.node.id, b.node.id, outDist, baseCost);
-  if (!outSteps) throw new Error(`Could not trace route from ${startId} to ${turnId}`);
+  const seedSteps = (fromNode, toNode, label) => {
+    if (legal) {
+      const steps = legalPathSteps(graph, fromNode.id, toNode.id);
+      if (!steps) throw new Error(`No legal road route ${label} (${startId} -> ${turnId})`);
+      return steps;
+    }
+    const dist = distancesTo(graph.rev, toNode.id, baseCost);
+    if (!Number.isFinite(dist[fromNode.id])) throw new Error(`No road route ${label} (${startId} -> ${turnId})`);
+    const steps = pathSteps(graph, map, fromNode.id, toNode.id, dist, baseCost);
+    if (!steps) throw new Error(`Could not trace ${label} route (${startId} -> ${turnId})`);
+    return steps;
+  };
+  const outSteps = seedSteps(a.node, b.node, 'outbound');
   const outBase = makeBranch(map, a.node, outSteps, 'base');
-  const outDistBack = distancesTo(graph.rev, a.node.id, baseCost);
-  const retSteps = pathSteps(graph, map, b.node.id, a.node.id, outDistBack, baseCost);
-  if (!retSteps) throw new Error(`Could not trace return route from ${turnId} to ${startId}`);
+  const retSteps = seedSteps(b.node, a.node, 'return');
   const retBase = makeBranch(map, b.node, retSteps, 'base');
   const baseLen = outBase.len + retBase.len;
   if (baseLen < BAKER.minDistanceMeters) {
@@ -862,12 +981,15 @@ export function bakeRoute(map, startId, turnId, opts = {}) {
       throw new Error(`Route ${startId} -> ${turnId} ${legName} base leg is ${Math.round(legLen)} m, under the ${BAKER.minOneWayMeters} m one-way minimum`);
     }
   }
-  const seed = opts.seed ?? seedFor(startId, turnId);
+  const seed = opts.seed ?? seedFor(startId, turnId, routeSet);
   const cornerFloorMax = opts.cornerFloorMax ?? BAKER.cornerFloorMax;
   const outVariants = buildVariants(map, graph, world, a.node, b.node, outBase, seed);
   const retVariants = buildVariants(map, graph, world, b.node, a.node, retBase, seed + 7919);
   const rng = mulberry32(seed ^ 0x51ed270b);
   const stats = {
+    routeSet, seedMode: def.seedMode, iterations: trials,
+    onewayRule: def.onewayRule, turnRule: def.turnRule,
+    seedLegs: { outboundMeters: Math.round(outBase.len * 10) / 10, returnMeters: Math.round(retBase.len * 10) / 10 },
     trials: 0, clean: 0, wall: 0, wallBuild: 0, wallSim: 0, stall: 0, oob: 0, offRoute: 0, timeout: 0, oneWay: 0,
     exploreTrials: 0, mutateTrials: 0, mutateTop: BAKER.mutateTop,
     outVariants: outVariants.map((v) => v.tag), retVariants: retVariants.map((v) => v.tag), cleanTimes: [],
@@ -976,19 +1098,15 @@ export function bakeRoute(map, startId, turnId, opts = {}) {
     }
   }
   if (!best) {
-    throw new Error(`No clean trial in ${trials} runs for ${startId} -> ${turnId} (wall ${stats.wall} [build ${stats.wallBuild}, sim ${stats.wallSim}${stats.wallAt ? ` at ${JSON.stringify(stats.wallAt)}` : ''}], stall ${stats.stall}, oob ${stats.oob}, off-route ${stats.offRoute}, one-way ${stats.oneWay}, timeout ${stats.timeout})`);
+    throw new Error(`No clean trial in ${trials} runs for ${routeSet} ${startId} -> ${turnId} (wall ${stats.wall} [build ${stats.wallBuild}, sim ${stats.wallSim}${stats.wallAt ? ` at ${JSON.stringify(stats.wallAt)}` : ''}], stall ${stats.stall}, oob ${stats.oob}, off-route ${stats.offRoute}, one-way ${stats.oneWay}, timeout ${stats.timeout})`);
   }
   // The manifest benchmark is the clean time at the base 1.00× target speed (not the 1.04× validation pace).
   const bench = simulateTrial(map, world, best.track, best.profile, 1);
   const bestCleanTime = bench.clean ? bench.time : best.time / (BAKER.sim.pace ?? 1);
   const legs = splitLegs(best.track, best.profile);
   const entry = {
-    id: `${startId}-to-${turnId}`,
-    startLandmarkId: startId,
-    turnaroundLandmarkId: turnId,
-    startAnchor: { x: +a.anchor.x.toFixed(2), z: +a.anchor.z.toFixed(2) },
-    turnaroundAnchor: { x: +b.anchor.x.toFixed(2), z: +b.anchor.z.toFixed(2) },
-    approved: true,
+    ...def,
+    iterations: trials,
     distanceMeters: Math.round(best.track.line.length * 10) / 10,
     bestCleanTimeSec: Math.round(bestCleanTime * 100) / 100,
     outboundWaypoints: legs.outboundWaypoints,
@@ -1001,5 +1119,34 @@ export function bakeRoute(map, startId, turnId, opts = {}) {
   stats.corners = best.profile.corners ?? 0;
   stats.elites = elites.map((e) => ({ time: +e.time.toFixed(2), source: e.source, params: e.params }));
   stats.cleanTimes.sort((p, q) => p - q);
-  return { entry, stats };
+  return { entry, stats, startAnchor: { x: +a.anchor.x.toFixed(2), z: +a.anchor.z.toFixed(2) }, turnaroundAnchor: { x: +b.anchor.x.toFixed(2), z: +b.anchor.z.toFixed(2) } };
+}
+
+/**
+ * Dual bake one approved course: 400–500 iterations for legalGpsRoute and 400–500 iterations for
+ * outlawDirectRoute, returned as one Approved Routes List entry holding both route sets.
+ */
+export function bakeDualRoute(map, startId, turnId, opts = {}) {
+  const trials = clamp(Math.floor(opts.trials ?? BAKER.iterations), BAKER.minIterations, BAKER.maxIterations);
+  const legal = bakeRoute(map, startId, turnId, { ...opts, trials, routeSet: 'legalGpsRoute' });
+  const outlaw = bakeRoute(map, startId, turnId, { ...opts, trials, routeSet: 'outlawDirectRoute' });
+  const entry = {
+    id: `${startId}-to-${turnId}`,
+    startLandmarkId: startId,
+    turnaroundLandmarkId: turnId,
+    startAnchor: legal.startAnchor,
+    turnaroundAnchor: legal.turnaroundAnchor,
+    approved: true,
+    legalGpsRoute: legal.entry,
+    outlawDirectRoute: outlaw.entry,
+  };
+  return {
+    entry,
+    stats: {
+      trials,
+      iterations: trials,
+      legalGpsRoute: legal.stats,
+      outlawDirectRoute: outlaw.stats,
+    },
+  };
 }

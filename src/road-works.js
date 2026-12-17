@@ -40,12 +40,16 @@ function raceRouteSegments() {
   const segs = [];
   for (const r of APPROVED_ROUTES) {
     if (r.approved !== true) continue;
-    const wps = [...(r.outboundWaypoints ?? []), ...(r.turnaroundWaypoints ?? []), ...(r.returnWaypoints ?? [])];
-    for (let i = 1; i < wps.length; i++) {
-      const a = wps[i - 1], b = wps[i];
-      const dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz);
-      if (len < 0.5) continue;
-      segs.push({ x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, ux: dx / len, uz: dz / len });
+    for (const name of ['legalGpsRoute', 'outlawDirectRoute']) {
+      const set = r[name];
+      if (!set) continue;
+      const wps = [...(set.outboundWaypoints ?? []), ...(set.turnaroundWaypoints ?? []), ...(set.returnWaypoints ?? [])];
+      for (let i = 1; i < wps.length; i++) {
+        const a = wps[i - 1], b = wps[i];
+        const dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz);
+        if (len < 0.5) continue;
+        segs.push({ x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, ux: dx / len, uz: dz / len });
+      }
     }
   }
   RACE_SEGS = segs;

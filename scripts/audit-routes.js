@@ -3,7 +3,8 @@
 //
 // Checks:
 //   • unique startLandmarkId values, approved flags, valid waypoint metadata
-//   • 800–2050 m one-way distance compliance (outbound/return legs and total/2; standard routes are 800–1400 m)
+//   • both baked route sets present and valid: legalGpsRoute (rank > 10) and outlawDirectRoute (rank <= 10)
+//   • 400–500 optimization iterations and 600–2300 m one-way distance compliance on each route set
 //   • Wrigley canonical coordinates: mesh frontage, registry pin, road-snapped race anchor
 //   • zero static prop collisions (buildings, water, lamps, traffic lights, poles)
 //   • clean turnaround loops (loop length, radius, leg joins, start/finish closure)
@@ -20,6 +21,9 @@ const manifest = JSON.parse(fs.readFileSync(path.join(root, 'src/data/approved-r
 const rawMap = JSON.parse(fs.readFileSync(path.join(root, 'public/chicago-loop.json'), 'utf8'));
 const map = prepareMap(rawMap);
 const routes = manifest.routes ?? [];
+const ROUTE_SETS = ['legalGpsRoute', 'outlawDirectRoute'];
+const MIN_ONE_WAY = 600, MAX_ONE_WAY = 2300;
+const MIN_ITER = manifest.bakeIterations?.min ?? 400, MAX_ITER = manifest.bakeIterations?.max ?? 500;
 
 const polyLen = (wps) => {
   let L = 0;
@@ -73,79 +77,86 @@ for (const r of routes) {
   if (starts.has(r.startLandmarkId)) fail(`duplicate startLandmarkId ${r.startLandmarkId} (${starts.get(r.startLandmarkId)} and ${r.id})`);
   starts.set(r.startLandmarkId, r.id);
   if (r.approved !== true) fail(`${r.id}: approved !== true`);
-  if (!(r.bestCleanTimeSec > 0)) fail(`${r.id}: invalid bestCleanTimeSec`);
   if (r.startLandmarkId === r.turnaroundLandmarkId) fail(`${r.id}: start equals turnaround`);
-  const legs = [r.outboundWaypoints, r.turnaroundWaypoints, r.returnWaypoints];
-  if (legs.some((leg) => !Array.isArray(leg) || leg.length < 2 || !leg.every(validWp))) fail(`${r.id}: invalid waypoint leg`);
-  if (legs.some((leg) => !Array.isArray(leg) || leg.length < 2)) continue;
-
-  const outLen = polyLen(r.outboundWaypoints);
-  const turnLen = polyLen(r.turnaroundWaypoints);
-  const retLen = polyLen(r.returnWaypoints);
-  const oneWay = r.distanceMeters / 2;
-  const oneWayOk = oneWay >= 800 && oneWay <= 2050 && outLen >= 800 && outLen <= 2050;
-  if (!oneWayOk) fail(`${r.id}: one-way distance out of 800–2050 m band (total/2 ${oneWay.toFixed(0)}, out ${outLen.toFixed(0)}, ret ${retLen.toFixed(0)})`);
-
   const startSpot = resolveLandmarkSpot(map, r.startLandmarkId);
   const turnSpot = resolveLandmarkSpot(map, r.turnaroundLandmarkId);
   if (!startSpot || !turnSpot) { fail(`${r.id}: landmark spot missing`); continue; }
-  const first = r.outboundWaypoints[0], last = r.returnWaypoints[r.returnWaypoints.length - 1];
-  const startGap = Math.max(dist(first, startSpot.node), dist(last, startSpot.node));
-  if (startGap > 2) fail(`${r.id}: start/finish waypoints ${startGap.toFixed(1)} m from ${r.startLandmarkId} node ${startSpot.node.id}`);
 
-  // Turnaround loop checks: joins, radius, length.
-  const outEnd = r.outboundWaypoints[r.outboundWaypoints.length - 1];
-  const turnStart = r.turnaroundWaypoints[0];
-  const turnEnd = r.turnaroundWaypoints[r.turnaroundWaypoints.length - 1];
-  const retStart = r.returnWaypoints[0];
-  const joinOut = dist(outEnd, turnStart), joinRet = dist(turnEnd, retStart);
-  const turnR = r.turnaroundWaypoints.map((w) => dist(w, turnSpot.node));
-  const maxTurnR = Math.max(...turnR), minTurnR = Math.min(...turnR);
-  // The baked loop includes the turn arc plus a smooth merge back onto the return leg, so maxR can be ~60 m;
-  // a clean loop still passes close to the turnaround junction and joins both legs smoothly.
-  const loopOk = turnLen >= 8 && turnLen <= 90 && joinOut <= 15 && joinRet <= 15 && maxTurnR <= 70 && minTurnR <= 18;
-  if (!loopOk) fail(`${r.id}: turnaround loop check failed (len ${turnLen.toFixed(1)}, joins ${joinOut.toFixed(1)}/${joinRet.toFixed(1)}, minR ${minTurnR.toFixed(1)}, maxR ${maxTurnR.toFixed(1)})`);
+  for (const setName of ROUTE_SETS) {
+    const s = r[setName];
+    if (!s) { fail(`${r.id}: missing ${setName}`); continue; }
+    if (s.routeSet !== setName) fail(`${r.id}[${setName}]: routeSet field is ${s.routeSet}`);
+    if (!(s.bestCleanTimeSec > 0)) fail(`${r.id}[${setName}]: invalid bestCleanTimeSec`);
+    if (!(isNum(s.iterations) && s.iterations >= MIN_ITER && s.iterations <= MAX_ITER)) fail(`${r.id}[${setName}]: iterations ${s.iterations} outside ${MIN_ITER}–${MAX_ITER}`);
+    const expectedSeed = setName === 'legalGpsRoute' ? { seedMode: 'legal-gps', onewayRule: 'obey', turnRule: 'legal' } : { seedMode: 'outlaw-direct', onewayRule: 'ignore', turnRule: 'ignore' };
+    for (const [k, v] of Object.entries(expectedSeed)) if (s[k] !== v) fail(`${r.id}[${setName}]: ${k} is ${s[k]}, expected ${v}`);
+    const legs = [s.outboundWaypoints, s.turnaroundWaypoints, s.returnWaypoints];
+    if (legs.some((leg) => !Array.isArray(leg) || leg.length < 2 || !leg.every(validWp))) fail(`${r.id}[${setName}]: invalid waypoint leg`);
+    if (legs.some((leg) => !Array.isArray(leg) || leg.length < 2)) continue;
 
-  // Wrigley coordinate checks on routes that reference Wrigley.
-  if (r.startLandmarkId === 'wrigley' || r.turnaroundLandmarkId === 'wrigley') {
-    const anchor = r.startLandmarkId === 'wrigley' ? r.startAnchor : r.turnaroundAnchor;
-    if (!anchor || dist(anchor, wrigley.raceAnchor) > 0.05) fail(`${r.id}: Wrigley anchor metadata does not match canonical raceAnchor`);
-    const wrigleyNode = wrigleySpot.node;
-    const oldNode = map.nodes[767];
-    if (r.startLandmarkId === 'wrigley') {
-      if (dist(first, wrigleyNode) > 2) fail(`${r.id}: Wrigley start waypoint is not at node ${wrigleyNode.id}`);
-      if (dist(first, oldNode) < 30) fail(`${r.id}: Wrigley start still near old Rush & Hubbard node 767`);
-    }
-    if (r.turnaroundLandmarkId === 'wrigley') {
-      const near = Math.min(...r.turnaroundWaypoints.map((w) => dist(w, wrigleyNode)));
-      if (near > 18) fail(`${r.id}: Wrigley turnaround loop is ${near.toFixed(1)} m from node ${wrigleyNode.id}`);
-      const nearOld = Math.min(...r.turnaroundWaypoints.map((w) => dist(w, oldNode)));
-      if (nearOld < 30) fail(`${r.id}: Wrigley turnaround still near old Rush & Hubbard node 767`);
-    }
-  }
+    const outLen = polyLen(s.outboundWaypoints);
+    const turnLen = polyLen(s.turnaroundWaypoints);
+    const retLen = polyLen(s.returnWaypoints);
+    const oneWay = s.distanceMeters / 2;
+    const bandOk = oneWay >= MIN_ONE_WAY && oneWay <= MAX_ONE_WAY && outLen >= MIN_ONE_WAY && outLen <= MAX_ONE_WAY;
+    if (!bandOk) fail(`${r.id}[${setName}]: one-way distance out of ${MIN_ONE_WAY}–${MAX_ONE_WAY} m band (total/2 ${oneWay.toFixed(0)}, out ${outLen.toFixed(0)}, ret ${retLen.toFixed(0)})`);
 
-  // Static prop / building / water collision check along the baked spline (1 m samples, 1.15 m body).
-  const wps = [...r.outboundWaypoints, ...r.turnaroundWaypoints, ...r.returnWaypoints];
-  let collisions = 0, minPropClear = Infinity;
-  const res = {};
-  for (let i = 1; i < wps.length; i++) {
-    const a = wps[i - 1], b = wps[i];
-    const seg = Math.hypot(b.x - a.x, b.z - a.z);
-    const n = Math.max(1, Math.ceil(seg));
-    for (let k = 0; k <= n; k++) {
-      const t = k / n, x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t;
-      if (world.resolveCircle(x, z, 1.15, res).hit) collisions++;
-      for (const p of staticProps) {
-        const d = Math.hypot(x - p.x, z - p.z) - (p.r ?? 0.3);
-        if (d < minPropClear) minPropClear = d;
+    const first = s.outboundWaypoints[0], last = s.returnWaypoints[s.returnWaypoints.length - 1];
+    const startGap = Math.max(dist(first, startSpot.node), dist(last, startSpot.node));
+    if (startGap > 2) fail(`${r.id}[${setName}]: start/finish waypoints ${startGap.toFixed(1)} m from ${r.startLandmarkId} node ${startSpot.node.id}`);
+
+    // Turnaround loop checks: joins, radius, length.
+    const outEnd = s.outboundWaypoints[s.outboundWaypoints.length - 1];
+    const turnStart = s.turnaroundWaypoints[0];
+    const turnEnd = s.turnaroundWaypoints[s.turnaroundWaypoints.length - 1];
+    const retStart = s.returnWaypoints[0];
+    const joinOut = dist(outEnd, turnStart), joinRet = dist(turnEnd, retStart);
+    const turnR = s.turnaroundWaypoints.map((w) => dist(w, turnSpot.node));
+    const maxTurnR = Math.max(...turnR), minTurnR = Math.min(...turnR);
+    const loopOk = turnLen >= 8 && turnLen <= 90 && joinOut <= 15 && joinRet <= 15 && maxTurnR <= 70 && minTurnR <= 18;
+    if (!loopOk) fail(`${r.id}[${setName}]: turnaround loop check failed (len ${turnLen.toFixed(1)}, joins ${joinOut.toFixed(1)}/${joinRet.toFixed(1)}, minR ${minTurnR.toFixed(1)}, maxR ${maxTurnR.toFixed(1)})`);
+
+    // Wrigley coordinate checks on routes that reference Wrigley.
+    if (r.startLandmarkId === 'wrigley' || r.turnaroundLandmarkId === 'wrigley') {
+      const anchor = r.startLandmarkId === 'wrigley' ? r.startAnchor : r.turnaroundAnchor;
+      if (!anchor || dist(anchor, wrigley.raceAnchor) > 0.05) fail(`${r.id}[${setName}]: Wrigley anchor metadata does not match canonical raceAnchor`);
+      const wrigleyNode = wrigleySpot.node;
+      const oldNode = map.nodes[767];
+      if (r.startLandmarkId === 'wrigley') {
+        if (dist(first, wrigleyNode) > 2) fail(`${r.id}[${setName}]: Wrigley start waypoint is not at node ${wrigleyNode.id}`);
+        if (dist(first, oldNode) < 30) fail(`${r.id}[${setName}]: Wrigley start still near old Rush & Hubbard node 767`);
+      }
+      if (r.turnaroundLandmarkId === 'wrigley') {
+        const near = Math.min(...s.turnaroundWaypoints.map((w) => dist(w, wrigleyNode)));
+        if (near > 18) fail(`${r.id}[${setName}]: Wrigley turnaround loop is ${near.toFixed(1)} m from node ${wrigleyNode.id}`);
+        const nearOld = Math.min(...s.turnaroundWaypoints.map((w) => dist(w, oldNode)));
+        if (nearOld < 30) fail(`${r.id}[${setName}]: Wrigley turnaround still near old Rush & Hubbard node 767`);
       }
     }
-  }
-  if (collisions > 0) fail(`${r.id}: ${collisions} static collision samples (body radius 1.15 m)`);
 
-  console.log(`  ${r.id.padEnd(22)} start=${r.startLandmarkId.padEnd(9)} turn=${r.turnaroundLandmarkId.padEnd(10)} total=${r.distanceMeters.toFixed(1)}m oneWay=${oneWay.toFixed(0)}m out=${outLen.toFixed(0)} ret=${retLen.toFixed(0)} time=${r.bestCleanTimeSec}s turnLoop=${turnLen.toFixed(0)}m minR=${minTurnR.toFixed(0)}m maxR=${maxTurnR.toFixed(0)}m propClear=${minPropClear.toFixed(2)}m collisions=${collisions}`);
+    // Static prop / building / water collision check along the baked spline (1 m samples, 1.15 m body).
+    const wps = [...s.outboundWaypoints, ...s.turnaroundWaypoints, ...s.returnWaypoints];
+    let collisions = 0, minPropClear = Infinity;
+    const res = {};
+    for (let i = 1; i < wps.length; i++) {
+      const a = wps[i - 1], b = wps[i];
+      const seg = Math.hypot(b.x - a.x, b.z - a.z);
+      const n = Math.max(1, Math.ceil(seg));
+      for (let k = 0; k <= n; k++) {
+        const t = k / n, x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t;
+        if (world.resolveCircle(x, z, 1.15, res).hit) collisions++;
+        for (const p of staticProps) {
+          const d = Math.hypot(x - p.x, z - p.z) - (p.r ?? 0.3);
+          if (d < minPropClear) minPropClear = d;
+        }
+      }
+    }
+    if (collisions > 0) fail(`${r.id}[${setName}]: ${collisions} static collision samples (body radius 1.15 m)`);
+
+    console.log(`  ${r.id.padEnd(22)} ${setName.padEnd(18)} start=${r.startLandmarkId.padEnd(9)} turn=${r.turnaroundLandmarkId.padEnd(10)} total=${s.distanceMeters.toFixed(1)}m oneWay=${oneWay.toFixed(0)}m out=${outLen.toFixed(0)} ret=${retLen.toFixed(0)} time=${s.bestCleanTimeSec}s iter=${s.iterations} turnLoop=${turnLen.toFixed(0)}m minR=${minTurnR.toFixed(0)}m maxR=${maxTurnR.toFixed(0)}m propClear=${minPropClear.toFixed(2)}m collisions=${collisions}`);
+  }
 }
 
 console.log(`\nStarts (${starts.size}/${routes.length} unique): ${[...starts.keys()].join(', ')}`);
-console.log(failures ? `AUDIT FAILED: ${failures} issue(s)` : `AUDIT PASSED: all ${routes.length} routes valid`);
+console.log(failures ? `AUDIT FAILED: ${failures} issue(s)` : `AUDIT PASSED: all ${routes.length} routes valid (${routes.length * ROUTE_SETS.length} baked route sets)`);
 if (failures) process.exitCode = 1;

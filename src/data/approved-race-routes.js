@@ -1,14 +1,20 @@
 // approved-race-routes.js — the Approved Routes Registry.
 //
-// Every Street Race must use a pre-baked Out-and-Back spline from this manifest. The JSON file holds the
-// baked waypoint lists (outbound leg, turnaround loop, return leg) produced by route-baker.js. Live race
-// matchmaking reads ONLY entries that pass isRouteApproved(): approved === true, valid landmark ids,
-// distanceMeters >= minDistanceMeters (600 m) and complete waypoint legs with (x, z), targetSpeed,
-// brake and apex metadata. Unbaked / unapproved landmark pairs are ignored completely.
+// Every Street Race must use a pre-baked Out-and-Back course from this manifest. Each approved route
+// holds two baked route sets produced by route-baker.js:
+//   • legalGpsRoute     — civilian GPS seed (one-way flags and legal turns obeyed), for ranks > 10
+//   • outlawDirectRoute — pure physical road geometry seed (one-ways and turn restrictions ignored),
+//                         for Top 10 ranks (rank <= 10)
+// Each set holds its outbound leg, turnaround loop and return leg waypoint lists with (x, z),
+// targetSpeed, brake and apex metadata. Live race matchmaking reads ONLY entries that pass
+// isRouteApproved(): approved === true, valid landmark ids, both route sets valid and complete.
 import manifest from './approved-race-routes.json' with { type: 'json' };
 
 export const APPROVED_ROUTE_MIN_METRES = manifest.minDistanceMeters ?? 600;
 export const APPROVED_ROUTES = manifest.routes ?? [];
+export const ROUTE_SETS = ['legalGpsRoute', 'outlawDirectRoute'];
+export const TOP_TIER_RANK = manifest.topTierRank ?? 10;
+export const BAKE_ITERATIONS = manifest.bakeIterations ?? { min: 400, max: 500 };
 
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 
@@ -22,7 +28,26 @@ export function isApprovedLeg(list, minPoints = 2) {
   return Array.isArray(list) && list.length >= minPoints && list.every(isApprovedWaypoint);
 }
 
-/** True when an entry is fully baked, in-band and approved for live race selection. */
+/** One baked route set (legalGpsRoute or outlawDirectRoute) with distance, benchmark and all three legs. */
+export function isApprovedRouteSet(set, expectedName = null, minMetres = APPROVED_ROUTE_MIN_METRES) {
+  return (
+    !!set &&
+    typeof set === 'object' &&
+    (!expectedName || set.routeSet === expectedName) &&
+    isNum(set.distanceMeters) &&
+    set.distanceMeters >= minMetres &&
+    isNum(set.bestCleanTimeSec) &&
+    set.bestCleanTimeSec > 0 &&
+    isNum(set.iterations) &&
+    set.iterations >= BAKE_ITERATIONS.min &&
+    set.iterations <= BAKE_ITERATIONS.max &&
+    isApprovedLeg(set.outboundWaypoints) &&
+    isApprovedLeg(set.turnaroundWaypoints) &&
+    isApprovedLeg(set.returnWaypoints)
+  );
+}
+
+/** True when an entry is fully dual-baked, in-band and approved for live race selection. */
 export function isRouteApproved(route) {
   return (
     !!route &&
@@ -32,14 +57,18 @@ export function isRouteApproved(route) {
     typeof route.startLandmarkId === 'string' &&
     typeof route.turnaroundLandmarkId === 'string' &&
     route.startLandmarkId !== route.turnaroundLandmarkId &&
-    isNum(route.distanceMeters) &&
-    route.distanceMeters >= APPROVED_ROUTE_MIN_METRES &&
-    isNum(route.bestCleanTimeSec) &&
-    route.bestCleanTimeSec > 0 &&
-    isApprovedLeg(route.outboundWaypoints) &&
-    isApprovedLeg(route.turnaroundWaypoints) &&
-    isApprovedLeg(route.returnWaypoints)
+    ROUTE_SETS.every((name) => isApprovedRouteSet(route[name], name))
   );
+}
+
+/** The baked route set name for an opponent rank: Top 10 take outlawDirectRoute, below take legalGpsRoute. */
+export function routeSetForRank(rank) {
+  return Number(rank) <= TOP_TIER_RANK ? 'outlawDirectRoute' : 'legalGpsRoute';
+}
+
+/** One named baked route set from an approved route entry, or null. */
+export function routeSetFor(route, setName) {
+  return route?.[setName] ?? null;
 }
 
 /** Every pre-approved route that live matchmaking may select. */

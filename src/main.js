@@ -32,7 +32,7 @@ import { IMPACT_MAJOR, IMPACT_TOUCH } from './modes/collisions.js';
 import { GameAudio } from './audio/index.js';
 import { MODES } from './modes/mode-manager.js';
 import { TOW } from './tow-rope.js';
-import { bakeRoute } from './route-baker.js';
+import { bakeDualRoute, BAKER } from './route-baker.js';
 import { registerApprovedRoute, formatApprovedRouteEntry } from './data/approved-race-routes.js';
 import { ComicFilter } from './comic.js';
 
@@ -185,7 +185,7 @@ async function start() {
   scene.add(bridgeLift.group);
 
   if (city.freightTrain) city.freightTrain.focus = player.pos; // the freight train comes by where you are
-  const rig = new CameraRig(camera, city.occluders, { mobile }); // phones: closer, slightly lower framing
+  const rig = new CameraRig(camera, city.occluders, { width: window.innerWidth, height: window.innerHeight }); // framing scales with the viewport, not the touch flag
   rig.ceilings = city.overheads; // rises over the Old Post Office while you're in its tunnel
   rig.bounds = city.bounds; // and looks down near the model's edge, so you don't see past the freight line
   rig.wallDist = city.wallDist; // right beside the boundary wall it looks straight down
@@ -287,6 +287,7 @@ async function start() {
     comic.setSize(w, h);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
+    rig.setViewport(w, h);
   }
   const viewportTag = document.querySelector('meta[name="viewport"]');
   const sideways = () => (screen.orientation?.type ?? '').startsWith('landscape') || Math.abs(window.orientation ?? 0) === 90;
@@ -506,11 +507,11 @@ async function start() {
   // Dev handle for debugging / automated checks.
   if (import.meta.env.DEV) window.__chicago = {
     THREE, map, city, player, traffic, train, boats, rig, renderer, input, scene, groundAt, tod, modes, comic, carSelect, freeStats, audio, touch, syncPause, craneSites: city.craneSites, pipeSpill, bridgeLift, ambient, roadWorks: city.roadWorks, drawDistance, sight, tow: TOW, // (tow: police-only pursuit leash — edit it live)
-    // 140-run hazard-isolated Out-and-Back route baker -> Approved Routes List (live registry + console JSON entry)
-    bakeRoute: (startId, turnaroundId, trials = 140) => {
-      const { entry, stats } = bakeRoute(map, startId, turnaroundId, { trials, city });
+    // 400–500-iteration hazard-isolated dual-bake (legalGpsRoute + outlawDirectRoute) -> Approved Routes List
+    bakeRoute: (startId, turnaroundId, trials = BAKER.iterations) => {
+      const { entry, stats } = bakeDualRoute(map, startId, turnaroundId, { trials, city });
       const registered = registerApprovedRoute(entry);
-      console.log(`Baked ${entry.id}: ${stats.clean}/${stats.trials} clean, best ${entry.bestCleanTimeSec}s, ${entry.distanceMeters}m`);
+      console.log(`Baked ${entry.id}: ${stats.iterations} iterations per set; legalGpsRoute ${entry.legalGpsRoute.bestCleanTimeSec}s / ${entry.legalGpsRoute.distanceMeters}m (${stats.legalGpsRoute.clean}/${stats.legalGpsRoute.trials} clean), outlawDirectRoute ${entry.outlawDirectRoute.bestCleanTimeSec}s / ${entry.outlawDirectRoute.distanceMeters}m (${stats.outlawDirectRoute.clean}/${stats.outlawDirectRoute.trials} clean)`);
       console.log(formatApprovedRouteEntry(entry));
       return { route: entry, stats, registered };
     },
