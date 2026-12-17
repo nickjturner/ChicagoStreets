@@ -11,8 +11,19 @@
 // Phones play landscape only: we try to lock the orientation, and in portrait a minimal
 // "Rotate to landscape" card covers the game and driving input is paused.
 
-/** Phones / tablets: no hover and a coarse primary pointer (touch laptops with a mouse don't qualify). */
-export const isTouchDevice = () => window.matchMedia?.('(hover: none) and (pointer: coarse)').matches ?? false;
+/** Phones / tablets: no hover and a coarse primary pointer, or a touch screen reporting a mobile / tablet
+ *  user agent or viewport (iPadOS desktop-class UA included). Touch laptops with a mouse don't qualify. */
+export const isTouchDevice = () => {
+  if (window.matchMedia?.('(hover: none) and (pointer: coarse)').matches) return true;
+  const maxTouch = navigator.maxTouchPoints ?? 0;
+  if (maxTouch <= 0) return false;
+  const ua = navigator.userAgent ?? '';
+  if (/Android|iPhone|iPad|iPod|Mobile|Tablet/i.test(ua)) return true;
+  if (/Macintosh/i.test(ua) && maxTouch > 1) return true; // iPadOS reports a desktop Mac user agent
+  const coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+  const shortSide = Math.min(window.innerWidth || 0, window.innerHeight || 0);
+  return coarse && shortSide > 0 && shortSide <= 1024; // small touch viewport (phone / tablet)
+};
 
 const DEAD = 10; // px of slop before a drag counts
 const TURRET_DEAD = 12; // px: the aim stick's deadzone (inside it the cannon holds and the water stops)

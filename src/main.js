@@ -70,7 +70,7 @@ async function start() {
   // Battery: cap the pixel ratio. Antialiasing stays on everywhere: the capped ratio leaves hard
   // stair-steps on the skyline and the kerbs, and that costs more than the extra samples.
   const rawDPR = window.devicePixelRatio || 1;
-  const DPR = Math.min(rawDPR, mobile ? 1.25 : 1.5); // phones: fewer pixels, steady 30 FPS
+  const DPR = Math.min(rawDPR, 1.5); // mobile / tablet: capped at 1.5 so the GPU stays under the 33.3 ms budget
   const renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true, powerPreference: 'default' });
   renderer.setPixelRatio(DPR);
   renderer.setSize(window.innerWidth, window.innerHeight);
@@ -354,7 +354,13 @@ async function start() {
   // --- main loop -----------------------------------------------------------------------------
   let last = performance.now(), clock = 0;
   let paused = false; // (set by syncPause: no animation frames while a menu is up or the tab is hidden)
-  const frameMs = mobile ? 1000 / 30 : 0; // phones: a 30 FPS cap (battery)
+  // Touch mode: 30 FPS frame pacing. A 31.5 ms slot (1000 / 30 plus a small margin) lands each rendered
+  // frame on every second 60 Hz VSync tick without drifting into a double-dropped 66 ms frame. Desktop stays
+  // uncapped at the display's native rate (60 Hz+).
+  const MAX_DT = 0.05; // s: clamp accumulated time so a background-tab switch never teleports objects
+  const TARGET_FRAME_MS = 1000 / 30;
+  const VSYNC_SLOT_MS = TARGET_FRAME_MS + 1.5; // 31.5 ms
+  let simAccum = 0; // s accumulated since the last rendered frame (mobile 30 FPS mode)
   /** Proximity sound for the spot (x, z): easter-egg music, Millennium Park events, patio chatter. */
   function soundLevels(x, z) {
     const levels = city.parkEvents.soundLevels(x, z, city.eggs.soundLevels(x, z));
@@ -363,9 +369,14 @@ async function start() {
     return levels;
   }
   function frame(now) {
-    if (frameMs && now - last < frameMs - 2) return; // still inside the current 30 Hz slot: skip the whole frame
-    const dt = Math.min(Math.max((now - last) / 1000, 0), 1 / 20);
+    const elapsedMs = Math.max(0, now - last);
+    if (mobile && elapsedMs < VSYNC_SLOT_MS) return; // still inside the current 30 Hz slot: skip the whole frame
     last = now;
+    // Accumulated, clamped fixed-step dt: vehicle physics, traffic and particles all advance by the same
+    // clean step every rendered frame (<= 0.05 s), even after a paused tab or a slow frame.
+    simAccum = Math.min(simAccum + elapsedMs / 1000, MAX_DT);
+    const dt = simAccum;
+    simAccum = 0;
     clock += dt;
     if ((sizeClock -= dt) <= 0) { sizeClock = 0.25; settle(); } // a viewport that changed without telling us
 
@@ -487,6 +498,7 @@ async function start() {
       audio.suspend();
     } else {
       last = performance.now(); // no catch-up burst on the way back
+      simAccum = 0;
       renderer.setAnimationLoop(frame);
       audio.resume();
     }

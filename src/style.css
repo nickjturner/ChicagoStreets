@@ -1160,6 +1160,21 @@ body:has(#car-select.show) #hud {
   display: none; /* no keyboard hints on a phone */
 }
 
+/* touch controls: every layer a thumb can land on owns the gesture (no scroll / zoom), with no expensive
+   backdrop blur behind any of them */
+.touch-device,
+.touch-device #app,
+.touch-device #hud,
+.touch-device #hud *,
+.touch-device #car-select,
+.touch-device #free-stats,
+.touch-device .turret-dial,
+.touch-device #rotate {
+  touch-action: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
 /* #loading (the splash page) is styled inline in index.html so it shows before this sheet loads */
 #loading.error {
   font-family: var(--font);
@@ -1349,6 +1364,7 @@ body:has(#car-select.show) #hud {
   margin: -66px 0 0 -66px;
   opacity: 0;
   pointer-events: none;
+  touch-action: none;
   transition: opacity 0.14s ease-out;
   -webkit-tap-highlight-color: transparent;
 }
