@@ -969,7 +969,7 @@ export class Pilot {
     const top = baseTop * (routeAI ? ROUTE.paceMul : 1); // (rivals: +5% global pace across every rank)
     // a pursuit with a clear run at its quarry is not cornering: it goes straight at the car, and does not slow to
     // a turn radius for a point that is right there beside it (race-police.js)
-    const chase = ram || !!(car.cop && car.hunting && ai.direct && car.leadCop !== false);
+    const chase = ram || !!(car.cop && car.hunting && ai.direct);
     // pursuit launch: a cruiser off a stakeout pulls harder for the first few seconds (race-police.js)
     const A = (car.accel ?? 20) * (car.launch > 0 ? (car.launchMul ?? 1) : 1);
     // a boosted car carries its speed multiplier: brakes, side grip and steering scale with it, so the turn it
@@ -1056,8 +1056,9 @@ export class Pilot {
     if (slip > 2) k.w *= Math.exp(-this.tune.yawRecover * Math.min(1, slip / 6) * dt); // (a sliding nose gathers back in)
     k.vx = fx * vF + rx * vL;
     k.vz = fz * vF + rz * vL;
-    // One-way police catch-up assist (race-police.js): push the pursuing cruiser smoothly along the route
-    // tangent and add lateral grip there, never above its own target speed. Never touches the player car.
+    // One-way police catch-up assist (race-police.js): push the pursuing cruiser smoothly toward the
+    // player intercept point and add lateral grip there, never above its own target speed. Never touches
+    // the player car.
     const cu = car.cop && car.hunting ? car.catchUp : null;
     if (cu?.accel > 0) {
       const tx = cu.tx, tz = cu.tz, lx = -tz, lz = tx;

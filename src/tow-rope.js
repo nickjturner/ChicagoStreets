@@ -7,7 +7,7 @@
 //   eases in up to `catchUp.minBonus` m/s by `catchUp.near` m (12 m), then up to `catchUp.maxBonus`
 //   m/s by `catchUp.full` m, so a cruiser 15–120 m back runs at the player's speed + 6–10 m/s.
 //   Race-police.js adds the bonus to the player's current speed and ai-pilot.js applies the smooth
-//   forward acceleration and lateral grip along the route tangent.
+//   forward acceleration and lateral grip toward the player intercept point.
 //
 //   Breakaway grace: a NOS shot or clean drift exit pauses the catch-up bonus for `grace` s, so good
 //   driving earns real room from the police.
@@ -28,8 +28,8 @@ export const TOW = {
     full: 80, // m: well back: bonus reaches its maximum
     minBonus: 6, // m/s (≈13 mph) at the near edge of pursuit range
     maxBonus: 10, // m/s (≈22 mph) well back
-    accel: 10, // m/s² forward acceleration assist along the route tangent
-    grip: 2.5, // 1/s lateral-grip damping along the route tangent
+    accel: 10, // m/s² forward acceleration assist toward the player intercept
+    grip: 2.5, // 1/s lateral-grip damping toward the player intercept
   },
   // off-camera one-way bypass: on beyond `far`, off again inside `close`
   bypass: { far: 45, close: 35 },

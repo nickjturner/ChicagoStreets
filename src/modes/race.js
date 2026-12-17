@@ -18,8 +18,9 @@
 //     and most aggressive through traffic.
 //   • The police (race-police.js) heat up with your Chicago Rank, not with the session. Below #15 in Chicago
 //     nobody is stationed for you at all. At #15–#6 separate cruisers wait at two spots along the course (where
-//     is for you to find out): drive by them and both come after you at once, a touch quicker than you flat
-//     out. At #5–#1 they stand in pairs at two spots, all four may chase at once, and 1–2 roadblocks wait
+//     is for you to find out): drive by them and both come after you at once, targeting your car directly
+//     with short velocity lead (never the race checkpoints or spline) and pursuing aggressively. At #5–#1 they
+//     stand in pairs at two spots, all four may chase at once, and 1–2 roadblocks wait
 //     150–220 m up the line from the
 //     last checkpoint and the finish, with a gap left on one side and blue sawhorses across the face. Two
 //     police hits bust you: the first only steps the tail out (sparks and a hard jolt), the second spins you out

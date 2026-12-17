@@ -11,9 +11,11 @@
 //            scares, the second busts.
 // A station's siren starts and it comes after you when a racer passes within TRIGGER m — up to the cap, so a
 // pair comes together when there's room and the rest stay idle. A pair stands well apart at the kerb and pulls
-// out one at a time — the front car first, its mate a beat later — so they never start into each other. It drives with purpose (ai-pilot.js): no lanes,
-// no rules — straight at where you'll be whenever it has a clear run, across sidewalks and plazas and the wrong
-// way down one-ways, otherwise the quickest way round the block, ramming you. Two police hits bust you: the
+// out staggered — the front car first, its mate a beat later — so they never start into each other. It drives
+// with purpose (ai-pilot.js): no lanes, no rules — its target is always your car with a short velocity lead,
+// never a race checkpoint or the race spline. It cuts angles and closes directly, across sidewalks and plazas
+// and the wrong way down one-ways, using the quickest street route round the block only when a building
+// blocks the line. Every pursuing cruiser runs the ram / PIT strike cycle. Two police hits bust you: the
 // first only scares you (sparks, a hard jolt, the tail steps out — car.kick), the second spins you out. Held
 // under ~15 mph by a cruiser for PIN_T s and it's a bust too (#5–#1, where you can be boxed in). A roadblock
 // is the cruisers standing square across the street and spread evenly kerb to kerb — the width sets how many — with
@@ -26,13 +28,12 @@
 // it brakes for the contact rather than arriving flat out, and once it is committed its speed is capped at
 // yours plus the surge, so it always makes ground on you and never blows past a slow car. Pursuing cruisers
 // get a strictly one-way catch-up assist (tow-rope.js): from 15–120 m back their target speed is your speed
-// plus 6–10 m/s with a smooth forward/grip assist along the route tangent, and the bonus eases off inside 12 m
-// so they battle door-to-door instead of rocketing past. The player car gets no pull, drag or speed change.
-// The PIT/ramming strike cycle belongs ONLY to the lead pursuing cop — the hunting cruiser nearest you. More
-// than 45 m back AND out of shot it may ignore the one-way signs until it closes to 35 m, and a breakaway
-// (your NOS, a clean corner exit, a rival's or a cruiser's own crash) pauses the catch-up for a few seconds.
-// Any second pursuer chases on the same one-way catch-up assist with no strike cycle. Target lock is
-// preserved: a stopped or nearby player is never lost.
+// plus 6–10 m/s with a smooth forward/grip assist toward your car, and the bonus eases off inside 12 m so they
+// battle door-to-door instead of rocketing past. The player car gets no pull, drag or speed change. While the
+// race is on a pursuing cruiser keeps its siren and lightbar active continuously. More than 45 m back AND out
+// of shot it may ignore the one-way signs until it closes to 35 m, and a breakaway (your NOS, a clean corner
+// exit, a rival's or a cruiser's own crash) pauses the catch-up for a few seconds. Target lock is preserved:
+// a stopped or nearby player is never lost.
 import * as THREE from 'three';
 import { buildCarModel, PartBuilder } from '../car.js';
 import { vehicleMaterial } from '../materials.js';
@@ -46,7 +47,8 @@ const CFG = {
   triggerAhead: 4, // m past the station that still counts as alongside
   triggerWidth: 18, // m lateral activation window either side of the station's street
   launchSpeed: 32, // m/s immediate forward shove off the kerb on launch
-  ambushAhead: 50, // m downstream along the race route spline it aims for out of the station
+  interceptLead: 0.15, // s: short velocity lead at close range
+  interceptMax: 0.95, // s: cap on the short velocity lead at distance
   recycle: 165, // m behind the player that a pursuer is dropped to free a slot for the next station
   pace: 1.06, // a pursuer's top speed, as a share of your car's own (a marginal advantage: it closes on straights)
   farPace: 1.25, // the hard ceiling on that: a cruiser never runs more than this share of your own top speed
@@ -59,7 +61,7 @@ const CFG = {
   lostT: 7, // s well back (lostD) and out of sight: it gives up
   lostD: 140,
   gap: 150, // m at least between two stations
-  lead: 1.2, // s: a pursuer heads for the junction you'll be at about this far ahead
+  lead: 1.2, // s: obstacle-fallback map target is the junction you'll reach about this far ahead
   pairGap: 13.5, // m between the two cars of a stationed pair, nose to tail at the kerb (room to pull out clear of each other)
   pairDelay: 1.4, // s the second car of a pair waits at the kerb before it follows the first out
   pinSpeed: 6.7, // m/s (≈15 mph): held under this by a cruiser, the pin clock runs
@@ -149,7 +151,6 @@ export class RacePolice {
     this.startNode = null;
     this.strikeCfg = { ...STRIKE, ...(strike ?? {}) }; // (tuned per session if a mode passes its own)
     this.tow = tow ?? new TowRope(); // (the race hands over its own, so a breakaway frees you of the cruisers too)
-    this.playerRem = null; // m: your remaining road distance to the goal the pursuit is running to
     this.cops = [];
     this.blocks = []; // roadblocks: { cars, horses, gapW, gapCenter }
     if (this.pilot) this.pilot.roadblocks = this.blocks;
@@ -166,7 +167,6 @@ export class RacePolice {
     this.goal = null; // { node, dist }: shortest road distances to the junction ahead of the player
     this.goalClock = 0;
     this.cool = 0;
-    this.route = null; // the race's baked Out-and-Back spline (for the forward ambush target)
     this.lightbar = null; // (main.js: ambient.js's flashing lightbar)
   }
 
@@ -177,7 +177,6 @@ export class RacePolice {
     this.limit = cfg.hits;
     this.cap = cfg.active;
     this.course = course;
-    this.route = course?.racerRoute ?? null;
     if (!cfg.stations || !course?.steps?.length) return;
     const T = this.traffic, total = course.routeLen, a = {};
     const start = course.start.node, gates = [...course.checks.map((c) => c.node), course.fin.at ?? course.fin.node];
@@ -201,8 +200,7 @@ export class RacePolice {
         if (gates.some((g) => Math.hypot(a.x - g.x, a.z - g.z) < 110)) continue; // the run into a gate stays clear
         if (spots.some((p) => Math.hypot(a.x - p.x, a.z - p.z) < CFG.gap)) continue;
         if (T.wallDist?.(a.x, a.z) < 30) continue;
-        const arc = this.routeArc(a.x, a.z, st.s0 + s, 60);
-        spots.push({ x: a.x, z: a.z, edge: e, dir, lane, s, arc });
+        spots.push({ x: a.x, z: a.z, edge: e, dir, lane, s });
         break;
       }
     }
@@ -210,7 +208,7 @@ export class RacePolice {
     for (const p of spots) {
       const lead = this.station(p);
       if (!lead || !cfg.pairs) continue;
-      const mate = this.station({ ...p, s: Math.max(8, p.s - CFG.pairGap), arc: Math.max(0, (p.arc ?? 0) - CFG.pairGap) }); // (a pair: the front car goes first, its mate a beat later)
+      const mate = this.station({ ...p, s: Math.max(8, p.s - CFG.pairGap) }); // (a pair: the front car goes first, its mate a beat later)
       if (mate) { lead.mate = mate; mate.mate = lead; }
     }
     if (cfg.blocks) this.buildBlocks(course, cfg.blocks);
@@ -245,25 +243,8 @@ export class RacePolice {
     car.pos.x += car.bump.x; // (the traffic sees where it really sits)
     car.pos.z += car.bump.z;
     car.stationFwd = { x: car.pos.dx, z: car.pos.dz }; // downstream road tangent it faces at the kerb
-    car.stationArc = p.arc ?? this.routeArc(car.pos.x, car.pos.z, null, 0);
-    car.ambush = false;
     this.cops.push(car);
     return car;
-  }
-
-  /** Nearest arc length on the race route spline to (x, z), searched around `hint` (or the whole line). */
-  routeArc(x, z, hint = null, span = 80) {
-    const L = this.route?.line;
-    if (!L) return hint ?? 0;
-    const lo = hint == null ? 0 : Math.max(0, hint - span);
-    const hi = hint == null ? L.length : Math.min(L.length, hint + span);
-    let best = hint ?? 0, bd = Infinity;
-    for (let q = lo; q <= hi; q += 2) {
-      L.sample(q, _p);
-      const d = (_p.x - x) ** 2 + (_p.z - z) ** 2;
-      if (d < bd) { bd = d; best = q; }
-    }
-    return best;
   }
 
   // --- roadblocks (#5–#1) ------------------------------------------------------------------------------------
@@ -722,7 +703,7 @@ export class RacePolice {
     return best;
   }
 
-  /** You went by: lights, siren, and it pulls out straight downstream after the pack (never a U-turn). */
+  /** You went by: lights and siren on; it pulls out and turns directly after you. */
   release(car) {
     car.hold = false;
     car.holdDelay = 0;
@@ -732,15 +713,11 @@ export class RacePolice {
     car.lost = 0;
     car.goal = this.refreshGoal(true);
     car.nextFresh = false;
-    car.catchArc = null;
     car.catchUp = null;
     // pursuit launch: off a standstill at the kerb it floors it for the first few seconds
     car.launch = CFG.launch.time;
-    // Ambush launch: keep its nose downstream (never a U-turn at the kerb). Its first steering target is
-    // 50 m on down the race route spline, and it leaves the shoulder with an immediate forward shove.
+    // Launch shove off the kerb along the road tangent; steering immediately targets the player.
     const fx = car.stationFwd?.x ?? car.pos.dx, fz = car.stationFwd?.z ?? car.pos.dz;
-    car.ambush = true;
-    car.ambushArc = car.stationArc != null ? car.stationArc : this.routeArc(car.pos.x, car.pos.z);
     const v = CFG.launchSpeed;
     if (car.knock) {
       car.knock.vx = fx * v; car.knock.vz = fz * v;
@@ -792,7 +769,7 @@ export class RacePolice {
     rear.holdDelay = CFG.pairDelay;
   }
 
-  /** The junction the player will reach about LEAD s from now, and the road distances to it (shared by every pursuer). */
+  /** Obstacle-fallback target: the junction the player reaches about LEAD s from now, and road distances to it. */
   refreshGoal(force = false) {
     const P = this.player, T = this.traffic, ax = P.pos.x + P.vel.x * CFG.lead, az = P.pos.z + P.vel.y * CFG.lead;
     let best = null, bd = Infinity;
@@ -807,43 +784,7 @@ export class RacePolice {
       this.goal = { node: best.id, dist: this.distancesTo(best.id) };
       for (const c of this.cops) if (c.hunting) { c.goal = this.goal; c.nextFresh = false; } // (each looks again at its next turn)
     }
-    // the remaining road distance to the goal, for the one-way catch-up: yours, and each pursuer's, so a cruiser
-    // that has lost the route (a one-way cut you took) reads as far back as it really is, not as on your bumper
-    const g = this.traffic.nodes[best.id];
-    this.playerRem = this.remAt(P.pos.x, P.pos.z, g);
-    for (const c of this.cops) if (c.hunting) c.rem = this.remAt(c.pos.x, c.pos.z, g);
     return this.goal;
-  }
-
-  /**
-   * Shortest road distance from (x, z) to the goal junction: the nearest junction within 90 m plus its distance
-   * along the roads, with the straight line as the fallback (a cruiser off the grid, or no way through).
-   */
-  remAt(x, z, g) {
-    const dist = this.goal?.dist;
-    if (dist) {
-      let best = Infinity;
-      for (const n of this.traffic.nodes) {
-        const dx = n.x - x, dz = n.z - z;
-        if (Math.abs(dx) > 90 || Math.abs(dz) > 90) continue;
-        const dd = dist[n.id];
-        if (dd != null) best = Math.min(best, Math.hypot(dx, dz) + dd);
-      }
-      if (Number.isFinite(best)) return best;
-    }
-    return g ? Math.hypot(g.x - x, g.z - z) : Infinity;
-  }
-
-  /** The lead pursuing cop: the hunting cruiser nearest the player (the only one that gets the strike cycle). */
-  leadCop() {
-    const P = this.player;
-    let lead = null, bd = Infinity;
-    for (const c of this.cops) {
-      if (!c.path || c.hold || !c.hunting) continue;
-      const d = Math.hypot(c.pos.x - P.pos.x, c.pos.z - P.pos.z);
-      if (d < bd) { bd = d; lead = c; }
-    }
-    return lead;
   }
 
   /** Per frame. `racing`: the race is on (not the grid, not over). */
@@ -860,7 +801,6 @@ export class RacePolice {
     // boxed in and held under ~15 mph by cruisers: that's a bust too (#5–#1, where they hunt in pairs)
     if (racing && !this.busted && this.cfg.blocks) this.pinned(dt);
     let hunting = 0;
-    const lead = this.leadCop();
     const pv = Math.abs(P.speed), playerStopped = pv < 6;
     const refSpeed = Math.max(pv, CFG.towFloor);
     for (const c of this.cops.slice()) {
@@ -869,7 +809,8 @@ export class RacePolice {
       if (c.hold) {
         c.catchUp = null;
         if (c.holdDelay > 0) { // (the second car of a pair, waiting its beat before it pulls out)
-          if (!racing || this.busted) { c.holdDelay = 0; continue; }
+          if (!racing || this.busted) { c.holdDelay = 0; c.sirenOn = false; continue; }
+          c.sirenOn = true; // (it is already on the pursuit, siren and lightbar active)
           if ((c.holdDelay -= dt) <= 0) { c.holdDelay = 0; this.release(c); }
           continue;
         }
@@ -885,54 +826,40 @@ export class RacePolice {
       // only from behind or alongside: a cruiser that has got ahead of you comes back round, it never PITs you backwards
       const aheadP = (c.pos.x - P.pos.x) * Math.sin(P.heading) + (c.pos.z - P.pos.z) * Math.cos(P.heading);
       // Recycle a pursuer that has fallen well behind so active slots open for the next station.
-      const behindM = Math.max(Math.max(0, -aheadP), c.rem != null && this.playerRem != null ? c.rem - this.playerRem : 0);
+      const behindM = Math.max(0, -aheadP);
       if (!playerStopped && behindM > CFG.recycle) { this.remove(c); continue; }
       hunting++;
-      const isLead = c === lead;
-      c.leadCop = isLead; // (only the lead pursuer gets direct-ram behaviour and strike cycles)
+      c.sirenOn = true; // (pursuit siren and lightbar stay on continuously while the race is on)
       if (c.launch > 0) c.launch = Math.max(0, c.launch - dt); // (pursuit launch, ai-pilot.js / traffic.js)
       const behind = aheadP < (P.half ?? 2.2);
       const seen = T.sight?.sees(c.pos.x, c.pos.z, { r: 4 }) ?? true;
-      // One-way catch-up: how far back it is — in the world, and in road distance to the goal (a cut down a
-      // one-way street can leave a cruiser beside you in the world and blocks back on the route) — and the
-      // speed bonus that earns. Strictly one-way: the player car is never touched.
-      const dBack = aheadP < 0 ? d : 0;
-      const backM = Math.max(Math.max(0, -aheadP), dBack, c.rem != null && this.playerRem != null ? c.rem - this.playerRem : 0);
+      // One-way catch-up based on how far it is behind the player's car, never on race-route distance.
+      // Strictly one-way: the player car is never touched.
+      const backM = behindM;
       const spd = c.knock ? Math.hypot(c.knock.vx, c.knock.vz) : Math.abs(c.speed ?? 0);
       this.tow.watch(c, spd, dt); // (a crash of its own — traffic, a wall, a roadblock — pauses its catch-up)
       const bonus = this.tow.catchUp(c, backM, dt); // (and a breakaway: no catch-up at all)
       const catchSpeed = Math.min(farTop, refSpeed + bonus);
-      let assist = false;
-      if (isLead) {
-        // the strike: close, commit to the ram / PIT, then drop back for a moment after it lands one
-        const st = this.state(c), SC = this.strikeCfg;
-        if (st.t > 0) st.t = Math.max(0, st.t - dt);
-        if (st.phase === 'backoff' && st.t <= 0) st.phase = 'close'; // cooldown over: set up again
-        if (st.phase === 'strike' && d > SC.reach) st.phase = 'close'; // (lost the line to you)
-        if (st.phase === 'close' && d < SC.range && aheadP < (P.half ?? 2.2)) this.arm(c, st);
-        c.ramming = st.phase === 'strike';
-        // Speed, so that it always makes ground on you whatever pace you keep: the one-way catch-up target
-        // while it is well back, braking so it is down to your speed plus the surge by the time it commits,
-        // then capped at yours plus the surge through the contact (so it never blows past a slow car), and
-        // easing off while it drops back, so it settles a car length or two behind rather than grinding you.
-        const arrive = pv + SC.surge[0];
-        if (c.ai) c.ai.bypass = this.tow.bypassOn(c, backM, seen) ? 1 : 0; // (far back and out of shot: one-ways ignored)
-        c.cruise = st.phase === 'backoff' ? Math.max(6, pv - SC.standOff)
-          : c.ramming ? pv + st.surge
-          : !behind ? Math.max(arrive, refSpeed) // (ahead: come back round at least at the floor)
-          : Math.min(catchSpeed, Math.max(arrive, Math.sqrt(arrive * arrive + 2 * SC.brake * Math.max(0, d - SC.range))));
-        assist = behind && bonus > 0.1 && st.phase !== 'backoff' && !c.ramming;
-      } else {
-        // second pursuer: the same one-way catch-up assist, with no bypass and no PIT/ramming strike cycle
-        c.ramming = false;
-        c.strike = null;
-        if (c.ai) c.ai.bypass = 0;
-        c.cruise = behind ? catchSpeed : Math.max(pv + this.strikeCfg.surge[0], refSpeed);
-        assist = behind && bonus > 0.1;
-      }
+      // Every pursuing cruiser runs the strike cycle: close, commit to the ram / PIT, then drop back after
+      // landing one. Speed makes ground on you while well back, brakes for the contact, caps through it,
+      // and eases off while dropping back so it settles a car length or two behind.
+      const st = this.state(c), SC = this.strikeCfg;
+      if (st.t > 0) st.t = Math.max(0, st.t - dt);
+      if (st.phase === 'backoff' && st.t <= 0) st.phase = 'close'; // cooldown over: set up again
+      if (st.phase === 'strike' && d > SC.reach) st.phase = 'close'; // (lost the line to you)
+      if (st.phase === 'close' && d < SC.range && aheadP < (P.half ?? 2.2)) this.arm(c, st);
+      c.ramming = st.phase === 'strike';
+      const arrive = pv + SC.surge[0];
+      if (c.ai) c.ai.bypass = this.tow.bypassOn(c, behindM, seen) ? 1 : 0; // (far back and out of shot: one-ways ignored)
+      c.cruise = st.phase === 'backoff' ? Math.max(6, pv - SC.standOff)
+        : c.ramming ? pv + st.surge
+        : !behind ? Math.max(arrive, refSpeed) // (ahead: come back round at least at the floor)
+        : Math.min(catchSpeed, Math.max(arrive, Math.sqrt(arrive * arrive + 2 * SC.brake * Math.max(0, d - SC.range))));
+      const assist = behind && bonus > 0.1 && st.phase !== 'backoff' && !c.ramming;
       if (assist) {
-        const tan = this.routeTangent(c);
-        c.catchUp = { accel: TOW.catchUp.accel, grip: TOW.catchUp.grip, tx: tan.x, tz: tan.z };
+        // Aim the one-way assist at the player intercept point, never the race spline.
+        const ip = this.interceptPoint(c), dx = ip.x - c.pos.x, dz = ip.z - c.pos.z, l = Math.hypot(dx, dz) || 1;
+        c.catchUp = { accel: TOW.catchUp.accel, grip: TOW.catchUp.grip, tx: dx / l, tz: dz / l };
       } else c.catchUp = null;
       // target lock: never lose a stopped or nearby player; only give up when far back and the player is moving
       if (playerStopped || d < CFG.lostD || seen) c.lost = 0;
@@ -945,35 +872,15 @@ export class RacePolice {
     if (hunting && (this.goalClock -= dt) <= 0) { this.goalClock = 0.35; this.refreshGoal(); }
   }
 
-  /** Unit route tangent at a pursuing cruiser (the direction of travel it gets the catch-up assist along). */
-  routeTangent(c) {
-    const L = this.route?.line;
-    if (L) {
-      c.catchArc = this.routeArc(c.pos.x, c.pos.z, c.catchArc ?? null, 60);
-      L.sample(c.catchArc, _p);
-      const l = Math.hypot(_p.dx, _p.dz);
-      if (Number.isFinite(l) && l > 0.1) return { x: _p.dx / l, z: _p.dz / l };
-    }
-    const yaw = c.knock ? c.knock.yaw : (c.yaw ?? Math.atan2(c.pos.dx ?? 0, c.pos.dz ?? 1));
-    return { x: Math.sin(yaw), z: Math.cos(yaw) };
-  }
-
-  /** Where a cruiser aims during its ambush launch: 50 m downstream on the race spline, never backwards. */
-  ambushAim(c) {
-    if (!c.ambush) return null;
+  /** Direct intercept point: the player's car with a short velocity lead, never a checkpoint or spline. */
+  interceptPoint(c, lead = null) {
     const P = this.player;
-    const yaw = c.knock ? c.knock.yaw : (c.yaw ?? Math.atan2(c.pos.dx, c.pos.dz));
-    const fx = Math.sin(yaw), fz = Math.cos(yaw);
-    const relP = (P.pos.x - c.pos.x) * fx + (P.pos.z - c.pos.z) * fz;
-    if (relP >= -(P.half ?? 2.2) - 0.5) { c.ambush = false; return null; } // alongside/ahead: direct pursuit
-    const L = this.route?.line;
-    if (L) {
-      c.ambushArc = this.routeArc(c.pos.x, c.pos.z, c.ambushArc ?? 0, 24);
-      const s = Math.min(L.length, c.ambushArc + CFG.ambushAhead);
-      L.sample(s, _p);
-      return { x: _p.x, z: _p.z, dist: this.goal?.dist };
+    if (lead == null) {
+      const d = Math.hypot(P.pos.x - c.pos.x, P.pos.z - c.pos.z);
+      const v = c.knock ? Math.hypot(c.knock.vx, c.knock.vz) : Math.abs(c.speed ?? 0);
+      lead = d < 14 ? CFG.interceptLead : Math.min(CFG.interceptMax, d / Math.max(12, v));
     }
-    return { x: c.pos.x + fx * CFG.ambushAhead, z: c.pos.z + fz * CFG.ambushAhead, dist: this.goal?.dist };
+    return { x: P.pos.x + P.vel.x * lead, z: P.pos.z + P.vel.y * lead };
   }
 
   /** Held under pinSpeed m/s with a cruiser close: PIN_T s of it and you're boxed in and busted. */
@@ -1016,13 +923,11 @@ export class RacePolice {
   }
 
   /**
-   * Where a pursuer's driver heads (ai-pilot.js): where you'll be by the time it gets there (closer in, right
-   * at you). Striking, it aims past your rear quarter panel; dropping back, it aims a car length or two behind
-   * you; with the road distances to the junction ahead of you for when there's no clear run.
+   * Where a pursuer's driver heads (ai-pilot.js): directly at the player's car with a short velocity lead.
+   * Striking, it aims past your rear quarter panel (or flank for a side-swipe); dropping back, it aims a car
+   * length or two behind you. The road-distance map is only a fallback for routing round obstacles.
    */
   aim(c) {
-    const amb = this.ambushAim(c);
-    if (amb) return amb;
     const P = this.player, SC = this.strikeCfg, st = c.strike;
     const fx = Math.sin(P.heading), fz = Math.cos(P.heading), rx = -fz, rz = fx; // (your right)
     const d = Math.hypot(P.pos.x - c.pos.x, P.pos.z - c.pos.z), fl = (c.flank ?? 0) * PURSUIT.flank;
@@ -1031,30 +936,29 @@ export class RacePolice {
       // for the rear quarter, never PITs you backwards
       const ahead = (c.pos.x - P.pos.x) * fx + (c.pos.z - P.pos.z) * fz;
       if (ahead > (P.half ?? 2.2) + 1) {
-        const back = (P.half ?? 2.2) + SC.dropBack;
-        return { x: P.pos.x - fx * back + rx * fl, z: P.pos.z - fz * back + rz * fl, dist: this.goal?.dist };
+        const back = (P.half ?? 2.2) + SC.dropBack, ip = this.interceptPoint(c);
+        return { x: ip.x - fx * back + rx * fl, z: ip.z - fz * back + rz * fl, dist: this.goal?.dist };
       }
     }
     if (st?.phase === 'backoff') { // a car length or two back, setting up again
-      const back = (P.half ?? 2.2) + SC.dropBack;
-      return { x: P.pos.x - fx * back + rx * fl + P.vel.x * 0.25, z: P.pos.z - fz * back + rz * fl + P.vel.y * 0.25, dist: this.goal?.dist };
+      const back = (P.half ?? 2.2) + SC.dropBack, ip = this.interceptPoint(c, 0.25);
+      return { x: ip.x - fx * back + rx * fl, z: ip.z - fz * back + rz * fl, dist: this.goal?.dist };
     }
     if (st?.phase === 'strike') { // the rear quarter (a PIT), or your flank if it's alongside you
-      const hw = (P.model?.width ?? 2.0) / 2, t = Math.min(0.35, d / Math.max(14, c.speed || 14));
+      const hw = (P.model?.width ?? 2.0) / 2, ip = this.interceptPoint(c, Math.min(0.35, d / Math.max(14, c.speed || 14)));
       const back = (P.half ?? 2.2) * (st.swipe ? 0.15 : SC.back);
       const lat = st.side * (st.swipe ? hw : hw * SC.quarter);
-      return { x: P.pos.x - fx * back + rx * lat + P.vel.x * t, z: P.pos.z - fz * back + rz * lat + P.vel.y * t, dist: this.goal?.dist };
+      return { x: ip.x - fx * back + rx * lat, z: ip.z - fz * back + rz * lat, dist: this.goal?.dist };
     }
-    const v = c.knock ? Math.hypot(c.knock.vx, c.knock.vz) : c.speed, t = d < 14 ? 0.15 : Math.min(1.4, d / Math.max(12, v));
+    const ip = this.interceptPoint(c);
     // the flanking cruiser of a pair runs off your line, a little to one side and a touch behind
     const back = fl ? 1.2 : 0;
-    return { x: P.pos.x - fx * back + rx * fl + P.vel.x * t, z: P.pos.z - fz * back + rz * fl + P.vel.y * t, dist: this.goal?.dist };
+    return { x: ip.x - fx * back + rx * fl, z: ip.z - fz * back + rz * fl, dist: this.goal?.dist };
   }
 
   /** Busted (it pulls up by you, lights and siren going) or the race is over (it pulls up, siren off). */
   standDown(c) {
     c.hunting = false;
-    c.leadCop = false;
     c.ramming = false;
     c.catchUp = null;
     c.strike = null;
@@ -1064,16 +968,15 @@ export class RacePolice {
     if (!this.busted) this.tow.drop(c);
   }
 
-  /** Lost you: siren off, it drives on and leaves once it's out of sight. */
+  /** Lost you: it drives on and leaves once it's out of sight (siren stays on while the race is running). */
   giveUp(c) {
     c.hunting = false;
-    c.leadCop = false;
     c.ramming = false;
     c.catchUp = null;
     c.strike = null;
     c.gone = true;
     c.goal = null;
-    c.sirenOn = false;
+    c.sirenOn = this.racing && !this.busted;
     c.cruise = 13;
     c.ai = null; // back to the lanes, like any car
     this.tow.drop(c);
@@ -1099,11 +1002,9 @@ export class RacePolice {
     if (car.hold) { this.trigger(car); return true; }
     if (!car.hunting || this.busted || closing < CFG.hitMin || this.cool > 0) return true;
     this.cool = this.strikeCfg.cooldown;
-    if (car === this.leadCop()) { // only the lead pursuing cop runs the strike cycle
-      const st = this.state(car);
-      st.phase = 'backoff';
-      st.t = this.strikeCfg.cooldown;
-    }
+    const st = this.state(car);
+    st.phase = 'backoff';
+    st.t = this.strikeCfg.cooldown;
     car.ramming = false;
     this.hits++;
     if (this.hits >= this.limit) this.bust(car);
@@ -1152,7 +1053,6 @@ export class RacePolice {
     for (const c of this.cops) this.traffic.removeSuspect(c);
     this.cops = [];
     this.stations = [];
-    this.route = null;
     this.removeBlocks();
     if (this.locked) { this.input.cutscene = false; this.locked = false; }
     this.player.spin = null;
