@@ -54,6 +54,28 @@ function eventMark(g, kind, x, y, r, lw, flash) {
   g.stroke();
   g.globalAlpha = 1;
 }
+/** A checkered target disc centred on (x, y), radius `R`: a 4×4 checker pattern clipped to a circle.
+ *  `on` flashes the white checkers gold when active (same colour flash as the other mission blips). */
+function finishCheckers(g, x, y, R, lw, active, on, alpha) {
+  g.save();
+  g.globalAlpha = alpha;
+  g.save();
+  g.beginPath();
+  g.arc(x, y, R, 0, Math.PI * 2);
+  g.clip();
+  g.fillStyle = '#1d1d24';
+  g.fillRect(x - R, y - R, R * 2, R * 2);
+  g.fillStyle = active && on ? '#ffe14a' : '#f4f4f0';
+  const q = (R * 2) / 4;
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) if ((i + j) % 2 === 0) g.fillRect(x - R + i * q, y - R + j * q, q, q);
+  g.restore();
+  g.beginPath();
+  g.arc(x, y, R, 0, Math.PI * 2);
+  g.lineWidth = lw;
+  g.strokeStyle = active ? (on ? '#ffe14a' : '#ffffff') : 'rgba(220,220,228,0.85)';
+  g.stroke();
+  g.restore();
+}
 /** The mission target's blip colour (pulsing between two): suspect red / blue · fire orange / yellow · station white / red … */
 function targetColor(kind, pulse) {
   const on = pulse > 0.5;
@@ -119,7 +141,7 @@ export class HUD {
         <div class="hud-audio outline-w"></div>
         </div>
       </div>
-      <div class="hud-radar" title="Big map (Tab)"><canvas></canvas><div class="hud-radar-pin"></div></div>
+      <div class="hud-radar" title="Big map (Tab)"><canvas></canvas><canvas class="hud-rim-flag"></canvas><div class="hud-radar-pin"></div></div>
       <div class="hud-bigmap"><div class="hud-bigmap-frame"><canvas></canvas><div class="hud-bigmap-where outline-w"></div><div class="hud-bigmap-hint outline-w"></div></div></div>
       <div class="hud-routemap"><div class="hud-routemap-frame"><canvas></canvas><div class="hud-routemap-title outline-y"></div><div class="hud-routemap-legend outline-w"></div></div></div>
       <div class="hud-speedo">
@@ -145,6 +167,7 @@ export class HUD {
       radio: root.querySelector('.hud-radio'),
       audio: root.querySelector('.hud-audio'),
       pin: root.querySelector('.hud-radar-pin'),
+      finishFlag: root.querySelector('.hud-rim-flag'),
       mission: root.querySelector('.hud-mission'),
       missionTimer: root.querySelector('.hud-mission-timer'),
       missionTank: root.querySelector('.hud-mission-tank'),
@@ -180,10 +203,11 @@ export class HUD {
     this.bigCanvas = root.querySelector('.hud-bigmap canvas');
     this.bigCtx = this.bigCanvas.getContext('2d');
     this.bigOpen = false;
-    this.canvas = root.querySelector('.hud-radar canvas');
+    this.canvas = root.querySelector('.hud-radar canvas:not(.hud-rim-flag)');
     this.ctx = this.canvas.getContext('2d');
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.canvas.width = this.canvas.height = RADAR_PX * this.dpr;
+    this.el.finishFlag.width = this.el.finishFlag.height = Math.round(48 * this.dpr);
     this.worldImage = this.renderWorld();
     this.fpsAcc = 0;
     this.fpsFrames = 0;
@@ -663,24 +687,10 @@ export class HUD {
       g.stroke();
       g.setLineDash([]);
     }
-    // the street race's finish: a faded checkered dot, on the map the whole race
+    // the street race's finish: one checkered circle all race — faded outbound, full flashing on the return
     if (s.finish) {
-      g.save();
-      g.globalAlpha = 0.45;
-      const R = 8 * d, sq = (R * 2) / 2;
-      g.beginPath();
-      g.arc(X(s.finish.x), Z(s.finish.z), R, 0, Math.PI * 2);
-      g.clip();
-      g.fillStyle = '#1d1d24';
-      g.fillRect(X(s.finish.x) - R, Z(s.finish.z) - R, R * 2, R * 2);
-      g.fillStyle = '#f4f4f0';
-      for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) if ((i + j) % 2) g.fillRect(X(s.finish.x) - R + i * sq, Z(s.finish.z) - R + j * sq, sq, sq);
-      g.restore();
-      g.beginPath();
-      g.arc(X(s.finish.x), Z(s.finish.z), 8 * d, 0, Math.PI * 2);
-      g.lineWidth = 2 * d;
-      g.strokeStyle = 'rgba(255,255,255,0.5)';
-      g.stroke();
+      const active = !!s.finish.active, on = Math.sin(now / 140) > 0;
+      finishCheckers(g, X(s.finish.x), Z(s.finish.z), 8 * d, 2.5 * d, active, on, active ? 1 : 0.45);
     }
     // the street race's rivals, in their own car colours (its squad cars are blips)
     for (const c of s.traffic ?? []) {
@@ -694,7 +704,7 @@ export class HUD {
       g.stroke();
     }
     const px = X(s.x), pz = Z(s.z);
-    // the objective, and a dashed line from you to it
+    // the objective, and a dashed line from you to it (the finish is already drawn as one checkered icon)
     if (s.target) {
       const tx = X(s.target.x), tz = Z(s.target.z), col = targetColor(s.target.kind ?? 'suspect', pulse);
       g.setLineDash([7 * d, 6 * d]);
@@ -706,15 +716,17 @@ export class HUD {
       g.lineTo(tx, tz);
       g.stroke();
       g.setLineDash([]);
-      for (const [r, c] of [[(9 + pulse * 5) * d, 'rgba(255,255,255,0.35)'], [7 * d, col]]) {
-        g.beginPath();
-        g.arc(tx, tz, r, 0, Math.PI * 2);
-        g.fillStyle = c;
-        g.fill();
+      if (!(s.target.kind === 'finish' && s.finish)) {
+        for (const [r, c] of [[(9 + pulse * 5) * d, 'rgba(255,255,255,0.35)'], [7 * d, col]]) {
+          g.beginPath();
+          g.arc(tx, tz, r, 0, Math.PI * 2);
+          g.fillStyle = c;
+          g.fill();
+        }
+        g.lineWidth = 2.5 * d;
+        g.strokeStyle = '#ffffff';
+        g.stroke();
       }
-      g.lineWidth = 2.5 * d;
-      g.strokeStyle = '#ffffff';
-      g.stroke();
     }
     // you: a halo and an arrow pointing where the car faces (north up: heading 0 faces south, down the page)
     g.beginPath();
@@ -970,25 +982,6 @@ export class HUD {
       g.fill();
       g.stroke();
     }
-    // the street race's finish: a greyed checkered dot in the world, always on the radar
-    if (s.finish) {
-      const fx = s.finish.x - s.x, fz = s.finish.z - s.z, R = 8, sq = R;
-      g.save();
-      g.globalAlpha = 0.5;
-      g.beginPath();
-      g.arc(fx, fz, R, 0, Math.PI * 2);
-      g.clip();
-      g.fillStyle = '#2f2f38';
-      g.fillRect(fx - R, fz - R, R * 2, R * 2);
-      g.fillStyle = '#c4c4cc';
-      for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) if ((i + j) % 2) g.fillRect(fx - R + i * sq, fz - R + j * sq, sq, sq);
-      g.restore();
-      g.beginPath();
-      g.arc(fx, fz, R, 0, Math.PI * 2);
-      g.lineWidth = 2.5;
-      g.strokeStyle = 'rgba(220,220,228,0.55)';
-      g.stroke();
-    }
     // the street race's ghosted next checkpoint: a dim dashed ring in the world, under the markers
     if (s.preview) {
       g.setLineDash([4, 4]);
@@ -1023,36 +1016,29 @@ export class HUD {
       }
       for (const c of s.traffic) if (c.racer && !c.cop && c.path) edge(c.pos.x, c.pos.z, c.color ?? '#ffffff');
       if (s.preview) edge(s.preview.x, s.preview.z, 'rgba(170,200,215,0.85)'); // the race's next-next checkpoint
-      // the race's finish: keep a greyed checkered marker locked to the rim while it is out of range
+      // the race's finish: one checkered circle mounted on the radar's rim all race — faded outbound, flashing on the return
+      const flag = this.el.finishFlag;
       if (s.finish) {
         const dx = s.finish.x - s.x, dz = s.finish.z - s.z;
         const px = (dx * ca - dz * sa) * scale, py = (dx * sa + dz * ca) * scale, d = Math.hypot(px, py);
-        if (d > half - 9 * this.dpr && d > 0) {
-          const r = 6.5 * this.dpr, rr = half - 2 * this.dpr - r, q = r; // sits just inside the radar rim
-          const x = half + (px / d) * rr, y = half + (py / d) * rr;
-          g.save();
-          g.globalAlpha = 0.68;
-          g.beginPath();
-          g.arc(x, y, r, 0, Math.PI * 2);
-          g.clip();
-          g.fillStyle = '#2f2f38';
-          g.fillRect(x - r, y - r, r * 2, r * 2);
-          g.fillStyle = '#c4c4cc';
-          for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) if ((i + j) % 2) g.fillRect(x - r + i * q, y - r + j * q, q, q);
-          g.restore();
-          g.beginPath();
-          g.arc(x, y, r, 0, Math.PI * 2);
-          g.lineWidth = 2 * this.dpr;
-          g.strokeStyle = 'rgba(220,220,228,0.7)';
-          g.stroke();
-        }
-      }
+        const ux = d > 0 ? px / d : 0, uy = d > 0 ? py / d : -1; // (at the finish itself: straight up the rim)
+        const R = RADAR_PX / 2 + 2.5; // the middle of the radar's outline ring
+        flag.style.display = 'block';
+        flag.style.transform = `translate(${(RADAR_PX / 2 + ux * R).toFixed(1)}px, ${(RADAR_PX / 2 + uy * R).toFixed(1)}px) translate(-50%, -50%)`;
+        const active = !!s.finish.active, size = flag.width, k = this.dpr;
+        const fg = flag.getContext('2d');
+        fg.setTransform(1, 0, 0, 1, 0, 0);
+        fg.clearRect(0, 0, size, size);
+        finishCheckers(fg, size / 2, size / 2, 9 * k, 3 * k, active, flash, active ? 1 : 0.42);
+      } else flag.style.display = 'none';
     }
 
     // mission target (suspect / fire / firehouse): a pulsing blip on the map while it's in range; out of
-    // range it sits on the radar's outline ring, in its direction
+    // range it sits on the radar's outline ring, in its direction. The finish is drawn only by its own
+    // ring-mounted checkered icon above, so never add a second target blip for it.
     const pin = this.el.pin;
-    if (s.target) {
+    const finishOwn = s.target?.kind === 'finish' && s.finish;
+    if (s.target && !finishOwn) {
       const dx = s.target.x - s.x, dz = s.target.z - s.z;
       const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 120);
       const kind = s.target.kind ?? 'suspect'; // suspect: red / blue · fire: orange / yellow · station: white / red · finish: yellow / black

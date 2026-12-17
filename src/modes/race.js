@@ -37,8 +37,8 @@
 //     here is lost to a reload; the tuner card in the Mode Select shows the rank and the best streak.
 import * as THREE from 'three';
 import { BOUNDARY_CLEAR } from '../traffic.js';
-import { PartBuilder, LAMP, setUnderglowNight } from '../car.js';
-import { vehicleMaterial, lampLevels } from '../materials.js';
+import { setUnderglowNight } from '../car.js';
+import { lampLevels } from '../materials.js';
 import { groundAt } from '../terrain.js';
 import { Polyline, offsetPolyline } from '../path.js';
 import { resolveLandmarkSpot } from '../landmark-anchor.js';
@@ -87,6 +87,36 @@ export const TURN = {
   ringWidth: 4.2, // m: width of the glowing loop band
   clearR: 44, // m: ordinary traffic cleared round the turnaround node while racing
 };
+// elevated 3D checkpoint rings (turnaround + checkered finish): Taxi drop-off halo styling, lifted clean of the road
+const RING_STYLE = { lift: 0.7, tube: 0.24, beam: 10 }; // torus centre height above the group base, tube radius, halo beam height (m)
+const RING_BASE = 0.05; // group base above the terrain (m); the ring bottom stays >= 0.51 m clear of the asphalt
+const FINISH_SCALE = 1.33; // the finish checkered wall's diameter is about a third bigger than the finish box
+/** A Taxi-style open light wall standing on the ring: double-sided, additive flat colour or a mapped pattern. */
+function haloBeam(r, color, opacity = 0.14, map = null, height = RING_STYLE.beam) {
+  const mat = map
+    ? new THREE.MeshBasicMaterial({ map, transparent: true, opacity, side: THREE.DoubleSide, depthWrite: false })
+    : new THREE.MeshBasicMaterial({ color, transparent: true, opacity, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false });
+  return new THREE.Mesh(
+    new THREE.CylinderGeometry(r * 0.97, r, height, 48, 1, true).translate(0, height / 2, 0),
+    mat,
+  );
+}
+/** Crisp black-and-white checkered racing texture: `cols` across, `rows` down, each cell `cell` px. */
+function checkerTexture(cols = 128, rows = 4, cell = 8) {
+  const c = document.createElement('canvas');
+  c.width = cols * cell; c.height = rows * cell;
+  const g = c.getContext('2d');
+  const cw = c.width / cols, ch = c.height / rows;
+  for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) {
+    g.fillStyle = (i + j) % 2 ? '#f4f4f0' : '#15151c';
+    g.fillRect(i * cw, j * ch, cw, ch);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.magFilter = THREE.NearestFilter;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
 const NOS_TOPUP = 2.2; // s added to a NOS shot still burning at a checkpoint
 export const RACE_TUNING = { route: RACE_ROUTE, turn: TURN, paddock: PADDOCK };
 // --- the Chicago Street Racer Ranking: the tuning for the rolling form guide ---------------------------------
@@ -663,7 +693,11 @@ export class StreetRace {
     this.rivals = [];
     this.police.clear();
     this.paddock?.clear();
-    if (this.gate) { this.scene.remove(this.gate); this.gate.geometry.dispose(); this.gate = null; }
+    if (this.gate) {
+      this.scene.remove(this.gate);
+      this.gate.traverse((o) => { o.geometry?.dispose(); o.material?.map?.dispose?.(); o.material?.dispose?.(); });
+      this.gate = null;
+    }
     for (const c of this.checks) {
       if (!c.mesh) continue;
       this.scene.remove(c.mesh);
@@ -856,54 +890,61 @@ export class StreetRace {
     const band = wide ? TURN.ringWidth : 1.6;
     const g = new THREE.Group();
     g.name = `race-check-${spot.mark}`;
-    const ring = new THREE.Mesh(
-      new THREE.RingGeometry(Math.max(1, r - band * 0.35), r + band * 0.65, wide ? 72 : 48).rotateX(-Math.PI / 2),
-      new THREE.MeshBasicMaterial({ color: '#39d6ff', transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }),
-    );
-    g.add(ring);
-    const postGeo = new THREE.BoxGeometry(wide ? 0.6 : 0.45, wide ? 4.0 : 3.4, wide ? 0.6 : 0.45);
-    const postMat = new THREE.MeshBasicMaterial({ color: '#39d6ff' });
-    if (wide) { // lit posts round the wide loop rim, standing clear of the carriageway
-      for (let k = 0; k < 8; k++) {
-        const a = (k / 8) * Math.PI * 2;
+    let ring, disc = null, beam = null, postGeo = null, postMat = null;
+    if (wide) {
+      // Taxi-style elevated loop: opaque torus, additive ground disc and a tall light halo beam, clear of the street
+      ring = new THREE.Mesh(
+        new THREE.TorusGeometry(r, RING_STYLE.tube, 6, 96).rotateX(Math.PI / 2),
+        new THREE.MeshBasicMaterial({ color: '#39d6ff' }),
+      );
+      ring.position.y = RING_STYLE.lift;
+      disc = new THREE.Mesh(
+        new THREE.CircleGeometry(r, 72).rotateX(-Math.PI / 2),
+        new THREE.MeshBasicMaterial({ color: '#39d6ff', transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
+      );
+      disc.position.y = 0.01;
+      beam = haloBeam(r, '#1f84a8');
+      g.add(ring, disc, beam);
+    } else {
+      ring = new THREE.Mesh(
+        new THREE.RingGeometry(Math.max(1, r - band * 0.35), r + band * 0.65, 48).rotateX(-Math.PI / 2),
+        new THREE.MeshBasicMaterial({ color: '#39d6ff', transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }),
+      );
+      postGeo = new THREE.BoxGeometry(0.45, 3.4, 0.45);
+      postMat = new THREE.MeshBasicMaterial({ color: '#39d6ff' });
+      g.add(ring);
+      for (const sa of [-1, 1]) for (const sl of [-1, 1]) {
+        const a = sa * box.hx, l = sl * box.hz;
         const post = new THREE.Mesh(postGeo, postMat);
-        post.position.set(Math.cos(a) * r, 2.0, Math.sin(a) * r);
+        post.position.set(a * box.uz + l * box.ux, 1.7, -a * box.ux + l * box.uz); // (the box's own frame)
         g.add(post);
       }
-    } else for (const sa of [-1, 1]) for (const sl of [-1, 1]) {
-      const a = sa * box.hx, l = sl * box.hz;
-      const post = new THREE.Mesh(postGeo, postMat);
-      post.position.set(a * box.uz + l * box.ux, 1.7, -a * box.ux + l * box.uz); // (the box's own frame)
-      g.add(post);
     }
-    g.position.set(box.x, groundAt(box.x, box.z) + 0.08, box.z);
+    g.position.set(box.x, groundAt(box.x, box.z) + RING_BASE, box.z);
     this.scene.add(g);
-    return { label: spot.label, mark: spot.mark, node: spot.node, box, mesh: g, ring, posts: postGeo, postMat, passed: false };
+    return { label: spot.label, mark: spot.mark, node: spot.node, box, mesh: g, ring, disc, beam, posts: postGeo, postMat, passed: false };
   }
 
   /**
-   * The finish: a checkered box with glowing checkered posts on its four corners — the posts stand out on the
-   * sidewalk corners and the checks run right out to them (across each street mouth, from post to post).
+   * The finish: a full checkered halo wall, about a third bigger than the finish box, with a soft ground disc.
    */
-  buildGate({ x: gx, z: gz, y: gy, ux, uz, hx: bx, hz: bz }) {
-    const sq = 1.6, hx = bx + POST_OUT, hz = bz + POST_OUT;
-    const pb = new PartBuilder();
-    const nx = Math.max(4, Math.round((hx * 2) / sq)), nz = Math.max(4, Math.round((hz * 2) / sq));
-    for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
-      pb.box(-hx + (i + 0.5) * ((hx * 2) / nx), 0.035, -hz + (j + 0.5) * ((hz * 2) / nz), (hx * 2) / nx, 0.05, (hz * 2) / nz, (i + j) % 2 ? '#f4f4f0' : '#1d1d24');
-    }
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) { // corner posts, on the checks' corners
-      const x = sx * hx, z = sz * hz;
-      for (let k = 0; k < 5; k++) pb.box(x, 0.5 + k * 0.95, z, 0.7, 0.95, 0.7, k % 2 ? '#f4f4f0' : '#1d1d24');
-      pb.box(x, 5.2, z, 0.9, 0.5, 0.9, '#ffe14a', LAMP.sign); // glowing cap
-    }
-    const mesh = new THREE.Mesh(pb.build().geometry, vehicleMaterial());
-    mesh.name = 'race-finish';
-    mesh.position.set(gx, groundAt(gx, gz) + gy, gz);
-    mesh.rotation.y = Math.atan2(ux, uz);
-    mesh.receiveShadow = true;
-    this.scene.add(mesh);
-    this.gate = mesh;
+  buildGate({ x: gx, z: gz, ux, uz, hx: bx, hz: bz }) {
+    const hx = bx + POST_OUT, hz = bz + POST_OUT;
+    const r = Math.max(hx, hz) * FINISH_SCALE; // the finish box, with a diameter about a third bigger than its footprint
+    const g = new THREE.Group();
+    g.name = 'race-finish';
+    const disc = new THREE.Mesh(
+      new THREE.CircleGeometry(r, 72).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: '#f4f4f0', transparent: true, opacity: 0.14, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
+    );
+    disc.position.y = 0.01;
+    const beam = haloBeam(r, '#ffffff', 0.55, checkerTexture(64, 5, 16), 5);
+    g.add(disc, beam);
+    g.position.set(gx, groundAt(gx, gz) + RING_BASE, gz);
+    g.rotation.y = Math.atan2(ux, uz);
+    g.visible = false; // the finish ring appears on the road only once the turnaround checkpoint is reached
+    this.scene.add(g);
+    this.gate = g;
     this.box = { x: gx, z: gz, ux, uz, hx, hz }; // reaching the checks counts
   }
 
@@ -1110,8 +1151,9 @@ export class StreetRace {
       if (!this.inGate(c.box, P.pos.x, P.pos.z, 6)) continue;
       c.passed = true;
       c.ring.material.color.set('#3ddc84');
-      c.postMat.color.set('#3ddc84');
-      c.ring.material.opacity = 0.16;
+      if (c.disc) { c.disc.material.color.set('#3ddc84'); c.disc.material.opacity = 0.12; }
+      if (c.beam) { c.beam.material.color.set('#1f8a55'); c.beam.material.opacity = 0.08; }
+      c.postMat?.color.set('#3ddc84');
       this.topUp();
       this.hud.cue('nos', 0.6);
     }
@@ -1135,26 +1177,34 @@ export class StreetRace {
 
   /** The checkpoint you're heading for glows bright and breathes. (No route line on the course: it's to find.) */
   pulseChecks() {
-    const next = this.nextCheck(), pulse = 0.38 + 0.22 * Math.sin(performance.now() / 220);
+    const next = this.nextCheck(), pulse = 0.65 + 0.3 * Math.sin(performance.now() / 220);
     for (const c of this.checks) {
       if (c.passed) {
         c.ring.material.color.set('#3ddc84');
-        c.postMat.color.set('#3ddc84');
-        c.ring.material.opacity = 0.16;
+        if (c.disc) { c.disc.material.color.set('#3ddc84'); c.disc.material.opacity = 0.12; }
+        if (c.beam) { c.beam.material.color.set('#1f8a55'); c.beam.material.opacity = 0.08; }
+        c.postMat?.color.set('#3ddc84');
       } else if (c === next) {
         c.ring.material.color.set('#39d6ff');
-        c.postMat.color.set('#39d6ff');
-        c.ring.material.opacity = pulse;
+        if (c.disc) { c.disc.material.color.set('#39d6ff'); c.disc.material.opacity = 0.16 + 0.08 * pulse; }
+        if (c.beam) { c.beam.material.color.set('#1f84a8'); c.beam.material.opacity = 0.11 + 0.05 * pulse; }
+        c.postMat?.color.set('#39d6ff');
       } else {
-        c.ring.material.opacity = 0.12;
+        if (c.disc) c.disc.material.opacity = 0.1;
+        if (c.beam) c.beam.material.opacity = 0.06;
       }
     }
+    // the finish ring appears on the road only after the turnaround checkpoint is reached
+    if (this.gate) this.gate.visible = this.checks.length > 0 && this.checks.every((c) => c.passed);
   }
 
-  /** The finish for the minimap: a faded checkered dot, on the maps the whole race (null once it's over). */
+  /**
+   * The finish for the minimap: one ring-mounted checkered icon all race (null once it's over).
+   * `active` is false on the outbound leg (faded) and true once the turnaround is cleared (full flashing).
+   */
   finishMark() {
     if (!this.active || !this.goal || this.state === 'done') return null;
-    return { x: this.goal.at.x, z: this.goal.at.z };
+    return { x: this.goal.at.x, z: this.goal.at.z, active: this.playerLeg() === 1 };
   }
 
   /** Racing: a drop may fire, as long as it is not in the run into a gate (see keepClear). */

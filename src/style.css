@@ -910,6 +910,17 @@ body:has(#car-select.show) #hud {
   display: block;
   border-radius: 50%;
 }
+/* the street race's checkered finish circle, mounted on the radar's outline ring */
+.hud-radar canvas.hud-rim-flag {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 48px;
+  height: 48px;
+  border-radius: 0;
+  display: none;
+  pointer-events: none;
+}
 /* an out-of-range mission target, sitting on the radar's outline ring */
 .hud-radar-pin {
   position: absolute;
