@@ -1056,6 +1056,21 @@ export class Pilot {
     if (slip > 2) k.w *= Math.exp(-this.tune.yawRecover * Math.min(1, slip / 6) * dt); // (a sliding nose gathers back in)
     k.vx = fx * vF + rx * vL;
     k.vz = fz * vF + rz * vL;
+    // One-way police catch-up assist (race-police.js): push the pursuing cruiser smoothly along the route
+    // tangent and add lateral grip there, never above its own target speed. Never touches the player car.
+    const cu = car.cop && car.hunting ? car.catchUp : null;
+    if (cu?.accel > 0) {
+      const tx = cu.tx, tz = cu.tz, lx = -tz, lz = tx;
+      const along = Math.max(0, tx * fx + tz * fz); // only push the way its nose points
+      const fwd0 = k.vx * tx + k.vz * tz, lat0 = k.vx * lx + k.vz * lz;
+      let fwd = fwd0 + cu.accel * along * dt;
+      let lat = lat0 * (1 - (1 - Math.exp(-(cu.grip ?? 0) * dt)));
+      const cap = Math.max(Math.hypot(k.vx, k.vz), Math.max(0, top));
+      const sp2 = Math.hypot(fwd, lat);
+      if (sp2 > cap && sp2 > 1e-4) { const q = cap / sp2; fwd *= q; lat *= q; }
+      k.vx = tx * fwd + lx * lat;
+      k.vz = tz * fwd + lz * lat;
+    }
     car.model.brake.visible = (vF > 1 && want < vF - 0.5) || sp < 0.3;
   }
 

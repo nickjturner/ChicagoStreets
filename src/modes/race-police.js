@@ -4,9 +4,9 @@
 // shown: a squad car only comes up on the maps once it's after you, and the only words on screen are a police
 // hit, SHOOK OFF THE POLICE and BUSTED.
 //   #25–#16: no police at all — no stations, no chases, no roadblocks.
-//   #15–#6:  single cruisers at two spots along the course; one at a time comes after you (the pursuit cap),
+//   #15–#6:  single cruisers at two spots along the course; both come after you at once (the pursuit cap),
 //            and two police hits bust you (the first only scares you).
-//   #5–#1:   pairs of cruisers at two spots, up to two after you at once, and 1–2 roadblocks 150–220 m up the
+//   #5–#1:   pairs of cruisers at two spots, all four after you at once, and 1–2 roadblocks 150–220 m up the
 //            ideal line from the last checkpoint and the finish — plus the same two-tier hit: the first hit
 //            scares, the second busts.
 // A station's siren starts and it comes after you when a racer passes within TRIGGER m — up to the cap, so a
@@ -24,14 +24,15 @@
 // quarter panel (or a side-swipe when it is already alongside, #5–#1), carrying 5–10 mph of closing speed
 // through the contact, then drops back 1–2 car lengths for ~2.8 s before it sets up the next one. On the way in
 // it brakes for the contact rather than arriving flat out, and once it is committed its speed is capped at
-// yours plus the surge, so it always makes ground on you and never blows past a slow car. The tow-rope tether
-// (tow-rope.js), its elastic catch-up floor and the PIT/ramming strike cycle belong ONLY to the lead pursuing
-// cop — the hunting cruiser nearest you. Inside 6 m it is left alone, from 6 m to 18 m back it is blended up
-// to 1.05× your own speed (lights, sirens and the PIT setup stay in the lower frame), and past 18 m it is
-// pulled at up to 1.34× until it is back on that boundary. More than 45 m back AND out of shot it may ignore
-// the one-way signs until it closes to 35 m, and a breakaway (your NOS, a clean corner exit, a rival's or a
-// cruiser's own crash) pauses the catch-up for a few seconds. Any second pursuer chases on base pursuit pace
-// with no tow-rope and no strike cycle. Target lock is preserved: a stopped or nearby player is never lost.
+// yours plus the surge, so it always makes ground on you and never blows past a slow car. Pursuing cruisers
+// get a strictly one-way catch-up assist (tow-rope.js): from 15–120 m back their target speed is your speed
+// plus 6–10 m/s with a smooth forward/grip assist along the route tangent, and the bonus eases off inside 12 m
+// so they battle door-to-door instead of rocketing past. The player car gets no pull, drag or speed change.
+// The PIT/ramming strike cycle belongs ONLY to the lead pursuing cop — the hunting cruiser nearest you. More
+// than 45 m back AND out of shot it may ignore the one-way signs until it closes to 35 m, and a breakaway
+// (your NOS, a clean corner exit, a rival's or a cruiser's own crash) pauses the catch-up for a few seconds.
+// Any second pursuer chases on the same one-way catch-up assist with no strike cycle. Target lock is
+// preserved: a stopped or nearby player is never lost.
 import * as THREE from 'three';
 import { buildCarModel, PartBuilder } from '../car.js';
 import { vehicleMaterial } from '../materials.js';
@@ -49,7 +50,7 @@ const CFG = {
   recycle: 165, // m behind the player that a pursuer is dropped to free a slot for the next station
   pace: 1.06, // a pursuer's top speed, as a share of your car's own (a marginal advantage: it closes on straights)
   farPace: 1.25, // the hard ceiling on that: a cruiser never runs more than this share of your own top speed
-  towFloor: 8, // m/s: the pace the tow-rope is measured against while you are stopped (a pursuit never stalls)
+  towFloor: 8, // m/s: the pursuit floor while you are stopped (a pursuit never stalls)
   accel: 24, // m/s² a cruiser pulls at (it was 19: it reaches highway speed in a few seconds now)
   launch: { mul: 1.4, time: 3.5 }, // pursuit launch: this share of its pull, for this long off the stakeout
   turn: 21, // m/s it takes corners at
@@ -67,8 +68,8 @@ const CFG = {
   startClear: 75, // m: no police station, pursuer or roadblock spawns within this of the race start line
   // The rank tiers, best first: every rank at or better than `from` gets this heat. #1–#5 is the top tier.
   ranks: [
-    { from: 5, stations: 4, pairs: true, active: 2, blocks: 2, hits: 2 }, // paired cruisers, 2 chasing, roadblocks
-    { from: 15, stations: 2, pairs: false, active: 1, blocks: 0, hits: 2 }, // single cruisers, 1 chasing
+    { from: 5, stations: 4, pairs: true, active: 4, blocks: 2, hits: 2 }, // paired cruisers, all 4 chasing, roadblocks
+    { from: 15, stations: 2, pairs: false, active: 2, blocks: 0, hits: 2 }, // single cruisers, both chasing
     { from: 25, stations: 0, pairs: false, active: 0, blocks: 0, hits: 2 }, // no police at all
   ],
 };
@@ -731,6 +732,8 @@ export class RacePolice {
     car.lost = 0;
     car.goal = this.refreshGoal(true);
     car.nextFresh = false;
+    car.catchArc = null;
+    car.catchUp = null;
     // pursuit launch: off a standstill at the kerb it floors it for the first few seconds
     car.launch = CFG.launch.time;
     // Ambush launch: keep its nose downstream (never a U-turn at the kerb). Its first steering target is
@@ -804,8 +807,8 @@ export class RacePolice {
       this.goal = { node: best.id, dist: this.distancesTo(best.id) };
       for (const c of this.cops) if (c.hunting) { c.goal = this.goal; c.nextFresh = false; } // (each looks again at its next turn)
     }
-    // the remaining road distance to the goal, for the tow-rope: yours, and each pursuer's, so a cruiser that
-    // has lost the route (a one-way cut you took) reads as far back as it really is, not as on your bumper
+    // the remaining road distance to the goal, for the one-way catch-up: yours, and each pursuer's, so a cruiser
+    // that has lost the route (a one-way cut you took) reads as far back as it really is, not as on your bumper
     const g = this.traffic.nodes[best.id];
     this.playerRem = this.remAt(P.pos.x, P.pos.z, g);
     for (const c of this.cops) if (c.hunting) c.rem = this.remAt(c.pos.x, c.pos.z, g);
@@ -831,7 +834,7 @@ export class RacePolice {
     return g ? Math.hypot(g.x - x, g.z - z) : Infinity;
   }
 
-  /** The lead pursuing cop: the hunting cruiser nearest the player (the only one that gets the tow-rope and strikes). */
+  /** The lead pursuing cop: the hunting cruiser nearest the player (the only one that gets the strike cycle). */
   leadCop() {
     const P = this.player;
     let lead = null, bd = Infinity;
@@ -859,10 +862,12 @@ export class RacePolice {
     let hunting = 0;
     const lead = this.leadCop();
     const pv = Math.abs(P.speed), playerStopped = pv < 6;
+    const refSpeed = Math.max(pv, CFG.towFloor);
     for (const c of this.cops.slice()) {
       if (!c.path) continue;
       const d = Math.hypot(c.pos.x - P.pos.x, c.pos.z - P.pos.z);
       if (c.hold) {
+        c.catchUp = null;
         if (c.holdDelay > 0) { // (the second car of a pair, waiting its beat before it pulls out)
           if (!racing || this.busted) { c.holdDelay = 0; continue; }
           if ((c.holdDelay -= dt) <= 0) { c.holdDelay = 0; this.release(c); }
@@ -872,6 +877,7 @@ export class RacePolice {
         continue;
       }
       if (!c.hunting) { // gave up and drove off: gone once it's out of sight
+        c.catchUp = null;
         if (c.gone && d > 140 && !T.sight?.sees(c.pos.x, c.pos.z, { r: 4 })) this.remove(c);
         continue;
       }
@@ -883,10 +889,20 @@ export class RacePolice {
       if (!playerStopped && behindM > CFG.recycle) { this.remove(c); continue; }
       hunting++;
       const isLead = c === lead;
-      c.leadCop = isLead; // (only the lead pursuer gets direct-ram behaviour, tow-rope and strike cycles)
+      c.leadCop = isLead; // (only the lead pursuer gets direct-ram behaviour and strike cycles)
       if (c.launch > 0) c.launch = Math.max(0, c.launch - dt); // (pursuit launch, ai-pilot.js / traffic.js)
       const behind = aheadP < (P.half ?? 2.2);
       const seen = T.sight?.sees(c.pos.x, c.pos.z, { r: 4 }) ?? true;
+      // One-way catch-up: how far back it is — in the world, and in road distance to the goal (a cut down a
+      // one-way street can leave a cruiser beside you in the world and blocks back on the route) — and the
+      // speed bonus that earns. Strictly one-way: the player car is never touched.
+      const dBack = aheadP < 0 ? d : 0;
+      const backM = Math.max(Math.max(0, -aheadP), dBack, c.rem != null && this.playerRem != null ? c.rem - this.playerRem : 0);
+      const spd = c.knock ? Math.hypot(c.knock.vx, c.knock.vz) : Math.abs(c.speed ?? 0);
+      this.tow.watch(c, spd, dt); // (a crash of its own — traffic, a wall, a roadblock — pauses its catch-up)
+      const bonus = this.tow.catchUp(c, backM, dt); // (and a breakaway: no catch-up at all)
+      const catchSpeed = Math.min(farTop, refSpeed + bonus);
+      let assist = false;
       if (isLead) {
         // the strike: close, commit to the ram / PIT, then drop back for a moment after it lands one
         const st = this.state(c), SC = this.strikeCfg;
@@ -895,31 +911,29 @@ export class RacePolice {
         if (st.phase === 'strike' && d > SC.reach) st.phase = 'close'; // (lost the line to you)
         if (st.phase === 'close' && d < SC.range && aheadP < (P.half ?? 2.2)) this.arm(c, st);
         c.ramming = st.phase === 'strike';
-        // Speed, so that it always makes ground on you whatever pace you keep: flat out while it is well back,
-        // braking so it is down to your speed plus the surge by the time it commits, then capped at yours plus the
-        // surge through the contact (so it can never blow past a slow car), and easing off while it drops back, so
-        // it settles a car length or two behind you rather than grinding your bumper.
+        // Speed, so that it always makes ground on you whatever pace you keep: the one-way catch-up target
+        // while it is well back, braking so it is down to your speed plus the surge by the time it commits,
+        // then capped at yours plus the surge through the contact (so it never blows past a slow car), and
+        // easing off while it drops back, so it settles a car length or two behind rather than grinding you.
         const arrive = pv + SC.surge[0];
-        // The tow-rope: how far back it is — in the world, and in road distance to the goal (a cut down a one-way
-        // street can leave a cruiser beside you in the world and blocks back on the route) — and the pace that earns.
-        // Inside 6 m it is left alone; to 18 m it is blended to 1.05× your speed; past that it is pulled up to 1.34×.
-        const backM = Math.max(Math.max(0, -aheadP), d, c.rem != null && this.playerRem != null ? c.rem - this.playerRem : 0);
-        const spd = c.knock ? Math.hypot(c.knock.vx, c.knock.vz) : Math.abs(c.speed ?? 0);
-        this.tow.watch(c, spd, dt); // (a crash of its own — traffic, a wall, a roadblock — pauses its catch-up)
-        const mul = this.tow.rear(c, backM, TOW.police, dt); // (and a breakaway: no catch-up at all)
-        const cap = Math.min(farTop, Math.max(pv, CFG.towFloor) * mul);
         if (c.ai) c.ai.bypass = this.tow.bypassOn(c, backM, seen) ? 1 : 0; // (far back and out of shot: one-ways ignored)
         c.cruise = st.phase === 'backoff' ? Math.max(6, pv - SC.standOff)
           : c.ramming ? pv + st.surge
-          : !behind ? Math.max(arrive, Math.min(cap, CFG.towFloor * mul)) // (ahead: come back round at least at the floor)
-          : Math.min(cap, Math.max(arrive, Math.sqrt(arrive * arrive + 2 * SC.brake * Math.max(0, d - SC.range))));
+          : !behind ? Math.max(arrive, refSpeed) // (ahead: come back round at least at the floor)
+          : Math.min(catchSpeed, Math.max(arrive, Math.sqrt(arrive * arrive + 2 * SC.brake * Math.max(0, d - SC.range))));
+        assist = behind && bonus > 0.1 && st.phase !== 'backoff' && !c.ramming;
       } else {
-        // second pursuer: base pursuit pace only — no tow-rope tether, no bypass, no PIT/ramming strike cycle
+        // second pursuer: the same one-way catch-up assist, with no bypass and no PIT/ramming strike cycle
         c.ramming = false;
         c.strike = null;
         if (c.ai) c.ai.bypass = 0;
-        c.cruise = Math.min(farTop, Math.max(pv, CFG.towFloor) * CFG.pace);
+        c.cruise = behind ? catchSpeed : Math.max(pv + this.strikeCfg.surge[0], refSpeed);
+        assist = behind && bonus > 0.1;
       }
+      if (assist) {
+        const tan = this.routeTangent(c);
+        c.catchUp = { accel: TOW.catchUp.accel, grip: TOW.catchUp.grip, tx: tan.x, tz: tan.z };
+      } else c.catchUp = null;
       // target lock: never lose a stopped or nearby player; only give up when far back and the player is moving
       if (playerStopped || d < CFG.lostD || seen) c.lost = 0;
       else c.lost = (c.lost ?? 0) + dt;
@@ -929,28 +943,19 @@ export class RacePolice {
       }
     }
     if (hunting && (this.goalClock -= dt) <= 0) { this.goalClock = 0.35; this.refreshGoal(); }
-    this.updateTow(dt);
   }
 
-  /** Physical tow tether: throw it when the lead pursuer pins/slows the player, then run its spring/drag. */
-  updateTow(dt) {
-    const P = this.player, H = TOW.hook;
-    if (this.tow.hook && !this.cops.includes(this.tow.hook.car)) this.tow.detach(this.tow.hook.car);
-    if (this.racing && !this.busted) {
-      const lead = this.leadCop();
-      if (lead) {
-        const d = Math.hypot(lead.pos.x - P.pos.x, lead.pos.z - P.pos.z);
-        const slow = Math.abs(P.speed) < CFG.pinSpeed * 1.25;
-        const engaged = slow || this.pinT > 0 || lead.ramming || lead.towMode;
-        if (engaged && d <= H.range && !this.tow.attachedTo(lead)) this.tow.attach(lead, P);
-      }
+  /** Unit route tangent at a pursuing cruiser (the direction of travel it gets the catch-up assist along). */
+  routeTangent(c) {
+    const L = this.route?.line;
+    if (L) {
+      c.catchArc = this.routeArc(c.pos.x, c.pos.z, c.catchArc ?? null, 60);
+      L.sample(c.catchArc, _p);
+      const l = Math.hypot(_p.dx, _p.dz);
+      if (Number.isFinite(l) && l > 0.1) return { x: _p.dx / l, z: _p.dz / l };
     }
-    const h = this.tow.hook;
-    if (!h) return;
-    if (!this.busted && !this.racing) { this.tow.detach(); return; }
-    const res = this.tow.updateHook(h.car, P, dt);
-    // after a bust the rope stays on until the player has actually come to rest, then lets go
-    if (this.busted && res?.attached && h.t > 1.5 && Math.abs(P.speed) < 0.8) this.tow.detach();
+    const yaw = c.knock ? c.knock.yaw : (c.yaw ?? Math.atan2(c.pos.dx ?? 0, c.pos.dz ?? 1));
+    return { x: Math.sin(yaw), z: Math.cos(yaw) };
   }
 
   /** Where a cruiser aims during its ambush launch: 50 m downstream on the race spline, never backwards. */
@@ -1051,6 +1056,7 @@ export class RacePolice {
     c.hunting = false;
     c.leadCop = false;
     c.ramming = false;
+    c.catchUp = null;
     c.strike = null;
     c.goal = null;
     c.cruise = 0;
@@ -1063,6 +1069,7 @@ export class RacePolice {
     c.hunting = false;
     c.leadCop = false;
     c.ramming = false;
+    c.catchUp = null;
     c.strike = null;
     c.gone = true;
     c.goal = null;
@@ -1142,7 +1149,6 @@ export class RacePolice {
 
   /** Everything off the street, the controls handed back (a new race, or leaving the mode). */
   clear() {
-    this.tow.detach?.();
     for (const c of this.cops) this.traffic.removeSuspect(c);
     this.cops = [];
     this.stations = [];

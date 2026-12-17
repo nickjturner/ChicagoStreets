@@ -7,19 +7,20 @@
 //   • Rival racers are true autonomous racing AI (ai-pilot.js): each follows the pre-approved baked
 //     Out-and-Back spline (outbound leg, turnaround loop, return leg) with smooth lookahead steering and
 //     real vehicle acceleration/braking. They run at full pace — the baked target-speed profile scaled
-//     1.00×–1.08× by Chicago Rank / difficulty, then +5% globally (1.05×–1.134× effective) — with no tow-rope, no player input mirroring and no
+//     1.00×–1.08× by Chicago Rank / difficulty, then +5% globally (1.05×–1.134× effective) — with no catch-up assist, no player input mirroring and no
 //     artificial cornering speed throttle. A dynamic lateral lane-offset avoidance layer shifts them
 //     smoothly across lanes at speed to pass slower cars, civilian traffic, player wrecks/spins and active
 //     city events without slamming on the brakes or copying player crashes.
-//   • The tow-rope tether (tow-rope.js) belongs ONLY to the lead pursuing police car (race-police.js),
-//     together with the elastic catch-up floor and the PIT/ramming strike cycle. Rivals never use it.
+//   • The one-way catch-up assist (tow-rope.js) applies ONLY to pursuing police cars (race-police.js): they
+//     gain speed and forward/grip assist to close on you, while your car gets zero drag or pull. Rivals never use it.
 //   • Each colour is a fixed personality (read at a glance): the blue Technician drives the clean, optimal
 //     line with smooth turns; the red Bruiser leans on you side by side; the green Wildcard is the quickest
 //     and most aggressive through traffic.
 //   • The police (race-police.js) heat up with your Chicago Rank, not with the session. Below #15 in Chicago
-//     nobody is stationed for you at all. At #15–#6 single cruisers wait along the course (where is for you to
-//     find out): drive by one and it comes after you, a touch quicker than you flat out, one at a time. At
-//     #5–#1 they stand in pairs, two may chase at once, and 1–2 roadblocks wait 150–220 m up the line from the
+//     nobody is stationed for you at all. At #15–#6 separate cruisers wait at two spots along the course (where
+//     is for you to find out): drive by them and both come after you at once, a touch quicker than you flat
+//     out. At #5–#1 they stand in pairs at two spots, all four may chase at once, and 1–2 roadblocks wait
+//     150–220 m up the line from the
 //     last checkpoint and the finish, with a gap left on one side and blue sawhorses across the face. Two
 //     police hits bust you: the first only steps the tail out (sparks and a hard jolt), the second spins you out
 //     and the race and the streak end. Boxed in and held under 15 mph for 2.5 s at #5–#1, and that's a bust too.
@@ -721,7 +722,7 @@ export class StreetRace {
     });
     const line = course.racerRoute.line, sp = {}, outLegEnd = course.racerRoute.outEnd ?? course.racerRoute.turnEnd ?? line.length;
     for (const r of this.rivals) {
-      // autonomous racing AI on the pre-approved baked Out-and-Back spline (no tow-rope, no player mirroring)
+      // autonomous racing AI on the pre-approved baked Out-and-Back spline (no catch-up assist, no player mirroring)
       this.pilot.attach(r, null, { style: r.style, route: course.racerRoute, pace: r.pace });
       // Hold the car's own grid lane off the baked line. Starting every rival at laneOff 0 made them all
       // merge onto the centreline at GO and fight for the same line; keeping each car in its grid column
@@ -992,7 +993,7 @@ export class StreetRace {
         this.lateFor = (this.lateFor ?? 0) + dt;
         if (this.lateFor > 40) { this.hud.cue('fail'); this.state = 'done'; this.next = 5; this.playerPlace = 4; this.endRace(4); }
       } else this.lateFor = 0;
-      // positions on the field (rivals are autonomous: no tow-rope, no rubber-banding, no input mirroring)
+      // positions on the field (rivals are autonomous: no catch-up assist, no rubber-banding, no input mirroring)
       if ((this.rankClock -= dt) <= 0) {
         this.rankClock = RANK_T;
         // Out-and-back progress: every car's remaining road distance to the finish, counting the full return
