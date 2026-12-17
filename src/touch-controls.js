@@ -4,8 +4,9 @@
 // pedals never interfere. Values ease back to neutral when a thumb lifts. Feeds Input.touch, which
 // merges with the keyboard, so desktop play is untouched.
 //
-// Fire Dispatch's turret mode (input.turretMode) turns the right half into an invisible rotary spin
-// wheel: dragging round the touch anchor turns the roof cannon, its angle added up in touch.turret.
+// Fire Dispatch's turret mode (input.turretMode) turns the right half into an aim stick / dial: the
+// left thumb keeps the pedals and the right thumb drags a joystick that aims the roof cannon (touch.turretAim)
+// and plays the water while displaced past a small deadzone (touch.turretFire).
 //
 // Phones play landscape only: we try to lock the orientation, and in portrait a minimal
 // "Rotate to landscape" card covers the game and driving input is paused.
@@ -14,6 +15,8 @@
 export const isTouchDevice = () => window.matchMedia?.('(hover: none) and (pointer: coarse)').matches ?? false;
 
 const DEAD = 10; // px of slop before a drag counts
+const TURRET_DEAD = 12; // px: the aim stick's deadzone (inside it the cannon holds and the water stops)
+const DIAL_R = 46; // px: how far the dial's thumb travels from its centre
 
 export class TouchControls {
   /** @param {import('./input.js').Input} input */
@@ -22,7 +25,8 @@ export class TouchControls {
     this.mobile = isTouchDevice();
     this.steerTouch = null; // { id, x0, x }
     this.pedalTouch = null; // { id, y0, y }
-    this.spinTouch = null; // the turret wheel: { id, ax, ay, a }
+    this.spinTouch = null; // the turret aim stick: { id, x0, y0, x, y }
+    this.input.touchDevice = this.mobile; // (fire.js reads this to use the aim stick / auto spray)
     this.target = { steer: 0, throttle: 0, brake: 0 };
     this.locked = false;
 
@@ -35,6 +39,12 @@ export class TouchControls {
 
     if (this.mobile) {
       document.documentElement.classList.add('touch-device');
+      // the turret aim dial (shown only while Fire Dispatch's turret mode is on)
+      this.dial = document.createElement('div');
+      this.dial.className = 'turret-dial';
+      this.dial.innerHTML = '<div class="turret-dial-ring"><div class="turret-dial-thumb"></div></div>';
+      document.body.appendChild(this.dial);
+      this.dialThumb = this.dial.querySelector('.turret-dial-thumb');
       this.rotate = document.createElement('div');
       this.rotate.id = 'rotate';
       this.rotate.innerHTML = '<div class="rotate-phone"></div><div class="rotate-text outline-w">ROTATE TO LANDSCAPE</div>';
@@ -73,8 +83,8 @@ export class TouchControls {
     if (this.input.blocked) return;
     for (const t of e.changedTouches) {
       if (t.clientX >= window.innerWidth / 2) { // right thumb steers, left thumb works the pedals
-        if (this.input.turretMode) { // … or spins the turret round the touch anchor
-          if (!this.spinTouch) this.spinTouch = { id: t.identifier, ax: t.clientX, ay: t.clientY, a: null };
+        if (this.input.turretMode) { // … or aims the turret stick from where the thumb lands
+          if (!this.spinTouch) this.spinTouch = { id: t.identifier, x0: t.clientX, y0: t.clientY, x: t.clientX, y: t.clientY };
         } else if (!this.steerTouch) this.steerTouch = { id: t.identifier, x0: t.clientX, x: t.clientX };
       } else if (!this.pedalTouch) this.pedalTouch = { id: t.identifier, y0: t.clientY, y: t.clientY };
     }
@@ -87,7 +97,7 @@ export class TouchControls {
     const pedalMax = Math.max(55, Math.min(120, window.innerHeight * 0.16));
     for (const t of e.changedTouches) {
       const s = this.steerTouch, p = this.pedalTouch, w = this.spinTouch;
-      if (w && t.identifier === w.id) { this.spin(t.clientX, t.clientY); continue; }
+      if (w && t.identifier === w.id) { w.x = t.clientX; w.y = t.clientY; continue; }
       if (s && t.identifier === s.id) {
         s.x = t.clientX;
         // dragging past full lock drags the origin along, so reversing direction responds at once
@@ -99,21 +109,6 @@ export class TouchControls {
         if (Math.abs(dy) > pedalMax) p.y0 = p.y - Math.sign(dy) * pedalMax;
       }
     }
-  }
-
-  /**
-   * The rotary spin wheel: the finger's angle round the anchor (or the middle of the right half, close
-   * in) is added up in touch.turret. Clockwise on screen turns the cannon clockwise.
-   */
-  spin(x, y) {
-    const w = this.spinTouch;
-    let ax = w.ax, ay = w.ay;
-    if (Math.hypot(x - ax, y - ay) < 24) { ax = window.innerWidth * 0.75; ay = window.innerHeight * 0.5; }
-    const a = Math.atan2(x - ax, y - ay);
-    if (w.a == null) { w.a = a; return; }
-    const d = Math.atan2(Math.sin(a - w.a), Math.cos(a - w.a));
-    this.input.touch.turret += d;
-    w.a = a;
   }
 
   end(e) {
@@ -138,7 +133,8 @@ export class TouchControls {
     };
     const T = this.target;
     // steer: +1 = left (the car's convention), so dragging left (dx < 0) steers left
-    // (turret mode: the right half is the spin wheel, so there is no steering to read)
+    // (turret mode: the right half is the aim stick, so there is no steering to read)
+    if (this.input.turretMode && this.steerTouch) this.steerTouch = null;
     T.steer = this.steerTouch && !this.input.turretMode ? -axis(this.steerTouch.x - this.steerTouch.x0, steerMax) : 0;
     const pedal = this.pedalTouch ? -axis(this.pedalTouch.y - this.pedalTouch.y0, pedalMax) : 0; // up = +
     T.throttle = Math.max(0, pedal);
@@ -156,5 +152,32 @@ export class TouchControls {
     if (Math.abs(out.steer) < 1e-3) out.steer = 0;
     if (out.throttle < 1e-3) out.throttle = 0;
     if (out.brake < 1e-3) out.brake = 0;
+    // turret aim stick: left = pedals, right = aim (up = ahead, right = right of the truck; yaw is − on the right)
+    if (this.input.turretMode) {
+      const w = this.spinTouch;
+      let dx = 0, dy = 0, fire = false, aim = out.turretAim;
+      if (w) {
+        dx = w.x - w.x0; dy = w.y - w.y0;
+        if (Math.hypot(dx, dy) > TURRET_DEAD) {
+          fire = true;
+          aim = Math.atan2(-dx, -dy);
+        }
+      }
+      out.turretFire = fire;
+      if (fire) out.turretAim = aim;
+      if (this.dial) {
+        this.dial.classList.add('show');
+        this.dial.classList.toggle('aiming', fire);
+        const cx = w ? w.x0 : window.innerWidth * 0.76, cy = w ? w.y0 : window.innerHeight * 0.56;
+        this.dial.style.left = `${cx}px`;
+        this.dial.style.top = `${cy}px`;
+        const len = Math.hypot(dx, dy), k = len > DIAL_R ? DIAL_R / len : 1;
+        this.dialThumb.style.transform = `translate(calc(-50% + ${dx * k}px), calc(-50% + ${dy * k}px))`;
+      }
+    } else {
+      if (this.spinTouch) this.spinTouch = null;
+      out.turretFire = false;
+      if (this.dial) { this.dial.classList.remove('show', 'aiming'); }
+    }
   }
 }

@@ -13,19 +13,20 @@
 // TURRET MODE. Stop the engine inside a fire zone (under 3 mph, within DEPLOY_R of a burning point) and the
 // stabilizers go down: the truck locks and the roof deck gun becomes a 360° water cannon. A / D or the
 // arrow keys turn it (with a little acceleration, a crisp stop) and the stream plays on whatever burning
-// point it is on — water only goes while it is on one. On a touch screen the right half of the screen is
-// an invisible rotary wheel: drag round the touch anchor and the cannon follows the finger. The turret
-// lets go by itself when every point in the encounter is out, or when the tank runs dry; hold the brake
-// (or tap DRIVE on a touch screen) to let go early and reposition.
+// point it is on — water only goes while it is on one. On a touch screen the left thumb stays the pedals
+// and the right half becomes an aim stick / dial: dragging past a small deadzone turns the cannon that way
+// and plays the water; letting go stops the spray. Accelerate or reverse (keyboard or touch pedals) lets
+// go at once and drives away. The turret also lets go when every point in the encounter is out, or when
+// the tank runs dry.
 //
 // Water comes from the city's own hydrants — no run back to the firehouse. Pull up alongside one (under
-// 15 mph, within REFILL_R) and the tank fills fast, or smash one at speed for an emergency +35% splash
-// (that hydrant then rests for 45 s). Under 60% the nearby hydrants show on the maps in blue.
+// 15 mph, within REFILL_R) and the tank fills fast with a blue pulsing ring on the road round the truck;
+// smashing a hydrant gives no water. Under 60% the nearby hydrants show on the maps in blue.
 //
 // The call is announced ("DISPATCH: 3 alarm fire at Wacker and Lake"; the fifth names the landmark) and the
-// firehouses' dispatch lights flash. Between alarms there's a 30 s gap. After the fifth the shift scores
-// with the full bonus; a fire burning out of control first ends it there, scored on the alarms put out so
-// far, and it's back to the nearest firehouse all the same — pulling in starts the next shift.
+// firehouses' dispatch lights flash. Between alarms there's a random gap (5–15 s, as in Police Pursuit).
+// After the fifth the shift scores with the full bonus; a fire burning out of control first ends the shift
+// where it is, clears the callout, and starts a fresh shift after ~10 s (no return to a firehouse).
 //
 // Everything is emissive / flat: flames, smoke and water are pooled instanced low-poly pieces (three draw
 // calls in all), the lightbar and station lights are lamp tags and an unlit material. No lights.
@@ -37,6 +38,7 @@ import { buildCarModel } from '../car.js';
 import { Polyline, angleDiff } from '../path.js';
 import { groundAt } from '../terrain.js';
 import { dumpsterModel } from '../dumpster.js';
+import { nextCallDelay } from './police.js';
 
 /**
  * The five alarms of a shift: what burns, its hotspots, the water it takes (share of a full tank), and the
@@ -56,9 +58,9 @@ const LANDMARK_POOL = [
   ['Water Tower', 'watertower'], ['Hancock Center', 'hancock'], ['Dearborn Station', 'dearborn'], ['Field Museum', 'field'],
   ['Adler Planetarium', 'adler'],
 ]; // (no Shedd Aquarium: its walls stand ~95 m back from the nearest street, so no deck gun can reach them)
-const GAP = 30; // s between alarms (time to refill)
 const FIRST = 4; // s to a shift's first alarm
 const END_CARD = 7; // s the end-of-shift card shows
+const FAIL_RESET = 10; // s after a failed alarm before a fresh shift starts
 const TRAVEL = 15; // m of distance (as the crow flies) per second on a call's clock — the streets and corners included
 const PARKED_COLS = ['#3b3638', '#2f4a6e', '#6b4a2a', '#4a4a52', '#7a2b2b', '#2f5a4a'];
 const SPRAY_RANGE = 30; // m from the truck to a hotspot
@@ -73,10 +75,7 @@ const HIT_SLOP = 2.2; // m of lateral slop on the water stream (a wide stream, n
 const REFILL_R = 6; // m from a hydrant to fill the tank
 const REFILL_SPEED = 15 / 2.2369363; // 15 mph in m/s: slow enough to take water on
 const REFILL_RATE = 0.34; // share of a tank per second alongside a hydrant
-const SPLASH_GAIN = 0.35; // an emergency splash off a hydrant smashed at speed
-const SPLASH_SPEED = 8; // m/s (~18 mph): fast enough to burst a hydrant
-const SPLASH_COOLDOWN = 45; // s before that hydrant's splash is ready again
-const BAY_R = 14; // m from a firehouse bay (the shift's restart, not a refill)
+const TOUCH_AIM_RATE = 16; // /s: how quickly the cannon follows the touch aim stick
 const ALARM_PTS = 1000, SECOND_PTS = 20, SHIFT_BONUS = 5000; // per alarm number · per second left on its clock · the full shift
 const STORE = 'cs-fire-best';
 const N_FLAME = 150, N_SMOKE = 90, N_WATER = 44;
@@ -98,7 +97,7 @@ export class FireDispatch {
     Object.assign(this, { traffic, hud, map, scene, player, camera, city, rig, input });
     this.active = false;
     this.siren = false; // lights on (a live call): traffic pulls over
-    this.state = 'idle'; // wait (next alarm soon) · fire (one burning) · return (shift's done: back to a firehouse) · done (end card)
+    this.state = 'idle'; // wait (next alarm soon) · fire (one burning) · failed (next shift in a moment) · done (end card)
     this.tank = 1; // share of a full tank
     this.timer = 0;
     this.clock = 0;
@@ -137,12 +136,11 @@ export class FireDispatch {
         scene.add(lamp);
       }
     }
-    // every hydrant in the city is a refill point (props.js owns them: they smash and quietly reset there),
-    // and each one keeps its own emergency-splash cooldown
+    // every hydrant in the city is a refill point (props.js owns them: they smash and quietly reset there)
     this.hydrants = (city.props?.props ?? []).filter((p) => p.kind === 'hydrant');
-    this.hydCd = new Map(); // hydrant → clock time its emergency splash is ready again
-    this.refillAcc = 0;
     this.atHydrant = null;
+    this.refilling = false;
+    this.sprayOn = false;
     // the turret's aim furniture: a 360° ring round the truck and a reticle where the stream lands
     this.ringMat = new THREE.MeshBasicMaterial({ color: '#39d6ff', transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false });
     this.deployRing = new THREE.Mesh(new THREE.RingGeometry(5.3, 5.65, 56).rotateX(-Math.PI / 2), this.ringMat);
@@ -151,14 +149,12 @@ export class FireDispatch {
     this.aimDot.name = 'fire-turret-reticle';
     this.deployRing.visible = this.aimDot.visible = false;
     scene.add(this.deployRing, this.aimDot);
-    // the touch screen's way out of turret mode (a keyboard player holds the brake instead)
-    this.releaseBtn = document.createElement('button');
-    this.releaseBtn.type = 'button';
-    this.releaseBtn.className = 'fire-release';
-    this.releaseBtn.textContent = 'DRIVE';
-    this.releaseBtn.setAttribute('aria-label', 'Release the stabilizers and drive');
-    this.releaseBtn.addEventListener('click', (e) => { e.stopPropagation(); this.release(); });
-    document.body.appendChild(this.releaseBtn);
+    // hydrant refill cue: a blue pulsing ring on the road round the truck while it takes water
+    this.refillMat = new THREE.MeshBasicMaterial({ color: '#39a8ff', transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false });
+    this.refillRing = new THREE.Mesh(new THREE.RingGeometry(3.5, 4.35, 56).rotateX(-Math.PI / 2), this.refillMat);
+    this.refillRing.name = 'fire-refill-ring';
+    this.refillRing.visible = false;
+    scene.add(this.refillRing);
     // pooled particles: flames (unlit cones), smoke (toon puffs), water (unlit streaks)
     const inst = (geo, mat, n, name) => {
       const m = new THREE.InstancedMesh(geo, mat, n);
@@ -184,6 +180,7 @@ export class FireDispatch {
   // --- mode lifecycle ---------------------------------------------------------------------------------
   start() {
     this.active = true;
+    if (this.rig) this.rig.noOrbit = true; // no idle parked-car camera pan during Fire Dispatch
     this.tank = 1;
     // parked outside the nearest firehouse, on the street
     this.teleportToStation();
@@ -201,9 +198,13 @@ export class FireDispatch {
 
   stop() {
     this.active = false;
+    if (this.rig) this.rig.noOrbit = false;
     this.siren = false;
     this.release();
     this.clearFire();
+    this.refilling = false;
+    this.sprayOn = false;
+    this.refillRing.visible = false;
     this.state = 'idle';
     lampLevels.polR.value = lampLevels.polW.value = 0;
     this.lightMat.color.set('#4a1414');
@@ -218,6 +219,10 @@ export class FireDispatch {
   newShift() {
     this.alarm = 0; // the alarm burning, or the next one
     this.score = 0;
+    this.tank = 1;
+    this.refilling = false;
+    this.sprayOn = false;
+    this.refillRing.visible = false;
     this.state = 'wait';
     this.gap = false; // the short lead-in, not a refill gap (the firehouses don't flash)
     this.timer = Math.max(FIRST, (this.cardUntil ?? 0) - this.clock);
@@ -590,11 +595,8 @@ export class FireDispatch {
     // the firehouses' dispatch lights flash when a call comes in
     if (this.alert > 0) this.alert -= dt;
     this.lightMat.color.set(this.alert > 0 ? ((this.clock * 4) % 1 < 0.5 ? '#ff2a2a' : '#5a1616') : '#4a1414');
-    const P = this.player;
-    // water comes from the hydrants now: a firehouse bay only restarts the shift after a failed one
-    const st = this.nearestStation(), atBay = st && Math.hypot(st.bay[0] - P.pos.x, st.bay[1] - P.pos.z) < BAY_R;
-    if (this.state === 'return' && atBay && this.clock >= (this.cardUntil ?? 0)) { this.tank = 1; this.newShift(); }
     if (this.state === 'wait' && (this.timer -= dt) <= 0) this.dispatch();
+    else if (this.state === 'failed' && (this.timer -= dt) <= 0) this.newShift();
     else if (this.state === 'done' && (this.timer -= dt) <= 0) this.newShift();
     let spraying = false;
     const f = this.fire;
@@ -609,7 +611,7 @@ export class FireDispatch {
       this.updateTurret(dt, near, nd);
       // the cannon runs the whole time the turret is down: water goes whether it is on a fire or not
       // (that is the aim: a stream played off target is water wasted)
-      spraying = this.deployed && this.tank > 0;
+      spraying = this.deployed && this.tank > 0 && this.sprayOn;
       this.stream = spraying ? this.streamHit() : null;
       this.sprayAt = spraying ? this.sprayPoint() : null;
       if (spraying) {
@@ -621,7 +623,7 @@ export class FireDispatch {
           this.stream.intensity -= k;
           if (this.stream.intensity <= 1e-4) { this.stream.intensity = 0; this.stream.out = 0; this.steamBurst(this.stream); }
         }
-        if (this.tank <= 0 && !this.emptyWarned) { this.emptyWarned = true; this.hud.toast('TANK EMPTY — REFILL AT A HYDRANT', 3500, 'dispatch'); }
+        if (this.tank <= 0 && !this.emptyWarned) this.emptyWarned = true; // (the HUD already says FIND A HYDRANT)
       }
       if (this.state === 'fire') { // (a release on an empty tank does not end the call)
         this.spreadFire(dt, f);
@@ -631,6 +633,7 @@ export class FireDispatch {
       }
     } else if (this.deployed) this.release(); // the fire is gone (or the shift is over)
     this.updateHydrants(dt);
+    this.updateRefillFx();
     this.spraying = spraying; // (the hose's water sound)
     this.aimTurret(dt);
     this.updateParticles(dt, spraying);
@@ -639,23 +642,21 @@ export class FireDispatch {
 
   // --- the 360° turret ------------------------------------------------------------------------------------
   /**
-   * Stabilizers down inside a fire zone, the cannon on the keys (or the touch wheel) and the stream on
-   * whatever burning point it is on. Lets go on its own when the fire is out or the tank is dry, and on
-   * the brake (or the DRIVE button) any time before that.
+   * Stabilizers down inside a fire zone, the cannon on the keys (or the touch aim stick) and the stream on
+   * whatever burning point it is on. Lets go on its own when the fire is out or the tank is dry, and as
+   * soon as the player accelerates or reverses (keyboard or touch pedals).
    */
   updateTurret(dt, near, nd) {
     const f = this.fire, input = this.input, P = this.player;
     if (!this.deployed) {
+      this.sprayOn = false;
       const ready = f && near && nd < DEPLOY_R && this.tank > 0.02 && this.clock >= this.rearmAt &&
         !input.throttle && !input.brake && Math.abs(P.speed) < DEPLOY_SPEED;
       if (ready) this.deploy();
       return;
     }
-    // the brake held (or the DRIVE button, straight to release()): let go and reposition. So does the
-    // throttle: a hose running beside a hydrant must not hold the truck there, so pulling away breaks
-    // the turret mode and drives off until the player stops again.
-    if (input.brakeAxis > 0.05) this.brakeHold = (this.brakeHold ?? 0) + dt; else this.brakeHold = 0;
-    if (input.throttleAxis > 0.05 || (this.brakeHold ?? 0) > 0.3 || this.tank <= 0 || (f.hot.every((q) => q.intensity <= 0) && !f.latent.length)) {
+    // accelerate or reverse (keyboard or the left touch pedals): let go at once and drive away
+    if (input.throttleAxis > 0.05 || input.brakeAxis > 0.05 || this.tank <= 0 || (f.hot.every((q) => q.intensity <= 0) && !f.latent.length)) {
       this.release();
       return;
     }
@@ -664,39 +665,42 @@ export class FireDispatch {
     this.turretVel += (dir * TURRET_TURN - this.turretVel) * Math.min(1, dt * TURRET_ACCEL);
     if (!dir) this.turretVel *= Math.exp(-dt * TURRET_BRAKE);
     this.turretYaw += this.turretVel * dt;
-    // touch: the spin wheel's angle adds straight on (a thumb drag is a direct turn, no inertia)
-    const wheel = input.touch.turret;
-    this.turretYaw += angleDiff(this._wheelPrev ?? wheel, wheel);
-    this._wheelPrev = wheel;
+    // touch: the right thumb is an aim stick — displaced past the deadzone it turns the cannon toward
+    // that angle and plays the stream; letting go stops the spray.
+    if (input.touchDevice) {
+      const t = input.touch;
+      this.sprayOn = !!t.turretFire;
+      if (t.turretFire) {
+        this.turretVel = 0;
+        this.turretYaw += angleDiff(this.turretYaw, t.turretAim) * Math.min(1, dt * TOUCH_AIM_RATE);
+      }
+    } else this.sprayOn = true;
     this.turretYaw = Math.atan2(Math.sin(this.turretYaw), Math.cos(this.turretYaw));
   }
 
   deploy() {
     if (this.deployed) return;
     this.deployed = true;
-    this.brakeHold = 0;
+    this.sprayOn = false;
     this.turretVel = 0;
     this.turretYaw = this.player.model.turret?.rotation.y ?? 0;
-    this._wheelPrev = this.input.touch.turret;
     this.player.locked = true; // the truck holds where it stopped
-    this.input.turretMode = true; // the right touch zone becomes the spin wheel
-    this.releaseBtn.classList.add('show');
+    this.input.turretMode = true; // the right touch zone becomes the turret aim stick
     this.deployRing.visible = this.aimDot.visible = true;
-    this.hud.toast('STABILIZERS DOWN · 360° TURRET', 2400, 'mode');
   }
 
   /**
    * Let go of turret mode: the truck drives again, the cannon swings back to stowed. Called by the fire
-   * going out, the tank running dry, the brake held, the DRIVE button, or the mode ending.
+   * going out, the tank running dry, accelerating/reversing, or the mode ending.
    */
   release() {
     if (!this.deployed) return;
     this.deployed = false;
-    this.brakeHold = 0;
+    this.sprayOn = false;
+    this.turretVel = 0;
     this.rearmAt = this.clock + 1.4; // (not straight back down while the player gets going)
     this.player.locked = false;
     this.input.turretMode = false;
-    this.releaseBtn.classList.remove('show');
     this.deployRing.visible = this.aimDot.visible = false;
   }
 
@@ -740,8 +744,7 @@ export class FireDispatch {
         h.intensity = 1;
         h.out = 0;
         f.hot.push(h);
-        this.hud.toast(h.label ?? 'THE FIRE IS SPREADING', 2600, 'lost');
-        this.hud.cue('fail');
+        this.hud.cue('fail'); // (no mid-dispatch banner: the HUD already tracks the live call)
       }
     }
     if (f.reignite) for (const h of f.hot) {
@@ -750,51 +753,43 @@ export class FireDispatch {
       if (h.out >= f.reignite && f.hot.some((q) => q.intensity > 0)) {
         h.intensity = 0.55;
         h.out = 0;
-        this.hud.toast('A FIRE POINT RE-IGNITED', 2000, 'lost');
         this.hud.cue('fail');
       }
     }
   }
 
   // --- hydrants -------------------------------------------------------------------------------------------
-  /** To a hydrant alongside for water (under 15 mph, within REFILL_R), or through one at speed for a splash. */
+  /** Pull up alongside a hydrant (under 15 mph, within REFILL_R) to fill the tank; smashing one gives nothing. */
   updateHydrants(dt) {
     const p = this.player.pos, speed = Math.abs(this.player.speed), was = this.refilling;
     this.atHydrant = null;
     this.refilling = false;
     if (!this.hydrants.length) return;
-    // smashing one at speed: an instant splash of water, then that hydrant rests
-    if (speed > SPLASH_SPEED && this.tank < 0.999) for (const h of this.hydrants) {
-      if (!h.smashed || (this.hydCd.get(h) ?? 0) > this.clock) continue;
-      if (Math.hypot(h.x - p.x, h.z - p.z) > 12) continue;
-      this.hydCd.set(h, this.clock + SPLASH_COOLDOWN);
-      this.tank = Math.min(1, this.tank + SPLASH_GAIN);
-      this.emptyWarned = false;
-      this.hud.toast('HYDRANT BURST · +35% WATER', 1800, 'caught');
-      this.hud.cue('splash');
-    }
-    // alongside one, slow: the tank fills fast, with a jet of water over the truck
+    // alongside one, slow: the tank fills fast, with a blue pulse ring on the road round the truck
     let best = null, bd = REFILL_R;
     for (const h of this.hydrants) {
-      if (h.smashed || (this.hydCd.get(h) ?? 0) > this.clock) continue;
+      if (h.smashed) continue;
       const d = Math.hypot(h.x - p.x, h.z - p.z);
       if (d < bd) { bd = d; best = h; }
     }
     if (!best || this.tank >= 0.999 || speed > REFILL_SPEED) return;
     this.atHydrant = best;
-    if (!was) { this.hud.toast('HYDRANT · TANK FILLING', 1600, 'caught'); this.hud.cue('splash'); }
+    if (!was) this.hud.cue('splash');
     this.refilling = true;
     this.tank = Math.min(1, this.tank + REFILL_RATE * dt);
+    if (this.tank >= 0.999) this.refilling = false;
     this.emptyWarned = false;
-    // the cue: water thrown from the hydrant up over the truck
-    const fx = Math.sin(this.player.heading), fz = Math.cos(this.player.heading);
-    for (this.refillAcc += dt * 34; this.refillAcc >= 1; this.refillAcc--) {
-      const q = this.wp.find((w) => w.age >= w.life);
-      if (!q) break;
-      const T = 0.5, g = 9.8, sx = best.x, sy = best.y + 0.8, sz = best.z;
-      const tx = p.x + fx * (Math.random() - 0.5) * 5, ty = p.y + 2.6, tz = p.z + fz * (Math.random() - 0.5) * 5;
-      Object.assign(q, { age: 0, life: T, x: sx, y: sy, z: sz, vx: (tx - sx) / T, vy: (ty - sy + 0.5 * g * T * T) / T, vz: (tz - sz) / T });
-    }
+  }
+
+  /** The blue pulsing ring round the truck while a hydrant fills the tank. */
+  updateRefillFx() {
+    this.refillRing.visible = this.refilling;
+    if (!this.refilling) return;
+    const p = this.player.pos, pulse = 0.5 + 0.5 * Math.sin(this.clock * 6);
+    this.refillRing.position.set(p.x, groundAt(p.x, p.z) + 0.08, p.z);
+    const s = 0.92 + 0.16 * pulse;
+    this.refillRing.scale.set(s, 1, s);
+    this.refillMat.opacity = 0.34 + 0.42 * pulse;
   }
 
   /** The nearest hydrant to the player, or null. */
@@ -820,7 +815,7 @@ export class FireDispatch {
       this.hud.toast(`ALARM ${n} OUT · +${pts(gain)}`, 2600, 'caught');
       this.state = 'wait';
       this.gap = true;
-      this.timer = GAP;
+      this.timer = nextCallDelay(); // a random 5–15 s, as in Police Pursuit
     } else {
       this.hud.toast(`ALL 5 ALARMS OUT · +${pts(gain)}`, 2600, 'caught');
       this.endShift(true);
@@ -828,9 +823,8 @@ export class FireDispatch {
   }
 
   /**
-   * The shift's over — every alarm out and back at a firehouse (the next shift starts there after the card),
-   * or a fire out of control (scored on the alarms out so far, then it's back to the nearest firehouse,
-   * where pulling in starts the next). One card.
+   * The shift's over: every alarm out (back at the firehouse after the card), or a fire out of control
+   * (scored on the alarms out so far, the callout cleared, and a fresh shift after ~10 s — no return).
    */
   endShift(complete) {
     const failed = this.alarm + 1;
@@ -840,13 +834,20 @@ export class FireDispatch {
     const best0 = this.best(), record = this.score > best0;
     if (record) try { localStorage.setItem(STORE, String(this.score)); } catch { /* private mode */ }
     const best = record ? 'New best!' : `Best: ${pts(best0)}`;
-    if (complete) this.hud.card(`SHIFT COMPLETE · ${pts(this.score)}`, ['5/5 alarms out', best], END_CARD * 1000 - 500);
-    else this.hud.card(`SHIFT OVER · ${pts(this.score)}`, [`Alarm ${failed} burned out of control`, `${this.alarm}/5 alarms out`, best], END_CARD * 1000 - 500);
     this.hud.cue(complete ? 'chime' : 'fail');
-    this.cardUntil = this.clock + END_CARD;
-    this.teleportToStation(); // the end of the shift: back at the nearest firehouse, ready for the next
-    if (complete) { this.state = 'done'; this.timer = END_CARD; }
-    else { this.state = 'return'; this.shiftOver = true; }
+    if (complete) {
+      this.hud.card(`SHIFT COMPLETE · ${pts(this.score)}`, ['5/5 alarms out', best], END_CARD * 1000 - 500);
+      this.cardUntil = this.clock + END_CARD;
+      this.teleportToStation(); // the end of the shift: back at the nearest firehouse, ready for the next
+      this.state = 'done';
+      this.timer = END_CARD;
+    } else {
+      this.hud.card(`SHIFT OVER · ${pts(this.score)}`, [`Alarm ${failed} burned out of control`, `${this.alarm}/5 alarms out`, best], FAIL_RESET * 1000 - 500);
+      this.cardUntil = this.clock + FAIL_RESET;
+      this.state = 'failed';
+      this.timer = FAIL_RESET;
+      this.shiftOver = true;
+    }
   }
 
   /** Under 60% of a tank: the hydrants near you go blue on the maps (and a dry tank points you at one). */
@@ -892,8 +893,9 @@ export class FireDispatch {
       this.hud.setMission({ timer: clock(s), urgent: s <= 10, tank: label, stack: !!this.deployed, ...water });
     } else if (this.state === 'wait') {
       this.hud.setMission({ timer: this.gap ? clock(Math.max(0, Math.ceil(this.timer))) : null, tank: `NEXT: ALARM ${n}/5`, ...water });
-    } else if (this.state === 'return') this.hud.setMission({ timer: null, tank: 'RETURN TO A FIRE STATION', ...water });
-    else this.hud.setMission({ timer: null, tank: 'SHIFT COMPLETE', ...water });
+    } else if (this.state === 'failed') {
+      this.hud.setMission({ timer: null, tank: `NEXT SHIFT IN ${Math.max(0, Math.ceil(this.timer))}S`, ...water });
+    } else this.hud.setMission({ timer: null, tank: 'SHIFT COMPLETE', ...water });
   }
 
   /** GPS guidance: on dispatch, straight to the fire — and gone once the truck is there (ARRIVED_R). */

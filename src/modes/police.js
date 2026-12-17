@@ -33,7 +33,7 @@ const TAKEDOWN = 15 / 2.237; // 15 mph in m/s
 const SPIN_MIN = 2; // m/s: a suspect going slower than this is not moving, so it cannot be spun out
 const SPIN_T = 1.3; // s a spun-out suspect turns and slides before it comes to rest and is busted
 const SPIN_W = 3.4; // rad/s it spins away from the hit
-const nextCallDelay = () => 5 + Math.random() * 10; // seconds from a catch / lost suspect to the next call
+export const nextCallDelay = () => 5 + Math.random() * 10; // seconds from a catch / lost suspect to the next call (also Fire Dispatch's gap)
 const CATCH_T = 30; // s to catch the suspect, from reaching the scene; after that it gets away once out of sight
 const ON_SCENE = 150; // m from where the car was stolen (or from the suspect) that counts as close enough to spot it and reach the scene
 const FLEE_MIN = 260, FLEE_MAX = 650; // m: how far off a fleeing suspect's bolt-hole is

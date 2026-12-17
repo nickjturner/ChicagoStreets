@@ -152,6 +152,7 @@ export class CameraRig {
     this.wallDist = null; // (x, z) → metres to the boundary wall (main.js): beside it the view turns inward
     this.input = null; // the driving input (main.js): hands on the controls end the parked orbit
     this.focus = null; // {x, z} a sight to frame (the tour bus's photo stop), set each frame by main.js
+    this.noOrbit = false; // (fire.js): hold the gameplay camera — no idle parked-car orbit while a dispatch is active
     // the camera body never flies higher above the car than VIEW_CEILING allows for (NOS stretch included)
     this.hMax = this.cfg.base * (1 + this.cfg.elasticMax + this.cfg.pursuitPull) * Math.sin(this.cfg.edgeMax * DEG);
     this.edgePitch = 0; // extra pitch near the model's edge (never past edgeMax)
@@ -396,14 +397,14 @@ export class CameraRig {
     }
     const og = lifted ? 0 : this._openGoal;
     this.open += (og - this.open) * k(og > this.open ? OPEN.in : OPEN.out);
-    // parked: stopped, hands off (a cutscene or a race countdown doesn't count)
+    // parked: stopped, hands off (a cutscene, a race countdown or a live fire dispatch doesn't count)
     const inp = this.input;
     const hands = !!inp && (inp.throttleAxis > 0.04 || inp.brakeAxis > 0.04 || Math.abs(inp.steerAxis) > 0.04 || inp.handbrake);
     const held = !!inp && (inp.cutscene || inp.throttleLock);
     // (once it's orbiting only the controls end it: a knock from passing traffic just shoves the car along)
     const still = this.idleT > IDLE_T || this.speed < 0.5;
-    this.idleT = still && !hands && !held && dt > 0 ? this.idleT + dt : 0;
-    const orbiting = this.idleT > IDLE_T;
+    this.idleT = still && !hands && !held && !this.noOrbit && dt > 0 ? this.idleT + dt : 0;
+    const orbiting = this.idleT > IDLE_T && !this.noOrbit;
     this.orbit += ((orbiting ? 1 : 0) - this.orbit) * k(orbiting ? ORBIT.in : ORBIT.out);
     const orbitDist = Math.max(ORBIT.near * cfg.base, (car.half ?? 2.2) * ORBIT.len);
     if (orbiting && !this._wasOrbiting) this._pickSide(car, orbitDist); // just settled: which side has the room?

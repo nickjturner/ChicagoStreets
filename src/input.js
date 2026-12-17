@@ -8,11 +8,12 @@ export class Input {
     this.keys = new Set();
     this.handlers = new Map();
     this.upHandlers = new Map();
-    // analog, written by TouchControls. `turret` is the spin wheel's angle (radians, unbounded): the right
-    // half of the screen turns into it while Fire Dispatch has the stabilizers down
-    this.touch = { steer: 0, throttle: 0, brake: 0, handbrake: false, turret: 0 };
+    // analog, written by TouchControls. `turretAim` is the aim stick's angle relative to the truck and
+    // `turretFire` is true while the thumb is displaced past its deadzone (Fire Dispatch turret mode)
+    this.touch = { steer: 0, throttle: 0, brake: 0, handbrake: false, turretAim: 0, turretFire: false };
+    this.touchDevice = false; // set by TouchControls on a phone / tablet
     this.vehicleSpeed = 0; // the player's forward speed (car.js writes it): touch braking turns into the handbrake at speed
-    this.turretMode = false; // (fire.js): the right touch zone is a 360° turret spin wheel, not the steering
+    this.turretMode = false; // (fire.js): the right touch zone is a turret aim stick, not the steering
     this.paused = false;
     this.menu = false;
     this.throttleLock = false; // a race countdown: steer and brake, but no go until GO!
