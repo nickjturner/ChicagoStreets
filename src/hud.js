@@ -1016,20 +1016,27 @@ export class HUD {
       }
       for (const c of s.traffic) if (c.racer && !c.cop && c.path) edge(c.pos.x, c.pos.z, c.color ?? '#ffffff');
       if (s.preview) edge(s.preview.x, s.preview.z, 'rgba(170,200,215,0.85)'); // the race's next-next checkpoint
-      // the race's finish: one checkered circle mounted on the radar's rim all race — faded outbound, flashing on the return
+      // the race's finish: a checkered circle inside the map when in range, otherwise on the radar's rim —
+      // faded outbound, flashing on the return
       const flag = this.el.finishFlag;
       if (s.finish) {
         const dx = s.finish.x - s.x, dz = s.finish.z - s.z;
         const px = (dx * ca - dz * sa) * scale, py = (dx * sa + dz * ca) * scale, d = Math.hypot(px, py);
-        const ux = d > 0 ? px / d : 0, uy = d > 0 ? py / d : -1; // (at the finish itself: straight up the rim)
-        const R = RADAR_PX / 2 + 2.5; // the middle of the radar's outline ring
-        flag.style.display = 'block';
-        flag.style.transform = `translate(${(RADAR_PX / 2 + ux * R).toFixed(1)}px, ${(RADAR_PX / 2 + uy * R).toFixed(1)}px) translate(-50%, -50%)`;
-        const active = !!s.finish.active, size = flag.width, k = this.dpr;
-        const fg = flag.getContext('2d');
-        fg.setTransform(1, 0, 0, 1, 0, 0);
-        fg.clearRect(0, 0, size, size);
-        finishCheckers(fg, size / 2, size / 2, 9 * k, 3 * k, active, flash, active ? 1 : 0.42);
+        const active = !!s.finish.active, k = this.dpr, fr = 9 * k;
+        if (d <= half - 3 * k - fr) { // in range: inside the map, like the checkpoint blip
+          flag.style.display = 'none';
+          finishCheckers(g, half + px, half + py, fr, 3 * k, active, flash, active ? 1 : 0.42);
+        } else {
+          const ux = d > 0 ? px / d : 0, uy = d > 0 ? py / d : -1; // (at the finish itself: straight up the rim)
+          const R = RADAR_PX / 2 + 2.5; // the middle of the radar's outline ring
+          flag.style.display = 'block';
+          flag.style.transform = `translate(${(RADAR_PX / 2 + ux * R).toFixed(1)}px, ${(RADAR_PX / 2 + uy * R).toFixed(1)}px) translate(-50%, -50%)`;
+          const size = flag.width;
+          const fg = flag.getContext('2d');
+          fg.setTransform(1, 0, 0, 1, 0, 0);
+          fg.clearRect(0, 0, size, size);
+          finishCheckers(fg, size / 2, size / 2, fr, 3 * k, active, flash, active ? 1 : 0.42);
+        }
       } else flag.style.display = 'none';
     }
 

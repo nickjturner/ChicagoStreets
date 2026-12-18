@@ -893,11 +893,10 @@ export class RacePolice {
       if (d < bd) { bd = d; near = c; }
     }
     if (near && Math.abs(P.speed) < CFG.pinSpeed) {
-      if ((this.pinT += dt) > 0.05 && !this.pinWarned) { this.pinWarned = true; this.hud.toast('BOXED IN — GO!', 1400, 'lost'); }
-      if (this.pinT > CFG.pinTime) { this.pinT = 0; this.pinWarned = false; this.bust(near); }
+      this.pinT += dt;
+      if (this.pinT > CFG.pinTime) { this.pinT = 0; this.bust(near); }
     } else {
       this.pinT = 0;
-      this.pinWarned = false;
     }
   }
 
@@ -1061,7 +1060,6 @@ export class RacePolice {
     this.started = false;
     this.hits = 0;
     this.pinT = 0;
-    this.pinWarned = false;
     this.cap = 0;
     this.goal = null;
     this.cool = 0;
