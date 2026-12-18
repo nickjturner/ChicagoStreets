@@ -221,7 +221,10 @@ export class HUD {
     this.el.radar.addEventListener('click', () => this.toggleBigMap(true));
     this.setupFullscreen(); // (hidden in a home-screen app: that is fullscreen already)
     this.el.bigmap.addEventListener('click', () => this.toggleBigMap(false));
-    window.addEventListener('resize', () => { if (this.bigOpen) this.sizeBigMap(); if (this.routeOpen) this.drawRouteMap(); });
+    window.addEventListener('resize', () => {
+      if (this.bigOpen) { this.sizeBigMap(); if (this.lastState) this.drawBigMap(this.lastState); }
+      if (this.routeOpen) this.drawRouteMap();
+    });
     this.touch = document.documentElement.classList.contains('touch-device'); // (the key hints are hidden by the CSS)
     setTimeout(() => this.el.help.classList.add('fade'), 9000);
   }
@@ -556,22 +559,27 @@ export class HUD {
       this.fpsAcc = 0;
       this.fpsFrames = 0;
     }
-    // Phones: the DOM readouts run at 10 Hz and the minimap at 15 Hz, not once per animation frame
-    // (the map is a per-pixel canvas redraw and the text costs a layout each time). Desktop stays per frame.
+    // The DOM readouts run at 10 Hz and the minimap at 15 Hz on every device, not once per animation
+    // frame: the map is a per-pixel canvas redraw and the text costs a layout each time. The timers keep
+    // their remainder, and the street lookup gets the full elapsed time, so the rates hold at 60 Hz,
+    // 120 Hz and slow frames alike. A frame slower than the period just fires once: the timer never
+    // goes below zero, so it builds no backlog to burn off later as a run of every-frame redraws.
     this.domClock = (this.domClock ?? 0) - dt;
-    if (!this.touch || this.domClock <= 0) {
-      this.domClock = this.touch ? 0.1 : 0;
-      this.updateDom(dt, s);
+    this.domDt = (this.domDt ?? 0) + dt;
+    if (this.domClock <= 0) {
+      this.domClock = Math.max(0, this.domClock + 0.1);
+      this.updateDom(this.domDt, s);
+      this.domDt = 0;
     }
     this.radarClock = (this.radarClock ?? 0) - dt;
-    if (!this.touch || this.radarClock <= 0) {
-      this.radarClock = this.touch ? 1 / 15 : 0;
+    if (this.radarClock <= 0) {
+      this.radarClock = Math.max(0, this.radarClock + 1 / 15);
       this.drawRadar(s);
     }
     if (this.bigOpen) this.drawBigMap(s);
   }
 
-  /** The DOM half of the HUD: clock, speedometer, gear, street / area banner. Throttled on phones. */
+  /** The DOM half of the HUD: clock, speedometer, gear, street / area banner. Throttled to 10 Hz on every device. */
   updateDom(dt, s) {
     // on touch devices the clock drops its LIVE / DUSK … tag and keeps just the time
     if (s.clock) this.text('clock', this.el.clock, this.touch ? s.clock.replace(/^[^·]*·\s*/, '') : s.clock);
@@ -611,6 +619,49 @@ export class HUD {
     this.bigCanvas.style.height = `${Math.round(H * k)}px`;
     this.bigCanvas.width = Math.round(W * k * this.dpr);
     this.bigCanvas.height = Math.round(H * k * this.dpr);
+    // buildBigMapBase keys its cache on the canvas size, so the static layer survives reopening the
+    // map and is rebuilt only after a resize.
+  }
+
+  /** The static big-map layer (map image, district labels, north arrow), cached until the canvas resizes. */
+  buildBigMapBase() {
+    const w = this.bigCanvas.width, h = this.bigCanvas.height;
+    const key = `${w}x${h}`;
+    if (this.bigBase && this.bigBaseKey === key) return this.bigBase;
+    const c = this.bigBase ?? (this.bigBase = document.createElement('canvas'));
+    c.width = w;
+    c.height = h;
+    const g = c.getContext('2d'), { minX, minZ } = this.map.bounds, k = this.bigK * this.dpr, d = this.dpr;
+    const X = (x) => (x - minX) * k, Z = (z) => (z - minZ) * k;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.imageSmoothingEnabled = true;
+    g.drawImage(this.worldImage, 0, 0, w, h);
+    // labels
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.lineJoin = 'round';
+    const ls = Math.max(0.55, Math.min(1, this.bigK / 0.25)); // labels shrink with a small (phone) map
+    for (const [text, x, z, kind] of MAP_LABELS) {
+      if (x < minX || z < minZ || X(x) > w || Z(z) > h) continue;
+      g.font = `${kind === 2 ? 'italic ' : ''}bold ${Math.round((kind === 1 ? 15 : 12) * ls * d)}px "Arial Rounded MT Bold", "Nunito", system-ui, sans-serif`;
+      const half = g.measureText(text).width / 2 + 4 * d, lx = Math.max(half, Math.min(w - half, X(x))); // kept inside the frame
+      g.lineWidth = 4 * ls * d;
+      g.strokeStyle = kind === 2 ? '#2f6d8a' : '#3a2a68';
+      g.fillStyle = kind === 2 ? '#e8fbff' : '#ffffff';
+      g.globalAlpha = kind === 1 ? 0.92 : 0.85;
+      g.strokeText(text, lx, Z(z));
+      g.fillText(text, lx, Z(z));
+    }
+    g.globalAlpha = 1;
+    // north
+    g.font = `bold ${16 * d}px "Arial Rounded MT Bold", "Nunito", system-ui, sans-serif`;
+    g.lineWidth = 4 * d;
+    g.strokeStyle = '#4a2d7d';
+    g.fillStyle = '#ffd84a';
+    g.strokeText('N ▲', w - 30 * d, 22 * d);
+    g.fillText('N ▲', w - 30 * d, 22 * d);
+    this.bigBaseKey = key;
+    return c;
   }
 
   /** The full-city map: north up, where you are, the objective and a dashed line pointing the way. */
@@ -620,24 +671,10 @@ export class HUD {
     const now = performance.now(), pulse = 0.5 + 0.5 * Math.sin(now / 140);
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.imageSmoothingEnabled = true;
-    g.drawImage(this.worldImage, 0, 0, this.bigCanvas.width, this.bigCanvas.height);
-    // labels
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    g.lineJoin = 'round';
-    const ls = Math.max(0.55, Math.min(1, this.bigK / 0.25)); // labels shrink with a small (phone) map
-    for (const [text, x, z, kind] of MAP_LABELS) {
-      if (x < minX || z < minZ || X(x) > this.bigCanvas.width || Z(z) > this.bigCanvas.height) continue;
-      g.font = `${kind === 2 ? 'italic ' : ''}bold ${Math.round((kind === 1 ? 15 : 12) * ls * d)}px "Arial Rounded MT Bold", "Nunito", system-ui, sans-serif`;
-      const half = g.measureText(text).width / 2 + 4 * d, lx = Math.max(half, Math.min(this.bigCanvas.width - half, X(x))); // kept inside the frame
-      g.lineWidth = 4 * ls * d;
-      g.strokeStyle = kind === 2 ? '#2f6d8a' : '#3a2a68';
-      g.fillStyle = kind === 2 ? '#e8fbff' : '#ffffff';
-      g.globalAlpha = kind === 1 ? 0.92 : 0.85;
-      g.strokeText(text, lx, Z(z));
-      g.fillText(text, lx, Z(z));
-    }
     g.globalAlpha = 1;
+    g.lineJoin = 'round';
+    g.setLineDash([]);
+    g.drawImage(this.buildBigMapBase(), 0, 0); // (world image + labels + north arrow, cached)
     // the city's own events (road works, crashes, fires, runs …), under the mission's marks
     for (const m of s.events ?? []) eventMark(g, m.kind, X(m.x), Z(m.z), 5 * d, 1.5 * d, pulse > 0.5);
     // mission extras (waiting fares, unvisited sights)
@@ -752,13 +789,6 @@ export class HUD {
     g.fill();
     g.stroke();
     g.restore();
-    // north
-    g.font = `bold ${16 * d}px "Arial Rounded MT Bold", "Nunito", system-ui, sans-serif`;
-    g.lineWidth = 4 * d;
-    g.strokeStyle = '#4a2d7d';
-    g.fillStyle = '#ffd84a';
-    g.strokeText('N ▲', this.bigCanvas.width - 30 * d, 22 * d);
-    g.fillText('N ▲', this.bigCanvas.width - 30 * d, 22 * d);
     const where = `${this.el.street.textContent}${this.el.area.textContent ? ` · ${this.el.area.textContent}` : ''}`;
     if (this.el.bigWhere.textContent !== where) this.el.bigWhere.textContent = where;
   }

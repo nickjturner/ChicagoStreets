@@ -39,7 +39,7 @@ const only = args.routes ? new Set(String(args.routes).split(',')) : null;
 
 const manifestPath = args.manifest ? path.resolve(String(args.manifest)) : path.join(root, 'src/data/approved-race-routes.json');
 const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-const rawMap = JSON.parse(fs.readFileSync(path.join(root, 'public/chicago-loop.json'), 'utf8'));
+const rawMap = JSON.parse(fs.readFileSync(path.join(root, 'data/chicago-loop.json'), 'utf8'));
 const map = prepareMap(rawMap);
 
 // Build the city first (installs the DOM stub before the THREE-dependent modules load).

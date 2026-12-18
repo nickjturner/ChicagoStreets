@@ -1,9 +1,9 @@
 // sw-template.js — the offline service worker. Not bundled: vite.config.js fills in the build's
 // file list and a version stamp and writes it out as dist/sw.js (production builds only).
 //
-//   • install: download everything the game needs (page, scripts, styles, the baked map, icons)
+//   • install: download the core files the game needs to start (page, initial scripts, styles, the baked map, icons)
 //   • the page: network first (so a new deploy shows up), the cached copy when offline
-//   • everything else: cache first (built files are content-hashed, so a cached copy never goes stale)
+//   • everything else: cache first, and cache lazy chunks (missions, race routes, audio …) on their first fetch
 //   • activate: drop the caches of older versions
 const VERSION = '__VERSION__';
 const PRECACHE = __PRECACHE__; // relative to this file

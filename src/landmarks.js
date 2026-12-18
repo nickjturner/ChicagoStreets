@@ -1,6 +1,6 @@
 // landmarks.js — hand-modelled Chicago heroes and public art at their real coordinates, in the
 // same outline-free flat toon style as everything else. Positions / OSM footprints come from the
-// bake (public/chicago-loop.json → landmarks[]), which has already removed any generic OSM
+// bake (data/chicago-loop.json → landmarks[]), which has already removed any generic OSM
 // building that overlapped them, so nothing clips.
 //
 // Colliders: big bases (buildings, fountain basins, stage, tower blocks, Chagall's wall) collide;
@@ -454,7 +454,7 @@ const BUILDERS = {
 
   // Wrigley Building: glazed white terracotta twins and the clock tower facing the river. The mesh is
   // built from the canonical OSM outlines/obbs; lm.frontage and lm.raceAnchor carry the N Michigan Ave
-  // frontage anchors (see public/chicago-loop.json and src/landmark-anchor.js).
+  // frontage anchors (see data/chicago-loop.json and src/landmark-anchor.js).
   wrigley({ B, occluders }, lm) {
     const white = '#f6f3ec';
     const H = (lm.H ?? 100) * HEIGHT_SCALE;

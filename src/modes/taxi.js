@@ -28,6 +28,7 @@ import { person, HAIR, OUTFITS, pickSkin } from '../easter-eggs.js';
 import { groundAt } from '../terrain.js';
 import { hitTier, KNOCK } from './collisions.js';
 import { load, save } from '../save.js';
+import { taxiStats as loadStats, taxiRating as ratingOf, taxiLine as statLine, TAXI_HISTORY as HISTORY } from './mode-stats.js';
 
 const HAILERS = 3; // waiting at once
 const PICKUP_R = 9, DROP_R = 6.5; // m
@@ -47,7 +48,6 @@ const EARLY = 0.8, EARLY_BONUS = 0.25; // beating 80% of the deadline pays up to
 const HIT_CUT = 0.1, ROUGH_CUT = 0.018, ROUGH_MAX = 0.25; // fare off per Major hit's share, and for rough driving
 const CUT_MAX = 0.4, FARE_FLOOR = 0.6; // arcade: even a rough ride keeps 60% of the meter
 const ROUGH_STAR = 1.5; // s of rough driving that costs a ride star
-const HISTORY = 20; // the permanent rating: the rolling average of the last 20 rides
 const END_CARD = 7; // s the end-of-shift summary shows before the next shift starts
 const FLAG = 3.25, PER_MILE = 2.25; // the Chicago meter
 const TIP = [0, 0, 0.05, 0.1, 0.18, 0.25]; // tip by star rating
@@ -112,21 +112,6 @@ const baseName = (name) => (name ?? '')
   .trim();
 const money = (v) => `$${v.toFixed(2)}`;
 const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
-
-/** Saved driver stats (sanitized), read without constructing the mission. */
-const loadStats = () => {
-  const s = load('taxi', null);
-  if (s && s.fares >= 0) {
-    const history = Array.isArray(s.history) ? s.history.filter((v) => v >= 1 && v <= 5).slice(-HISTORY) : [];
-    return { fares: s.fares, earned: s.earned ?? 0, history, bestShift: s.bestShift ?? 0 };
-  }
-  return { fares: 0, earned: 0, history: [], bestShift: 0 };
-};
-const ratingOf = (s) => (s.history.length ? s.history.reduce((a, b) => a + b, 0) / s.history.length : 5);
-const statLine = (s) => {
-  if (!s.history.length && !(s.bestShift > 0) && !s.fares) return 'NO SHIFTS YET';
-  return `DRIVER ★${ratingOf(s).toFixed(2)}\nBEST SHIFT ${money(s.bestShift)}`;
-};
 
 export class TaxiDriver {
   constructor({ traffic, hud, map, scene, player, camera, city, input }) {

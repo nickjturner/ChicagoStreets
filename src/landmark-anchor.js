@@ -1,6 +1,6 @@
 // landmark-anchor.js — the single source of truth for landmark race anchors.
 //
-// A landmark record in public/chicago-loop.json may carry a canonical `raceAnchor` (the street-frontage
+// A landmark record in data/chicago-loop.json may carry a canonical `raceAnchor` (the street-frontage
 // point where its race route starts/turns) and a `frontage` point (the mesh's street-facing mouth). When
 // present, the race anchor snaps to the nearest drivable junction instead of the generic hub heuristic.
 // Wrigley uses this: its old hub heuristic picked N Rush & E Hubbard (node 767), ~58 m away, instead of

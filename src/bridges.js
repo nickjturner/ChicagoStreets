@@ -1,5 +1,5 @@
 // bridges.js — Chicago bascule bridges over the Main and South Branches, built from the real OSM
-// crossings in public/chicago-loop.json (aligned to each street's angle and width), in the same
+// crossings in data/chicago-loop.json (aligned to each street's angle and width), in the same
 // outline-free flat toon style as the rest of the diorama.
 //
 //   • standard bascule: double-leaf deck, side trusses that are deep at the trunnions and shallow

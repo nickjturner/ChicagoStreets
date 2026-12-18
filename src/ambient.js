@@ -64,7 +64,6 @@ import { person, pickSkin, OUTFITS, HAIR } from './easter-eggs.js';
 import { logEvent } from './event-log.js';
 import { BIN, DumpsterStop, TrashPile } from './dumpster.js';
 import { MOVING_TRUCK_TUNING, TRUCK_COLLIDER_OFFSETS, TRUCK_COLLIDER_R, MovingTruckStop } from './moving-truck.js';
-import { TRUCK_SPOTS } from './moving-truck-spots.js';
 import { CRANE_RECOVERY_TUNING, CraneRecoveryStop, recoveryLayout, TRUCK_HALF_L, CAR_Z, OUTRIGGER_X, OUTRIGGER_Z } from './crane-recovery.js';
 import { distToL } from './mapData.js';
 
@@ -144,7 +143,9 @@ export class AmbientEvents {
     this.truckTuning = MOVING_TRUCK_TUNING; // live tuning for the moving-truck RTE (also on __chicago.ambient)
     this.recoveryTuning = CRANE_RECOVERY_TUNING; // live tuning for the crane-recovery RTE
     this.audio = null; // set by main.js (the cable snap and the car-drop metallic impact)
-    this.truckSpots = TRUCK_SPOTS; // pre-mapped valid alley spots (zero runtime map scanning)
+    this.truckSpots = null; // pre-mapped valid alley spots, loaded on demand (moving-truck-spots.js is its own chunk)
+    this._truckSpotsLoading = null;
+    this._truckSpotsRetryAt = 0;
     this.cool = TEST_GAP ? 2 : FIRST_GAP;
     this.lastType = null;
     this.centres = new Map(); // a street's centreline in a direction of travel (kerb placement)
@@ -1183,12 +1184,27 @@ export class AmbientEvents {
     return cands.length ? cands[(Math.random() * cands.length) | 0] : null;
   }
 
+  /** Load the pre-mapped moving-truck spots on demand (once); resolves to the spot list or null.
+   *  A failed fetch waits 5 s before the next try (never retries every simulated frame). */
+  loadTruckSpots() {
+    if (this.truckSpots) return Promise.resolve(this.truckSpots);
+    if (this._truckSpotsLoading) return this._truckSpotsLoading;
+    if (this._truckSpotsRetryAt && performance.now() < this._truckSpotsRetryAt) return Promise.resolve(null);
+    this._truckSpotsLoading = import('./moving-truck-spots.js')
+      .then((m) => (this.truckSpots = m.TRUCK_SPOTS))
+      .catch((err) => { this._truckSpotsRetryAt = performance.now() + 5000; console.warn('moving truck spots unavailable:', err); return null; })
+      .finally(() => { this._truckSpotsLoading = null; });
+    return this._truckSpotsLoading;
+  }
+
   /** Random valid spot from the static pre-mapped list, filtered by the player's position and camera view. */
   pickTruckSpot() {
     const T = MOVING_TRUCK_TUNING;
+    const spots = this.truckSpots;
+    if (!spots) { this.loadTruckSpots(); return null; } // (not loaded yet: try again at the next event)
     const p = this.player.pos, hx = Math.sin(this.player.heading), hz = Math.cos(this.player.heading);
     const cands = [];
-    for (const s of TRUCK_SPOTS) {
+    for (const s of spots) {
       const dx = s.x - p.x, dz = s.z - p.z, d = Math.hypot(dx, dz);
       if (d < T.spawnMin || d > Math.min(T.spawnMax, T.clearDist - 5)) continue;
       if (dx * hx + dz * hz < d * T.spawnAhead) continue; // ahead of the player's heading

@@ -16,10 +16,13 @@ import { PartBuilder, LAMP } from './car.js';
 import { vehicleMaterial, dancerMaterial, toon } from './materials.js';
 import { groundAt } from './terrain.js';
 import { person, pickSkin, HAIR, OUTFITS, dance } from './easter-eggs.js';
-import { TRUCK_SPOT_TUNING } from './moving-truck-spots.js';
 
 export const MOVING_TRUCK_TUNING = {
-  ...TRUCK_SPOT_TUNING,
+  truckLen: 7.2, // m (matches the spot list: moving-truck-spots.js)
+  truckWid: 2.45,
+  flush: 0.22,
+  minGap: 3,
+  wallClear: 0.16,
   spawnMin: 50, // m: nearest distance from the player a spot may spawn
   spawnMax: 95, // m: farthest (kept inside clearDist so a new cluster never self-despawns)
   spawnAhead: 0.02, // fraction of the distance that must be ahead of the player's heading

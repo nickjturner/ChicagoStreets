@@ -22,6 +22,7 @@ import { person, HAIR, OUTFITS, pickSkin } from '../easter-eggs.js';
 import { groundAt } from '../terrain.js';
 import { hitTier, IMPACT_MAJOR } from './collisions.js';
 import { load, save } from '../save.js';
+import { medevacStats as readStats, medevacLine as statLine } from './mode-stats.js';
 
 const PICKUP_R = 13; // m from the patient to stop and load
 const STOP_SPEED = 1.3; // m/s
@@ -61,17 +62,6 @@ const mesh = (pb) => { const m = new THREE.Mesh(pb.build().geometry, vehicleMate
 const ease = (t) => t * t * (3 - 2 * t);
 const clamp01 = (t) => Math.max(0, Math.min(1, t));
 const lerp = (a, b, t) => a + (b - a) * t;
-
-/** Saved shift stats (sanitized), read without constructing the mission. */
-const readStats = () => {
-  const s = load('medevac', null);
-  if (s && s.saved >= 0) return { saved: s.saved, lost: s.lost ?? 0, bestShift: s.bestShift ?? 0 };
-  return { saved: 0, lost: 0, bestShift: 0 };
-};
-const statLine = () => {
-  const { bestShift } = readStats();
-  return bestShift > 0 ? `BEST SHIFT ${bestShift.toLocaleString('en-US')} PTS` : 'NO SHIFTS YET';
-};
 
 export class Medevac {
   constructor({ traffic, hud, map, scene, player, camera, city, input }) {
