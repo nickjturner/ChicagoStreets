@@ -38,8 +38,13 @@ export class GameAudio {
   suspend() { this.eng.suspend(); }
   resume() { this.eng.resume(); }
 
-  toggleSiren() {
-    this.hud.audioLabel(this.sfx.toggleSiren() ? 'SIREN ON' : 'SIREN MUTED');
+  /** Player volumes (0…1): master, radio, sfx (the settings menu). */
+  setVolumes(v) { this.eng.setVolumes(v); }
+
+  /** H: the horn in ordinary cars; mute / unmute the siren in emergency vehicles. */
+  hornOrSiren() {
+    if (this.sfx.hasSiren) this.hud.audioLabel(this.sfx.toggleSiren() ? 'SIREN ON' : 'SIREN MUTED');
+    else this.sfx.horn();
   }
 
   /** Per frame. `eggs` = proximity levels { singers, parade, bucketBoys, … } (0…1). */

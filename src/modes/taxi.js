@@ -27,6 +27,7 @@ import { PartBuilder } from '../car.js';
 import { person, HAIR, OUTFITS, pickSkin } from '../easter-eggs.js';
 import { groundAt } from '../terrain.js';
 import { hitTier, KNOCK } from './collisions.js';
+import { load, save } from '../save.js';
 
 const HAILERS = 3; // waiting at once
 const PICKUP_R = 9, DROP_R = 6.5; // m
@@ -50,7 +51,6 @@ const HISTORY = 20; // the permanent rating: the rolling average of the last 20 
 const END_CARD = 7; // s the end-of-shift summary shows before the next shift starts
 const FLAG = 3.25, PER_MILE = 2.25; // the Chicago meter
 const TIP = [0, 0, 0.05, 0.1, 0.18, 0.25]; // tip by star rating
-const STORE = 'chicago-streets-taxi';
 // named destinations: [label, landmark kind]
 const PLACES = [
   ['the Chicago Theatre', 'theatre'], ['Willis Tower', 'willis'], ['the Art Institute', 'artinst'], ['Daley Plaza', 'picasso'],
@@ -113,6 +113,21 @@ const baseName = (name) => (name ?? '')
 const money = (v) => `$${v.toFixed(2)}`;
 const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
+/** Saved driver stats (sanitized), read without constructing the mission. */
+const loadStats = () => {
+  const s = load('taxi', null);
+  if (s && s.fares >= 0) {
+    const history = Array.isArray(s.history) ? s.history.filter((v) => v >= 1 && v <= 5).slice(-HISTORY) : [];
+    return { fares: s.fares, earned: s.earned ?? 0, history, bestShift: s.bestShift ?? 0 };
+  }
+  return { fares: 0, earned: 0, history: [], bestShift: 0 };
+};
+const ratingOf = (s) => (s.history.length ? s.history.reduce((a, b) => a + b, 0) / s.history.length : 5);
+const statLine = (s) => {
+  if (!s.history.length && !(s.bestShift > 0) && !s.fares) return 'NO SHIFTS YET';
+  return `DRIVER ★${ratingOf(s).toFixed(2)}\nBEST SHIFT ${money(s.bestShift)}`;
+};
+
 export class TaxiDriver {
   constructor({ traffic, hud, map, scene, player, camera, city, input }) {
     Object.assign(this, { traffic, hud, map, scene, player, camera, city, input });
@@ -170,29 +185,22 @@ export class TaxiDriver {
 
   // --- persistent driver stats ------------------------------------------------------------------------------
   load() {
-    try {
-      const s = JSON.parse(localStorage.getItem(STORE));
-      if (s && s.fares >= 0) {
-        const history = Array.isArray(s.history) ? s.history.filter((v) => v >= 1 && v <= 5).slice(-HISTORY) : [];
-        return { fares: s.fares, earned: s.earned ?? 0, history, bestShift: s.bestShift ?? 0 };
-      }
-    } catch { /* first shift */ }
-    return { fares: 0, earned: 0, history: [], bestShift: 0 };
+    return loadStats();
   }
   save() {
-    try { localStorage.setItem(STORE, JSON.stringify(this.stats)); } catch { /* private mode: this session only */ }
+    save('taxi', this.stats);
   }
   /** The permanent driver rating: the rolling average of the last 20 completed rides (5 until there is one). */
   get rating() {
-    const h = this.stats.history;
-    return h.length ? h.reduce((a, b) => a + b, 0) / h.length : 5;
+    return ratingOf(this.stats);
   }
 
   /** The Mode Select card's score, two lines: the permanent driver rating over the best shift, or a note that there is none. */
+  static bestLine() {
+    return statLine(loadStats());
+  }
   bestLine() {
-    const s = this.stats;
-    if (!s.history.length && !(s.bestShift > 0) && !s.fares) return 'NO SHIFTS YET';
-    return `DRIVER ★${this.rating.toFixed(2)}\nBEST SHIFT ${money(s.bestShift)}`;
+    return statLine(this.stats);
   }
 
   // --- lifecycle ------------------------------------------------------------------------------------------
@@ -488,7 +496,7 @@ export class TaxiDriver {
     const slack = T.par * EARLY;
     const bonus = early ? meter * EARLY_BONUS * Math.max(0, Math.min(1, 1 - T.time / (slack || 1))) : 0;
     const tip = fare * TIP[stars], pay = fare + bonus + tip;
-    const s = this.stats;
+    const s = (this.stats = this.load()); // the latest record: another tab may have saved since this shift began
     s.fares++;
     s.earned += pay;
     s.history.push(stars);
@@ -513,7 +521,7 @@ export class TaxiDriver {
 
   /** The shift's end: its earnings go against the best shift, then a summary card and a fresh shift. */
   endShift(reason) {
-    const st = this.stats, earned = this.shift.earned, fares = this.shift.fares;
+    const st = (this.stats = this.load()), earned = this.shift.earned, fares = this.shift.fares; // (the latest record)
     const record = earned > 0 && earned >= st.bestShift;
     if (earned > st.bestShift) st.bestShift = earned;
     this.save();

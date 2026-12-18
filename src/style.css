@@ -242,6 +242,46 @@ body,
   opacity: 1;
   transform: none;
 }
+/* the pause pill: sits between the CARS and RADIO pills (icon only on touch, where it is thumb-sized) */
+.hud-pause {
+  pointer-events: auto;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: inherit;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  color: #fff;
+  background: rgba(74, 45, 125, 0.82);
+  border: 3px solid #fff;
+  border-radius: 999px;
+  padding: 4px 10px;
+  box-shadow: 0 3px 0 var(--purple);
+  -webkit-tap-highlight-color: transparent;
+}
+.hud-pause:hover {
+  background: rgba(98, 62, 160, 0.9);
+}
+.hud-pause svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.touch-device .hud-pause-label {
+  display: none;
+}
+.touch-device .hud-pause {
+  min-width: 46px;
+  min-height: 44px;
+  padding: 0 10px;
+  gap: 0;
+  justify-content: center;
+}
+.touch-device .hud-pause svg {
+  width: 18px;
+  height: 18px;
+}
 
 /* --- Car Selection Screen ------------------------------------------------------------------------ */
 #car-select {
@@ -1131,11 +1171,11 @@ body:has(#car-select.show) #hud {
   position: absolute;
   top: 78px; /* just under the road name on a tablet */
   left: calc(12px + env(safe-area-inset-left));
-  flex-direction: column; /* the two icon buttons, one above the other */
-  align-items: stretch; /* both icons get the same width */
+  flex-direction: column; /* the icon buttons (cars, pause, radio), one above the other */
+  align-items: stretch; /* all icons get the same width */
   gap: 8px;
 }
-/* the station name, beside the radio button (the lower of the two icons) */
+/* the station name, beside the radio button (the lowest icon) */
 .touch-device .hud-audio {
   position: absolute;
   top: auto;
@@ -1497,5 +1537,239 @@ body:has(#car-select.show) #hud {
 @media (max-height: 520px) {
   #hud:has(.hud-fullscreen.show) .hud-nos {
     bottom: 138px;
+  }
+}
+
+/* --- Pause menu + settings ------------------------------------------------------------------------ */
+#pause-menu {
+  position: fixed;
+  inset: 0;
+  z-index: 35; /* over the HUD and big map, under the portrait-rotate card */
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(36, 24, 72, 0.72);
+  font-family: "Arial Rounded MT Bold", "Nunito", system-ui, sans-serif;
+  color: #3a2470;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+#pause-menu.show {
+  display: flex;
+  animation: cs-in 0.18s ease-out;
+}
+/* the driving HUD steps aside while the menu is up */
+body:has(#pause-menu.show) #hud {
+  opacity: 0;
+}
+.pm-panel {
+  box-sizing: border-box; /* max-height includes the padding and border, so the panel stays inside short screens */
+  width: min(780px, 96vw);
+  min-height: 0; /* let max-height win over the flex item's min-content size, so the panel scrolls on short screens */
+  max-height: 94vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px 22px 16px;
+  border: 4px solid #fff;
+  border-radius: 24px;
+  background: #b9b0e3;
+  box-shadow: 0 6px 0 var(--purple), 0 18px 40px rgba(20, 8, 40, 0.45);
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+}
+.pm-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.pm-title {
+  font-size: 32px;
+  letter-spacing: 0.1em;
+}
+.pm-sub {
+  font-size: 12px;
+  letter-spacing: 0.18em;
+  opacity: 0.9;
+}
+.pm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+.pm-btn {
+  font: inherit;
+  font-size: 14px;
+  letter-spacing: 0.08em;
+  color: #fff;
+  background: rgba(74, 45, 125, 0.9);
+  border: 3px solid #fff;
+  border-radius: 999px;
+  padding: 9px 22px;
+  min-height: 44px;
+  cursor: pointer;
+  box-shadow: 0 3px 0 var(--purple);
+  -webkit-tap-highlight-color: transparent;
+}
+.pm-btn:hover {
+  background: rgba(98, 62, 160, 0.95);
+}
+.pm-btn:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 var(--purple);
+}
+.pm-btn:focus-visible {
+  outline: 3px solid var(--yellow);
+  outline-offset: 3px;
+}
+.pm-btn[hidden] {
+  display: none;
+}
+.pm-btn.pm-primary {
+  color: #3a2470;
+  background: var(--yellow);
+}
+.pm-btn.pm-primary:hover {
+  background: #ffe680;
+}
+.pm-grid {
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr;
+  gap: 12px;
+  align-items: start;
+}
+.pm-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: rgba(74, 45, 125, 0.1);
+}
+.pm-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 2px 10px;
+  font-size: 13px;
+  letter-spacing: 0.04em;
+}
+.pm-row .pm-label {
+  grid-column: 1;
+  grid-row: 1;
+}
+.pm-row .pm-val {
+  grid-column: 2;
+  grid-row: 1;
+  text-align: right;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.pm-row .pm-range {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  width: 100%;
+  height: 28px;
+  margin: 0;
+  accent-color: var(--purple);
+  cursor: pointer;
+}
+.pm-row .pm-range:focus-visible {
+  outline: 3px solid var(--yellow);
+  outline-offset: 2px;
+}
+.pm-keys {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 2px;
+  font-size: 12px;
+  line-height: 1.3;
+}
+.pm-key-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 3px 0;
+  border-bottom: 1px dashed rgba(74, 45, 125, 0.18);
+}
+.pm-key-row:last-child {
+  border-bottom: none;
+}
+.pm-key-row kbd {
+  font: inherit;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: #e9e3ff;
+  border: 1px solid rgba(74, 45, 125, 0.35);
+  white-space: nowrap;
+}
+.pm-key-row span {
+  opacity: 0.85;
+  text-align: right;
+}
+.pm-hint {
+  text-align: center;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  opacity: 0.9;
+}
+@media (max-width: 640px) {
+  .pm-grid {
+    grid-template-columns: 1fr;
+  }
+}
+/* short landscape phones: two compact columns, no title/subtitle, still scrollable if it ever needs it */
+@media (max-height: 520px) {
+  #pause-menu {
+    padding: 8px;
+  }
+  .pm-panel {
+    width: min(900px, 97vw);
+    max-height: 96vh;
+    gap: 8px;
+    padding: 10px 14px;
+    border-radius: 18px;
+  }
+  .pm-title {
+    font-size: 22px;
+  }
+  .pm-sub {
+    display: none;
+  }
+  .pm-btn {
+    min-height: 38px;
+    padding: 6px 16px;
+    font-size: 12px;
+  }
+  .pm-section {
+    gap: 5px;
+    padding: 8px 10px;
+  }
+  .pm-row {
+    font-size: 11px;
+  }
+  .pm-row .pm-val {
+    font-size: 11px;
+  }
+  .pm-row .pm-range {
+    height: 22px;
+  }
+  .pm-keys {
+    gap: 0;
+    font-size: 11px;
+  }
+  .pm-key-row {
+    padding: 2px 0;
+  }
+  .pm-hint {
+    display: none;
   }
 }

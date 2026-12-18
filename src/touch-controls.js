@@ -88,7 +88,7 @@ export class TouchControls {
 
   // --- gestures ------------------------------------------------------------------------------------
   start(e) {
-    if (e.target.closest?.('a, button, #car-select, .hud-radar, .hud-bigmap')) return; // links, buttons, the car screen and the maps stay tappable
+    if (e.target.closest?.('a, button, #car-select, #pause-menu, .hud-radar, .hud-bigmap')) return; // links, buttons, the car screen, the pause menu (sliders, scroll, tap outside) and the maps stay tappable
     e.preventDefault();
     this.tryLock();
     if (this.input.blocked) return;

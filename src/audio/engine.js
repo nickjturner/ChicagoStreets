@@ -1,5 +1,5 @@
-// engine.js — the shared Web Audio context, master / music / sfx / egg buses, and small synthesis
-// helpers used by the radio, the easter-egg cues and the vehicle sounds. Everything is procedural (no
+// engine.js — the shared Web Audio context, master / radio / sfx buses, and small synthesis helpers
+// used by the radio, the world cues and the vehicle sounds. Everything is procedural (no
 // audio files). Browsers only allow audio after a user gesture, so the context is created and resumed on
 // the first key press, click or tap; it pauses when the tab is hidden.
 
@@ -9,6 +9,8 @@ export class AudioEngine {
     this.ready = false;
     this.paused = false;
     this.listeners = [];
+    // player volumes (0…1), pushed by the settings menu; kept before the context exists too
+    this.volumes = { master: 1, radio: 1, sfx: 1 };
   }
 
   /** Call once: unlock on the first gesture (and again whenever the context gets suspended). */
@@ -17,21 +19,25 @@ export class AudioEngine {
     for (const ev of ['keydown', 'pointerdown', 'touchstart']) window.addEventListener(ev, unlock, { capture: true, passive: true });
     document.addEventListener('visibilitychange', () => {
       if (!this.ctx) return;
-      if (document.hidden) this.ctx.suspend();
-      else this.ctx.resume();
+      if (document.hidden) this.ctx.suspend().catch(() => {});
+      else if (!this.paused) this.ctx.resume().catch(() => {}); // (a menu pause keeps it suspended)
     });
   }
 
   /** Silence everything while the game is paused (menu up, app backgrounded): the timers see a frozen clock. */
   suspend() {
     this.paused = true;
-    if (this.ctx?.state === 'running') this.ctx.suspend().catch(() => {});
+    if (this.ctx && this.ctx.state !== 'closed') this.ctx.suspend().catch(() => {}); // (also cancels a pending resume)
   }
 
   /** Pick the sound back up (never while the tab is hidden). */
   resume() {
     this.paused = false;
-    if (this.ctx?.state === 'suspended' && !document.hidden) this.ctx.resume().catch(() => {});
+    if (this.ctx?.state === 'suspended' && !document.hidden) {
+      this.ctx.resume().then(() => {
+        if (this.paused) this.ctx.suspend().catch(() => {}); // a pause that lands mid-resume wins
+      }).catch(() => {});
+    }
   }
 
   start() {
@@ -48,9 +54,9 @@ export class AudioEngine {
     comp.attack.value = 0.005;
     comp.release.value = 0.2;
     this.master.connect(comp).connect(ctx.destination);
-    this.music = this.bus(0.5);
-    this.sfx = this.bus(0.6);
-    this.eggs = this.bus(0.6);
+    this.radio = this.bus(0.5); // the car radio stations
+    this.sfx = this.bus(0.6); // vehicles, sirens, impacts, and the world's street music + crowd cues
+    this.applyVolumes();
     // two seconds of white noise, shared by every noisy sound
     const len = ctx.sampleRate * 2, buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
@@ -64,6 +70,29 @@ export class AudioEngine {
   onReady(fn) {
     if (this.ready) fn(this);
     else this.listeners.push(fn);
+  }
+
+  /** Player volume levels (0…1): master gain, radio and sfx. Applied live and on the next start. */
+  setVolumes({ master, radio, sfx } = {}) {
+    const clamp = (v, old) => {
+      const n = Number(v);
+      return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : old;
+    };
+    this.volumes = {
+      master: clamp(master, this.volumes.master),
+      radio: clamp(radio, this.volumes.radio),
+      sfx: clamp(sfx, this.volumes.sfx),
+    };
+    this.applyVolumes();
+  }
+
+  /** Scale the buses by the stored volumes (bases: master 1, radio 0.5, sfx 0.6). */
+  applyVolumes() {
+    if (!this.master) return; // (the context is not built yet; start() calls this once its buses exist)
+    const v = this.volumes, now = this.ctx.currentTime;
+    this.master.gain.setTargetAtTime(v.master, now, 0.02);
+    this.radio.gain.setTargetAtTime(0.5 * v.radio, now, 0.02);
+    this.sfx.gain.setTargetAtTime(0.6 * v.sfx, now, 0.02);
   }
 
   bus(level) {

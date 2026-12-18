@@ -1,0 +1,26 @@
+# Route checks for pull requests: the approved-route audit must pass. The multi-session validation is
+# advisory for now (it reports known failures — line deviation, static hits, roadblock hits) and shows
+# in the log; make it blocking once those are fixed.
+name: Route checks
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  routes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run check:routes
+      - run: npm run validate:routes
+        continue-on-error: true
+      - run: npm run build

@@ -137,6 +137,11 @@ export class OpenTour {
     this.hud.setMission(null);
   }
 
+  /** The Mode Select card's line when the tour has not been built yet: it keeps no saved best. */
+  static bestLine() {
+    return 'NO TOURS YET';
+  }
+
   /** The Mode Select card's line: the tour's takings (the bus keeps no saved best), or a note that there is none. */
   bestLine() {
     const t = this.lastTour;

@@ -35,6 +35,7 @@ import { TOW } from './tow-rope.js';
 import { bakeDualRoute, BAKER } from './route-baker.js';
 import { registerApprovedRoute, formatApprovedRouteEntry } from './data/approved-race-routes.js';
 import { ComicFilter } from './comic.js';
+import { PauseMenu } from './pause-menu.js';
 
 // the splash page (index.html) stays up until the city is built, then fades away
 let loading = document.getElementById('loading');
@@ -83,14 +84,15 @@ function theatreKerb(map) {
 async function start() {
   const map = await loadChicagoMap('./chicago-loop.json');
   clearBeefSite(map); // 666 N Orleans: the bake's low box gives way to the modelled beef stand and its lot
+  let pauseMenu = null; // (built once the loop and syncPause exist; callbacks may fire before that)
 
   // --- renderer / scene --------------------------------------------------------------------
   const mobile = isTouchDevice();
   document.documentElement.classList.toggle('touch-device', mobile); // HUD swaps in the thumb hint
-  // Battery: cap the pixel ratio. Antialiasing stays on everywhere: the capped ratio leaves hard
+  // Battery: cap the pixel ratio at 1.5. Antialiasing stays on everywhere: the capped ratio leaves hard
   // stair-steps on the skyline and the kerbs, and that costs more than the extra samples.
   const rawDPR = window.devicePixelRatio || 1;
-  const DPR = Math.min(rawDPR, 1.5); // mobile / tablet: capped at 1.5 so the GPU stays under the 33.3 ms budget
+  const DPR = Math.min(rawDPR, 1.5);
   const renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true, powerPreference: 'default' });
   renderer.setPixelRatio(DPR);
   renderer.setSize(window.innerWidth, window.innerHeight);
@@ -214,11 +216,11 @@ async function start() {
   city.craneSites.audio = audio; // the cable snap and the thud
   bridgeLift.audio = audio; // the warning bell, and the splash when a jump falls short
   bridgeLift.onLiftChange = () => ambient.reroute(); // emergency runs work their way round a bridge that's up
-  // R: a tap turns the radio dial, holding it resets the car onto the road
-  let rDown = null, rDone = false, bikeHits = 0;
-  input.on('KeyR', () => { rDown = performance.now(); rDone = false; }, () => { if (rDown != null && !rDone) audio.nextStation(); rDown = null; });
+  let bikeHits = 0;
+  // R: next radio station
+  input.on('KeyR', () => audio.nextStation());
   hud.onRadioClick = () => audio.nextStation();
-  input.on('KeyH', () => audio.toggleSiren());
+  input.on('KeyH', () => audio.hornOrSiren()); // horn in ordinary cars, siren mute in emergency vehicles
   // real Chicago time of day, with preview keys: T cycles, 1–4 = dawn / noon / dusk / night, 0 = live
   const tod = new TimeOfDay({ scene, hemi, sun, sky });
   const winter = new Winter(scene); // (does nothing outside January–February)
@@ -247,7 +249,7 @@ async function start() {
   const pipeSpill = new PipeSpill({ map, city, traffic });
   scene.add(pipeSpill.group);
   pipeSpill.audio = audio; // the straps' crack and the pipes' clangs
-      modes.race.police.lightbar = (model, kind, strong) => ambient.lightbar(model, kind, strong); // a street race's squad cars flash like the city's (a roadblock's bar bigger)
+  modes.raceLightbar = (model, kind, strong) => ambient.lightbar(model, kind, strong); // a street race's squad cars flash like the city's (a roadblock's bar bigger); applied when race is built
   // every dynamic event out in the city right now — the ambient ones, this session's road works, the flatbed's
   // spill, a lifting bridge — as markers for the radar and the ?events panel (event-log.js). The construction
   // sites are permanent scenery and carry no markers.
@@ -260,13 +262,13 @@ async function start() {
     return out;
   };
   const eventPanel = new EventPanel(cityEvents);
-  const freeStats = new FreeDriveStats({ map }); // Free Drive's lifetime stats (the garage's trophy panel)
+  const freeStats = new FreeDriveStats({ map }); // Free Drive's lifetime stats (the Car Selection Screen's stats panel)
   bridgeLift.stats = freeStats; // a jump off the leaves counts as a bridge jump there
-  const carSelect = new CarSelect({ modes, input, renderer, freeStats, comic }); // the garage: pick a car, play its mode
+  const carSelect = new CarSelect({ modes, input, renderer, freeStats, comic }); // the car screen: pick a car, play its mode
   input.on('KeyM', () => { hud.toggleBigMap(false); carSelect.show(); });
   hud.onModeClick = () => { hud.toggleBigMap(false); carSelect.toggle(); };
   // the big map (north up): Tab, or tap / click the minimap; driving waits while it's open
-  input.on('Tab', () => { if (!carSelect.open) hud.toggleBigMap(); });
+  input.on('Tab', () => { if (!carSelect.open && !pauseMenu?.open) hud.toggleBigMap(); });
   hud.onBigMap = (open) => {
     input.menu = open;
     syncPause(); // a full-screen menu up: no frames, no sound
@@ -399,7 +401,6 @@ async function start() {
     touch.update(dt);
     modes.update(dt);
     ambient.update(dt);
-    if (rDown != null && !rDone && input.has('KeyR') && performance.now() - rDown > 420) { rDone = true; player.resetToRoad(map); }
     player.update(dt, input, traffic);
     bridgeLift.update(dt, player); // the flotilla wave: real-time roll, boats, leaves, the jump
     pipeSpill.update(dt, player); // the flatbed's spilled pipes (live pipes shove the car: before the hit shake below)
@@ -442,7 +443,7 @@ async function start() {
     city.glints.update(dt);
 
     rig.focus = modes.mission?.camFocus?.() ?? null; // a sight to swing round and frame (the tour's photo stop)
-    rig.pursuit = modes.race?.police?.cameraAim?.() ?? null; // a street race's nearest cruiser after you (chase framing)
+    rig.pursuit = modes.pursuit; // a street race's nearest cruiser after you (chase framing; never builds the race)
     rig.update(dt, player);
     camera.updateMatrixWorld();
     city.meshes?.step(mobile); // the far map squares, a few a frame, as the mesh worker sends them
@@ -501,7 +502,7 @@ async function start() {
   // --- pause: the tab / app is backgrounded, a full-screen menu is up, or the phone is in portrait ----
   // No animation frames and a suspended audio context: the battery goes quiet while nothing is on screen.
   function syncPause() {
-    const want = document.hidden || hud.bigOpen || carSelect.open || !!touch.rotate?.classList.contains('show');
+    const want = document.hidden || hud.bigOpen || carSelect.open || pauseMenu?.open || !!touch.rotate?.classList.contains('show');
     if (want === paused) {
       if (paused) audio.suspend(); // (the engine's own visibility handler may have resumed the context)
       return;
@@ -522,9 +523,26 @@ async function start() {
   window.addEventListener('resize', syncPause);
   window.addEventListener('orientationchange', syncPause);
 
+  // --- pause menu + settings -------------------------------------------------------------------------
+  pauseMenu = new PauseMenu({
+    input, audio,
+    onOpen: syncPause,
+    canRestart: () => !!modes.mission?.active, // Restart shows only inside an active mission, never in Free Drive
+    onRestart: () => {
+      const mission = modes.mission;
+      if (!mission) return;
+      if (mission.restart) mission.restart(); else { mission.stop(); mission.start(); } // (race: restart with no DNF)
+      rig.snap(player);
+    },
+    onChangeVehicle: () => { carSelect.show(); }, // the pause menu already dismissed itself; the car screen keeps the game paused
+  });
+  hud.onPauseClick = () => { if (!carSelect.open && !hud.bigOpen) pauseMenu.show(); };
+  const togglePause = () => { if (!carSelect.open && !hud.bigOpen) pauseMenu.toggle(); };
+  input.on('KeyP', togglePause); // (P pauses; Esc stays free for the browser's fullscreen exit)
+
   // Dev handle for debugging / automated checks.
   if (import.meta.env.DEV) window.__chicago = {
-    THREE, map, city, player, traffic, train, boats, rig, renderer, input, scene, groundAt, tod, modes, comic, carSelect, freeStats, audio, touch, syncPause, craneSites: city.craneSites, pipeSpill, bridgeLift, ambient, roadWorks: city.roadWorks, drawDistance, sight, tow: TOW, // (tow: police-only pursuit leash — edit it live)
+    THREE, map, city, player, traffic, train, boats, rig, renderer, input, scene, groundAt, tod, modes, comic, carSelect, freeStats, audio, touch, syncPause, pauseMenu, craneSites: city.craneSites, pipeSpill, bridgeLift, ambient, roadWorks: city.roadWorks, drawDistance, sight, tow: TOW, // (tow: police-only pursuit leash — edit it live)
     // 400–500-iteration hazard-isolated dual-bake (legalGpsRoute + outlawDirectRoute) -> Approved Routes List
     bakeRoute: (startId, turnaroundId, trials = BAKER.iterations) => {
       const { entry, stats } = bakeDualRoute(map, startId, turnaroundId, { trials, city });

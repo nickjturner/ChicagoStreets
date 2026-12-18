@@ -11,8 +11,8 @@
 // Only Free Drive feeds these (main.js passes `active: modes.id === 'free'`). The road and landmark
 // proximity checks are throttled and run off a small spatial grid, so they cost almost nothing per frame.
 import { IMPACT_MAJOR } from './collisions.js';
+import { load, save, savedAt } from '../save.js';
 
-const STORE = 'cs-free-drive-stats';
 const ROAD_TICK = 0.35; // s between road-segment checks
 const LANDMARK_TICK = 0.9; // s between landmark checks
 const LANDMARK_R = 70; // m: close enough to a landmark to have seen it
@@ -28,19 +28,49 @@ function distToSeg(x, z, ax, az, bx, bz) {
 
 const miles = (m) => (m < 10 ? m.toFixed(2) : m.toFixed(1));
 
+/** A clean saved record (miles, not metres): missing or bad fields fall back to zero / empty. */
+function cleanRecord(s) {
+  if (!s || typeof s !== 'object') return { miles: 0, streak: 0, best: 0, roads: [], sights: [], jumps: 0, bikes: 0, buses: 0, radio: {} };
+  return {
+    miles: Number(s.miles) || 0,
+    streak: Number(s.streak) || 0,
+    best: Number(s.best) || 0,
+    roads: Array.isArray(s.roads) ? s.roads : [],
+    sights: Array.isArray(s.sights) ? s.sights : [],
+    jumps: Number(s.jumps) || 0,
+    bikes: Number(s.bikes) || 0,
+    buses: Number(s.buses) || 0,
+    radio: s.radio && typeof s.radio === 'object' ? s.radio : {},
+  };
+}
+
+/**
+ * Two tabs drove: `latest` is the record another tab saved, `mine` this tab's, `base` what this tab last
+ * loaded or saved. This tab's progress since `base` goes on top of `latest`, so neither tab's driving is
+ * lost: the totals add this tab's gain, the bests keep the higher, and the roads and sights reached join up.
+ */
+export function mergeFreeDrive(latest, mine, base) {
+  const gain = (k) => Math.max(0, mine[k] - base[k]);
+  const radio = { ...latest.radio };
+  for (const [name, secs] of Object.entries(mine.radio)) radio[name] = (radio[name] ?? 0) + Math.max(0, secs - (base.radio[name] ?? 0));
+  return {
+    miles: latest.miles + gain('miles'),
+    streak: mine.streak, // (the crash-free drive in progress is this tab's own)
+    best: Math.max(latest.best, mine.best),
+    roads: [...new Set([...latest.roads, ...mine.roads])],
+    sights: [...new Set([...latest.sights, ...mine.sights])],
+    jumps: latest.jumps + gain('jumps'),
+    bikes: latest.bikes + gain('bikes'),
+    buses: latest.buses + gain('buses'),
+    radio,
+  };
+}
+
 export class FreeDriveStats {
   constructor({ map }) {
     this.map = map;
-    this.saved = this.load();
-    this.dist = this.saved.miles * M_PER_MILE; // metres, the running total
-    this.streak = this.saved.streak * M_PER_MILE;
-    this.best = this.saved.best * M_PER_MILE;
-    this.jumps = this.saved.jumps;
-    this.bikes = this.saved.bikes;
-    this.buses = this.saved.buses;
-    this.radio = { ...this.saved.radio };
-    this.roads = new Set(this.saved.roads);
-    this.sights = new Set(this.saved.sights);
+    this.saved = this.load(); // the record as this tab last loaded or saved it (and this.since: its save time)
+    this.adopt(this.saved);
 
     this.buildRoads();
     this.buildLandmarks();
@@ -54,42 +84,47 @@ export class FreeDriveStats {
 
   // --- persistence ---------------------------------------------------------------------------------
   load() {
-    const base = { miles: 0, streak: 0, best: 0, roads: [], sights: [], jumps: 0, bikes: 0, buses: 0, radio: {} };
-    try {
-      const s = JSON.parse(localStorage.getItem(STORE));
-      if (!s || typeof s !== 'object') return base;
-      return {
-        miles: Number(s.miles) || 0,
-        streak: Number(s.streak) || 0,
-        best: Number(s.best) || 0,
-        roads: Array.isArray(s.roads) ? s.roads : [],
-        sights: Array.isArray(s.sights) ? s.sights : [],
-        jumps: Number(s.jumps) || 0,
-        bikes: Number(s.bikes) || 0,
-        buses: Number(s.buses) || 0,
-        radio: s.radio && typeof s.radio === 'object' ? s.radio : {},
-      };
-    } catch {
-      return base; // private mode / a broken record: this session only
-    }
+    this.since = savedAt('freeDrive');
+    return cleanRecord(load('freeDrive', null));
   }
 
+  /** Take up a saved record as the running totals (metres for the distances). */
+  adopt(r) {
+    this.dist = r.miles * M_PER_MILE; // metres, the running total
+    this.streak = r.streak * M_PER_MILE;
+    this.best = r.best * M_PER_MILE;
+    this.jumps = r.jumps;
+    this.bikes = r.bikes;
+    this.buses = r.buses;
+    this.radio = { ...r.radio };
+    this.roads = new Set(r.roads);
+    this.sights = new Set(r.sights);
+  }
+
+  /**
+   * Save the totals. If another tab saved Free Drive since this tab last loaded or saved it, the two are
+   * merged (mergeFreeDrive) instead of this tab's copy replacing the other's, and this tab carries on
+   * from the merged totals.
+   */
   save() {
     this.saveIn = 5;
     this.best = Math.max(this.best, this.streak);
-    try {
-      localStorage.setItem(STORE, JSON.stringify({
-        miles: this.dist / M_PER_MILE,
-        streak: this.streak / M_PER_MILE,
-        best: this.best / M_PER_MILE,
-        roads: [...this.roads],
-        sights: [...this.sights],
-        jumps: this.jumps,
-        bikes: this.bikes,
-        buses: this.buses,
-        radio: this.radio,
-      }));
-    } catch { /* private mode: this session only */ }
+    const mine = {
+      miles: this.dist / M_PER_MILE,
+      streak: this.streak / M_PER_MILE,
+      best: this.best / M_PER_MILE,
+      roads: [...this.roads],
+      sights: [...this.sights],
+      jumps: this.jumps,
+      bikes: this.bikes,
+      buses: this.buses,
+      radio: { ...this.radio }, // (a copy: the live one keeps counting, and this is the next save's base)
+    };
+    const base = this.saved;
+    const out = save('freeDrive', mine, { since: this.since, merge: (latest) => mergeFreeDrive(cleanRecord(latest), mine, base) });
+    this.since = out.savedAt;
+    this.saved = out.value;
+    if (out.value !== mine) this.adopt(out.value);
   }
 
   // --- spatial indexes --------------------------------------------------------------------------

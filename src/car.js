@@ -1046,7 +1046,7 @@ export class PlayerCar {
     }
   }
 
-  /** R key / out-of-bounds recovery. */
+  /** Out-of-bounds recovery. */
   resetToRoad(map) {
     this.placeOnRoad(map, this.pos.x, this.pos.z, this.heading);
   }

@@ -199,7 +199,7 @@ round in the ordinary traffic between calls. Up to three are out at once, a new 
 each packs up once you have driven well clear, and none of them touch a mission's targets, dispatch calls or
 score. A siren is only heard when its vehicle is really there: in view, close by, or down an open street with
 nothing in between, so a chase hidden a few blocks away stays quiet. Each one is a small mark on the radar and
-the big map (triangles for crashes, breakdowns, garbage trucks, recovery scenes and road works, flashing dots for fires and emergency vehicles,
+the View Map (triangles for crashes, breakdowns, garbage trucks, recovery scenes and road works, flashing dots for fires and emergency vehicles,
 squares for a pipe drop or a lifting bridge). Add `?ambient=8` to the address to make them come every few
 seconds (and `&ambientType=recovery`, say, for only one kind), or `?events` for a panel listing every event out
 right now with its distance and street, plus how many of each have come out this session (the console logs
@@ -270,13 +270,12 @@ down to the plaza and ramps down to the deck. You'll find:
 | S / ↓ | Brake / reverse |
 | A D / ← → | Steer |
 | Space | Handbrake |
-| Shift / N | NOS (Street Race: once per race) |
-| R | Tap: next radio station (Blues → House → Indie → Christmas in December → Off). Hold: reset onto the nearest road |
-| H | Mute / unmute the siren (lights keep flashing) |
-| T | Cycle time of day: Live → Dawn → Noon → Dusk → Night |
-| 1 – 4 / 0 | Jump to Dawn / Noon / Dusk / Night, or back to Live |
-| M | Car Selection Screen (or click the corner garage button): ← → / A D to browse, Enter / Space to pick, Esc / M to close |
-| Tab | Big map: the whole city, north up, with you, the objective and a dashed line pointing the way (or click the minimap; Tab / Esc / click to close) |
+| N | NOS (Street Race: once per race) |
+| R | Next radio station (Blues → House → Indie → Christmas in December → Off) |
+| H | Horn in ordinary cars; mute or unmute the siren in emergency vehicles (lights keep flashing) |
+| M | Change Vehicle screen (or click the corner car button): ← → / A D to browse, Enter / Space to pick, Esc / M to close |
+| Tab | View map: the whole city, north up, with you, the objective and a dashed line pointing the way (or click the minimap; Tab / Esc / click to close) |
+| P | Pause menu: resume, restart (mission modes only), change vehicle, volume (master, radio, sound effects) and controls |
 
 **Cars and modes:** the Red Sports Car plays **Free Drive**; the Police Cruiser plays **Police Pursuit**; the Fire
 Truck plays **Fire Dispatch**; the Ambulance plays **Medevac**; the Import Tuner plays **Street Race**; the Yellow
@@ -304,7 +303,7 @@ visits and shown on the Car Selection Screen and on the end-of-shift card.
 The bus waits there, locked, while a group of sightseers climbs aboard, filling the top-deck seats one by one,
 and then a 3:00 clock starts. Ten landmarks show at once as flashing minimap markers and glowing magenta curb rings:
 Millennium Park, the Water Tower, the Art Institute, Willis Tower, Daley Plaza, the Merchandise Mart, Navy Pier,
-Buckingham Fountain, the Field Museum and the Civic Opera House. They're on the minimap (on its rim when out of range), the big map (Tab) and the street all the
+Buckingham Fountain, the Field Museum and the Civic Opera House. They're on the minimap (on its rim when out of range), the View Map (Tab) and the street all the
 time, even before you board: magenta still to see, green once photographed. Pick your own route and order; the arrow
 only points you back to the Wrigley Building when the clock runs out. The double-decker is slow to pull away, heavy in the corners and
 shrugs off bumps with other cars. Stop in a ring for a Photo Op (camera flashes on the top deck) and that sight is ticked off, and the clock gets 30 more seconds.
@@ -374,7 +373,7 @@ the fishtail is longer, and one hit in ten spins the car right out, sliding to a
 spin-out you cannot spin again for 15 seconds. One knock counts at a time: a scrape along a wall is one hit, not a stream
 of them.
 
-Once per race you get a **NOS** shot (Shift / N, or the NOS button on a phone): a blue flame out of the exhausts and a
+Once per race you get a **NOS** shot (N, or the NOS button on a phone): a blue flame out of the exhausts and a
 hard shove for a couple of seconds. The checkpoint tops the bottle up, so a race has up to two shots; the last of
 them doesn't come back until the next race.
 
@@ -423,7 +422,7 @@ On phones and tablets (landscape): drag up / down with your **left thumb** to ac
 drag sideways with your **right thumb** to steer. For the handbrake (drifts), pull the left thumb hard down while steering
 hard at speed: it becomes a handbrake flick, mostly sliding rather than braking. In a street race, tap the NOS button
 on the right (lettered like the STREETS logo) for your one NOS shot. The small car icon in the corner opens the Car Selection Screen (swipe
-to browse, tap a car to drive it). Tap the minimap for the big map of the whole city, and tap again to close it. The RADIO button changes station. The game can be added to the home screen as an
+to browse, tap a car to drive it). Tap the minimap to view the map of the whole city, and tap again to close it. The RADIO button changes station. The game can be added to the home screen as an
 app.
 
 **Sound:** everything is synthesised live with the Web Audio API (no audio files; `src/audio/`), starting on your first

@@ -28,6 +28,7 @@ import { BOUNDARY_CLEAR } from '../traffic.js';
 import { lampLevels } from '../materials.js';
 import { inRing } from '../mapData.js';
 import { hitTier } from './collisions.js';
+import { load, save } from '../save.js';
 
 const TAKEDOWN = 15 / 2.237; // 15 mph in m/s
 const SPIN_MIN = 2; // m/s: a suspect going slower than this is not moving, so it cannot be spun out
@@ -37,7 +38,6 @@ export const nextCallDelay = () => 5 + Math.random() * 10; // seconds from a cat
 const CATCH_T = 30; // s to catch the suspect, from reaching the scene; after that it gets away once out of sight
 const ON_SCENE = 150; // m from where the car was stolen (or from the suspect) that counts as close enough to spot it and reach the scene
 const FLEE_MIN = 260, FLEE_MAX = 650; // m: how far off a fleeing suspect's bolt-hole is
-const STORE = 'cs-police';
 const CRASH = 90; // points off for each collateral Major hit into traffic (15 mph or more)
 const MINOR_CRASH = 30; // … and for each Minor one, under 15 mph
 const BUMP = 10; // … and for each Bump: street furniture clipped
@@ -65,6 +65,18 @@ const baseName = (name) => (name ?? '')
   .replace(/^(N|S|E|W|North|South|East|West)\.?\s+/i, '')
   .replace(/\s+(St|Street|Ave|Avenue|Blvd|Boulevard|Dr|Drive|Pkwy|Parkway|Pl|Place|Ct|Court|Rd|Road|Ter|Terrace|Way|Plz|Plaza)\.?$/i, '')
   .trim();
+
+/** Saved shift stats (sanitized), read without constructing the mission. */
+const readStats = () => {
+  const s = load('police', null);
+  if (s && s.record >= 0) return { record: s.record, bestBust: s.bestBust ?? 0, busts: s.busts ?? 0, bestShift: s.bestShift ?? 0 };
+  return { record: 0, bestBust: 0, busts: 0, bestShift: 0 };
+};
+const statLine = () => {
+  const { record, bestShift } = readStats();
+  if (!(bestShift > 0)) return 'NO SHIFTS YET';
+  return `BEST SHIFT - ${pts(bestShift)} points\nRECORD ARRESTS - ${record}`;
+};
 
 export class PolicePursuit {
   constructor({ traffic, hud, map, scene, player, camera, city, pilot }) {
@@ -136,15 +148,15 @@ export class PolicePursuit {
   }
 
   load() {
-    try { const s = JSON.parse(localStorage.getItem(STORE)); if (s && s.record >= 0) return { record: s.record, bestBust: s.bestBust ?? 0, busts: s.busts ?? 0, bestShift: s.bestShift ?? 0 }; } catch { /* first shift */ }
-    return { record: 0, bestBust: 0, busts: 0, bestShift: 0 };
+    return readStats();
   }
 
   /** The Mode Select card's lines: the best shift score and the record arrests, or a note that there is none. */
+  static bestLine() {
+    return statLine();
+  }
   bestLine() {
-    const { record, bestShift } = this.load();
-    if (!(bestShift > 0)) return 'NO SHIFTS YET';
-    return `BEST SHIFT - ${pts(bestShift)} points\nRECORD ARRESTS - ${record}`;
+    return statLine();
   }
 
   /** How far through the shift we are: 0 at the start, 1 at 0:00 (and in overtime). */
@@ -153,7 +165,7 @@ export class PolicePursuit {
   }
 
   save() {
-    try { localStorage.setItem(STORE, JSON.stringify(this.stats)); } catch { /* private mode */ }
+    save('police', this.stats);
   }
 
   clear() {
@@ -293,7 +305,7 @@ export class PolicePursuit {
     this.minorCollateral += this.minorCrashes;
     this.bumpCollateral += this.bumpCrashes;
     this.score += score;
-    const st = this.stats;
+    const st = (this.stats = this.load()); // the latest record: another tab may have saved since this shift began
     st.record = Math.max(st.record, this.streak);
     st.bestBust = Math.max(st.bestBust, score);
     st.busts++;
@@ -330,7 +342,7 @@ export class PolicePursuit {
     this.overtime = false;
     this.siren = false;
     this.clear();
-    const st = this.stats, best0 = st.bestShift ?? 0, record = this.score > best0;
+    const st = (this.stats = this.load()), best0 = st.bestShift ?? 0, record = this.score > best0; // (the latest record)
     st.bestShift = Math.max(best0, this.score);
     this.save();
     this.hud.card(`SHIFT COMPLETE - ${pts(this.score)}`, [

@@ -25,6 +25,11 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: npm run check:routes
+      # Advisory for now: validate-routes currently reports known failures (line deviation, static
+      # world hits, roadblock hits). It still shows in the job log; make it blocking once they are fixed.
+      - run: npm run validate:routes
+        continue-on-error: true
       - run: npm run build
       - uses: actions/upload-pages-artifact@v5
         with:

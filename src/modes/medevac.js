@@ -21,6 +21,7 @@ import { buildCarModel, PartBuilder, LAMP, starOfLife } from '../car.js';
 import { person, HAIR, OUTFITS, pickSkin } from '../easter-eggs.js';
 import { groundAt } from '../terrain.js';
 import { hitTier, IMPACT_MAJOR } from './collisions.js';
+import { load, save } from '../save.js';
 
 const PICKUP_R = 13; // m from the patient to stop and load
 const STOP_SPEED = 1.3; // m/s
@@ -42,7 +43,6 @@ const STAB = {
   minor: 1.5, // % for a Minor hit: a vehicle or solid object under 15 mph
   bump: 0.6, // % per destructible prop clipped (a Bump: minimal, but never free)
 };
-const STORE = 'cs-medevac';
 // hospital emergency entrances (lat, lon), projected like the bake (fixed origin)
 const HOSPITALS = [
   ['Northwestern Memorial', 41.89406, -87.62124],
@@ -61,6 +61,17 @@ const mesh = (pb) => { const m = new THREE.Mesh(pb.build().geometry, vehicleMate
 const ease = (t) => t * t * (3 - 2 * t);
 const clamp01 = (t) => Math.max(0, Math.min(1, t));
 const lerp = (a, b, t) => a + (b - a) * t;
+
+/** Saved shift stats (sanitized), read without constructing the mission. */
+const readStats = () => {
+  const s = load('medevac', null);
+  if (s && s.saved >= 0) return { saved: s.saved, lost: s.lost ?? 0, bestShift: s.bestShift ?? 0 };
+  return { saved: 0, lost: 0, bestShift: 0 };
+};
+const statLine = () => {
+  const { bestShift } = readStats();
+  return bestShift > 0 ? `BEST SHIFT ${bestShift.toLocaleString('en-US')} PTS` : 'NO SHIFTS YET';
+};
 
 export class Medevac {
   constructor({ traffic, hud, map, scene, player, camera, city, input }) {
@@ -480,18 +491,19 @@ export class Medevac {
   }
 
   loadStats() {
-    try { const s = JSON.parse(localStorage.getItem(STORE)); if (s && s.saved >= 0) return { saved: s.saved, lost: s.lost ?? 0, bestShift: s.bestShift ?? 0 }; } catch { /* first shift */ }
-    return { saved: 0, lost: 0, bestShift: 0 };
+    return readStats();
   }
 
   saveStats(st) {
-    try { localStorage.setItem(STORE, JSON.stringify(st)); } catch { /* private mode */ }
+    save('medevac', st);
   }
 
   /** The Mode Select card's line: the best shift score, or a note that there is none yet. */
+  static bestLine() {
+    return statLine();
+  }
   bestLine() {
-    const { bestShift } = this.loadStats();
-    return bestShift > 0 ? `BEST SHIFT ${bestShift.toLocaleString('en-US')} PTS` : 'NO SHIFTS YET';
+    return statLine();
   }
 
   /** A lost patient: heavy points off the shift score, and the call-out is over. */

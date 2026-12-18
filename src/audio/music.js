@@ -30,6 +30,7 @@ import { Track } from './track.js';
 import { carolStation, crowdBabbleCue } from './christmas.js';
 import { TUNES, RESPONSES, TURNAROUNDS, makeMedley, chordRoot, chordVoicing, bluesScale, isBlueNote } from './blues-tunes.js';
 import { MONTH } from '../calendar.js';
+import { load, save } from '../save.js';
 
 const HOLIDAYS = MONTH === 12;
 // The dial: three stations all year, plus the Christmas station in December.
@@ -660,7 +661,7 @@ export class Music {
   constructor(eng, { onLabel } = {}) {
     this.eng = eng;
     this.onLabel = onLabel;
-    this.index = Number(localStorage.getItem('cs-radio') ?? 0); // -1 = Off
+    this.index = Number(load('radio', 0)); // -1 = Off
     if (!(this.index >= -1 && this.index < STATIONS.length)) this.index = 0;
     this.duck = 1;
     eng.onReady(() => this.init());
@@ -668,9 +669,9 @@ export class Music {
 
   init() {
     const eng = this.eng, sched = (this.sched = new Scheduler(eng));
-    const mk = (fn, level = 1) => { const g = eng.ctx.createGain(); g.gain.value = 0; g.connect(eng.music); const s = fn(eng, g); s.gain = g; s.level = level; sched.add(s.track); return s; };
+    const mk = (fn, level = 1) => { const g = eng.ctx.createGain(); g.gain.value = 0; g.connect(eng.radio); const s = fn(eng, g); s.gain = g; s.level = level; sched.add(s.track); return s; };
     this.stations = STATIONS.map((d) => mk(d.build, d.level));
-    const cue = (fn, k = 1, size = null) => { const g = eng.ctx.createGain(); g.gain.value = 0; g.connect(eng.eggs); const made = fn(eng, g); const tr = sched.add(made.track ?? made); return { g, tr, level: 0, k, size, filter: made.filter, hz: 0 }; }; // (`size`: the level key that says how big this crowd is)
+    const cue = (fn, k = 1, size = null) => { const g = eng.ctx.createGain(); g.gain.value = 0; g.connect(eng.sfx); const made = fn(eng, g); const tr = sched.add(made.track ?? made); return { g, tr, level: 0, k, size, filter: made.filter, hz: 0 }; }; // (`size`: the level key that says how big this crowd is)
     // (lolla: the Wicker Park Beats station itself, bleeding out of the festival stage's PA, loud)
     // (chatter: the voiced crowd for the busy outdoor places — the Riverwalk and Clark St patios, the park
     // by Cloud Gate and Taste of Chicago — all year, from the same crowdBabbleCue as December's market)
@@ -688,7 +689,7 @@ export class Music {
   /** Turn the dial: Blues → House → Indie → (Christmas) → Off → … */
   next() {
     this.index = this.index >= STATIONS.length - 1 ? -1 : this.index + 1;
-    localStorage.setItem('cs-radio', String(this.index));
+    save('radio', this.index);
     this.apply(true);
   }
 

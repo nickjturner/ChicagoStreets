@@ -27,7 +27,7 @@
 //     and the race and the streak end. Boxed in and held under 15 mph for 2.5 s at #5–#1, and that's a bust too.
 //   • Hold a drift and you come out of it accelerating extra hard; tuck in behind another car and the
 //     slipstream gives you stronger acceleration and a little more top speed. Nothing on screen — you feel it.
-//   • One NOS shot per race (Shift / N, or the touch NOS button): a blue flame out of the exhausts and a
+//   • One NOS shot per race (N, or the touch NOS button): a blue flame out of the exhausts and a
 //     hard shove for nearly four seconds. Passing the checkpoint tops the bottle up for another shot.
 //   • The Chicago Street Racer Ranking: only your last 10 finishes count. Each one scores by position
 //     (1st +20, 2nd +8, 3rd +2, 4th / DNF / busted −10), the window is added up, clamped to 0–100 pts and
@@ -49,6 +49,7 @@ import { Pilot } from '../ai-pilot.js';
 import { TowRope } from '../tow-rope.js';
 import { RacePaddock, PADDOCK } from './race-paddock.js';
 import { approvedRoutes, routeSetForRank, ROUTE_SETS } from '../data/approved-race-routes.js';
+import { load, save, remove } from '../save.js';
 
 // curated race landmarks (the Start/Finish and Turnaround candidates, filtered to the playable map bounds in resolveSpots)
 const LANDMARKS = [
@@ -74,9 +75,6 @@ const RIVALS = [
 const RIVAL_TOP = 42; // m/s base top speed before the rank pace (1.00–1.08×) and global +5% pace (ai-pilot ROUTE.paceMul) are applied
 // the districts over the river: a checkpoint or finish up here puts the north side on the course
 const NORTH = new Set(['RIVER NORTH', 'STREETERVILLE', 'NEAR NORTH SIDE', 'GOLD COAST']);
-const CAREER_KEY = 'cs-race-career'; // the persistent career: the rolling window, the streak, the all-time best
-const OLD_BEST_KEY = 'cs-race-streak'; // (the old best-streak keys: read once, to carry an old career over)
-const OLD_CURRENT_KEY = 'cs-race-current';
 // Approved Routes List tuning: live races select only pre-baked, approved Out-and-Back routes (>= 600 m).
 export const RACE_ROUTE = {
   minDistanceMeters: 600, // m: minimum baked Out-and-Back course distance for an approved route
@@ -140,6 +138,25 @@ export const pointsFor = (place) => RANK.points[place] ?? RANK.points[place >= 4
 export const windowPoints = (results) => clamp(results.reduce((sum, p) => sum + pointsFor(p), 0), RANK.min, RANK.max);
 /** The Chicago rank the points earn: a straight line from #25 (0 pts) to #1 in Chicago (100 pts). */
 export const rankFor = (pts) => Math.round(RANK.worst - ((RANK.worst - RANK.best) * clamp(pts, RANK.min, RANK.max)) / (RANK.max - RANK.min));
+
+/** A career from the two old streak keys (before the ranking, only the streaks were kept). */
+function legacyCareer() {
+  const read = (key) => Math.max(0, Number(load(key, 0)) || 0);
+  const currentStreak = read('raceOldCurrent');
+  return { recentResults: [], currentStreak, bestStreak: Math.max(read('raceOldBest'), currentStreak) };
+}
+/** The saved career, sanitized the same way the race's career() caches it (no instance needed). */
+function savedCareer() {
+  let c = load('race', null);
+  if (!c || typeof c !== 'object') c = legacyCareer();
+  const out = {
+    recentResults: Array.isArray(c.recentResults) ? c.recentResults.slice(-RANK.window) : [],
+    currentStreak: Math.max(0, Number(c.currentStreak) || 0),
+    bestStreak: Math.max(0, Number(c.bestStreak) || 0),
+  };
+  out.bestStreak = Math.max(out.bestStreak, out.currentStreak);
+  return out;
+}
 
 /**
  * The three rivals' individual Chicago ranks around the player's rank: slot 0 is one rank below the
@@ -695,9 +712,9 @@ export class StreetRace {
     this.setupRace();
   }
 
-  stop() {
+  stop(recordDnf = true) {
     // quitting mid-race is a DNF: it goes into the window and ends the streak
-    if (this.active && (this.state === 'grid' || this.state === 'race')) this.recordResult('dnf');
+    if (recordDnf && this.active && (this.state === 'grid' || this.state === 'race')) this.recordResult('dnf');
     this.active = false;
     this.state = 'idle';
     this.clearRace();
@@ -708,6 +725,12 @@ export class StreetRace {
     this.hud.card(null);
     this.hud.setMission(null);
     this.hud.hideRouteMap();
+  }
+
+  /** The pause menu's Restart: a fresh race from the grid with no DNF for the abandoned one. */
+  restart() {
+    this.stop(false);
+    this.start();
   }
 
   /** Back to plain driving: no drift-exit kick, no slipstream, no NOS, no flame. */
@@ -1367,27 +1390,17 @@ export class StreetRace {
   /** The saved career, read once: the rolling window, the streak in play and the all-time best. */
   career() {
     if (this._career) return this._career;
-    let c = null;
-    try { c = JSON.parse(localStorage.getItem(CAREER_KEY)); } catch { /* private mode */ }
-    if (!c || typeof c !== 'object') c = this.carriedOver();
-    this._career = {
-      recentResults: Array.isArray(c.recentResults) ? c.recentResults.slice(-RANK.window) : [],
-      currentStreak: Math.max(0, Number(c.currentStreak) || 0),
-      bestStreak: Math.max(0, Number(c.bestStreak) || 0),
-    };
-    this._career.bestStreak = Math.max(this._career.bestStreak, this._career.currentStreak);
+    this._career = savedCareer();
     return this._career;
   }
 
   /** A career from the two old streak keys (before the ranking, only the streaks were kept). */
   carriedOver() {
-    const read = (key) => { try { return Math.max(0, Number(localStorage.getItem(key)) || 0); } catch { return 0; } };
-    const currentStreak = read(OLD_CURRENT_KEY);
-    return { recentResults: [], currentStreak, bestStreak: Math.max(read(OLD_BEST_KEY), currentStreak) };
+    return legacyCareer();
   }
 
   saveCareer() {
-    try { localStorage.setItem(CAREER_KEY, JSON.stringify(this.career())); } catch { /* private mode: this visit only */ }
+    save('race', this.career());
   }
 
   /** The rolling window's points (0–100): how the last 10 finishes add up. */
@@ -1422,6 +1435,7 @@ export class StreetRace {
    * after, the best, the new rank, and the places it gained (+) or lost (−).
    */
   recordResult(place) {
+    this._career = null; // read the latest career: another tab may have raced since this one loaded it
     const c = this.career(), before = this.rank(), was = c.currentStreak;
     c.recentResults = [...c.recentResults, place].slice(-RANK.window);
     if (place === 1) {
@@ -1435,16 +1449,23 @@ export class StreetRace {
 
   /** Wipe the career back to a clean sheet (the Mode Select screen's reset): a new #25 and no streak. */
   resetCareer() {
-    this._career = { recentResults: [], currentStreak: 0, bestStreak: 0 };
-    try {
-      localStorage.removeItem(CAREER_KEY);
-      localStorage.removeItem(OLD_BEST_KEY);
-      localStorage.removeItem(OLD_CURRENT_KEY);
-    } catch { /* private mode */ }
+    this._career = StreetRace.resetCareer();
     return this._career;
   }
 
+  /** The same reset without constructing the race (mode-manager calls this when race is not built yet). */
+  static resetCareer() {
+    remove('race');
+    remove('raceOldBest');
+    remove('raceOldCurrent');
+    return { recentResults: [], currentStreak: 0, bestStreak: 0 };
+  }
+
   /** The Mode Select card's lines: the current Chicago Rank and the all-time best streak. */
+  static bestLine() {
+    const c = savedCareer();
+    return `#${rankFor(windowPoints(c.recentResults))} in Chicago\nBest Win Streak - ${c.bestStreak}`;
+  }
   bestLine() {
     return `#${this.rank()} in Chicago\nBest Win Streak - ${this.best()}`;
   }

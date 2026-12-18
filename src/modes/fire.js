@@ -40,6 +40,7 @@ import { Polyline, angleDiff } from '../path.js';
 import { groundAt } from '../terrain.js';
 import { dumpsterModel } from '../dumpster.js';
 import { nextCallDelay } from './police.js';
+import { load, save } from '../save.js';
 
 // Final alarm (landmark): ember spread / reignition tuning
 const FINALE_COOLDOWN = 24; // s a put-out hotspot cools before an adjacent blaze can relight it (20–30 s grace)
@@ -86,7 +87,6 @@ const REFILL_SPEED = 15 / 2.2369363; // 15 mph in m/s: slow enough to take water
 const REFILL_RATE = 0.34; // share of a tank per second alongside a hydrant
 const TOUCH_AIM_RATE = 16; // /s: how quickly the cannon follows the touch aim stick
 const ALARM_PTS = 1000, SECOND_PTS = 20, SHIFT_BONUS = 5000; // per alarm number · per second left on its clock · the full shift
-const STORE = 'cs-fire-best';
 const N_FLAME = 150, N_SMOKE = 90, N_WATER = 44;
 
 /** "W Van Buren St" → "Van Buren" */
@@ -100,6 +100,16 @@ const FLAME_COLS = ['#fff1a6', '#ffd23f', '#ff9a2a', '#ff6a1a', '#e8361e'].map((
 const SMOKE0 = new THREE.Color('#3a3640'), SMOKE1 = new THREE.Color('#9a95a2'), STEAM0 = new THREE.Color('#e6eaf0'), STEAM1 = new THREE.Color('#ffffff');
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _c = new THREE.Color();
 const _up = new THREE.Vector3(0, 1, 0), _dir = new THREE.Vector3();
+
+/** Saved high score, read without constructing the mission. */
+const readBest = () => {
+  const v = Number(load('fire', 0));
+  return Number.isFinite(v) ? v : 0;
+};
+const statLine = () => {
+  const b = readBest();
+  return b > 0 ? `HIGH SCORE ${pts(b)} PTS` : 'NO SHIFTS YET';
+};
 
 export class FireDispatch {
   constructor({ traffic, hud, map, scene, player, camera, city, rig, input }) {
@@ -251,13 +261,15 @@ export class FireDispatch {
   }
 
   best() {
-    try { return Number(localStorage.getItem(STORE)) || 0; } catch { return 0; }
+    return readBest();
   }
 
   /** The Mode Select card's line: the best shift score, or a note that there is none yet. */
+  static bestLine() {
+    return statLine();
+  }
   bestLine() {
-    const b = this.best();
-    return b > 0 ? `HIGH SCORE ${pts(b)} PTS` : 'NO SHIFTS YET';
+    return statLine();
   }
 
   // --- calls ----------------------------------------------------------------------------------------------
@@ -847,7 +859,7 @@ export class FireDispatch {
     this.clearFire();
     if (complete) this.score += SHIFT_BONUS;
     const best0 = this.best(), record = this.score > best0;
-    if (record) try { localStorage.setItem(STORE, String(this.score)); } catch { /* private mode */ }
+    if (record) save('fire', this.score);
     const best = record ? 'New best!' : `Best: ${pts(best0)}`;
     this.hud.cue(complete ? 'chime' : 'fail');
     if (complete) {

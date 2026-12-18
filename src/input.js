@@ -21,7 +21,8 @@ export class Input {
     this.intercept = null;
     target.addEventListener('keydown', (e) => {
       if (this.intercept?.(e)) return;
-      if (BLOCK.has(e.code)) e.preventDefault();
+      // (menus let their own controls use Tab / arrows / Space; driving is blocked by `menu`)
+      if (BLOCK.has(e.code) && !this.menu) e.preventDefault();
       if (!e.repeat) this.handlers.get(e.code)?.();
       this.keys.add(e.code);
     });
@@ -45,9 +46,9 @@ export class Input {
     return Math.max(-1, Math.min(1, kb + this.touch.steer));
   }
   /** 0 … 1 */
-  /** Race NOS: Shift (either) or N, or the touch NOS button. */
+  /** Race NOS: N, or the touch NOS button. */
   get nos() {
-    return !this.blocked && (this.has('ShiftLeft', 'ShiftRight', 'KeyN') || !!this.touch.nos);
+    return !this.blocked && (this.has('KeyN') || !!this.touch.nos);
   }
 
   get throttleAxis() {

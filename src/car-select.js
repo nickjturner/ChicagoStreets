@@ -1,5 +1,5 @@
 // car-select.js — the Car Selection Screen: a row of vehicle cards (car, mode, one-line blurb, a little
-// rendered portrait of the toy car, drawn in the active comic filter's look). M (desktop) or the corner garage button opens it and pauses driving;
+// rendered portrait of the toy car, drawn in the active comic filter's look). M (desktop) or the corner car button opens it and pauses driving;
 // M / Escape / Close dismisses it. ← → / A D or the side arrows cycle the focused card (wrapping), a
 // horizontal swipe does the same on touch screens, and Enter / Space or a click / tap on a card picks it:
 // the car is swapped, its mode starts (the previous mode's entities cleared) and the screen closes.

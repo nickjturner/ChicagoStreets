@@ -137,11 +137,12 @@ export class HUD {
         <div class="hud-clock outline-w"></div>
         <div class="hud-pills">
         <button class="hud-mode" type="button" title="Choose a car (M)" aria-label="Choose a car"><svg class="hud-mode-icon" viewBox="0 0 34 22" aria-hidden="true"><path fill="#ffd84a" d="M2.5 14.6v-3.4c0-1 .7-1.8 1.6-2l3.7-.9 3.3-4c.5-.6 1.2-.9 1.9-.9h8.2c.8 0 1.5.4 2 1l2.9 3.8 3.4.7c1.1.2 1.9 1.1 1.9 2.2v3.5c0 .7-.5 1.2-1.2 1.2H3.7c-.7 0-1.2-.5-1.2-1.2Z"/><path fill="#4a2d7d" d="M13.6 5.6 11.4 8.4h5.6V5.6Zm5.1 0v2.8h6.1l-2.1-2.8Z"/><circle cx="9.2" cy="15.6" r="3.4" fill="#2a1f4a"/><circle cx="25.2" cy="15.6" r="3.4" fill="#2a1f4a"/><circle cx="9.2" cy="15.6" r="1.3" fill="#ffd84a"/><circle cx="25.2" cy="15.6" r="1.3" fill="#ffd84a"/></svg><span class="hud-mode-label"></span><span class="hud-mode-short">CARS</span></button>
+        <button class="hud-pause" type="button" title="Pause (P)" aria-label="Pause"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="5" height="16" rx="1.6" fill="#ffd84a"/><rect x="14" y="4" width="5" height="16" rx="1.6" fill="#ffd84a"/></svg><span class="hud-pause-label">PAUSE · P</span></button>
         <button class="hud-radio" type="button" title="Radio: next station (R)" aria-label="Next radio station"><svg viewBox="0 0 28 22" aria-hidden="true"><path fill="#ffd84a" d="M4 7.5h20c1.4 0 2.5 1.1 2.5 2.5v8c0 1.4-1.1 2.5-2.5 2.5H4c-1.4 0-2.5-1.1-2.5-2.5v-8C1.5 8.6 2.6 7.5 4 7.5Z"/><path fill="none" stroke="#ffd84a" stroke-width="1.8" stroke-linecap="round" d="M6 7 20 1.8"/><circle cx="19.5" cy="14" r="3.6" fill="#2a1f4a"/><circle cx="19.5" cy="14" r="1.3" fill="#ffd84a"/><path fill="#2a1f4a" d="M5 11h8v1.6H5zm0 3.2h8v1.6H5z"/></svg><span class="hud-radio-label">RADIO · R</span><span class="hud-radio-short">RADIO</span></button>
         <div class="hud-audio outline-w"></div>
         </div>
       </div>
-      <div class="hud-radar" title="Big map (Tab)"><canvas></canvas><canvas class="hud-rim-flag"></canvas><div class="hud-radar-pin"></div></div>
+      <div class="hud-radar" title="View map (Tab)"><canvas></canvas><canvas class="hud-rim-flag"></canvas><div class="hud-radar-pin"></div></div>
       <div class="hud-bigmap"><div class="hud-bigmap-frame"><canvas></canvas><div class="hud-bigmap-where outline-w"></div><div class="hud-bigmap-hint outline-w"></div></div></div>
       <div class="hud-routemap"><div class="hud-routemap-frame"><canvas></canvas><div class="hud-routemap-title outline-y"></div><div class="hud-routemap-legend outline-w"></div></div></div>
       <div class="hud-speedo">
@@ -154,7 +155,7 @@ export class HUD {
       <div class="hud-card"><div class="hud-card-stars outline-y"></div><div class="hud-card-lines outline-w"></div><div class="hud-card-receipt"></div><div class="hud-card-result"><div class="hud-result-head"></div><div class="hud-result-rank"></div><div class="hud-result-streak"></div><div class="hud-result-standings"></div></div></div>
       <div class="hud-mission"><span class="hud-mission-heart"><svg viewBox="0 0 32 28" aria-hidden="true"><path d="M16 26.5 3.6 14.2C.4 11 .5 5.8 3.8 2.9c3-2.6 7.5-2.2 10.2.8L16 5.9l2-2.2c2.7-3 7.2-3.4 10.2-.8 3.3 2.9 3.4 8.1.2 11.3z" fill="#ff4a5a" stroke="#fff" stroke-width="2.6" stroke-linejoin="round"/></svg></span><span class="hud-mission-timer outline-w"></span><span class="hud-mission-meter"><i></i><b class="outline-w"></b></span><span class="hud-mission-tank outline-y"></span></div>
       <button class="hud-nos" type="button" aria-label="NOS">${NOS_SVG}</button>
-      <div class="hud-help"><span>WASD / ARROWS drive</span> · <span>SPACE handbrake</span> · <span>SHIFT NOS (race)</span> · <span>R radio (hold: reset)</span> · <span>H siren</span> · <span>T time of day</span> · <span>M cars</span> · <span>TAB map</span></div>
+      <div class="hud-help"><span>WASD / ARROWS drive</span> · <span>SPACE handbrake</span> · <span>N NOS (race)</span> · <span>R radio</span> · <span>H horn/siren</span> · <span>M cars</span> · <span>TAB view map</span> · <span>P pause</span></div>
       <a class="hud-attrib" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">Map data © OpenStreetMap contributors</a>
     `;
     document.body.appendChild(root);
@@ -165,6 +166,7 @@ export class HUD {
       clock: root.querySelector('.hud-clock'),
       mode: root.querySelector('.hud-mode'),
       radio: root.querySelector('.hud-radio'),
+      pause: root.querySelector('.hud-pause'),
       audio: root.querySelector('.hud-audio'),
       pin: root.querySelector('.hud-radar-pin'),
       finishFlag: root.querySelector('.hud-rim-flag'),
@@ -214,6 +216,7 @@ export class HUD {
     this.lastText = {};
     this.el.mode.addEventListener('click', () => this.onModeClick?.());
     this.el.radio.addEventListener('click', () => this.onRadioClick?.());
+    this.el.pause.addEventListener('click', () => this.onPauseClick?.());
     // the big map: tap / click the minimap to open it, anywhere on it to close (Tab on a keyboard, main.js)
     this.el.radar.addEventListener('click', () => this.toggleBigMap(true));
     this.setupFullscreen(); // (hidden in a home-screen app: that is fullscreen already)
@@ -223,7 +226,7 @@ export class HUD {
     setTimeout(() => this.el.help.classList.add('fade'), 9000);
   }
 
-  /** Corner garage button: car icon + the current mode (the button opens the Car Selection Screen). */
+  /** Corner car button: car icon + the current mode (the button opens the Car Selection Screen). */
   setMode(label) {
     this.el.mode.querySelector('.hud-mode-label').textContent = `${label} · M`;
   }
