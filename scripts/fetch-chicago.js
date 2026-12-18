@@ -750,6 +750,8 @@ for (const w of ways.values()) {
     layer: lift ? -1 : parseInt(t.layer, 10) || 0, // (a surfaced lower way stays the lower road at its crossings)
     ai: AI_CLASSES.has(t.highway) && !t.construction_site ? 1 : 0,
     ...(lift ? { surfaced: 1 } : {}),
+    // (service roads: OSM's service=* kind and whether it's mapped running under a building — see ALLEYS below)
+    ...(t.highway === 'service' ? { svc: t.service ?? '', passage: t.tunnel === 'building_passage' || (t.covered && t.covered !== 'no') ? 1 : 0 } : {}),
   });
 }
 {
@@ -1095,6 +1097,236 @@ for (const c of CROSS) {
   const flat = roads.filter((r) => r.name === c.over && (r.bridge || r.layer > 0) && r.pts.some((p) => d(p) < c.reach));
   for (const r of flat) { r.bridge = 0; r.layer = 0; }
   console.log(`• at-grade crossing: ${c.under} meets ${c.over} at ${o.r.pts[o.i].map(r1)} (${flat.length} bridge way(s) of ${c.over} made plain street)`);
+}
+// --- ALLEYS (user, 2026-12-18): service roads vs the buildings — the city flows before it's exact ----------------
+// OSM maps some alleys and driveways running *under* buildings (tunnel=building_passage / covered=*: Holden Ct,
+// Calhoun Pl, hotel drives, loading docks), and its alley lines (many traced from TIGER) sit up to ~2 m off the real
+// gap between the building footprints. So, before the graph is built:
+//  1. a real through-alley (service=alley, joined to the network at both ends) that runs under a building is kept,
+//     and later the building is cut open along it (an open-air slot, never a tunnel: clearOfAlleys);
+//  2. every other service road loses the stretches inside buildings, and whatever is left that ends against a
+//     building and is shorter than ALLEY.stub goes (no little roads disappearing into walls) — repeated, so an
+//     alley that only led to a dropped passage goes with it;
+//  3. what's left is fitted to the gap between the footprints either side (the line moved to the middle of it, the
+//     width narrowed to it but never below ALLEY.minW), one straight line per segment;
+//  4. the buildings are then trimmed back out of every service road (clearOfAlleys, after the height dice).
+const ALLEY = { probe: 7, maxGap: 12, maxShift: 2.5, minW: 4.4, stub: 30, slotMax: 90, deep: 0.5, run: 2, face: 1.5 };
+const alleyFeet = (() => { // ground-standing building outlines straight from OSM (the generic ones, landmarks' and heroes')
+  const skip = new Set(['roof', 'no', 'canopy', 'carport', 'construction_site', 'bridge']);
+  const out = [];
+  for (const f of featurePolys((t) => t.building && !skip.has(t.building) && !underground(t))) {
+    const minLv = parseFloat(f.tags['building:min_level']);
+    const m = parseLen(f.tags.min_height) ?? (minLv > 0 ? minLv * 3.8 : 0);
+    if (m >= 3 || Math.abs(area(f.outer)) < 45) continue; // (up on columns, or furniture-sized)
+    out.push({ rings: [f.outer, ...f.holes], outer: f.outer, holes: f.holes, b: bboxOf(f.outer) });
+  }
+  return out;
+})();
+const ALLEY_CELL = 40, alleyGrid = new Map();
+alleyFeet.forEach((f) => {
+  for (let cx = Math.floor(f.b.x0 / ALLEY_CELL); cx <= Math.floor(f.b.x1 / ALLEY_CELL); cx++)
+    for (let cz = Math.floor(f.b.z0 / ALLEY_CELL); cz <= Math.floor(f.b.z1 / ALLEY_CELL); cz++) {
+      const k = `${cx},${cz}`;
+      if (!alleyGrid.has(k)) alleyGrid.set(k, []);
+      alleyGrid.get(k).push(f);
+    }
+});
+const feetNear = (x0, z0, x1, z1) => {
+  const out = new Set();
+  for (let cx = Math.floor(Math.min(x0, x1) / ALLEY_CELL); cx <= Math.floor(Math.max(x0, x1) / ALLEY_CELL); cx++)
+    for (let cz = Math.floor(Math.min(z0, z1) / ALLEY_CELL); cz <= Math.floor(Math.max(z0, z1) / ALLEY_CELL); cz++) for (const f of alleyGrid.get(`${cx},${cz}`) ?? []) out.add(f);
+  return out;
+};
+const ringGap = (x, z, ring) => segDist(x, z, ring.concat([ring[0]]));
+/** How deep (x, z) lies inside a building footprint (0 = outside). */
+const coverDepth = (x, z) => {
+  for (const f of feetNear(x, z, x, z)) {
+    if (x < f.b.x0 || x > f.b.x1 || z < f.b.z0 || z > f.b.z1 || !inPoly(x, z, f)) continue;
+    return Math.min(...f.rings.map((r) => ringGap(x, z, r)));
+  }
+  return 0;
+};
+/** Distance from (x, z) to the nearest footprint within `R` m (0 inside one, Infinity if none). */
+const footGap = (x, z, R) => {
+  let best = Infinity;
+  for (const f of feetNear(x - R, z - R, x + R, z + R)) {
+    if (x < f.b.x0 - R || x > f.b.x1 + R || z < f.b.z0 - R || z > f.b.z1 + R) continue;
+    if (inPoly(x, z, f)) return 0;
+    for (const r of f.rings) best = Math.min(best, ringGap(x, z, r));
+  }
+  return best;
+};
+/** Distance along the ray (x, z) + t·(dx, dz) to the first footprint wall, up to L (else Infinity). */
+const wallAlong = (x, z, dx, dz, L) => {
+  let best = Infinity;
+  for (const f of feetNear(x, z, x + dx * L, z + dz * L)) for (const ring of f.rings) for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [ax, az] = ring[j], ex = ring[i][0] - ax, ez = ring[i][1] - az, den = dx * ez - dz * ex;
+    if (Math.abs(den) < 1e-9) continue;
+    const t = ((ax - x) * ez - (az - z) * ex) / den, u = ((ax - x) * dz - (az - z) * dx) / den;
+    if (t > 0 && t <= L && t < best && u >= 0 && u <= 1) best = t;
+  }
+  return best;
+};
+/** Sub-polyline s0 → s1 of a road, carrying its vertex ids (new ids for the cut ends). */
+function roadSub(r, s0, s1, idA, idB) {
+  const L = plLength(r.pts), pts = [], ids = [];
+  if (s0 <= 0) { pts.push(r.pts[0]); ids.push(r.ids[0]); } else { pts.push(plSample(r.pts, s0).map(r1)); ids.push(idA); }
+  let acc = 0;
+  for (let i = 1; i < r.pts.length - 1; i++) {
+    acc += Math.hypot(r.pts[i][0] - r.pts[i - 1][0], r.pts[i][1] - r.pts[i - 1][1]);
+    if (acc > s0 + 0.05 && acc < s1 - 0.05) { pts.push(r.pts[i]); ids.push(r.ids[i]); }
+  }
+  if (s1 >= L) { pts.push(r.pts[r.pts.length - 1]); ids.push(r.ids[r.ids.length - 1]); } else { pts.push(plSample(r.pts, s1).map(r1)); ids.push(idB); }
+  return { pts, ids };
+}
+{
+  // (OSM service roads at grade; a closed loop drive's first/last vertex is no dead end, so loops are left alone)
+  const plain = (r) => r.cls === 'service' && typeof r.id === 'number' && r.id > 0 && !r.bridge && !r.layer && !r.uturn && !r.surfaced && r.ids[0] !== r.ids[r.ids.length - 1];
+  const offMap = ([x, z]) => x <= minX + 1 || x >= maxX - 1 || z <= minZ + 1 || z >= maxZ - 1;
+  const useCount = () => { const m = new Map(); for (const r of roads) for (const id of new Set(r.ids)) m.set(id, (m.get(id) ?? 0) + 1); return m; };
+  // an end that leads on: another road (or a hidden lower one) meets it there, or it runs off the map
+  const joined = (r, i, uses) => (uses.get(r.ids[i]) ?? 0) >= 2 || undergroundNodes.has(r.ids[i]) || offMap(r.pts[i]);
+  const stats = { slots: [], cut: [], gone: [], stubs: [] };
+  // 1–2: what runs under a building
+  let uses = useCount();
+  for (const r of roads.slice()) {
+    if (!plain(r)) continue;
+    const L = plLength(r.pts), runs = [];
+    let a = null;
+    for (let s = 0; s <= L + 1; s += 1) { // (one sample past the end closes a run that reaches it)
+      const inside = s <= L && coverDepth(...plSample(r.pts, Math.min(s, L))) > ALLEY.deep;
+      if (inside && a === null) a = s;
+      if (!inside && a !== null) { if (s - 1 - a >= ALLEY.run) runs.push([a, s - 1]); a = null; }
+    }
+    if (!runs.length) continue;
+    const under = runs.reduce((t, [p, q]) => t + q - p, 0), first = joined(r, 0, uses), last = joined(r, r.pts.length - 1, uses);
+    if (r.svc === 'alley' && first && last && under <= ALLEY.slotMax) { r.slot = 1; stats.slots.push(`${r.name || r.id} (${Math.round(under)} m under)`); continue; }
+    // keep the open stretches, each stopping at the wall; a stretch that no longer leads anywhere, or only runs a
+    // short way from a street to a wall, goes
+    const pull = ALLEY.deep + 0.3, keep = [];
+    let s0 = 0;
+    for (const [p, q] of [...runs, [L + pull, L + pull]]) {
+      const lo = s0, hi = Math.min(L, p - pull);
+      if (hi - lo >= 1) {
+        const intoWall = lo > 0 || hi < L, leads = (lo <= 0 && first) || (hi >= L && last);
+        if (leads && !(intoWall && hi - lo < ALLEY.stub)) keep.push(roadSub(r, lo, hi, `${r.id}~w${keep.length}a`, `${r.id}~w${keep.length}b`));
+      }
+      s0 = q + pull;
+    }
+    roads.splice(roads.indexOf(r), 1, ...keep.map((q, k) => ({ ...r, id: k ? `${r.id}~w${k}` : r.id, ids: q.ids, pts: q.pts })));
+    (keep.length ? stats.cut : stats.gone).push(`${r.name || r.id} (${Math.round(under)} m under${keep.length ? `, ${Math.round(keep.reduce((t, q) => t + plLength(q.pts), 0))} m kept` : ''})`);
+  }
+  // a short service road with a dead end against a building (a nub into a wall, or what led to a dropped passage)
+  for (let pass = 0; pass < 6; pass++) {
+    uses = useCount();
+    const gone = roads.filter((r) => {
+      if (!plain(r) || r.slot) return false;
+      const n = r.pts.length - 1, ends = [0, n].filter((i) => !joined(r, i, uses));
+      return ends.length && ends.some((i) => footGap(...r.pts[i], ALLEY.face) <= ALLEY.face) && (ends.length === 2 || plLength(r.pts) < ALLEY.stub);
+    });
+    if (!gone.length) break;
+    for (const r of gone) { roads.splice(roads.indexOf(r), 1); stats.stubs.push(`${r.name || r.id} (${Math.round(plLength(r.pts))} m)`); }
+  }
+  // 3: fit what's left to the gap between the buildings either side — one straight line per segment through the
+  // readings (so the alley stays straight: no wiggle round a recessed door), a junction where it meets a street
+  // running straight through sliding along that street so the whole alley moves over; a junction with another alley
+  // (or at a corner) stays put and the segment swings about it
+  uses = useCount();
+  const lsq = (q) => {
+    const n = q.length, mt = q.reduce((s, p) => s + p.t, 0) / n, mo = q.reduce((s, p) => s + p.off, 0) / n;
+    const vt = q.reduce((s, p) => s + (p.t - mt) ** 2, 0), b = vt > 1e-6 ? q.reduce((s, p) => s + (p.t - mt) * (p.off - mo), 0) / vt : 0;
+    return { a: mo - b * mt, b };
+  };
+  const clampShift = (v) => Math.max(-ALLEY.maxShift, Math.min(ALLEY.maxShift, v));
+  /** The street line a junction may slide along: exactly one street runs straight through it, and no other service road. */
+  const slideLine = (r, i) => {
+    const id = r.ids[i];
+    if (typeof id !== 'number' || undergroundNodes.has(id) || offMap(r.pts[i])) return null;
+    const nb = [];
+    for (const o of roads) {
+      if (o === r || !o.ids.includes(id)) continue;
+      if (o.cls === 'service' || o.bridge || o.layer || o.uturn) return null;
+      o.ids.forEach((q, k) => { if (q === id) { if (k > 0) nb.push(o.pts[k - 1]); if (k < o.ids.length - 1) nb.push(o.pts[k + 1]); } });
+    }
+    if (nb.length !== 2) return null;
+    const [a, b] = nb, p = r.pts[i], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz);
+    if (l < 2 || Math.abs((p[0] - a[0]) * dz - (p[1] - a[1]) * dx) / l > 0.3) return null; // (a bend in the street: stays)
+    return { a, b };
+  };
+  const cross = (p, q, a, b) => { // the lines p→q and a→b meet at a + t(b − a)
+    const rx = q[0] - p[0], rz = q[1] - p[1], sx = b[0] - a[0], sz = b[1] - a[1], den = sx * rz - sz * rx;
+    if (Math.abs(den) < 1e-9) return null;
+    const t = ((p[0] - a[0]) * rz - (p[1] - a[1]) * rx) / den;
+    return { t, at: [a[0] + sx * t, a[1] + sz * t] };
+  };
+  let fitted = 0, narrowed = 0, slid = 0, maxMove = 0;
+  for (const r of roads) {
+    if (!plain(r)) continue;
+    const n = r.pts.length, fits = [], gaps = [];
+    for (let k = 0; k + 1 < n; k++) {
+      const [ax, az] = r.pts[k], [bx, bz] = r.pts[k + 1], L = Math.hypot(bx - ax, bz - az);
+      const ux = (bx - ax) / (L || 1), uz = (bz - az) / (L || 1), nx = -uz, nz = ux, rd = [];
+      for (let s = 1; s < L; s += 2) {
+        const x = ax + ux * s, z = az + uz * s;
+        if (coverDepth(x, z) > 0) continue;
+        const dl = wallAlong(x, z, nx, nz, ALLEY.probe), dr = wallAlong(x, z, -nx, -nz, ALLEY.probe);
+        if (!(dl + dr <= ALLEY.maxGap) || Math.abs(dl - dr) / 2 > ALLEY.maxShift) continue;
+        rd.push({ t: s / L, off: (dl - dr) / 2, gap: dl + dr });
+      }
+      gaps.push(...rd.map((q) => q.gap));
+      let fit = null;
+      if (rd.length >= 3) {
+        const spread = rd[rd.length - 1].t - rd[0].t;
+        // (readings over half the segment or more: a sloping line; fewer: just the middle of what was read)
+        const line = (q) => (spread >= 0.5 ? lsq(q) : { a: q.map((p) => p.off).sort((u, v) => u - v)[q.length >> 1], b: 0 });
+        fit = line(rd);
+        const good = rd.filter((q) => Math.abs(q.off - (fit.a + fit.b * q.t)) <= 0.4); // (recessed doors, loading bays)
+        if (good.length >= 3) fit = line(good);
+      }
+      fits.push(fit && { at0: clampShift(fit.a), at1: clampShift(fit.a + fit.b), nx, nz });
+    }
+    if (!fits.some(Boolean)) continue;
+    // each vertex: where the fitted line(s) of its segment(s) put it
+    const want = r.pts.map((p, k) => {
+      const c = [fits[k - 1] && [fits[k - 1].nx * fits[k - 1].at1, fits[k - 1].nz * fits[k - 1].at1], fits[k] && [fits[k].nx * fits[k].at0, fits[k].nz * fits[k].at0]].filter(Boolean);
+      return c.length ? [p[0] + c.reduce((s, v) => s + v[0], 0) / c.length, p[1] + c.reduce((s, v) => s + v[1], 0) / c.length] : p;
+    });
+    const pts = r.pts.map((p, k) => {
+      const fixed = (uses.get(r.ids[k]) ?? 0) >= 2 || undergroundNodes.has(r.ids[k]) || offMap(p);
+      if (!fixed) return want[k];
+      // an end on a street running straight through: slide it to where the fitted alley line (its first fitted
+      // segment's, when the mouth across the sidewalk has no walls to read) meets the street
+      if (k !== 0 && k !== n - 1) return p;
+      const order = k === 0 ? [0, 1] : [n - 2, n - 3], j = order.find((q) => q >= 0 && q < fits.length && fits[q]);
+      const seg = j == null ? null : fits[j], line = seg && (j === order[0] || Math.hypot(r.pts[order[0] + (k === 0 ? 1 : 0)][0] - p[0], r.pts[order[0] + (k === 0 ? 1 : 0)][1] - p[1]) < 20) && slideLine(r, k);
+      if (!line) return p;
+      const f0 = [r.pts[j][0] + seg.nx * seg.at0, r.pts[j][1] + seg.nz * seg.at0], f1 = [r.pts[j + 1][0] + seg.nx * seg.at1, r.pts[j + 1][1] + seg.nz * seg.at1];
+      const hit = cross(f0, f1, line.a, line.b);
+      if (!hit || hit.t < 0.05 || hit.t > 0.95 || Math.hypot(hit.at[0] - p[0], hit.at[1] - p[1]) > ALLEY.maxShift) return p;
+      return hit.at;
+    });
+    const move = Math.max(...pts.map((q, k) => Math.hypot(q[0] - r.pts[k][0], q[1] - r.pts[k][1])));
+    if (move >= 0.15) {
+      pts.forEach((q, k) => {
+        if (q === r.pts[k]) return;
+        const at = [r1(q[0]), r1(q[1])], fixed = (uses.get(r.ids[k]) ?? 0) >= 2;
+        if (fixed) { for (const o of roads) o.ids.forEach((id, j) => { if (id === r.ids[k]) o.pts[j] = at; }); slid++; }
+        else r.pts[k] = at;
+      });
+      maxMove = Math.max(maxMove, move);
+      fitted++;
+    }
+    // the width: the gap the walls leave (less a hand's breadth), never below ALLEY.minW and never wider than before
+    if (gaps.length >= 3) {
+      const w = Math.max(ALLEY.minW, Math.min(r.w, r1(gaps.sort((u, v) => u - v)[gaps.length >> 1] - 0.2)));
+      if (w < r.w) { r.w = w; narrowed++; }
+    }
+  }
+  const list = (a) => (argv.verbose && a.length ? `\n    ${a.join('\n    ')}` : '');
+  console.log(`• alleys: ${stats.slots.length} through-alleys under buildings kept (opened up later)${list(stats.slots)}`);
+  console.log(`• alleys: ${stats.cut.length} service roads cut back to the building faces${list(stats.cut)}; ${stats.gone.length} gone whole${list(stats.gone)}`);
+  console.log(`• alleys: ${stats.stubs.length} short dead-end service roads against a building dropped${list(stats.stubs)}`);
+  console.log(`• alleys: ${fitted} service roads fitted to the gap between the buildings (moved up to ${r1(maxMove)} m, ${slid} street junctions slid along the street), ${narrowed} narrowed to it (≥ ${ALLEY.minW} m)`);
 }
 const refs = new Map();
 for (const r of roads) r.ids.forEach((id, i) => refs.set(id, (refs.get(id) ?? 0) + (i === 0 || i === r.ids.length - 1 ? 2 : 1)));
@@ -1854,6 +2086,51 @@ function clearOfRoads(poly) {
   roadStats.trimmed++;
   return rest;
 }
+// ...and every alley / service road at grade (ALLEYS above): its whole width, square at a dead end (no notch into the
+// wall it stops at), round where it meets another road. Ground footprints are trimmed back out of it — an open-air
+// slot where a through-alley ran under a building — and their building:parts with them (clearOfAlleys / partsWithin).
+const alleyClear = (() => {
+  const own = roads.filter((r) => r.cls === 'service' && !r.bridge && !r.layer);
+  if (!own.length) return [];
+  const uses = new Map();
+  for (const r of roads) for (const id of new Set(r.ids)) uses.set(id, (uses.get(id) ?? 0) + 1);
+  const joints = own.flatMap((r) => [0, r.pts.length - 1].filter((i) => (uses.get(r.ids[i]) ?? 0) >= 2).map((i) => ({ pts: [r.pts[i], [r.pts[i][0] + 0.01, r.pts[i][1]]], half: r.w / 2 })));
+  return boolOp(ClipType.ctUnion, normPaths([...bufferLines(own.map((r) => ({ pts: r.pts, half: r.w / 2 })), EndType.etOpenButt), ...(joints.length ? bufferLines(joints) : [])]), null);
+})();
+const alleyBoxes = alleyClear.map((p) => bboxOf(p.outer));
+const alleysOver = (poly) => {
+  const b = bboxOf(poly.outer);
+  return alleyClear.filter((_, i) => alleyBoxes[i].x1 >= b.x0 && alleyBoxes[i].x0 <= b.x1 && alleyBoxes[i].z1 >= b.z0 && alleyBoxes[i].z0 <= b.z1);
+};
+const polyArea = (p) => Math.abs(area(p.outer)) - p.holes.reduce((s, h) => s + Math.abs(area(h)), 0);
+const perimeter = (ring) => ring.reduce((s, p, i) => s + Math.hypot(p[0] - ring[(i + 1) % ring.length][0], p[1] - ring[(i + 1) % ring.length][1]), 0);
+const notSliver = (p) => (2 * polyArea(p)) / perimeter(p.outer) >= 1; // (≈ its width: a strip under 1 m wide left along an alley goes)
+const alleyStats = { trimmed: 0, dropped: 0, area: 0, slots: 0, parts: 0 };
+/** A footprint minus the service roads; null when none reaches it (nothing to do), [] when hardly anything is left. */
+function clearOfAlleys(poly) {
+  const near = alleysOver(poly);
+  if (!near.length) return null;
+  const rest = boolOp(ClipType.ctDifference, normPaths([poly]), normPaths(near)).filter(bigEnough(12)).filter(notSliver);
+  const A0 = polyArea(poly), A1 = rest.reduce((s, p) => s + polyArea(p), 0);
+  if (A0 - A1 < 0.5) return null;
+  alleyStats.area += A0 - A1;
+  if (A1 < A0 * 0.3) { alleyStats.dropped++; return []; }
+  alleyStats.trimmed++;
+  if (rest.length > 1) alleyStats.slots++;
+  return rest;
+}
+/** A collider footprint (a building:part's) minus the service roads, kept whole when they only graze it. */
+const partClearOfAlleys = (poly) => {
+  const near = alleysOver(poly);
+  if (!near.length) return [poly];
+  const rest = boolOp(ClipType.ctDifference, normPaths([poly]), normPaths(near)).filter(bigEnough(1));
+  return polyArea(poly) - rest.reduce((s, p) => s + polyArea(p), 0) < 0.5 ? [poly] : rest;
+};
+/** The building:parts that stand on one trimmed piece of their building, cut to it (raised ones too: no tunnel). */
+const partsWithin = (list, piece) => list.flatMap((p) =>
+  boolOp(ClipType.ctIntersection, normPaths([{ outer: p.o, holes: p.h ?? [] }]), normPaths([piece])).filter(bigEnough(4)).filter(notSliver).map((q) => ({
+    o: rp(q.outer), ...(q.holes.length ? { h: q.holes.map(rp) } : {}), H: p.H, ...(p.m ? { m: p.m } : {}), ...(p.roof ? { roof: p.roof } : {}), ...(p.c ? { c: p.c } : {}),
+  })));
 const bridgeClearPaths = pathsOf(bridgeClear);
 const bridgeStats = { trimmed: 0, dropped: 0 };
 function clearOfBridges(poly) {
@@ -2429,7 +2706,7 @@ for (const o of [...outlines, ...orphanParts]) {
     if (!partList && !(o.m >= 3) && height > SPAN_CLEARANCE + 3 && overlapsCore(q) > 15) {
       const ground = boolOp(ClipType.ctDifference, normPaths([q]), pathsOf(roadFull)).filter(bigEnough(12));
       const air = boolOp(ClipType.ctIntersection, normPaths([q]), pathsOf(roadFull)).filter(bigEnough(12));
-      for (const g of ground) {
+      for (const g0 of ground) for (const g of clearOfAlleys(g0) ?? [g0]) {
         buildings.push({ ...base, o: rp(g.outer), ...(g.holes.length ? { h: g.holes.map(rp) } : {}) });
         footprints.push(g);
       }
@@ -2444,20 +2721,26 @@ for (const o of [...outlines, ...orphanParts]) {
     }
     // ground-standing footprints are cut back out of every street corridor
     const cut = o.m >= 3 ? null : clearOfRoads(q);
-    const qs = cut === null ? [q] : cut;
+    let qs = cut === null ? [q] : cut;
+    // ...and out of every alley / service road (an open-air slot where a through-alley ran under it); its parts are
+    // cut along with it and stay with the piece they stand on
+    let alleyCut = false;
+    if (!(o.m >= 3)) qs = qs.flatMap((q1) => { const r = clearOfAlleys(q1); if (r === null) return [q1]; alleyCut = true; return r; });
     qs.forEach((qq, j) => {
       const b = { ...base, o: rp(qq.outer) };
       if (qq.holes.length) b.h = qq.holes.map(rp);
       if (o.m) b.m = r1(o.m);
-      if (partList && i === 0 && j === 0 && cut === null) b.parts = partList;
+      const ps = partList && i === 0 && cut === null ? (alleyCut ? partsWithin(partList, qq) : j === 0 ? partList : null) : null;
+      if (ps?.length) { b.parts = ps; if (alleyCut) alleyStats.parts++; }
       else if (o.roof && !partList) b.roof = o.roof;
       buildings.push(b);
       if (!(o.m >= 3)) footprints.push(qq);
     });
   });
-  for (const p of o.parts ?? []) if (!(p.m >= 3) && !nearHero(p.cx, p.cz) && !claimedByLandmark(p)) footprints.push(...clipToMap({ outer: p.outer, holes: [] }).flatMap((q) => clearOfL(q) ?? [q]));
+  for (const p of o.parts ?? []) if (!(p.m >= 3) && !nearHero(p.cx, p.cz) && !claimedByLandmark(p)) footprints.push(...clipToMap({ outer: p.outer, holes: [] }).flatMap((q) => clearOfL(q) ?? [q]).flatMap(partClearOfAlleys));
 }
 console.log(`• road corridors: ${roadStats.trimmed} building footprints trimmed back to the curb, ${roadStats.dropped} removed (${Math.round(roadStats.area)} m²)`);
+console.log(`• alley clearance: ${alleyStats.trimmed} building footprints trimmed back out of alleys / service roads (${alleyStats.slots} opened right through, ${alleyStats.parts} pieces keeping their building:parts), ${alleyStats.dropped} removed (${Math.round(alleyStats.area)} m²)`);
 console.log(`• bridge clearance: ${bridgeStats.dropped} buildings removed from decks/approaches, ${bridgeStats.trimmed} trimmed back`);
 console.log(`• 'L' clearance: trimmed ${lStats.pieces} footprints + ${lStats.parts} building parts (${Math.round(lStats.area)} m² removed, ${lStats.dropped} dropped entirely)`);
 // audit: landmark bodies the 'L' would pass through (they keep their hero models, so just report)
