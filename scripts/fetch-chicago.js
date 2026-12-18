@@ -2453,6 +2453,9 @@ const LOTS = [
   { at: [-75, 1330], ring: 2.8, entry: [-92, 1330] }, // beside State St, Harrison to Balbo (way in off State)
   { at: [-15, 1225], ring: 2.8, entry: [-15, 1200] }, // Wabash & Harrison, west side (way in off Wabash)
   { at: [45, 1230], ring: 2.8, entry: [45, 1245] }, // Wabash & Harrison, east side (way in off Harrison)
+  { at: [-589, 1154], ring: 2.8, entry: [-566, 1154] }, // S Financial Pl, west side, north of the building at Ida B. Wells (way in off Financial)
+  { at: [-589, 1212], ring: 2.8, entry: [-566, 1212] }, // S Financial Pl, west side, Ida B. Wells to Harrison (way in off Financial)
+  { at: [-512, 1195], ring: 2.8, entry: [-562, 1195] }, // S Financial Pl, east side, Ida B. Wells to Harrison (way in off Financial)
   // River North: the drive-in's lot west and south of its forecourt (way in off Ontario; a wide sidewalk ring so Clark St
   // keeps its parking bays, which need PARK_D + PARK_WALK of walk), and the motel's courtyard between its rooms and Ohio
   // St (way in off Ohio; the alleys behind aren't ways in) — no attendant's booth at either

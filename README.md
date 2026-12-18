@@ -15,8 +15,9 @@ and a flat Michigan Avenue, Illinois dives into a tunnel just short of Michigan,
 through the North Bridge building. East of Michigan, Illinois runs on from the Cityfront turnaround straight through to
 Columbus Drive. Street-level parking lots fill the block between Wabash, Rush, Hubbard and Illinois
 and the gaps by Illinois & Columbus and Fairbanks & Ohio, and the Loop's vacant parcels: the lot off Franklin & Randolph,
-the one beside State St down to Balbo, and the lots either side of Wabash at Harrison — painted stalls, lot lights, an
-attendant's booth and about a quarter of the stalls taken.
+the one beside State St down to Balbo, the lots either side of Wabash at Harrison, and the lots either side of
+Financial Pl between Ida B. Wells and Harrison (and a small lot north of the building on the west side) — painted stalls, lot lights, an attendant's booth and about a quarter
+of the stalls taken.
 
 **Buckingham Fountain** stands in a great pink granite plaza between Columbus Drive and Lake Shore Drive: the
 quatrefoil basin with its lawn ring and stone coping, the three-tier pink marble fountain with its tall central jet,
