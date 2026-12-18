@@ -12,6 +12,7 @@ import { vehicleMaterial } from './materials.js';
 import { Polyline, offsetPolyline } from './path.js';
 import { fleet } from './boat-traffic.js';
 import { WATER_Y, mulberry32, inPoly } from './mapData.js';
+import { groundAt } from './terrain.js';
 
 const HULL = '#3f3f6e', STRIPE = '#d54751', DECK = '#d69547', WHITE = '#f4f2f6', GLASS = '#a9c9ec', FOAM = '#effdff';
 const PEOPLE = ['#ef5b2e', '#ffd23f', '#4f7fd8', '#3fae6b', '#e85a8a', '#f4f2f6', '#9b6fd6'];
@@ -135,23 +136,38 @@ const LAKE_DOCKS = [{ x: 1561, z: -586, along: 'x', land: -1 }, { x: 1420, z: 14
 
 /** The two lake-run stops: a pontoon with fenders, piles and a stair up the wall, a yellow ticket booth and sign. */
 function buildLakeDocks() {
-  const pb = new PartBuilder(), Y = WATER_Y;
+  const pb = new PartBuilder(), Y = WATER_Y, deckTop = Y + 0.6;
   for (const d of LAKE_DOCKS) {
     const { x, z, land } = d;
     pb.box(x, Y + 0.3, z, 22, 0.6, 4, '#d9d3c6'); // the deck
     pb.box(x, Y + 0.12, z - land * 2.05, 22, 0.24, 0.3, '#1a1c24'); // fender strip (water side)
     pb.box(x, Y + 0.62, z - land * 1.85, 22, 0.06, 0.25, '#ffcc12'); // yellow edge
     for (const dx of [-10, 0, 10]) pb.box(x + dx, Y + 0.6, z - land * 2.3, 0.45, 3.2, 0.45, '#4a4652'); // piles
-    for (let k = 0; k < 10; k++) pb.box(x - 12 - k * 0.8, Y + 0.6 + k * 0.5, z + land * 1.2, 0.8, 0.5 + 0.06, 1.6, '#c9c3b6'); // the stair up the wall
-    for (const dz of [-0.85, 0.85]) pb.box(x - 15.6, Y + 3.4, z + land * 1.2 + dz, 7.6, 0.08, 0.08, '#2a2a34'); // handrails
-    // on the quay: the ticket booth (yellow, black roof) and the sign
-    const qz = z + land * 6.5;
-    pb.box(x + 4, 1.6, qz, 2.6, 2.6, 2.2, '#ffcc12');
-    pb.box(x + 4, 3.0, qz, 3.2, 0.25, 2.8, '#1a1c24');
-    pb.box(x + 4, 1.8, qz - land * 1.12, 1.6, 0.9, 0.05, '#2a3350'); // its window
-    pb.box(x - 4, 1.5, qz, 0.18, 3, 0.18, '#2a2a34');
-    pb.box(x - 4, 3.2, qz, 2.4, 0.9, 0.12, '#ffcc12');
-    pb.box(x - 4, 3.2, qz, 1.8, 0.3, 0.14, '#1a1c24');
+    // the stair up the wall: ten steps from the deck to the quay, grounded at the top, with sloped handrails
+    const nStair = 10, sw = 0.8, stairZ = z + land * 2.2;
+    const stairTop = groundAt(x - 11.2 - nStair * sw, stairZ);
+    const stepH = Math.max(0.2, (stairTop - deckTop) / nStair);
+    for (let k = 0; k < nStair; k++) {
+      const cx = x - 11.2 - k * sw, top = deckTop + (k + 1) * stepH;
+      pb.box(cx, top - (stepH + 0.06) / 2, stairZ, sw, stepH + 0.06, 1.6, '#c9c3b6');
+    }
+    for (const dz of [-0.85, 0.85]) {
+      const cz = stairZ + dz, x0 = x - 11.2 - nStair * sw, x1 = x - 11.2;
+      const y0 = deckTop + stepH + 0.85, y1 = stairTop + 0.85, c = [];
+      for (let i = 0; i < 8; i++) {
+        const bx = i & 1 ? x1 : x0, by = i & 1 ? y1 : y0;
+        c.push([bx, by + (i & 2 ? 0.08 : 0), cz + (i & 4 ? 0.04 : -0.04)]);
+      }
+      pb.hexa(c, '#2a2a34');
+    }
+    // on the quay: the ticket booth (yellow, black roof) and the sign, each standing on the ground
+    const qz = z + land * 6.5, by = groundAt(x + 4, qz), sy = groundAt(x - 4, qz);
+    pb.box(x + 4, by + 1.3, qz, 2.6, 2.6, 2.2, '#ffcc12');
+    pb.box(x + 4, by + 2.725, qz, 3.2, 0.25, 2.8, '#1a1c24');
+    pb.box(x + 4, by + 1.5, qz - land * 1.12, 1.6, 0.9, 0.05, '#2a3350'); // its window
+    pb.box(x - 4, sy + 1.5, qz, 0.18, 3, 0.18, '#2a2a34');
+    pb.box(x - 4, sy + 3.2, qz, 2.4, 0.9, 0.12, '#ffcc12');
+    pb.box(x - 4, sy + 3.2, qz, 1.8, 0.3, 0.14, '#1a1c24');
   }
   const m = new THREE.Mesh(pb.build().geometry, vehicleMaterial());
   m.name = 'lake-taxi-docks';
