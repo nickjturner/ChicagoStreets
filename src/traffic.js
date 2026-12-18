@@ -749,6 +749,7 @@ export class TrafficSystem {
       };
       if (world) hitWorld(world, filter);
       if (this.decks && elev > 0.5) hitWorld(this.decks.world, this.decks.atLevel(elev));
+      if (this.decks) hitWorld(this.decks.levelWorld, this.decks.atLevel(elev)); // a lid's railings / the tunnel walls under it
     }
     // chain reactions: a sliding car shunts the traffic it slides into (and the parked cars and wrecks)
     const va = this._va ?? (this._va = {}), vb = this._vb ?? (this._vb = {});
@@ -785,8 +786,11 @@ export class TrafficSystem {
       for (const c of q) { const dd = Math.abs(c.y - elev); if (dd < bd) { bd = dd; best = c.y; } }
       car.elev = best ?? Math.max(0, elev - 14 * dt);
     } else {
-      const f = this.city?.surface ? this.city.surface.heightAt(k.x, k.z) : 0;
-      car.elev = f < -0.05 ? f : 0;
+      const below = elev < -1.5; // down in a sunk street's trench or tunnel: its floor, not the cover over it
+      const f = this.city?.surface ? this.city.surface.heightAt(k.x, k.z, below) : 0;
+      // up at street level on a flat lid over a sunk street (Wabash over Hubbard), we ride the lid, not the floor below
+      const lid = this.decks && !below ? this.decks.query(k.x, k.z, this._dq ?? (this._dq = [])).find((c) => c.deck.lid) : null;
+      car.elev = lid ? lid.y : f < -0.05 ? f : 0;
       k.curb = f > 0 && f < 0.5 ? f : 0; // up on the sidewalk
     }
     // the rest of the traffic sees where we really are
@@ -1410,9 +1414,11 @@ export class TrafficSystem {
         const h = this.city?.surface?.heightAt(px, pz) ?? 0;
         car.elev += (h - car.elev) * Math.min(1, dt * 14 || 1);
       } else {
-        // junction connector: carry on at whichever surface (deck or street) is nearest our height
+        // junction connector: carry on at whichever surface (deck, street, or a sunk street's floor) is nearest our height
         const q = this.decks.query(px, pz, this._dq ?? (this._dq = []));
         let best = 0, bd = Math.abs(car.elev);
+        const fl = this.city?.surface?.heightAt(px, pz, true) ?? 0; // (a node down in a trench or tunnel: its floor)
+        if (fl < -0.05 && Math.abs(fl - car.elev) < bd) { best = fl; bd = Math.abs(fl - car.elev); }
         for (const c of q) { const dd = Math.abs(c.y - car.elev); if (dd < bd) { bd = dd; best = c.y; } }
         car.elev = best;
       }

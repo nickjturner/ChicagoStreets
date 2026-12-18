@@ -11,6 +11,7 @@
 import { CollisionWorld } from './collision.js';
 import { PALETTE } from './materials.js';
 import { GEO, place } from './builder.js';
+import { SLAB_H } from './mapData.js';
 
 const UP = [0, 1, 0];
 const SLAB = 0.9; // deck slab depth
@@ -22,16 +23,33 @@ const TUNNEL_WALK = 2.2; // an enclosed deck's underpass: the street plus this m
 const FASCIA = '#d9d4ca', FASCIA_DARK = '#b9b3a6', WALL = '#c2bcaf', GIRDER = '#6c7488', COLUMN = '#c9c4b8', CAPBEAM = '#b3ad9f', STEEL = '#4b5566';
 const OPEN_BELOW = 2.8; // above this the deck is open underneath (a car still clears it); below it the ramp is a solid embankment
 
+/**
+ * Sunk streets roofed over at street level from building line to building line (city.js buildCovers): inside the box
+ * the trench is a tunnel, and the avenue over it — its lid decks, the median gap between them, its sidewalks — carries
+ * on as a plain street. `ends`: what stands at each end of the box along the street ('open': the open trench resumes,
+ * so a headwall with a railing on it; 'building': a building comes down to the ground there).
+ * Grand under Michigan: from the Shops at North Bridge's east face to the towers along Michigan's east side.
+ */
+export const TUNNEL_COVERS = [
+  { street: 'E Grand Ave', x0: 149.6, x1: 193.2, z0: -680, z1: -650, ends: { x0: 'building', x1: 'open' } },
+];
+
 export class Decks {
   constructor(map) {
     this.map = map;
     this.world = new CollisionWorld(24); // parapets: only felt while driving on a deck
+    // a flat lid's railings (tag y = the lid) and the tunnel walls under it (tag y = the trench floor, city.js
+    // buildCuts): each felt only at its own level (atLevel), so the street up top and the one sunk below it never
+    // feel each other's walls
+    this.levelWorld = new CollisionWorld(24);
+    this.covers = TUNNEL_COVERS;
     this.list = [];
     for (const e of map.edges) {
       if (!e.prof) continue;
       const cum = [0];
       for (let i = 1; i < e.pts.length; i++) cum.push(cum[i - 1] + Math.hypot(e.pts[i][0] - e.pts[i - 1][0], e.pts[i][1] - e.pts[i - 1][1]));
       const d = { edge: e, pts: e.pts, cum, len: cum[cum.length - 1], prof: e.prof.map((c) => c / 100), w: e.w };
+      d.lid = Math.min(...d.prof) >= 0 && Math.max(...d.prof) < 0.5; // a flat street-level lid over a sunk street
       // river spans on this edge are drawn by bridges.js (grated bascule / high bridge), not as plain deck
       d.wet = (map.bridges ?? []).filter((b) => map.edges[b.edge] === e && b.s0 != null).map((b) => [b.s0 + 1, b.s1 - 1]);
       const xs = e.pts.map((p) => p[0]), zs = e.pts.map((p) => p[1]);
@@ -60,6 +78,11 @@ export class Decks {
   /** Is this stretch of deck walled down to the ground (map.enclosedDecks: boxes {x0, x1, z0, z1})? */
   enclosedAt(x, z) {
     return (this.map.enclosedDecks ?? []).some((b) => x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1);
+  }
+
+  /** Is (x, z) inside a tunnel cover's box (TUNNEL_COVERS)? */
+  coveredAt(x, z) {
+    return this.covers.some((c) => x >= c.x0 && x <= c.x1 && z >= c.z0 && z <= c.z1);
   }
 
   /** Is the parapet in a solid-barrier zone (map.solidParapets: boxes {x0, x1, z0, z1} — the Drive over DuSable Park)? */
@@ -279,6 +302,7 @@ export class Decks {
         B.obox(P.x, capTop - capH / 2, P.z, (hw + 0.2) * 2, capH, 1.3, Math.atan2(P.dx, P.dz), CAPBEAM);
       }
       this._tunnelWalls(d, streets, onStreet, B, world);
+      this._lidRails(d, sunkBelow, B);
     }
     // junction pads where raised streets meet up on the deck
     for (const n of map.nodes) {
@@ -292,6 +316,44 @@ export class Decks {
         B.face([n.x, y, n.z], p0, p1, p1, UP, PALETTE.asphalt, { cast: false, surface: 'asphalt' });
         const bA = y > OPEN_BELOW ? y - SLAB : 0;
         B.face([p0[0], bA, p0[2]], [p1[0], bA, p1[2]], p1, p0, [Math.cos((a0 + a1) / 2), 0, Math.sin((a0 + a1) / 2)], PALETTE.elevated);
+      }
+    }
+  }
+
+  /**
+   * A flat lid over a sunk street (Michigan over Grand, Wabash over Hubbard and Illinois): wherever its edge spans the
+   * open trench, a concrete kerb beam with the trench's own steel railing on it (the same heights as the railings
+   * round the trench, so the two join at the corners). Its colliders sit at the lid's height in levelWorld: they keep
+   * you up on the avenue and never touch the street passing underneath.
+   */
+  _lidRails(d, sunkBelow, B) {
+    if (Math.max(...d.prof) >= OPEN_BELOW) return;
+    const hw = d.w / 2, STEP = 0.5, TOP = SLAB_H + 0.24, CAP = '#ddd7ca', RAIL = '#55606e';
+    const M = {}, A = {}, Bq = {};
+    for (const sd of [-1, 1]) {
+      const side = (p, l) => [p.x - p.dz * sd * l, p.z + p.dx * sd * l];
+      const runs = [];
+      let run = null;
+      for (let s = 0; s <= d.len + 1e-6; s += STEP) {
+        const [x, z] = side(this.sample(d, s, M), hw + 0.2);
+        if (this.heightAt(d, s) > 0.02 && sunkBelow(x, z) < -0.35 && !this.coveredAt(x, z)) {
+          if (run) run.s1 = s;
+          else runs.push((run = { s0: s, s1: s }));
+        } else run = null;
+      }
+      for (const r of runs) {
+        const s0 = Math.max(0, r.s0 - STEP / 2), s1 = Math.min(d.len, r.s1 + STEP / 2), n = Math.max(1, Math.ceil((s1 - s0) / 2));
+        for (let i = 0; i < n; i++) {
+          const a = s0 + ((s1 - s0) * i) / n, b = s0 + ((s1 - s0) * (i + 1)) / n, y = this.heightAt(d, (a + b) / 2);
+          const [mx, mz] = side(this.sample(d, (a + b) / 2, M), hw + 0.2), rot = Math.atan2(M.dx, M.dz), len = b - a + 0.04;
+          const bottom = y - SLAB - 0.02; // (just under the slab's underside: no flicker where they meet)
+          B.obox(mx, (bottom + TOP) / 2, mz, 0.4, TOP - bottom, len, rot, CAP);
+          B.obox(mx, SLAB_H + 1.1, mz, 0.09, 0.09, len, rot, RAIL);
+          B.obox(mx, SLAB_H + 0.65, mz, 0.05, 0.05, len, rot, RAIL);
+          B.box(mx - 0.05, TOP, mz - 0.05, mx + 0.05, SLAB_H + 1.1, mz + 0.05, RAIL);
+          const [ax, az] = side(this.sample(d, a, A), hw + 0.2), [bx, bz] = side(this.sample(d, b, Bq), hw + 0.2);
+          this.levelWorld.addPolygon(segRect(ax, az, bx, bz, 0.2), { y });
+        }
       }
     }
   }

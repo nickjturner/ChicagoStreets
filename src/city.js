@@ -228,6 +228,7 @@ export async function buildCity(map, { focus = null } = {}) {
   ctx.decks.build(ctx);
   await breathe();
   buildCuts(ctx);
+  buildCovers(ctx); // (before the furniture: it keeps the cover clear)
   buildElevated(ctx);
   await breathe();
   buildRamps(ctx);
@@ -1043,11 +1044,14 @@ function buildElevated(ctx) {
 // sidewalks above. The floor is a sloped strip in the surface map, so the car simply drives down it.
 function buildCuts({ map, B, world, surface, decks }) {
   const WALL = '#c3bcae', BAND = '#a9a293', CAP = '#ddd7ca', RAIL = '#55606e';
-  const P = {}, Q = {}, lidQ = [];
+  const P = {}, Q = {}, lidQ = [], lidN = {};
   const Lp = (p, l, y) => [p.x - p.dz * l, y, p.z + p.dx * l];
   for (const e of map.edges) {
     if (!e.prof || Math.min(...e.prof) > -5) continue;
     const pl = new Polyline(flat(e.pts)), L = pl.length, hw = e.w / 2;
+    // roofed over at street level here (buildCovers): the surface map's street level is the cover, not this floor
+    const covers = decks.covers.filter((c) => c.street === e.name);
+    const covered = covers.length ? (x, z) => covers.some((c) => x >= c.x0 && x <= c.x1 && z >= c.z0 && z <= c.z1) : null;
     for (let s = 0; s < L - 1e-3; s += 2) {
       const s1 = Math.min(L, s + 2);
       const ya = Math.min(0, decks.edgeY(e, s)), yb = Math.min(0, decks.edgeY(e, s1));
@@ -1055,27 +1059,184 @@ function buildCuts({ map, B, world, surface, decks }) {
       pl.sample(s, P);
       pl.sample(s1, Q);
       B.face(Lp(P, -hw, ya), Lp(P, hw, ya), Lp(Q, hw, yb), Lp(Q, -hw, yb), UP, PALETTE.asphalt, { cast: false, surface: 'asphalt', sunk: true });
-      surface.addSlope(P.x, P.z, Q.x, Q.z, hw, ya, yb);
+      surface.addSlope(P.x, P.z, Q.x, Q.z, hw, ya, yb, null, covered);
       for (const sd of [-1, 1]) {
         const nx = P.dz * sd, nz = -P.dx * sd; // faces into the trench
         B.face(Lp(P, sd * hw, ya), Lp(Q, sd * hw, yb), Lp(Q, sd * hw, 0.02), Lp(P, sd * hw, 0.02), [nx, 0, nz], WALL, { sunk: true });
         const band = (y0a, y0b, y1a, y1b) => B.face(Lp(P, sd * (hw - 0.02), y0a), Lp(Q, sd * (hw - 0.02), y0b), Lp(Q, sd * (hw - 0.02), y1b), Lp(P, sd * (hw - 0.02), y1a), [nx, 0, nz], BAND, { sunk: true });
         band(ya, yb, Math.min(0, ya + 0.6), Math.min(0, yb + 0.6)); // darker kerb course along the floor
-        const deep = Math.min(ya, yb) < -0.35;
-        const lidded = deep && decks.query((P.x + Q.x) / 2 - P.dz * sd * (hw + 0.2), (P.z + Q.z) / 2 + P.dx * sd * (hw + 0.2), lidQ).some((c) => c.y < 1); // under a flat lid (Michigan over Grand)
-        if (deep && !lidded) {
-          // capping stone + a steel railing on the sidewalk edge above the drop
-          const mx = (P.x + Q.x) / 2 - P.dz * sd * (hw + 0.2), mz = (P.z + Q.z) / 2 + P.dx * sd * (hw + 0.2);
-          const len = Math.hypot(Q.x - P.x, Q.z - P.z) + 0.04, rot = Math.atan2(P.dx, P.dz);
-          B.obox(mx, SLAB_H + 0.12, mz, 0.4, 0.24, len, rot, CAP);
-          B.obox(mx, SLAB_H + 1.1, mz, 0.09, 0.09, len, rot, RAIL);
-          B.obox(mx, SLAB_H + 0.65, mz, 0.05, 0.05, len, rot, RAIL);
-          B.box(mx - 0.05, SLAB_H + 0.24, mz - 0.05, mx + 0.05, SLAB_H + 1.1, mz + 0.05, RAIL);
-          // one wall line stops you both up on the sidewalk and down in the trench (ignored up on a deck)
-          const ax = P.x - P.dz * sd * (hw + 0.15), az = P.z + P.dx * sd * (hw + 0.15), bx = Q.x - Q.dz * sd * (hw + 0.15), bz = Q.z + Q.dx * sd * (hw + 0.15);
-          world.addPolygon(segmentRect(ax, az, bx, bz, 0.18), { cut: true });
+        if (Math.min(ya, yb) >= -0.35) continue; // (shallow: no drop to guard)
+        // the trench's edge, in 1/8 pieces: open to the sky, or under a flat lid (Wabash over Hubbard / Illinois) as far
+        // as the lid's own railing (roads.js _lidRails, w/2 + 0.4 out), or under a tunnel cover (Grand under Michigan)
+        const K = 8, edge = (t, l) => {
+          const ax = P.x - P.dz * sd * l, az = P.z + P.dx * sd * l, bx = Q.x - Q.dz * sd * l, bz = Q.z + Q.dx * sd * l;
+          return [ax + (bx - ax) * t, az + (bz - az) * t];
+        };
+        const lidAt = (t) => {
+          const [x, z] = edge(t, hw + 0.2);
+          if (covered?.(...edge(t, hw - 0.5))) return true;
+          return decks.query(x, z, lidQ).some((c) => c.y < 1 && decks.nearest(c.deck, x, z, lidN).d < c.deck.w / 2 + 0.4);
+        };
+        const len0 = Math.hypot(Q.x - P.x, Q.z - P.z), rot = Math.atan2(P.dx, P.dz);
+        for (let k0 = 0, k = 1, lid0 = lidAt(0.5 / K); k <= K; k++) {
+          const lid = k < K ? lidAt((k + 0.5) / K) : null;
+          if (lid === lid0) continue;
+          const t0 = k0 / K, t1 = k / K, [ax, az] = edge(t0, hw + 0.15), [bx, bz] = edge(t1, hw + 0.15);
+          if (lid0) {
+            // the tunnel's side wall under the lid: felt only down on the trench floor (decks.levelWorld), so turning
+            // under the avenue hits the wall instead of climbing up onto the avenue
+            decks.levelWorld.addPolygon(segmentRect(ax, az, bx, bz, 0.18), { y: ya + (yb - ya) * ((t0 + t1) / 2) });
+          } else {
+            // capping stone + a steel railing on the sidewalk edge above the drop
+            const [mx, mz] = edge((t0 + t1) / 2, hw + 0.2), len = (t1 - t0) * len0 + 0.04;
+            B.obox(mx, SLAB_H + 0.12, mz, 0.4, 0.24, len, rot, CAP);
+            B.obox(mx, SLAB_H + 1.1, mz, 0.09, 0.09, len, rot, RAIL);
+            B.obox(mx, SLAB_H + 0.65, mz, 0.05, 0.05, len, rot, RAIL);
+            if (k - k0 >= 4) B.box(mx - 0.05, SLAB_H + 0.24, mz - 0.05, mx + 0.05, SLAB_H + 1.1, mz + 0.05, RAIL);
+            // one wall line stops you both up on the sidewalk and down in the trench (ignored up on a deck)
+            world.addPolygon(segmentRect(ax, az, bx, bz, 0.18), { cut: true });
+          }
+          k0 = k;
+          lid0 = lid;
         }
       }
+    }
+  }
+}
+
+// --- tunnel covers (roads.js TUNNEL_COVERS): a sunk street roofed over at street level from building line to building
+// line. On top the avenue carries straight on — its flat lid decks, plain asphalt in the median gap between them, its
+// sidewalks continued across — and nothing of the trench shows; underneath it is a tunnel with a ceiling, and where the
+// open trench resumes, a headwall with the trench's railing on it (felt only up at street level: decks.levelWorld).
+function buildCovers({ map, B, surface, decks, keepClear, overheads }) {
+  const CEIL = -0.9, ROAD_Y = 0.08, CAP = '#ddd7ca', RAIL = '#55606e', HEAD = '#c3bcae', SOFFIT = '#b9b3a6', EXT = 0.3;
+  const lids = decks.list.filter((d) => d.lid);
+  // on a lid deck as roads.js draws it: over one of its segments, within its half-width, where it is raised at all
+  const onLid = (x, z) => {
+    for (const d of lids) {
+      const b = d.box;
+      if (x < b.x0 || x > b.x1 || z < b.z0 || z > b.z1) continue;
+      for (let i = 1; i < d.pts.length; i++) {
+        const [ax, az] = d.pts[i - 1], [bx, bz] = d.pts[i], L = Math.hypot(bx - ax, bz - az) || 1, ux = (bx - ax) / L, uz = (bz - az) / L;
+        const a = (x - ax) * ux + (z - az) * uz;
+        if (a < -0.05 || a > L + 0.05 || Math.abs((z - az) * ux - (x - ax) * uz) > d.w / 2) continue;
+        if (decks.heightAt(d, d.cum[i - 1] + Math.max(0, Math.min(L, a))) > 0.03) return true;
+      }
+    }
+    return false;
+  };
+  const height = (zone) => (zone === 'walk' ? SLAB_H : ROAD_Y); // (a lid deck rides at ROAD_Y too)
+  for (const c of decks.covers) {
+    const inBox = (x, z) => x >= c.x0 && x <= c.x1 && z >= c.z0 && z <= c.z1;
+    for (const e of map.edges) {
+      if (e.name !== c.street || !e.prof || Math.min(...e.prof) > -100) continue;
+      const pl = new Polyline(flat(e.pts)), L = pl.length, hw = e.w / 2, P = {}, A = {};
+      const at = (s, l) => { pl.sample(s, A); return [A.x - A.dz * l, A.z + A.dx * l]; };
+      let sa = null, sb = null; // the stretch of this edge inside the box
+      for (let s = 0; s <= L + 1e-6; s += 0.05) { const [x, z] = at(Math.min(s, L), 0); if (inBox(x, z)) { sa ??= Math.min(s, L); sb = Math.min(s, L); } }
+      if (sa == null || sb - sa < 0.1) continue;
+      // what is overhead at (s, l): the avenue's lid deck, road between two of its carriageways (the median gap), or
+      // its sidewalk carried across (lid on one side only)
+      const zone = (s, l) => {
+        const [x, z] = at(s, l);
+        if (onLid(x, z)) return 'lid';
+        pl.sample(s, P);
+        let fore = false, aft = false;
+        for (let k = 1; k <= 7 && !(fore && aft); k++) {
+          fore ||= onLid(x + P.dx * k, z + P.dz * k);
+          aft ||= onLid(x - P.dx * k, z - P.dz * k);
+        }
+        return fore && aft ? 'road' : 'walk';
+      };
+      // rows across the street, each split into runs of one zone along it (ends found to the centimetre)
+      const n = Math.max(2, Math.ceil((2 * hw) / 0.5)), rows = [];
+      for (let r = 0; r < n; r++) {
+        const lm = -hw + (2 * hw * (r + 0.5)) / n, runs = [];
+        let z0 = zone(sa, lm), start = sa, prev = sa;
+        for (let t = Math.min(sb, sa + 0.25); ; t = Math.min(sb, t + 0.25)) {
+          const zt = zone(t, lm);
+          if (zt !== z0) {
+            let lo = prev, hi = t;
+            for (let k = 0; k < 6; k++) { const m = (lo + hi) / 2; if (zone(m, lm) === z0) lo = m; else hi = m; }
+            runs.push([start, (lo + hi) / 2, z0]);
+            start = (lo + hi) / 2;
+            z0 = zt;
+          }
+          prev = t;
+          if (t >= sb) break;
+        }
+        runs.push([start, sb, z0]);
+        rows.push({ l0: -hw + (2 * hw * r) / n - (r === 0 ? EXT : 0), l1: -hw + (2 * hw * (r + 1)) / n + (r === n - 1 ? EXT : 0), runs });
+      }
+      rows.forEach(({ l0, l1, runs }, r) => {
+        runs.forEach(([r0, r1, zn], i) => {
+          if (zn === 'lid' || r1 - r0 < 0.01) return;
+          const y = height(zn), q = [at(r0, l0), at(r0, l1), at(r1, l1), at(r1, l0)];
+          B.face(...q.map(([x, z]) => [x, y, z]), UP, zn === 'walk' ? PALETTE.sidewalk : PALETTE.asphalt, zn === 'walk' ? { surface: 'paving' } : { surface: 'asphalt' });
+          surface.addPolygon({ outer: q, holes: [] }, y);
+          // its outer edge, just past the street's kerb line (inside the sidewalk block there; a small step onto the road)
+          if (r === 0 || r === rows.length - 1) {
+            const l = r === 0 ? l0 : l1, sg = r === 0 ? -1 : 1, [ax, az] = at(r0, l), [bx, bz] = at(r1, l);
+            pl.sample((r0 + r1) / 2, P);
+            B.face([ax, 0, az], [bx, 0, bz], [bx, y, bz], [ax, y, az], [-P.dz * sg, 0, P.dx * sg], zn === 'walk' ? PALETTE.sidewalk : PALETTE.asphalt);
+          }
+          // the kerb down to the road along the row (no face at the cover's ends: those are the headwalls)
+          for (const [s, other, sign] of [[r0, runs[i - 1]?.[2], -1], [r1, runs[i + 1]?.[2], 1]]) {
+            if (!other || height(other) >= y) continue;
+            pl.sample(s, P);
+            const [ax, az] = at(s, l0), [bx, bz] = at(s, l1);
+            B.face([ax, 0, az], [bx, 0, bz], [bx, y, bz], [ax, y, az], [P.dx * sign, 0, P.dz * sign], zn === 'walk' ? PALETTE.sidewalk : PALETTE.asphalt);
+          }
+        });
+      });
+      // … and between rows, where the kerb jogs (the avenue widening at a node): a face along the row line, toward the lower side
+      for (let r = 0; r + 1 < rows.length; r++) {
+        const a = rows[r], b = rows[r + 1], cuts = [...new Set([...a.runs, ...b.runs].flatMap(([r0, r1]) => [r0, r1]))].sort((p, q) => p - q);
+        const zoneOf = (row, s) => row.runs.find(([r0, r1]) => s >= r0 && s <= r1)?.[2];
+        for (let k = 1; k < cuts.length; k++) {
+          const s0 = cuts[k - 1], s1 = cuts[k], sm = (s0 + s1) / 2;
+          if (s1 - s0 < 0.01) continue;
+          const ya = height(zoneOf(a, sm)), yb = height(zoneOf(b, sm));
+          if (ya === yb) continue;
+          const l = a.l1, lo = Math.min(ya, yb), hi = Math.max(ya, yb);
+          pl.sample(sm, P);
+          const toward = ya < yb ? -1 : 1; // the lower row's side (−: row a's, +: row b's)
+          const [ax, az] = at(s0, l), [bx, bz] = at(s1, l);
+          B.face([ax, lo, az], [bx, lo, bz], [bx, hi, bz], [ax, hi, az], [-P.dz * toward, 0, P.dx * toward], hi === SLAB_H ? PALETTE.sidewalk : PALETTE.asphalt);
+        }
+      }
+      // the tunnel's ceiling
+      for (let s = sa; s < sb - 1e-3; s += 2) {
+        const s1 = Math.min(sb, s + 2), q = [at(s, -hw), at(s, hw), at(s1, hw), at(s1, -hw)];
+        B.face(...q.map(([x, z]) => [x, CEIL, z]), [0, -1, 0], SOFFIT, { sunk: true });
+      }
+      // its ends on the box: a headwall over the tunnel mouth; where the open trench resumes, the trench's capping stone
+      // and railing run across on top, joining the railings along its sides
+      for (const [s, sign] of [[sa, -1], [sb, 1]]) {
+        const [cx] = at(s, 0), end = Math.abs(cx - c.x0) < 0.3 ? c.ends?.x0 : Math.abs(cx - c.x1) < 0.3 ? c.ends?.x1 : null;
+        if (!end) continue;
+        pl.sample(s, P);
+        const out = [P.dx * sign, 0, P.dz * sign], top = end === 'open' ? SLAB_H : 0;
+        const [ax, az] = at(s, -hw - EXT), [bx, bz] = at(s, hw + EXT);
+        B.face([ax, CEIL, az], [bx, CEIL, bz], [bx, top, bz], [ax, top, az], out, HEAD, { sunk: true });
+        if (end !== 'open') continue;
+        const sr = s - sign * 0.2, span = 2 * hw + 0.8, rot = Math.atan2(-P.dz, P.dx);
+        const [mx, mz] = at(sr, 0);
+        B.obox(mx, SLAB_H + 0.12, mz, 0.4, 0.24, span, rot, CAP);
+        B.obox(mx, SLAB_H + 1.1, mz, 0.09, 0.09, span, rot, RAIL);
+        B.obox(mx, SLAB_H + 0.65, mz, 0.05, 0.05, span, rot, RAIL);
+        for (let l = -hw; l <= hw + 1e-6; l += (2 * hw) / Math.max(1, Math.round(hw))) {
+          const [px, pz] = at(sr, l);
+          B.box(px - 0.05, SLAB_H + 0.24, pz - 0.05, px + 0.05, SLAB_H + 1.1, pz + 0.05, RAIL);
+        }
+        const [rx0, rz0] = at(sr, -hw - 0.4), [rx1, rz1] = at(sr, hw + 0.4);
+        decks.levelWorld.addPolygon(segmentRect(rx0, rz0, rx1, rz1, 0.2), { y: 0 }); // up at street level only
+      }
+      // nothing (lamp, tree, hydrant …) stands on the cover over the tunnel; the camera shows the car's outline inside
+      const ring = [at(sa, -hw - 0.5), at(sa, hw + 0.5), at(sb, hw + 0.5), at(sb, -hw - 0.5)];
+      keepClear.push({ poly: ring });
+      const xs = ring.map((p) => p[0]), zs = ring.map((p) => p[1]);
+      overheads.push({ minX: Math.min(...xs), maxX: Math.max(...xs), minY: CEIL, maxY: SLAB_H + 0.3, minZ: Math.min(...zs), maxZ: Math.max(...zs) });
     }
   }
 }

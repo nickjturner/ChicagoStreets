@@ -241,14 +241,19 @@ export class SurfaceMap {
    * A sloped strip from (ax, az) at height ya to (bx, bz) at yb, half-width hw — an underpass floor or a
    * ramp dipping below the street. Strips override the flat heights and may be negative.
    */
-  addSlope(ax, az, bx, bz, hw, ya, yb, ring = null) {
+  addSlope(ax, az, bx, bz, hw, ya, yb, ring = null, cover = null) {
     const L = Math.hypot(bx - ax, bz - az) || 1, pad = hw + 0.4;
     this.hash.insert({
       minX: Math.min(ax, bx) - pad, maxX: Math.max(ax, bx) + pad, minZ: Math.min(az, bz) - pad, maxZ: Math.max(az, bz) + pad,
-      h: -Infinity, slope: { ax, az, ux: (bx - ax) / L, uz: (bz - az) / L, L, hw, ya, yb, ring }, // ring: clip to a pit outline
+      // ring: clip to a pit outline; cover: (x, z) => true where a street-level lid is built over the floor
+      h: -Infinity, slope: { ax, az, ux: (bx - ax) / L, uz: (bz - az) / L, L, hw, ya, yb, ring, cover },
     });
   }
-  heightAt(x, z) {
+  /**
+   * Height above street grade at (x, z). Where a sunk street runs under a cover (Grand under Michigan) there are two:
+   * the street-level cover on top, or with `below` the tunnel floor underneath.
+   */
+  heightAt(x, z, below = false) {
     const list = this.hash.query(x, z, x, z, this._tmp);
     for (const it of list) {
       const q = it.slope;
@@ -256,6 +261,7 @@ export class SurfaceMap {
       const a = (x - q.ax) * q.ux + (z - q.az) * q.uz;
       if (a < -0.3 || a > q.L + 0.3 || Math.abs((z - q.az) * q.ux - (x - q.ax) * q.uz) > q.hw) continue;
       if (q.ring && !inRing(x, z, q.ring)) continue;
+      if (!below && q.cover?.(x, z)) continue;
       return q.ya + (q.yb - q.ya) * Math.max(0, Math.min(1, a / q.L));
     }
     let h = 0;

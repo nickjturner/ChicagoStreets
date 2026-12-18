@@ -1248,6 +1248,12 @@ export class PlayerCar {
         decks.world.resolveCircle(cx2, cz2, c.r, res, decks.atLevel(this.elev));
         if (res.hit) this.contact(res.x - cx2, res.z - cz2, res.nx, res.nz, c.off, null);
       }
+      if (decks) {
+        // a flat lid's railings up on the avenue, the tunnel walls under it down in the trench: only our own level's
+        const cx3 = this.pos.x + fx * c.off, cz3 = this.pos.z + fz * c.off;
+        decks.levelWorld.resolveCircle(cx3, cz3, c.r, res, decks.atLevel(this.elev));
+        if (res.hit) this.contact(res.x - cx3, res.z - cz3, res.nx, res.nz, c.off, null);
+      }
     }
     if (!traffic) return;
     for (const car of traffic.cars) {
@@ -1358,7 +1364,7 @@ export class PlayerCar {
     }
     // down in an underpass dip / a Lower Wacker ramp: our level is the floor below the street
     if (!this.deck && this.elev <= 0.02) {
-      const f = this.city.surface.heightAt(this.pos.x, this.pos.z);
+      const f = this.city.surface.heightAt(this.pos.x, this.pos.z, this.elev < -1); // (in a tunnel: its floor, not the cover over it)
       this.elev = f < -0.05 ? f : 0;
     }
   }
@@ -1402,7 +1408,7 @@ export class PlayerCar {
     for (const sz of [1, -1]) for (const sx of [1, -1]) {
       const x = this.pos.x + fx * m.wheelZ * sz + rx * m.wheelX * sx, z = this.pos.z + fz * m.wheelZ * sz + rz * m.wheelX * sx;
       g[i] = groundAt(x, z);
-      const local = this.elev > 0.02 ? this.deckHeight(x, z) : surf.heightAt(x, z);
+      const local = this.elev > 0.02 ? this.deckHeight(x, z) : surf.heightAt(x, z, this.elev < -1);
       h[i] = this._snapContact ? local : h[i] + (local - h[i]) * k;
       i++;
     }
@@ -1419,7 +1425,7 @@ export class PlayerCar {
   supportAt(x, z) {
     const r = this.rampAt?.(x, z);
     if (r != null) return r;
-    const h = this.elev > 0.02 ? this.deckHeight(x, z) : this.city.surface.heightAt(x, z);
+    const h = this.elev > 0.02 ? this.deckHeight(x, z) : this.city.surface.heightAt(x, z, this.elev < -1);
     return groundAt(x, z) + h;
   }
 
