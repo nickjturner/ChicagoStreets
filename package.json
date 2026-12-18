@@ -10,7 +10,8 @@
     "fetch-map": "node scripts/fetch-chicago.js",
     "bake-route": "node scripts/bake-route.js",
     "check:routes": "node scripts/audit-routes.js",
-    "validate:routes": "node scripts/validate-routes.js --sessions=1"
+    "validate:routes": "node scripts/validate-routes.js --sessions=1",
+    "sync:race-edges": "node scripts/race-route-edges.js"
   },
   "dependencies": {
     "three": "^0.187.0"

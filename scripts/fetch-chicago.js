@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * One-time map bake: OpenStreetMap (Overpass API) → public/chicago-loop.json
+ * One-time map bake: OpenStreetMap (Overpass API) → data/chicago-loop.json
  *
  *   npm run fetch-map                         # reuse cached Overpass responses if present
  *   npm run fetch-map -- --refresh            # force fresh downloads
@@ -24,7 +24,7 @@ import { filletPolyline } from '../src/path.js';
 const { Clipper, ClipperOffset, PolyTree, PolyType, ClipType, PolyFillType, JoinType, EndType } = ClipperLib;
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const OUT_FILE = path.join(ROOT, 'public', 'chicago-loop.json');
+const OUT_FILE = path.join(ROOT, 'data', 'chicago-loop.json');
 const CACHE_DIR = path.join(ROOT, 'scripts', '.cache');
 
 const argv = Object.fromEntries(

@@ -1,5 +1,5 @@
 // alley-geometry.js — shared offline geometry for the alley spot finders (find-moving-truck-spots.js,
-// find-alley-dumpster-spots.js). Everything is read from the baked map, public/chicago-loop.json:
+// find-alley-dumpster-spots.js). Everything is read from the baked map, data/chicago-loop.json:
 //   • solid: what a car can't drive into — the building colliders and the landmarks' outlines
 //   • slab: the raised sidewalk blocks (an alley's own asphalt is the gap between them)
 //   • the streets' carriageways, lawns / plazas, water, and buildings raised only a little over the ground
@@ -9,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-export const DATA = JSON.parse(fs.readFileSync(path.join(ROOT, 'public/chicago-loop.json'), 'utf8'));
+export const DATA = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/chicago-loop.json'), 'utf8'));
 
 export function inRing(x, z, ring) {
   let inside = false;

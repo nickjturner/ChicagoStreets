@@ -11,10 +11,11 @@ import { fileURLToPath } from 'node:url';
 import { prepareMap } from '../src/mapData.js';
 import { bakeDualRoute, BAKER, ROUTE_SET_DEFS } from '../src/route-baker.js';
 import { buildHeadlessCity, staticPoleColliders, staticPoleSummary } from './headless-city.js';
+import { writeRaceRouteEdges } from './race-route-edges.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const manifestPath = path.join(root, 'src/data/approved-race-routes.json');
-const mapPath = path.join(root, 'public/chicago-loop.json');
+const mapPath = path.join(root, 'data/chicago-loop.json');
 const args = Object.fromEntries(
   process.argv.slice(2).map((a) => {
     if (!a.startsWith('--')) return [a, true];
@@ -67,4 +68,6 @@ manifest.description = 'Pre-approved, dual-baked Out-and-Back street race routes
 manifest.routes = routes;
 fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
 console.log(`Wrote ${routes.length} dual-baked routes to src/data/approved-race-routes.json in ${((performance.now() - t0) / 1000).toFixed(1)}s (${failed} failed)`);
+const edges = writeRaceRouteEdges(root);
+console.log(`Updated src/data/approved-race-edges.js (${edges.length} road-works keep-clear edges)`);
 if (failed) process.exitCode = 1;

@@ -1,4 +1,4 @@
-// mapData.js — loads the baked OpenStreetMap snapshot (public/chicago-loop.json, produced by
+// mapData.js — loads the baked OpenStreetMap snapshot (data/chicago-loop.json, produced by
 // `npm run fetch-map`) and derives what the game needs: road adjacency, junction clearances,
 // region lookup and the 'L' Loop rectangle from the real Lake / Wabash / Van Buren / Wells axes.
 //
@@ -41,9 +41,17 @@ export function mulberry32(seed) {
   };
 }
 
-export async function loadChicagoMap(url = './chicago-loop.json') {
+/** Load and prepare the baked map. The shipped file is gzip-compressed (see vite.config.js). When the
+ *  server sends it as raw gzip the browser unpacks it with DecompressionStream; when the server marks
+ *  it Content-Encoding: gzip (static hosts do) the browser has already unpacked it, so read JSON
+ *  directly. A plain .json URL still works for tests and scripts. */
+export async function loadChicagoMap(url = './chicago-loop.json.gz') {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`Could not load ${url} (${res.status}). Run "npm run fetch-map" first.`);
+  if (url.endsWith('.gz') && !res.headers.get('content-encoding')) {
+    if (typeof DecompressionStream !== 'function') throw new Error('This browser cannot unpack the game map (DecompressionStream is not supported).');
+    return prepareMap(await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).json());
+  }
   return prepareMap(await res.json());
 }
 

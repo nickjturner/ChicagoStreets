@@ -29,6 +29,7 @@ import { lampLevels } from '../materials.js';
 import { inRing } from '../mapData.js';
 import { hitTier } from './collisions.js';
 import { load, save } from '../save.js';
+import { policeStats as readStats, policeLine as statLine } from './mode-stats.js';
 
 const TAKEDOWN = 15 / 2.237; // 15 mph in m/s
 const SPIN_MIN = 2; // m/s: a suspect going slower than this is not moving, so it cannot be spun out
@@ -65,18 +66,6 @@ const baseName = (name) => (name ?? '')
   .replace(/^(N|S|E|W|North|South|East|West)\.?\s+/i, '')
   .replace(/\s+(St|Street|Ave|Avenue|Blvd|Boulevard|Dr|Drive|Pkwy|Parkway|Pl|Place|Ct|Court|Rd|Road|Ter|Terrace|Way|Plz|Plaza)\.?$/i, '')
   .trim();
-
-/** Saved shift stats (sanitized), read without constructing the mission. */
-const readStats = () => {
-  const s = load('police', null);
-  if (s && s.record >= 0) return { record: s.record, bestBust: s.bestBust ?? 0, busts: s.busts ?? 0, bestShift: s.bestShift ?? 0 };
-  return { record: 0, bestBust: 0, busts: 0, bestShift: 0 };
-};
-const statLine = () => {
-  const { record, bestShift } = readStats();
-  if (!(bestShift > 0)) return 'NO SHIFTS YET';
-  return `BEST SHIFT - ${pts(bestShift)} points\nRECORD ARRESTS - ${record}`;
-};
 
 export class PolicePursuit {
   constructor({ traffic, hud, map, scene, player, camera, city, pilot }) {

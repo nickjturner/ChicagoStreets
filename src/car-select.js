@@ -22,6 +22,8 @@ export class CarSelect {
     this.list = modes.list(); // [{ id, name, mode, desc, car: [kind, colour] }]
     this.focus = 0;
     this.open = false;
+    this.busy = false; // a mode is loading (the screen stays up until it starts)
+    this._chooseToken = 0;
     this.portraits = new Map();
     this.portraitKey = null; // the filter the cached portraits were drawn with
 
@@ -73,7 +75,7 @@ export class CarSelect {
         <div class="cs-stats"></div>
         <div class="cs-badge">DRIVING</div>`;
       b.addEventListener('click', () => {
-        if (performance.now() < this.noClickUntil) return; // that was the end of a swipe
+        if (this.busy || performance.now() < this.noClickUntil) return; // (loading, or the end of a swipe)
         if (v === this.vpos) this.choose(); else this.moveTo(v);
       });
       this.track.appendChild(b);
@@ -113,6 +115,7 @@ export class CarSelect {
   show() {
     if (this.open) return;
     this.open = true;
+    this.modes.preload?.(); // start fetching the Street Race routes while the player browses
     this.focus = Math.max(0, this.list.findIndex((c) => c.id === this.modes.id));
     this.vpos = this.list.length + this.focus;
     this.paintPortraits();
@@ -126,6 +129,11 @@ export class CarSelect {
 
   hide() {
     if (!this.open) return;
+    if (this.busy) { // closed while a mission was loading: cancel that switch
+      this.busy = false;
+      this._chooseToken = (this._chooseToken ?? 0) + 1;
+      this.modes.cancelPending?.();
+    }
     this.hideStats();
     this.open = false;
     this.input.menu = false;
@@ -162,6 +170,11 @@ export class CarSelect {
   /** Keys while open (returns true = consumed, nothing reaches the car or the other shortcuts). */
   key(e) {
     if (e.type !== 'keydown') return true;
+    if (this.busy) { // a mission is loading: ignore input; Escape / M closes and cancels
+      if ((e.code === 'Escape' || e.code === 'KeyM') && !e.repeat) this.hide();
+      e.preventDefault();
+      return true;
+    }
     if (this.statsOpen) { // the stats card covers the cards: any of the closing keys dismisses it
       if (['Escape', 'KeyM', 'Enter', 'NumpadEnter', 'Space'].includes(e.code) && !e.repeat) this.hideStats();
       e.preventDefault();
@@ -180,6 +193,7 @@ export class CarSelect {
   }
 
   step(d) {
+    if (this.busy) return;
     const n = this.list.length;
     if (this.vpos + d < 0 || this.vpos + d > 3 * n - 1) this.recentre(); // (fast repeats outran the re-centring)
     this.moveTo(this.vpos + d);
@@ -238,9 +252,24 @@ export class CarSelect {
     this.paintHint('PRESS R AGAIN TO RESET YOUR CHICAGO RANKING');
   }
 
-  choose() {
-    this.modes.set(this.list[this.focus].id);
-    this.hide();
+  async choose() {
+    if (this.busy) return;
+    const id = this.list[this.focus].id;
+    const token = (this._chooseToken = (this._chooseToken ?? 0) + 1);
+    this.busy = true;
+    this._note = null;
+    clearTimeout(this._noteT);
+    this.hint.textContent = 'LOADING…';
+    let ok = false;
+    try {
+      ok = await this.modes.set(id);
+    } catch (err) {
+      console.error('mode select failed:', err);
+    }
+    if (token !== this._chooseToken) return; // closed or superseded while it loaded
+    this.busy = false;
+    if (ok) this.hide();
+    else this.paintHint(); // failed: stay open so the player can retry
   }
 
   refresh(animate = true) {

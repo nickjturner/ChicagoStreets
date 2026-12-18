@@ -40,7 +40,8 @@ import { Polyline, angleDiff } from '../path.js';
 import { groundAt } from '../terrain.js';
 import { dumpsterModel } from '../dumpster.js';
 import { nextCallDelay } from './police.js';
-import { load, save } from '../save.js';
+import { save } from '../save.js';
+import { readFireBest as readBest, fireLine as statLine } from './mode-stats.js';
 
 // Final alarm (landmark): ember spread / reignition tuning
 const FINALE_COOLDOWN = 24; // s a put-out hotspot cools before an adjacent blaze can relight it (20–30 s grace)
@@ -100,16 +101,6 @@ const FLAME_COLS = ['#fff1a6', '#ffd23f', '#ff9a2a', '#ff6a1a', '#e8361e'].map((
 const SMOKE0 = new THREE.Color('#3a3640'), SMOKE1 = new THREE.Color('#9a95a2'), STEAM0 = new THREE.Color('#e6eaf0'), STEAM1 = new THREE.Color('#ffffff');
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _c = new THREE.Color();
 const _up = new THREE.Vector3(0, 1, 0), _dir = new THREE.Vector3();
-
-/** Saved high score, read without constructing the mission. */
-const readBest = () => {
-  const v = Number(load('fire', 0));
-  return Number.isFinite(v) ? v : 0;
-};
-const statLine = () => {
-  const b = readBest();
-  return b > 0 ? `HIGH SCORE ${pts(b)} PTS` : 'NO SHIFTS YET';
-};
 
 export class FireDispatch {
   constructor({ traffic, hud, map, scene, player, camera, city, rig, input }) {

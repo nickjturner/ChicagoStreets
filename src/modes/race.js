@@ -49,7 +49,10 @@ import { Pilot } from '../ai-pilot.js';
 import { TowRope } from '../tow-rope.js';
 import { RacePaddock, PADDOCK } from './race-paddock.js';
 import { approvedRoutes, routeSetForRank, ROUTE_SETS } from '../data/approved-race-routes.js';
-import { load, save, remove } from '../save.js';
+import { save } from '../save.js';
+import { RANK, pointsFor, windowPoints, rankFor, legacyCareer, savedCareer, resetCareerSave } from './race-rank.js';
+
+export { RANK, pointsFor, windowPoints, rankFor }; // (ranking helpers live in race-rank.js)
 
 // curated race landmarks (the Start/Finish and Turnaround candidates, filtered to the playable map bounds in resolveSpots)
 const LANDMARKS = [
@@ -118,45 +121,8 @@ function checkerTexture(cols = 128, rows = 4, cell = 8) {
 }
 const NOS_TOPUP = 2.2; // s added to a NOS shot still burning at a checkpoint
 export const RACE_TUNING = { route: RACE_ROUTE, turn: TURN, paddock: PADDOCK };
-// --- the Chicago Street Racer Ranking: the tuning for the rolling form guide ---------------------------------
-// Only your last RANK.window races count. Each finish scores by position, the window is added up and clamped to
-// RANK.min…RANK.max, and the total maps in a straight line onto a rank: RANK.worst (#25 in Chicago) at the
-// bottom, RANK.best (#1 in Chicago) at the top. Five wins on the trot from a clean career make 5 × 20 = 100 pts.
-export const RANK = {
-  window: 10, // races in the rolling window (older results drop off the back)
-  points: { 1: 20, 2: 8, 3: 2, 4: -10, busted: -10, dnf: -10 }, // by finishing position, and for a DNF or a bust
-  min: 0, // the window's points are clamped between these two…
-  max: 100, // …so five straight wins is 100 pts
-  worst: 25, // the rank at min points: #25 in Chicago
-  best: 1, // …and at max points: #1 in Chicago
-  heat: 8, // how hard the rivals are at #1 (the old winning-streak cap); 0 at #25
-};
+// --- the Chicago Street Racer Ranking (tuning + helpers in race-rank.js, shared with the mode cards) ---------
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-/** The points a single finish scores: 1st, 2nd, 3rd, 4th, or 'busted' / 'dnf'. */
-export const pointsFor = (place) => RANK.points[place] ?? RANK.points[place >= 4 ? 4 : 'dnf'];
-/** The rolling window's total, clamped to RANK.min…RANK.max. */
-export const windowPoints = (results) => clamp(results.reduce((sum, p) => sum + pointsFor(p), 0), RANK.min, RANK.max);
-/** The Chicago rank the points earn: a straight line from #25 (0 pts) to #1 in Chicago (100 pts). */
-export const rankFor = (pts) => Math.round(RANK.worst - ((RANK.worst - RANK.best) * clamp(pts, RANK.min, RANK.max)) / (RANK.max - RANK.min));
-
-/** A career from the two old streak keys (before the ranking, only the streaks were kept). */
-function legacyCareer() {
-  const read = (key) => Math.max(0, Number(load(key, 0)) || 0);
-  const currentStreak = read('raceOldCurrent');
-  return { recentResults: [], currentStreak, bestStreak: Math.max(read('raceOldBest'), currentStreak) };
-}
-/** The saved career, sanitized the same way the race's career() caches it (no instance needed). */
-function savedCareer() {
-  let c = load('race', null);
-  if (!c || typeof c !== 'object') c = legacyCareer();
-  const out = {
-    recentResults: Array.isArray(c.recentResults) ? c.recentResults.slice(-RANK.window) : [],
-    currentStreak: Math.max(0, Number(c.currentStreak) || 0),
-    bestStreak: Math.max(0, Number(c.bestStreak) || 0),
-  };
-  out.bestStreak = Math.max(out.bestStreak, out.currentStreak);
-  return out;
-}
 
 /**
  * The three rivals' individual Chicago ranks around the player's rank: slot 0 is one rank below the
@@ -1455,10 +1421,7 @@ export class StreetRace {
 
   /** The same reset without constructing the race (mode-manager calls this when race is not built yet). */
   static resetCareer() {
-    remove('race');
-    remove('raceOldBest');
-    remove('raceOldCurrent');
-    return { recentResults: [], currentStreak: 0, bestStreak: 0 };
+    return resetCareerSave();
   }
 
   /** The Mode Select card's lines: the current Chicago Rank and the all-time best streak. */

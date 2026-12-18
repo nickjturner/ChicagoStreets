@@ -8,13 +8,32 @@
 // Each set holds its outbound leg, turnaround loop and return leg waypoint lists with (x, z),
 // targetSpeed, brake and apex metadata. Live race matchmaking reads ONLY entries that pass
 // isRouteApproved(): approved === true, valid landmark ids, both route sets valid and complete.
-import manifest from './approved-race-routes.json' with { type: 'json' };
-
-export const APPROVED_ROUTE_MIN_METRES = manifest.minDistanceMeters ?? 600;
-export const APPROVED_ROUTES = manifest.routes ?? [];
+// The manifest is a 1.1 MB JSON file. It loads with a dynamic import the first time Street Race needs it
+// (mode-manager.js awaits loadApprovedRoutes before building the race), so the main script stays small
+// and players who never race do not download the routes.
+export let APPROVED_ROUTE_MIN_METRES = 600;
+export let APPROVED_ROUTES = [];
 export const ROUTE_SETS = ['legalGpsRoute', 'outlawDirectRoute'];
-export const TOP_TIER_RANK = manifest.topTierRank ?? 10;
-export const BAKE_ITERATIONS = manifest.bakeIterations ?? { min: 400, max: 500 };
+export let TOP_TIER_RANK = 10;
+export let BAKE_ITERATIONS = { min: 400, max: 500 };
+let loading = null;
+
+/** Load the baked route manifest once (a separate chunk); resolves to the APPROVED_ROUTES array. */
+export function loadApprovedRoutes() {
+  if (!loading) {
+    loading = import('./approved-race-routes.json').then(({ default: manifest }) => {
+      APPROVED_ROUTE_MIN_METRES = manifest.minDistanceMeters ?? 600;
+      APPROVED_ROUTES = manifest.routes ?? [];
+      TOP_TIER_RANK = manifest.topTierRank ?? 10;
+      BAKE_ITERATIONS = manifest.bakeIterations ?? { min: 400, max: 500 };
+      return APPROVED_ROUTES;
+    }).catch((err) => {
+      loading = null; // a failed fetch can be retried on the next attempt
+      throw err;
+    });
+  }
+  return loading;
+}
 
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 

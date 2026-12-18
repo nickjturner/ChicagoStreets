@@ -5,7 +5,7 @@
 //   npm run bake-route -- --start=bean --turn=buckingham [--trials=450] [--seed=N] [--no-write]
 //   npm run bake-route -- --start=picasso --turn=wrigley --write
 //
-// It loads public/chicago-loop.json, builds the city headlessly to collect the solid street-prop
+// It loads data/chicago-loop.json, builds the city headlessly to collect the solid street-prop
 // colliders (lamps, traffic lights, poles), then runs bakeDualRoute(): 400–500 optimization iterations
 // for legalGpsRoute (civilian GPS seed: one-ways and legal turns obeyed) and 400–500 iterations for
 // outlawDirectRoute (pure physical road geometry seed: one-ways and turn restrictions ignored). It saves
@@ -19,10 +19,11 @@ import { fileURLToPath } from 'node:url';
 import { prepareMap } from '../src/mapData.js';
 import { bakeDualRoute, BAKER, ROUTE_SET_DEFS } from '../src/route-baker.js';
 import { buildHeadlessCity, staticPoleColliders, staticPoleSummary } from './headless-city.js';
+import { writeRaceRouteEdges } from './race-route-edges.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const manifestPath = path.join(root, 'src/data/approved-race-routes.json');
-const mapPath = path.join(root, 'public/chicago-loop.json');
+const mapPath = path.join(root, 'data/chicago-loop.json');
 
 const args = Object.fromEntries(
   process.argv.slice(2).map((a) => {
@@ -68,6 +69,8 @@ if (write) {
   else manifest.routes.push(entry);
   fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
   console.log(`Saved dual-baked route "${entry.id}" to src/data/approved-race-routes.json (${manifest.routes.length} route(s) in list)`);
+  const edges = writeRaceRouteEdges(root);
+  console.log(`Updated src/data/approved-race-edges.js (${edges.length} road-works keep-clear edges)`);
 } else {
   console.log('--- Approved Routes List entry (copy into src/data/approved-race-routes.json) ---');
   console.log(JSON.stringify(entry, null, 2));

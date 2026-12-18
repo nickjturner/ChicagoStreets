@@ -463,8 +463,11 @@ npm run dev        # http://localhost:5188
 npm run build      # static build in dist/
 ```
 
-The baked map (`public/chicago-loop.json`) is committed. To re-bake it from OpenStreetMap and USGS
-elevation data (cached under `scripts/.cache`):
+The baked map (`data/chicago-loop.json`) is committed. Vite serves and builds it gzip-compressed as
+`chicago-loop.json.gz` (3.1 MB → ~830 kB). The game unpacks raw gzip with `DecompressionStream`, or
+reads JSON directly when a static host serves it with `Content-Encoding: gzip` (the browser has
+already unpacked it). To re-bake it from OpenStreetMap and USGS elevation data (cached under
+`scripts/.cache`):
 
 ```sh
 npm run fetch-map

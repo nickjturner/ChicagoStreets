@@ -1,5 +1,5 @@
 // alley-dumpster-spots.js — where the alleys' steel dumpsters stand (src/alley-dumpsters.js).
-// Generated offline by scripts/find-alley-dumpster-spots.js from public/chicago-loop.json (re-run it after a map
+// Generated offline by scripts/find-alley-dumpster-spots.js from data/chicago-loop.json (re-run it after a map
 // re-bake, before find-moving-truck-spots.js): back to a building wall, long side along it, on the asphalt (slab: 1 =
 // wholly up on a sidewalk strip), 3 m left in front to get by, clear of the alleys' mouths and side alleys.
 // x, z: its middle; yaw: along the wall; street: DumpsterStop's front side (+1: its root's +x).

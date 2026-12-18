@@ -142,19 +142,12 @@ for (const sp of spots) {
 }
 
 const out = `// moving-truck-spots.js — PRE-MAPPED valid alley spots for the U-Haul style Moving Truck RTE.
-// Generated offline by scripts/find-moving-truck-spots.js from public/chicago-loop.json. Every entry fits the
+// Generated offline by scripts/find-moving-truck-spots.js from data/chicago-loop.json. Every entry fits the
 // whole scene: a ${TRUCK_WID.toFixed(2)} m wide × ${TRUCK_LEN.toFixed(1)} m long truck parked flush (${FLUSH} m) against one side of the
 // alley (a building wall, or the kerb of the sidewalk strip in front of it: all wheels on the asphalt), its mirrors,
 // ramp and movers clear of buildings, the alleys' dumpsters, sidewalks, lawns, crossing streets and side alleys, and at least
 // ${GAP_MIN.toFixed(1)} m of clear gap beside it to the opposite wall. No runtime map scanning: pick from this list.
-export const TRUCK_SPOT_TUNING = {
-  truckLen: ${TRUCK_LEN},
-  truckWid: ${TRUCK_WID},
-  flush: ${FLUSH},
-  minGap: ${GAP_MIN},
-  wallClear: ${WALL_CLEAR},
-};
-
+// Loaded on demand by ambient.js (its own chunk); the matching spot tuning lives in moving-truck.js.
 // x, z: truck centre; yaw: heading (+z forward); wallSide: +1 wall on right of travel / -1 on left;
 // gap: clear width between the truck's far side and the opposite wall; w: total wall-to-wall clearance.
 export const TRUCK_SPOTS = ${JSON.stringify(kept, null, 2)};

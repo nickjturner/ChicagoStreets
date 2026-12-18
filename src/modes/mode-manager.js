@@ -4,14 +4,20 @@
 // picked (or when its saved stats are reset), not at startup. To add one (Ambulance — Medevac, Tuner
 // Car — Street Race …): add an entry here with its car model and `mission` key, and a mission object
 // (start / stop / update / target) in `missions`.
-import { PolicePursuit } from './police.js';
-import { FireDispatch } from './fire.js';
-import { StreetRace } from './race.js';
-import { Medevac } from './medevac.js';
-import { TaxiDriver } from './taxi.js';
-import { OpenTour } from './tour.js';
 import { GpsRoute } from '../gps.js';
-import { Pilot } from '../ai-pilot.js';
+import { loadApprovedRoutes } from '../data/approved-race-routes.js';
+import { MODE_STATS, MODE_RESET } from './mode-stats.js';
+
+// Mission classes are their own chunks: a mode's code (and its route manifest) loads the first time that
+// vehicle is chosen, so the initial download carries only Free Drive and the shared city.
+const MISSION_LOADERS = {
+  police: () => import('./police.js').then((m) => m.PolicePursuit),
+  fire: () => import('./fire.js').then((m) => m.FireDispatch),
+  race: () => import('./race.js').then((m) => m.StreetRace),
+  medevac: () => import('./medevac.js').then((m) => m.Medevac),
+  taxi: () => import('./taxi.js').then((m) => m.TaxiDriver),
+  tour: () => import('./tour.js').then((m) => m.OpenTour),
+};
 
 export const MODES = {
   free: { name: 'Red Sports Car', mode: 'Free Drive', label: 'FREE DRIVE', desc: 'Cruise the Loop at your own pace — no rules, no rush.', car: ['sport', '#dd2b2b'] },
@@ -23,20 +29,11 @@ export const MODES = {
   tour: { name: 'Open Top Bus', mode: 'Hop on, hop off', label: 'HOP ON, HOP OFF', desc: 'Load up passengers for a tour of Chicago. Don\'t run out of time.', car: ['tourbus', '#7a1f2b'], mission: 'tour' },
 };
 
-const MISSION_CLASSES = {
-  police: PolicePursuit,
-  fire: FireDispatch,
-  race: StreetRace,
-  medevac: Medevac,
-  taxi: TaxiDriver,
-  tour: OpenTour,
-};
-
 export class ModeManager {
   constructor({ player, traffic, hud, map, scene, camera, city, rig, input }) {
     Object.assign(this, { player, traffic, hud });
-    const pilot = (this.pilot = new Pilot({ traffic, city, map })); // the free driver: a race's rivals and squad cars, the pursuit's suspect
-    this.deps = { traffic, hud, map, scene, player, camera, city, rig, input, pilot };
+    this.pilot = null; // the free driver (a race's rivals and squad cars, the pursuit's suspect), built with the first mission
+    this.deps = { traffic, hud, map, scene, player, camera, city, rig, input, pilot: null };
     this.missions = {}; // mission key → instance, built on first use (getMission)
     this.gps = new GpsRoute({ map, traffic }); // the route line on the maps (each mode says whether, and where)
     this.id = 'free';
@@ -52,12 +49,32 @@ export class ModeManager {
     hud.setMode(MODES.free.label);
   }
 
-  /** The mission instance for `key`, constructed on first use and cached. */
-  getMission(key) {
+  /** Start loading the heavy Street Race route manifest early (the Car Selection Screen calls this). */
+  preload(id = 'race') {
+    if (MODES[id]?.mission === 'race') loadApprovedRoutes().catch(() => {}); // (a failed load retries when chosen)
+  }
+
+  /** The mission instance for `key`: its code and routes load on first use, then it is cached.
+   *  When `token` is given, a stale request (the player picked another car or cancelled) returns
+   *  null before constructing anything. */
+  async getMission(key, token) {
     let mission = this.missions[key];
     if (mission) return mission;
-    const Cls = MISSION_CLASSES[key];
-    if (!Cls) return null;
+    const load = MISSION_LOADERS[key];
+    if (!load) return null;
+    const stale = () => token !== undefined && token !== this._setToken;
+    if (key === 'race') await loadApprovedRoutes(); // Street Race also needs its route manifest chunk
+    if (stale()) return null;
+    const [Cls, Pilot] = await Promise.all([
+      load(), // the mission's own chunk
+      this.pilot ? null : import('../ai-pilot.js').then((m) => m.Pilot),
+    ]);
+    if (stale()) return null;
+    if (this.missions[key]) return this.missions[key]; // (built meanwhile by a second call)
+    if (!this.pilot) {
+      this.pilot = new Pilot({ traffic: this.traffic, city: this.deps.city, map: this.deps.map });
+      this.deps.pilot = this.pilot;
+    }
     mission = new Cls(this.deps);
     this.missions[key] = mission;
     if (key === 'race' && this._raceLightbar) mission.police.lightbar = this._raceLightbar;
@@ -76,7 +93,7 @@ export class ModeManager {
     if (!key) return 'FREE ROAM · NO SCORE';
     const mission = this.missions[key];
     if (mission) return mission.bestLine?.() ?? '';
-    return MISSION_CLASSES[key]?.bestLine?.() ?? ''; // static: reads the saved line without constructing
+    return MODE_STATS[key]?.() ?? ''; // reads the saved line without loading or constructing the mission
   }
 
   /** Wipe a vehicle mode's saved stats (the Street Race career reset on the Car Selection Screen). */
@@ -85,7 +102,7 @@ export class ModeManager {
     if (!key) return;
     const mission = this.missions[key];
     if (mission) mission.resetCareer?.();
-    else MISSION_CLASSES[key]?.resetCareer?.(); // static: reset without building the mission
+    else MODE_RESET[key]?.(); // reset the saved stats without loading or building the mission
   }
 
   /** The running mission, or null in Free Drive. Never constructs a mission. */
@@ -94,16 +111,44 @@ export class ModeManager {
     return key ? this.missions[key] ?? null : null;
   }
 
-  set(id) {
-    if (!MODES[id] || id === this.id) return;
+  /** Cancel a pending set() (the Car Selection Screen closed while its mission was loading). */
+  cancelPending() {
+    this._setToken = (this._setToken ?? 0) + 1;
+  }
+
+  async set(id) {
+    if (!MODES[id]) return false;
+    const key = MODES[id].mission;
+    if (id === this.id && (!key || this.missions[key])) { // already driving it
+      this.cancelPending(); // a pending switch to another mode is abandoned
+      return true;
+    }
+    const token = (this._setToken = (this._setToken ?? 0) + 1);
+    let mission = null;
+    if (key) {
+      try {
+        mission = await this.getMission(key, token); // may load the Street Race route manifest
+      } catch (err) {
+        console.error('mode start failed:', err);
+        if (token === this._setToken) this.hud.toast('COULD NOT START MODE', 2400);
+        return false;
+      }
+      if (token !== this._setToken) return false; // switched to another vehicle or cancelled while it loaded
+      if (!mission) {
+        this.hud.toast('COULD NOT START MODE', 2400);
+        return false;
+      }
+    }
+    // Commit only after the mission is ready: a failed load keeps the previous car and mode running
+    // (and the Car Selection Screen stays open so the player can retry).
     this.mission?.stop(); // despawn whatever the previous mode had out
     this.gps.clear();
     this.id = id;
     this.player.setModel(...MODES[id].car);
-    const key = MODES[id].mission;
-    if (key) this.getMission(key)?.start();
     this.hud.setMode(MODES[id].label);
+    mission?.start();
     this.hud.toast(MODES[id].label, 1600, 'mode');
+    return true;
   }
 
   update(dt) {

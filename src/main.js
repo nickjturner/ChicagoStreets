@@ -29,13 +29,12 @@ import { CarSelect } from './car-select.js';
 import { FreeDriveStats } from './modes/free-stats.js';
 import { segmentHitsBox } from './collision.js';
 import { IMPACT_MAJOR, IMPACT_TOUCH } from './modes/collisions.js';
-import { GameAudio } from './audio/index.js';
 import { MODES } from './modes/mode-manager.js';
 import { TOW } from './tow-rope.js';
-import { bakeDualRoute, BAKER } from './route-baker.js';
-import { registerApprovedRoute, formatApprovedRouteEntry } from './data/approved-race-routes.js';
+import { loadApprovedRoutes, registerApprovedRoute, formatApprovedRouteEntry } from './data/approved-race-routes.js';
 import { ComicFilter } from './comic.js';
 import { PauseMenu } from './pause-menu.js';
+import { FramePacer } from './frame-pacer.js';
 
 // the splash page (index.html) stays up until the city is built, then fades away
 let loading = document.getElementById('loading');
@@ -82,7 +81,8 @@ function theatreKerb(map) {
 }
 
 async function start() {
-  const map = await loadChicagoMap('./chicago-loop.json');
+  const audioReady = import('./audio/index.js'); // separate chunk: starts loading alongside the map
+  const map = await loadChicagoMap(); // gzip-compressed map (vite.config.js), unpacked in mapData.js
   clearBeefSite(map); // 666 N Orleans: the bake's low box gives way to the modelled beef stand and its lot
   let pauseMenu = null; // (built once the loop and syncPause exist; callbacks may fire before that)
 
@@ -212,6 +212,7 @@ async function start() {
   rig.input = input; // hands off the controls at a standstill: the camera drifts into its parked orbit
   const touch = new TouchControls(input); // invisible two-thumb driving on phones / tablets
   // procedural sound (no audio files): starts on the first key / click / tap
+  const { GameAudio } = await audioReady;
   const audio = new GameAudio({ hud });
   city.craneSites.audio = audio; // the cable snap and the thud
   bridgeLift.audio = audio; // the warning bell, and the splash when a jump falls short
@@ -366,13 +367,24 @@ async function start() {
   }
 
   // --- main loop -----------------------------------------------------------------------------
-  let last = performance.now(), clock = 0;
+  // Simulation runs at a fixed 60 Hz in steps from an accumulator, separate from drawing. Physics,
+  // traffic, missions and timers see the same dt on every machine (60 Hz, 120 Hz or a slow phone).
+  // A frame is drawn only after at least one step (60 fps on a 60 or 120 Hz screen), and phones and
+  // tablets draw at a steady 30 fps at any refresh rate (two steps a frame), which stops the judder of a
+  // device that can't hold 60 (frame-pacer.js).
+  // A slow frame does at most MAX_STEPS steps and drops the rest of its backlog, so the game slows down
+  // briefly instead of jumping ahead.
+  const STEP = 1 / 60; // s: one fixed simulation step
+  const MAX_FRAME = 0.1; // s: clamp elapsed time so a background-tab switch never teleports objects
+  const MAX_STEPS = 5; // fixed steps per rendered frame (83 ms of simulation)
+  const RENDER_DT = 0.05; // s: clamp the dt given to camera / HUD / audio smoothing
+  const pacer = new FramePacer({ maxFrame: MAX_FRAME, fps: mobile ? 30 : 0 });
+  let clock = 0, acc = 0;
+  // The hardest hit across this frame's steps, for the crash sound. player.update zeroes player.impact
+  // at the start of every step, so on a frame that runs two or more steps an early hit would be gone
+  // by the time render() hands the audio its once-a-frame reading.
+  let frameImpact = 0;
   let paused = false; // (set by syncPause: no animation frames while a menu is up or the tab is hidden)
-  // Touch mode: lock the render to every second hardware VSync (33.33 ms at 60 Hz) by skipping every odd
-  // requestAnimationFrame callback. No timer gate, so there is no VSync phase drift into 33 / 50 ms frames.
-  // Desktop stays uncapped at the display's native rate (60 Hz+).
-  const MAX_DT = 0.05; // s: clamp elapsed time so a background-tab switch never teleports objects
-  let rafTick = 0; // rAF callback count (touch: render on even ticks only)
   /** Proximity sound for the spot (x, z): easter-egg music, Millennium Park events, patio chatter. */
   function soundLevels(x, z) {
     const levels = city.parkEvents.soundLevels(x, z, city.eggs.soundLevels(x, z));
@@ -381,20 +393,11 @@ async function start() {
     levels.christmas = Math.max(levels.christmas ?? 0, train.carolLevel(x, z)); // the Holiday Train's carols (December)
     return levels;
   }
-  function frame(now) {
-    if (mobile && (rafTick++ & 1)) return; // touch: skip every odd VSync tick -> exact 2-VSync cadence
-    // True elapsed time since the last rendered frame, clamped to <= 0.05 s. If a frame runs long (say
-    // 50 ms), physics and the camera's exponential damping advance by that exact dt with no velocity lurch.
-    const dt = Math.min(Math.max((now - last) / 1000, 0), MAX_DT);
-    last = now;
+  /** One fixed 60 Hz simulation step: everything that moves, scores, collides or expires. */
+  function simulate(dt) {
     clock += dt;
-    if ((sizeClock -= dt) <= 0) { sizeClock = 0.25; settle(); } // a viewport that changed without telling us
-
     signals.update(dt);
     tod.update(dt);
-    updateBeacons(clock);
-    surfaceTime.value = clock;
-    sky.position.copy(camera.position);
     traffic.update(dt, player);
     city.craneSites.update(dt, player); // approach, lift, snap, drop and reset
     city.parked.step(dt, player); // parked cars: shoved ones drawn where they are, settled ones frozen, near ones woken
@@ -442,11 +445,20 @@ async function start() {
     effects.sparks.update(dt);
     effects.skids.flush();
     city.glints.update(dt);
+  }
 
+  /** Once per drawn frame: camera, culling, HUD, audio mix and the draw. `dt` is the game time the frame's
+   *  steps covered (clamped to RENDER_DT for the smoothing); `hudDt` is that time unclamped, for the HUD's
+   *  10 / 15 Hz timers, so their rates hold on slow frames too. */
+  function render(dt, hudDt = dt) {
+    if ((sizeClock -= dt) <= 0) { sizeClock = 0.25; settle(); } // a viewport that changed without telling us
+    updateBeacons(clock); // (beacon blink time comes from the fixed-step simulation clock)
+    surfaceTime.value = clock;
     rig.focus = modes.mission?.camFocus?.() ?? null; // a sight to swing round and frame (the tour's photo stop)
     rig.pursuit = modes.pursuit; // a street race's nearest cruiser after you (chase framing; never builds the race)
     rig.update(dt, player);
     camera.updateMatrixWorld();
+    sky.position.copy(camera.position);
     city.meshes?.step(mobile); // the far map squares, a few a frame, as the mesh worker sends them
     drawDistance.update(camera, renderer.domElement.height, scene.fog);
     city.parked.update(camera, drawDistance.minAngle); // parked cars: the full model close up, the six-box stand-in down the street, none under a pixel
@@ -456,7 +468,7 @@ async function start() {
     updateSun();
     player.xray.visible = carHidden();
 
-    hud.update(dt, {
+    hud.update(hudDt, {
       speed: player.speed,
       x: player.pos.x,
       z: player.pos.z,
@@ -485,7 +497,7 @@ async function start() {
       nos: !!player.nos,
       skidding: player.skidding,
       slip: player.slip,
-      impact: player.impact,
+      impact: frameImpact, // (the hardest hit across this frame's steps, not just the last step's)
       siren: !!modes.mission?.siren,
       spraying: !!modes.mission?.spraying,
       paused: input.paused || paused,
@@ -495,9 +507,34 @@ async function start() {
     }, soundLevels(player.pos.x, player.pos.z));
     comic.render(scene, camera); // (plain renderer.render when the comic filter is off)
   }
+
+  function frame(now) {
+    // Elapsed time since the last drawn frame (rounded to whole display refreshes, clamped to MAX_FRAME),
+    // or -1: a frame the touch 30 fps lock skips. The accumulator feeds the fixed steps.
+    const elapsed = pacer.frame(now);
+    if (elapsed < 0) return;
+    acc += elapsed;
+    let steps = 0;
+    frameImpact = 0;
+    while (acc >= STEP - 1e-9 && steps < MAX_STEPS) { // (the 1e-9: float noise never costs a step)
+      simulate(STEP);
+      frameImpact = Math.max(frameImpact, player.impact ?? 0);
+      acc -= STEP;
+      steps++;
+    }
+    if (steps === MAX_STEPS) acc = 0; // drop the leftover backlog after a very slow frame
+    // Draw only when the game moved, and move the camera by the same game time. Drawing between steps
+    // (every other refresh on a 120 Hz screen) would show the camera gliding on round a car that hasn't
+    // moved — a judder of the hero car. So a 120 Hz screen draws a steady 60 fps.
+    if (!steps) return;
+    const simDt = steps * STEP;
+    render(Math.min(simDt, RENDER_DT), simDt);
+  }
   // the map squares round the start: the splash stays up until they're in (the rest stream in while you play)
   await city.meshes?.near;
   if (import.meta.env.DEV) city.meshes?.done.then((st) => console.info(`city meshes: start area in ${st.nearMs} ms, all in ${st.doneMs} ms`, st.rings));
+  pacer.reset(performance.now()); // first frame starts from now: no catch-up for the loading time
+  acc = 0;
   renderer.setAnimationLoop(frame);
 
   // --- pause: the tab / app is backgrounded, a full-screen menu is up, or the phone is in portrait ----
@@ -513,8 +550,8 @@ async function start() {
       renderer.setAnimationLoop(null);
       audio.suspend();
     } else {
-      last = performance.now(); // no catch-up burst on the way back
-      rafTick = 0;
+      pacer.reset(performance.now()); // no catch-up burst on the way back
+      acc = 0;
       renderer.setAnimationLoop(frame);
       audio.resume();
     }
@@ -545,8 +582,9 @@ async function start() {
   if (import.meta.env.DEV) window.__chicago = {
     THREE, map, city, player, traffic, train, boats, rig, renderer, input, scene, groundAt, tod, modes, comic, carSelect, freeStats, audio, touch, syncPause, pauseMenu, craneSites: city.craneSites, pipeSpill, bridgeLift, ambient, roadWorks: city.roadWorks, drawDistance, sight, tow: TOW, // (tow: police-only pursuit leash — edit it live)
     // 400–500-iteration hazard-isolated dual-bake (legalGpsRoute + outlawDirectRoute) -> Approved Routes List
-    bakeRoute: (startId, turnaroundId, trials = BAKER.iterations) => {
-      const { entry, stats } = bakeDualRoute(map, startId, turnaroundId, { trials, city });
+    bakeRoute: async (startId, turnaroundId, trials) => {
+      const [{ bakeDualRoute, BAKER }] = await Promise.all([import('./route-baker.js'), loadApprovedRoutes()]); // (both load on demand)
+      const { entry, stats } = bakeDualRoute(map, startId, turnaroundId, { trials: trials ?? BAKER.iterations, city });
       const registered = registerApprovedRoute(entry);
       console.log(`Baked ${entry.id}: ${stats.iterations} iterations per set; legalGpsRoute ${entry.legalGpsRoute.bestCleanTimeSec}s / ${entry.legalGpsRoute.distanceMeters}m (${stats.legalGpsRoute.clean}/${stats.legalGpsRoute.trials} clean), outlawDirectRoute ${entry.outlawDirectRoute.bestCleanTimeSec}s / ${entry.outlawDirectRoute.distanceMeters}m (${stats.outlawDirectRoute.clean}/${stats.outlawDirectRoute.trials} clean)`);
       console.log(formatApprovedRouteEntry(entry));
