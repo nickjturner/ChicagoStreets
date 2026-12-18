@@ -441,7 +441,10 @@ organ/choir line swelling in and fading out, over a soft pad, a sine bass and a 
 drift out of the Christkindlmarket on Daley Plaza and from Macy's gold horns on State Street, and round the
 McCormick Tribune ice rink, where the skaters' crowd chatters under them — syllables of moving formants from a
 few gentle voices, not a hiss; the radio ducks as you come near. A big decorated tree stands on the park deck just north of the rink, its lights and star glowing
-after dark.
+after dark. In December the Loop's 'L' train runs as the **Holiday Train**: each car is strung with red, gold, green
+and blue lights and wears a red / white / green stripe and a green wreath with a red bow, and one car is an open
+flat car, snow-covered with Santa in his sleigh and six reindeer in two rows of three (the lead one with a red
+nose). As the Holiday Train passes, the carols drift from it like the market's, fading in as it comes near.
 You also hear the engine (revving through the gears), the tyres (a resonant squeal that follows how hard the car is
 sliding sideways, so a drift sings the whole way round), crash thuds, sirens on a
 live call (police wail, ambulance yelp, the fire truck's slow growl), the fire hose, and chimes when a mission succeeds

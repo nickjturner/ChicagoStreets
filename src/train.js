@@ -9,11 +9,15 @@
 // train occupies the track ahead (block signalling, so they never overlap at Tower 18), and stop short of the
 // Wells St and Lake St bridges while their leaves are up (bridge-lift.js). The legs run on
 // past the model's frame: a train leaving the map rolls off the edge car by car and is gone.
+// In December, one train (the Loop's) runs as the Holiday Train: its cars carry strings of coloured lights, a
+// red / white / green stripe and a wreath on each side, and one car is an open flat car carrying Santa's
+// sleigh and his three reindeer.
 import * as THREE from 'three';
 import { PartBuilder, assembleVehicle } from './car.js';
 import { Polyline, offsetPolyline } from './path.js';
 import { groundAt } from './terrain.js';
-import { toon } from './materials.js';
+import { toon, vehicleMaterial } from './materials.js';
+import { MONTH } from './calendar.js';
 
 const CAR_LEN = 14.6; // 48 ft
 const GAP = 1.0;
@@ -21,8 +25,11 @@ const W = 2.84;
 const CARS = 4;
 const STEEL = '#d5d9e0', STEEL_DARK = '#a7adb8', GLASS = '#283040', ROOF = '#c4c9d2', UNDER = '#4a4f5c';
 const STRIPES = [['#c8323c', 2.22], ['#f6f6f4', 2.12], ['#1f4fa3', 2.02]]; // red / white / blue
+const HOLIDAY_STRIPES = [['#c8323c', 2.22], ['#f6f6f4', 2.12], ['#1f8a4c', 2.02]]; // red / white / green
+const LIGHT_COLORS = ['#ff3b30', '#ffd23f', '#3ddc6a', '#3fa9ff']; // red, gold, green, blue bulbs
+const SLEIGH_Z = -3.6; // flat car local z of the sleigh; Santa sits at SLEIGH_Z + 0.5
 
-function buildCtaCar(cab, routeColor) {
+function buildCtaCar(cab, routeColor, holiday = false) {
   const pb = new PartBuilder();
   const L = CAR_LEN;
   // running gear
@@ -35,7 +42,14 @@ function buildCtaCar(cab, routeColor) {
   pb.box(0, 1.38, 0, W, 0.5, L, STEEL_DARK);
   pb.box(0, 2.38, 0, W, 1.5, L, STEEL);
   pb.box(0, 2.76, 0, W + 0.04, 0.82, L - 0.9, GLASS); // window band
-  for (const [c, y] of STRIPES) pb.box(0, y, 0, W + 0.05, 0.09, L - 0.5, c);
+  for (const [c, y] of holiday ? HOLIDAY_STRIPES : STRIPES) pb.box(0, y, 0, W + 0.05, 0.09, L - 0.5, c);
+  if (holiday) { // a wreath with a red bow on each side, between the doors
+    for (const s of [-1, 1]) for (const z of [-2.35, 2.35]) {
+      pb.box(s * (W / 2 + 0.05), 2.76, z, 0.06, 0.96, 0.96, '#1f8a4c');
+      pb.box(s * (W / 2 + 0.055), 2.76, z, 0.07, 0.46, 0.46, GLASS);
+      pb.box(s * (W / 2 + 0.06), 2.2, z, 0.07, 0.18, 0.34, '#c8323c');
+    }
+  }
   // three sliding doors per side (break the window band and stripes)
   for (const z of [-4.7, 0, 4.7]) {
     pb.box(0, 2.15, z, W + 0.06, 2.05, 1.32, '#bfc4cd');
@@ -61,16 +75,126 @@ function buildCtaCar(cab, routeColor) {
       pb.box(s * 0.95, 1.86, L / 2 + 0.12, 0.2, 0.12, 0.05, '#e8403d');
     }
   } else {
-    pb.box(0, 2.3, L / 2 + 0.03, W - 0.2, 2.3, 0.06, '#9aa0ab');
+      pb.box(0, 2.3, L / 2 + 0.03, W - 0.2, 2.3, 0.06, '#9aa0ab');
   }
   pb.box(0, 2.3, -L / 2 - 0.03, W - 0.2, 2.3, 0.06, '#9aa0ab');
   return pb.build();
 }
 
+// --- Holiday Train decorations --------------------------------------------------------------------
+let bulbMat = null;
+/** Unlit bulbs: the holiday lights read bright in sun and shade, day and night. */
+function bulbMaterial() {
+  return (bulbMat ??= new THREE.MeshBasicMaterial({ color: '#ffffff', vertexColors: true }));
+}
+/** One mesh of coloured bulbs from a PartBuilder. */
+function bulbMesh(pb) {
+  const m = new THREE.Mesh(pb.build().geometry, bulbMaterial());
+  m.name = 'holiday-lights';
+  return m;
+}
+/** Strings of bulbs along both sides of a holiday car: one row under the windows, one at the roof edge. */
+function buildHolidayLights() {
+  const pb = new PartBuilder(), L = CAR_LEN, step = 0.9;
+  for (const s of [-1, 1]) {
+    let i = s > 0 ? 0 : 2;
+    for (let z = -L / 2 + 0.6; z <= L / 2 - 0.6; z += step, i++) {
+      pb.box(s * (W / 2 + 0.05), 1.84, z, 0.12, 0.12, 0.12, LIGHT_COLORS[i % LIGHT_COLORS.length]);
+      pb.box(s * (W / 2 - 0.09), 3.28, z, 0.13, 0.13, 0.13, LIGHT_COLORS[(i + 2) % LIGHT_COLORS.length]);
+    }
+  }
+  return pb;
+}
+/** Bulbs along the side boards and ends of the flat car. */
+function buildFlatCarLights() {
+  const pb = new PartBuilder(), L = CAR_LEN, step = 0.9;
+  for (const s of [-1, 1]) {
+    let i = s > 0 ? 1 : 3;
+    for (let z = -L / 2 + 0.6; z <= L / 2 - 0.6; z += step, i++) {
+      pb.box(s * (W / 2 - 0.06), 1.76, z, 0.12, 0.12, 0.12, LIGHT_COLORS[i % LIGHT_COLORS.length]);
+    }
+  }
+  for (const e of [-1, 1]) {
+    for (let x = -1.0, i = 0; x <= 1.0; x += 0.5, i++) {
+      pb.box(x, 1.76, e * (L / 2 - 0.18), 0.12, 0.12, 0.12, LIGHT_COLORS[(i + (e > 0 ? 1 : 3)) % LIGHT_COLORS.length]);
+    }
+  }
+  return pb;
+}
+/** The open flat car: timber deck and low red side boards, with Santa's sleigh and three reindeer. */
+function buildFlatCar() {
+  const pb = new PartBuilder(), L = CAR_LEN;
+  // running gear (as the other cars)
+  for (const z of [-L / 2 + 2.4, L / 2 - 2.4]) {
+    pb.box(0, 0.62, z, W - 0.55, 0.55, 2.7, '#30333d');
+    for (const dz of [-0.9, 0.9]) for (const s of [-1, 1]) pb.wheel(s * 1.0, 0.42, z + dz, 0.42, 0.22, '#22242b');
+  }
+  pb.box(0, 1.0, 0, W - 0.3, 0.32, L - 1.0, UNDER);
+  pb.box(0, 1.22, 0, W, 0.16, L, '#8a6246'); // timber deck
+  for (const s of [-1, 1]) pb.box(s * (W / 2 - 0.06), 1.5, 0, 0.1, 0.4, L - 0.4, '#c8323c'); // low red side boards
+  for (const z of [-L / 2 + 0.16, L / 2 - 0.16]) pb.box(0, 1.5, z, W - 0.2, 0.4, 0.1, '#c8323c');
+  // a white layer of snow over the whole deck, capping the side boards, with a few little drifts
+  const SNOW = '#f4f7fb';
+  pb.box(0, 1.325, 0, W - 0.12, 0.05, L - 0.3, SNOW);
+  for (const s of [-1, 1]) pb.box(s * (W / 2 - 0.06), 1.73, 0, 0.14, 0.06, L - 0.38, SNOW);
+  for (const z of [-L / 2 + 0.16, L / 2 - 0.16]) pb.box(0, 1.73, z, W - 0.16, 0.06, 0.14, SNOW);
+  for (const [x, z, sx, sz] of [[-0.9, -2.2, 0.7, 0.9], [0.9, -4.6, 0.6, 1.0], [-0.8, 5.4, 0.7, 0.8], [0.8, -1.0, 0.5, 0.7]]) pb.box(x, 1.42, z, sx, 0.18, sz, SNOW);
+  // the sleigh, rear half of the deck
+  const SZ = SLEIGH_Z, RED = '#c8323c', GOLD = '#e8b93a', WHITE = '#f6f6f4', SKIN = '#f2c9a0';
+  for (const s of [-1, 1]) {
+    pb.box(s * 0.5, 1.36, SZ, 0.08, 0.08, 2.5, GOLD); // runners
+    pb.box(s * 0.5, 1.52, SZ + 1.22, 0.08, 0.3, 0.08, GOLD); // curled front
+    pb.box(s * 0.54, 1.9, SZ, 0.03, 0.08, 1.9, GOLD); // gold side stripe
+  }
+  pb.box(0, 1.48, SZ, 1.09, 0.08, 2.04, GOLD);
+  pb.box(0, 1.75, SZ, 1.05, 0.6, 2.0, RED);
+  pb.box(0, 2.12, SZ - 1.0, 1.05, 0.5, 0.2, RED); // high back
+  pb.box(0, 2.4, SZ - 1.0, 1.09, 0.06, 0.22, GOLD);
+  // dark green lining inside the sleigh, so Santa's red coat stands out from the red shell
+  pb.box(0, 2.06, SZ, 0.9, 0.05, 1.86, '#1f5c33');
+  pb.box(0, 2.12, SZ - 0.88, 0.9, 0.44, 0.05, '#1f5c33');
+  // Santa, sitting in the sleigh and facing forward
+  pb.box(0, 1.84, SZ + 0.1, 0.64, 0.1, 0.54, '#2a2a30'); // belt
+  pb.box(0, 2.08, SZ + 0.1, 0.6, 0.62, 0.5, RED); // coat
+  pb.box(0.36, 2.08, SZ + 0.45, 0.16, 0.16, 0.4, RED); // one arm out to the reins (the other is the waving arm)
+  pb.box(0, 2.56, SZ + 0.1, 0.36, 0.34, 0.34, SKIN); // head
+  pb.box(0, 2.38, SZ + 0.28, 0.36, 0.3, 0.12, WHITE); // beard
+  pb.box(0, 2.72, SZ + 0.1, 0.42, 0.08, 0.4, WHITE); // hat brim
+  pb.box(0, 2.82, SZ + 0.08, 0.38, 0.22, 0.36, RED); // hat
+  pb.box(0.1, 2.94, SZ - 0.1, 0.12, 0.12, 0.12, WHITE); // bobble
+  // two reins, one to each row of reindeer
+  for (const sx of [-1, 1]) pb.box(sx * 0.6, 2.12, SZ + 0.95, 0.05, 0.05, 1.8, '#3a2a20');
+  // six reindeer: two rows of three ahead of the sleigh (the lead one has a red nose)
+  const BROWN = '#8a5a3c', ANTLER = '#d9c5a0';
+  for (const sx of [-1, 1]) for (const [z, k] of [[-0.6, 0], [1.6, 1], [3.8, 2]]) {
+    const x = sx * 0.72;
+    for (const s of [-1, 1]) for (const dz of [-0.38, 0.38]) pb.box(x + s * 0.15, 1.6, z + dz, 0.1, 0.5, 0.1, '#7a4f36'); // legs
+    pb.box(x, 1.92, z, 0.44, 0.44, 1.15, BROWN); // body
+    pb.box(x, 1.98, z - 0.62, 0.12, 0.18, 0.12, BROWN); // tail
+    pb.box(x, 2.28, z + 0.5, 0.24, 0.52, 0.24, BROWN); // neck
+    pb.box(x, 2.56, z + 0.72, 0.28, 0.28, 0.46, BROWN); // head
+    for (const s of [-1, 1]) {
+      pb.box(x + s * 0.14, 2.82, z + 0.64, 0.06, 0.34, 0.06, ANTLER); // antlers
+      pb.box(x + s * 0.24, 2.9, z + 0.64, 0.2, 0.06, 0.06, ANTLER);
+    }
+    if (k === 2 && sx > 0) pb.box(x, 2.54, z + 0.97, 0.13, 0.13, 0.1, '#ff3b30'); // Rudolph's nose
+  }
+  return pb.build();
+}
+
+/** Santa's waving arm, built from the shoulder pivot (0, 0, 0) with the sleeve pointing up. */
+function buildWavingArm() {
+  const pb = new PartBuilder(), RED = '#c8323c';
+  pb.box(0, 0.17, 0, 0.16, 0.36, 0.16, RED); // sleeve
+  pb.box(0, 0.38, 0, 0.22, 0.08, 0.22, '#f6f6f4'); // white trim at the end of the sleeve
+  pb.box(0, 0.49, 0, 0.16, 0.16, 0.16, '#f2c9a0'); // hand
+  return pb.build().geometry;
+}
+
 const _a = {}, _b = {};
 
 class CtaTrain {
-  constructor(scene, route, map, startFrac, bellowGeo, bellowMat) {
+  constructor(scene, route, map, startFrac, bellowGeo, bellowMat, holiday = false) {
     const E = map.elevated;
     this.route = route;
     this.railTop = E.railTop;
@@ -87,9 +211,28 @@ class CtaTrain {
     this.path = this.trips[0].path;
     this.length = CARS * CAR_LEN + (CARS - 1) * GAP;
     const lead = buildCtaCar(true, route.color), mid = buildCtaCar(false, route.color);
+    const FLAT_CAR = 1; // the second car is the open flat car with Santa and the reindeer
     this.cars = [];
     for (let i = 0; i < CARS; i++) {
-      const g = assembleVehicle(i === 0 || i === CARS - 1 ? lead : mid);
+      let g;
+      if (holiday && i === FLAT_CAR) {
+        g = assembleVehicle(buildFlatCar());
+        g.add(bulbMesh(buildFlatCarLights()));
+        // Santa's waving arm: its own mesh, pivoting at the shoulder (buttons around the z axis)
+        const arm = new THREE.Mesh(buildWavingArm(), vehicleMaterial());
+        arm.name = 'santa-wave';
+        arm.position.set(-0.34, 2.17, SLEIGH_Z + 0.5);
+        arm.castShadow = true;
+        arm.receiveShadow = true; // so the arm shades like Santa's face and coat (the body mesh receives shadows)
+        g.add(arm);
+        this.waveArm = arm;
+        this.waveT = Math.random() * 6.28;
+      } else if (holiday) {
+        g = assembleVehicle(buildCtaCar(i === 0 || i === CARS - 1, route.color, true));
+        g.add(bulbMesh(buildHolidayLights()));
+      } else {
+        g = assembleVehicle(i === 0 || i === CARS - 1 ? lead : mid);
+      }
       g.rotation.order = 'YXZ';
       g.name = `L-${route.id}-${i}`;
       scene.add(g);
@@ -225,6 +368,7 @@ class CtaTrain {
       return;
     }
     if (this.closed) this.head = ((this.head % P) + P) % P;
+    if (this.waveArm) this.waveArm.rotation.z = 0.3 + 0.34 * Math.sin((this.waveT += dt) * 4.2); // wave to and fro about the shoulder
     this.place();
   }
 
@@ -298,7 +442,21 @@ export class LTrains {
     const bellowGeo = new THREE.BoxGeometry(2.2, 2.5, 1);
     const bellowMat = toon('#2a2d36');
     const starts = { loop: 0.05, brown: 0.35, green: 0.62 };
-    this.trains = map.elevated.routes.map((r) => new CtaTrain(scene, r, map, starts[r.id] ?? Math.random(), bellowGeo, bellowMat));
+    const holidayId = MONTH === 12 ? 'loop' : null; // in December the Loop train runs as the Holiday Train
+    this.trains = map.elevated.routes.map((r) => {
+      const t = new CtaTrain(scene, r, map, starts[r.id] ?? Math.random(), bellowGeo, bellowMat, r.id === holidayId);
+      if (r.id === holidayId) this.holiday = t;
+      return t;
+    });
+  }
+
+  /** Carols from the Holiday Train (December): 0…1 by distance from the listener to its nearest car. */
+  carolLevel(x, z) {
+    const t = this.holiday;
+    if (!t || t.hiddenFor > 0) return 0;
+    let d = Infinity;
+    for (const c of t.cars) if (c.visible) d = Math.min(d, Math.hypot(c.position.x - x, c.position.z - z));
+    return Math.max(0, Math.min(1, (110 - d) / 85)) ** 2; // fades in from 110 m, full within 25 m
   }
 
   update(dt) {

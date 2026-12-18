@@ -378,6 +378,7 @@ async function start() {
     const levels = city.parkEvents.soundLevels(x, z, city.eggs.soundLevels(x, z));
     levels.chatter = Math.max(levels.chatter ?? 0, city.dining.chatterLevel(x, z)); // patios + Taste of Chicago
     levels.chatterSize = Math.max(levels.chatterSize ?? 0, city.dining.chatterSize(x, z)); // how big that crowd is
+    levels.christmas = Math.max(levels.christmas ?? 0, train.carolLevel(x, z)); // the Holiday Train's carols (December)
     return levels;
   }
   function frame(now) {
