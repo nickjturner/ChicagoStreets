@@ -211,7 +211,8 @@ function buildBridge(ctx, br, kind, { high = false, lift = false } = {}) {
   const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
 
   // open steel grating over the river (it laps ~1–2 m onto the banks, over the street asphalt). A liftable
-  // bridge's leaves come from bridge-lift.js, which swings them: only its fixed approach spans are built here,
+  // bridge's leaves come from bridge-lift.js, which swings them with the same grate on them (every Chicago
+  // bascule's leaves are grated): only its fixed approach spans are built here,
   // as solid decks — asphalt like the street they carry on, a steel slab under it, walkways on the outer sides.
   const Lp = plLength(pts);
   const band = [L * 0.12, L * 0.88];

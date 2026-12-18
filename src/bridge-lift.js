@@ -27,7 +27,7 @@
 // ?flotillaBoats=5).
 import * as THREE from 'three';
 import { PartBuilder } from './car.js';
-import { vehicleMaterial, tagTier1, PALETTE } from './materials.js';
+import { vehicleMaterial, tagTier1, grateMaterial, PALETTE } from './materials.js';
 import { liftableBridges, lBridges, deckExtent, L_DECK } from './bridges.js';
 import { WATER_Y, SLAB_H, inPoly, mulberry32 } from './mapData.js';
 import { groundAt } from './terrain.js';
@@ -77,6 +77,7 @@ export const FLOTILLA = {
 };
 
 const DECK_Y = 0.04; // top of the grated deck (bridges.js)
+const GRATE = '#9aa3b2', DECK_STEEL = '#5f6772'; // the grating and the steel framing under it (as bridges.js)
 const GATE_BACK = 7; // m: how far off the trunnion the warning posts (and the traffic queue) stand
 const LAMP_GEO = new THREE.BoxGeometry(0.34, 0.34, 0.34);
 const POST_GEO = (() => {
@@ -293,13 +294,20 @@ function leafGeom(c, len, mirror, track, E) {
   const pb = new PartBuilder();
   const X = (l) => (mirror ? -l : l);
   const { g0, g1, l0, l1, hw, steel } = c;
-  xBox(pb, X(l0), X(l1), -1.4, -0.04, 0, len, '#5f6772');
-  xBox(pb, X(g0 + 0.04), X(g1 - 0.04), -0.07, 0.03, 0.04, len - 0.04, '#77808e');
-  for (let l = g0 + 0.4; l < g1 - 0.25; l += 0.55) pb.box(X(l), 0.035, len / 2, 0.14, 0.02, len - 0.6, '#9aa3b2'); // grating ribs
+  // the roadway is the open steel grate (leafGrate, its own mesh): under it only the framing that shows through
+  // the grid, as on the fixed spans (bridges.js) — girders along the leaf, edge stringers, floor beams across,
+  // a heel beam at the trunnion and the nose where the leaves meet
+  for (let l = g0 + 0.35; l <= g1 - 0.3; l += 2.4) xBox(pb, X(l - 0.18), X(l + 0.18), -1.5, -0.02, 0, len, DECK_STEEL);
+  xBox(pb, X(g0 - 0.25), X(g0 + 0.05), -1.6, 0.02, 0, len, DECK_STEEL); // edge stringers
+  xBox(pb, X(g1 - 0.05), X(g1 + 0.25), -1.6, 0.02, 0, len, DECK_STEEL);
+  for (let z = 2; z < len - 1; z += 4) xBox(pb, X(g0), X(g1), -1.05, -0.45, z - 0.175, z + 0.175, DECK_STEEL); // floor beams
+  xBox(pb, X(g0), X(g1), -1.4, -0.02, 0, 0.5, DECK_STEEL); // heel
+  xBox(pb, X(g0), X(g1), -0.9, -0.02, len - 0.4, len, DECK_STEEL); // nose
   const edges = []; // the outer edges (walkway sides): [lateral of the edge, ±1 outward]
   if (c.walks[0]) edges.push([l0, -1]);
   if (c.walks[1]) edges.push([l1, 1]);
   for (const [edge, o] of edges) {
+    xBox(pb, X(edge), X(o * hw), -1.4, -0.12, 0, len, DECK_STEEL); // the steel pan under the walkway (solid)
     xBox(pb, X(edge - o * 0.12), X(o * (hw + 0.12)), -0.12, 0.12, 0.1, len - 0.1, c.style === 'stone' ? '#b7aa8f' : '#c3bda9'); // walkway
     pb.box(X(o * (hw + 0.08)), 0.3, len / 2, 0.14, 0.4, len - 0.2, '#8b929c'); // kerb rail
   }
@@ -354,6 +362,36 @@ function leafGeom(c, len, mirror, track, E) {
     }
   }
   return pb.build().geometry;
+}
+
+/**
+ * The leaf's roadway: the fine see-through steel grate (materials.js grateMaterial) every Chicago bascule carries,
+ * as one quad in the leaf's frame at the deck top, with its back face for the grating seen from below once the
+ * leaf stands up. Its (along, across) metres run on from the fixed span's grate (bridges.js grateRibbon: along the
+ * span from its first point, across to its right), so the bars line up over the hinge.
+ */
+function leafGrate(c, len, mirror, hinge, dir) {
+  const X = (l) => (mirror ? -l : l);
+  const z0 = 0.04, z1 = len - 0.04, la = c.g0 + 0.04, lb = c.g1 - 0.04;
+  const q = [[la, z0], [la, z1], [lb, z1], [lb, z0]]; // (lateral, along the leaf)
+  const p = q.map(([l, z]) => [X(l), DECK_Y, z]);
+  const uv = q.map(([l, z]) => [hinge + dir * z, l]);
+  // which way round faces up (the mirrored leaf turns the winding over)
+  const up = (p[1][2] - p[0][2]) * (p[2][0] - p[0][0]) - (p[1][0] - p[0][0]) * (p[2][2] - p[0][2]) > 0;
+  const top = up ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2], under = up ? [0, 2, 1, 0, 3, 2] : [0, 1, 2, 0, 2, 3];
+  const pos = [], nrm = [], gr = [];
+  for (const [order, ny] of [[top, 1], [under, -1]]) {
+    for (const k of order) {
+      pos.push(...p[k]);
+      nrm.push(0, ny, 0);
+      gr.push(...uv[k]);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  g.setAttribute('grate', new THREE.Float32BufferAttribute(gr, 2));
+  return g;
 }
 
 // --- sailboats ------------------------------------------------------------------------------------
@@ -684,6 +722,11 @@ export class BridgeLift {
       mesh.name = `bridge-leaf-mesh-${c.i}-${s}`;
       mesh.castShadow = mesh.receiveShadow = true;
       tilt.add(mesh);
+      // the grated roadway, swinging with its leaf (no shadow, like the fixed spans' grate)
+      const grate = new THREE.Mesh(leafGrate(c, c.leafLen, !s, c.hinge[s], s ? -1 : 1), grateMaterial(GRATE));
+      grate.name = `bridge-leaf-grate-${c.i}-${s}`;
+      grate.receiveShadow = true;
+      tilt.add(grate);
       pivot.add(tilt);
       e.node = node;
       node.add(pivot);
