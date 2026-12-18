@@ -493,7 +493,7 @@ export function buildProps(ctx) {
  * as the camera moves (cull); setMatrixAt / setColorAt write the master copy and the drawn one.
  */
 const SHADOW_REACH = 480; // m from the camera: the farthest the sun's shadow box (main.js) reaches
-class PropSet {
+export class PropSet {
   constructor(geometry, material, homes, name, colors = false) {
     this.n = homes.length;
     this.x = Float32Array.from(homes, (h) => h.x);

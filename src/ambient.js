@@ -1200,6 +1200,13 @@ export class AmbientEvents {
         if (this.city.world.hits(s.x + fx * o, s.z + fz * o, TRUCK_COLLIDER_R - 0.08)) { blocked = true; break; }
       }
       if (blocked) continue;
+      // … and so must the rest of the scene: the ramp, the movers at its foot and the box pile out in the gap (the
+      // spot list keeps them off the walls; this catches what the city has put there since: an 'L' column, a post,
+      // or an alley's dumpster a knock has left in the way)
+      const sx = Math.cos(s.yaw), sz = -Math.sin(s.yaw), g = -s.wallSide, h = T.truckLen / 2, pile = T.truckWid / 2 + 0.39 + Math.min(Math.max(0.8, s.gap - 0.78), 3.6) / 2;
+      const probes = [[0, -h - 0.6, 0.45], [0, -h - 1.8, 0.45], [-0.72, -h - 2.89, 0.4], [0.72, -h - 2.89, 0.4], [g * pile, -0.84, 0.5], [g * pile, 0.84, 0.5]];
+      if (probes.some(([lx, lz, r]) => this.city.world.hits(s.x + sx * lx + fx * lz, s.z + sz * lx + fz * lz, r))) continue;
+      if (this.city.alleyBins?.near(s.x - fx * 1.6, s.z - fz * 1.6, 7)) continue;
       // outside the immediate camera frustum: neither the truck nor the movers behind it may be in shot
       const rx = s.x - fx * (T.truckLen / 2 + 3.1), rz = s.z - fz * (T.truckLen / 2 + 3.1);
       if (this.sight?.sees(s.x, s.z, { h: 5, r: 6 }) || this.sight?.sees(rx, rz, { h: 3, r: 3 })) continue;

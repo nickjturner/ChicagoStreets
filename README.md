@@ -179,7 +179,15 @@ its side of the street (parking further along the block or across the street is 
 is wide and clear enough to hold the dumpster with room to pass behind it. The truck is solid and never
 moves. The dumpster can be hit: it slides off on its casters (a hard hit tips it over on its side), its lids fly
 open and its trash bags and loose litter burst out across the walk and into the street, where any car's bumper
-sends them skidding again; it counts as a Bump, like the street furniture. Traffic eases out round anything
+sends them skidding again; it counts as a Bump, like the street furniture. The alleys have dumpsters of their
+own: the same green bin stands back to a building wall in about half of them, always with a car's room left to get
+by, and goes the same way when you hit it, sliding or tipping over with its trash across the alley; a knocked one
+is back against its wall, lids shut, once you've driven well away and it's out of sight. Now and then a
+white-and-orange moving truck is parked down an alley ahead, hazards blinking, its ramp down and two movers with a
+box at the foot of it, all four wheels on the asphalt and a car-width gap left beside it where a pile of boxes
+scatters as you drive through. (Both are placed from lists worked out offline from the map: re-run
+`node scripts/find-alley-dumpster-spots.js`, then `node scripts/find-moving-truck-spots.js`, after a map re-bake.)
+Traffic eases out round anything
 standing at the kerb (the garbage truck, a breakdown, a traffic stop, a medical call, the fire engine) when the
 way beside it is clear, waiting a few lengths back for a gap in the oncoming lane. A flatbed recovery
 rig also comes out now and then on a 2+ lane street with room to park at the outer kerb and leave a lane open:

@@ -240,6 +240,7 @@ async function start() {
   // a traffic stop, a medical call, a breakdown, a garbage truck at a dumpster — all atmospheric, none of them scored or tied to a mission
   const ambient = new AmbientEvents({ scene, map, city, traffic, player, effects, modes });
   ambient.sight = sight; // (sites and pack-ups out of shot only: round a corner, never in plain view)
+  city.alleyBins.attach(scene, traffic, sight); // the alleys' dumpsters wake into the traffic as the player nears them
   ambient.audio = audio; // the crane-recovery cable snap and metallic car-drop impact
   // the flatbed pipe truck: a loaded flatbed drives the ordinary traffic — lanes, signals and turns — and a hard
   // hit spills its pipes across the road
@@ -394,6 +395,7 @@ async function start() {
     traffic.update(dt, player);
     city.craneSites.update(dt, player); // approach, lift, snap, drop and reset
     city.parked.step(dt, player); // parked cars: shoved ones drawn where they are, settled ones frozen, near ones woken
+    city.alleyBins.step(dt, player); // the alleys' dumpsters: near ones live (knocked about, trash flying), the rest asleep
     touch.update(dt);
     modes.update(dt);
     ambient.update(dt);
@@ -411,8 +413,8 @@ async function start() {
     const nb = city.props.bikeHits;
     // a docked rental bike row scattered: a light knock, no speed lost, and one Bump
     if (nb !== bikeHits) { player.bumps = (player.bumps ?? 0) + (nb - bikeHits); bikeHits = nb; audio.sfx.clatter(); }
-    // a sanitation stop's dumpster rammed: a Bump too, with a hollow steel clang
-    const binned = ambient.contact(player);
+    // a sanitation stop's (or an alley's) dumpster rammed: a Bump too, with a hollow steel clang
+    const binned = ambient.contact(player) + city.alleyBins.contact(player);
     if (binned) { rig.addShake(0.22); audio.sfx.binBang(); player.smashes = (player.smashes ?? 0) + binned; player.bumps = (player.bumps ?? 0) + binned; }
     // a moving-truck stop's side-gap box pile scattered: light boxes, minimal speed loss, no Bump
     const boxed = ambient.boxContact(player);
@@ -447,6 +449,7 @@ async function start() {
     drawDistance.update(camera, renderer.domElement.height, scene.fog);
     city.parked.update(camera, drawDistance.minAngle); // parked cars: the full model close up, the six-box stand-in down the street, none under a pixel
     city.props.cull(camera, drawDistance.minAngle); // street props: only the ones near enough to make out
+    city.alleyBins.cull(camera, drawDistance.minAngle); // the alleys' sleeping dumpsters: likewise
     sight.update();
     updateSun();
     player.xray.visible = carHidden();

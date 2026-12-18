@@ -36,6 +36,7 @@ import { prepFreight, buildFreight, FRINGE } from './freight.js';
 import { buildParking } from './parking.js';
 import { buildGasStations } from './gas-stations.js';
 import { prepKerbs, buildStreetParking, ParkedCars } from './street-parking.js';
+import { AlleyDumpsters } from './alley-dumpsters.js';
 import { prepBuckingham, buildBuckingham } from './buckingham.js';
 import { buildStreetDining } from './street-dining.js';
 import { planRoadWorks, buildRoadWorks } from './road-works.js';
@@ -252,6 +253,7 @@ export async function buildCity(map, { focus = null } = {}) {
   const dibs = buildDibs(ctx); // January–February: chairs holding shovelled-out parking spots
   buildBounds(ctx);
   const props = buildProps(ctx); // subway entrances, shelters, manholes (static) + smashables (instanced)
+  const alleyBins = new AlleyDumpsters(ctx, props); // dumpsters down the alleys: instances asleep, live bins near the player
   await breathe();
   const roadWorks = Object.assign(ctx.roadWorks, { stats: buildRoadWorks(ctx) }); // barriers, cones, signage, the crew and the dug-up road on each closed block
   await breathe();
@@ -278,7 +280,7 @@ export async function buildCity(map, { focus = null } = {}) {
     group.add(meshes.group);
   } else group = B.build();
   await breathe();
-  group.add(props.group, eggs.group, popcorn.group, craneGroup);
+  group.add(props.group, alleyBins.group, eggs.group, popcorn.group, craneGroup);
   const mural = buildMuddyWatersMural(map); // Kobra's Muddy Waters, 17 N State St
   if (mural) group.add(mural);
   // camera occluders / overhead boxes were authored flat: lift them onto the ground relief
@@ -310,6 +312,7 @@ export async function buildCity(map, { focus = null } = {}) {
     freightTrain: ctx.freightTrain ?? null,
     wallDist: map.freight?.wallDist ?? null, // distance to the boundary wall (the camera looks down beside it)
     props,
+    alleyBins,
     roadWorks,
     craneSites,
     eggs,

@@ -20,6 +20,7 @@ const HOLD = 1.6; // m/s: creeping into it, it holds like a wall
 const SPILL = 2.2; // m/s of shove that bursts its lids (and, through traffic.impulse, knocks it loose)
 const TIP = 8; // m/s of shove that sends it over on its side
 const MAX_KICK = 13; // m/s: the fastest it leaves a hit (a fire engine at full tilt doesn't fire it down the block)
+const LID_MAX = 2.3; // rad: flung back over the top and down against the back of the bin
 const BAG_COLS = ['#22242a', '#22242a', '#2a2c33', '#22242a', '#2f4a36', '#22242a', '#e4e2da', '#2f4a36', '#2a2c33'];
 const LITTER_COLS = ['#f2efe6', '#f2efe6', '#b48a5a', '#b48a5a', '#9aa1ad', '#d84a3a', '#3a6fd0', '#e8d9a8'];
 const N_BAGS = BAG_COLS.length, N_LITTER = 18;
@@ -53,15 +54,32 @@ function cleanBody() {
 }
 
 /** Its two black plastic lids, shut, hinged along the back of the rim (local z 0 = the hinge), a lip at the front. */
-function lidGeometry() {
-  const pb = new PartBuilder(), D = BIN.D + 0.04, drop = 0.06; // (each lid slopes a touch down to the front)
+function lidParts(pb, oy = 0, oz = 0) {
+  const D = BIN.D + 0.04, drop = 0.06; // (each lid slopes a touch down to the front)
   for (const sx of [-1, 1]) {
     const x0 = sx > 0 ? 0.02 : -0.98, x1 = sx > 0 ? 0.98 : -0.02, c = [];
-    for (let i = 0; i < 8; i++) c.push([i & 1 ? x1 : x0, (i & 2 ? 0.07 : 0) - (i & 4 ? drop : 0), i & 4 ? D : 0]);
+    for (let i = 0; i < 8; i++) c.push([i & 1 ? x1 : x0, oy + (i & 2 ? 0.07 : 0) - (i & 4 ? drop : 0), oz + (i & 4 ? D : 0)]);
     pb.hexa(c, LID);
-    pb.box(sx * 0.5, 0.0 - drop, D - 0.02, 0.5, 0.1, 0.06, '#1b1d22'); // the lip you lift it by
+    pb.box(sx * 0.5, oy - drop, oz + D - 0.02, 0.5, 0.1, 0.06, '#1b1d22'); // the lip you lift it by
   }
+}
+function lidGeometry() {
+  const pb = new PartBuilder();
+  lidParts(pb);
   return pb.build().geometry;
+}
+
+/**
+ * A DumpsterStop's bin standing still, lids shut, as one mesh (an alley's sleeping dumpster: alley-dumpsters.js
+ * instances it). Built in the frame of a stop's root with `street` +1: long side along z, its front to +x.
+ */
+export function dormantDumpsterGeometry() {
+  const pb = new PartBuilder();
+  binBody(pb);
+  pb.box(0, 0.86, 0.585, 0.78, 0.3, 0.02, '#eeeee8'); // hauler's decal (as cleanBody)
+  pb.box(0, 0.86, 0.598, 0.6, 0.07, 0.01, '#2f5d3a');
+  lidParts(pb, BIN.H, -BIN.D / 2);
+  return pb.build().geometry.rotateY(Math.PI / 2);
 }
 
 /**
@@ -221,17 +239,19 @@ export class TrashPile {
 /**
  * One sanitation stop's dumpster: built on the sidewalk at (x, z), its long side along the curb (`yaw`: the
  * truck's heading), its front to the street (`street`: +1 the street is on its left, −1 on its right), and put
- * into the traffic as a loose body. `truck` is the standing garbage truck (the trash bounces off it).
+ * into the traffic as a loose body. `truck` is the standing garbage truck (the trash bounces off it). An alley's
+ * (alley-dumpsters.js) gives its own base height `y` (the asphalt, or a sidewalk strip), no bags left out beside
+ * it (`bags` false), and `lidMax`: how far its lids may fly back before they meet the wall behind it.
  */
 export class DumpsterStop {
-  constructor({ scene, traffic, pile }, { x, z, yaw, street, truck }) {
-    Object.assign(this, { scene, traffic, pile, truck });
+  constructor({ scene, traffic, pile }, { x, z, yaw, street, truck = null, y = null, bags = true, lidMax = LID_MAX, id = 'ambient-dumpster' }) {
+    Object.assign(this, { scene, traffic, pile, truck, lidMax });
     this.clock = 0;
     // root (placed and turned by traffic.js once it's loose) → pivot (the edge it tips over) → inner (the bin
     // itself, long side along the root's z, its front to the street) → the lids, hinged at the back of the rim
     const root = new THREE.Group();
     root.name = 'dumpster';
-    root.position.set(x, groundAt(x, z) + SLAB_H, z);
+    root.position.set(x, y ?? groundAt(x, z) + SLAB_H, z);
     root.rotation.order = 'YXZ';
     root.rotation.y = yaw;
     this.pivot = new THREE.Group();
@@ -258,7 +278,7 @@ export class DumpsterStop {
     // traffic brakes for it), handled by contact() for the player's car (`prop`: car.js leaves it alone)
     const fx = Math.sin(yaw), fz = Math.cos(yaw), offsets = [0.45, -0.45];
     this.car = {
-      id: 'ambient-dumpster', kind: 'dumpster', parked: true, prop: true, mass: MASS, half: BIN.L / 2, offsets,
+      id, kind: 'dumpster', parked: true, prop: true, mass: MASS, half: BIN.L / 2, offsets,
       model: { root, brake: { visible: false }, length: BIN.L, width: BIN.D }, elev: 0, caught: false, path: null, speed: 0, yaw,
       knock: null, soft: 0, pull: 0, dwell: 0, served: null, bump: { x: 0, z: 0, vx: 0, vz: 0 },
       pos: { x, z, dx: fx, dz: fz }, circles: offsets.map((o) => ({ x: x + fx * o, z: z + fz * o, r: 0.62 })),
@@ -267,7 +287,7 @@ export class DumpsterStop {
     traffic.cars.push(this.car);
     // a bag or two that didn't fit, left out on the walk beside it
     const rx = Math.cos(yaw), rz = -Math.sin(yaw); // the root's own x: across the walk
-    for (const end of [-1, 1]) {
+    for (const end of bags ? [-1, 1] : []) {
       if (end > 0 && Math.random() < 0.5) continue;
       const a = end * (BIN.L / 2 + 0.32), o = (Math.random() - 0.5) * 0.4;
       const bx = x + fx * a + rx * o, bz = z + fz * a + rz * o;
@@ -342,7 +362,7 @@ export class DumpsterStop {
     if (this.lidW || this.lidA) {
       this.lidW -= 14 * Math.cos(this.lidA) * dt;
       this.lidA += this.lidW * dt;
-      if (this.lidA > 2.3) { this.lidA = 2.3; this.lidW = this.lidW > 1 ? -this.lidW * 0.3 : 0; }
+      if (this.lidA > this.lidMax) { this.lidA = this.lidMax; this.lidW = this.lidW > 1 ? -this.lidW * 0.3 : 0; }
       if (this.lidA < 0) { this.lidA = 0; this.lidW = this.lidW < -1 ? -this.lidW * 0.25 : 0; }
       this.lid.rotation.x = -this.lidA;
     }
