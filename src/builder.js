@@ -184,6 +184,30 @@ export class StaticBuilder {
   }
 
   /**
+   * One grated quad in any plane (a raised bascule leaf's deck): corners p[0..3] ([x, y, z]) with their (along,
+   * across) metres uv[0..3] for grateMaterial, facing n; `both` adds the back face (the grating seen from below).
+   */
+  grateQuad(p, uv, n, color, both = true) {
+    const pos = [], nrm = [], gr = [];
+    const ax = p[1][0] - p[0][0], ay = p[1][1] - p[0][1], az = p[1][2] - p[0][2];
+    const bx = p[2][0] - p[0][0], by = p[2][1] - p[0][1], bz = p[2][2] - p[0][2];
+    const front = (ay * bz - az * by) * n[0] + (az * bx - ax * bz) * n[1] + (ax * by - ay * bx) * n[2] >= 0;
+    for (const [order, sg] of [[front ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2], 1], ...(both ? [[front ? [0, 2, 1, 0, 3, 2] : [0, 1, 2, 0, 2, 3], -1]] : [])]) {
+      for (const k of order) {
+        pos.push(...p[k]);
+        nrm.push(n[0] * sg, n[1] * sg, n[2] * sg);
+        gr.push(...uv[k]);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+    g.setAttribute('grate', new THREE.Float32BufferAttribute(gr, 2));
+    g.userData.size = Math.max(Math.hypot(ax, ay, az), Math.hypot(bx, by, bz));
+    this.bucket(color, { cast: false, grate: true }).geos.push(g);
+  }
+
+  /**
    * Flat grated deck ribbon along a polyline ([[x,z]…]) between arc lengths s0..s1 and lateral offsets
    * l0..l1, at height y. Carries the `grate` (along, across) metres attribute for grateMaterial.
    */

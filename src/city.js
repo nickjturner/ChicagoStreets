@@ -28,6 +28,7 @@ import { Polyline, offsetPolyline } from './path.js';
 import { VIEW_CEILING } from './cameraRig.js';
 import { buildMuddyWatersMural } from './mural.js';
 import { buildOldPostOffice, isPostOffice } from './post-office.js';
+import { planEisenhower, buildEisenhower } from './eisenhower.js';
 import { buildShopfronts, prepShoppingStreets } from './shopfronts.js';
 import { EasterEggs, SEASON, KELLY_GREEN } from './easter-eggs.js';
 import { prepMillennium, buildMillennium } from './millennium.js';
@@ -191,6 +192,7 @@ export async function buildCity(map, { focus = null } = {}) {
     (map.landmarks ?? []).some((l) => l.outlines?.some((o) => inRing(x, z, o)));
 
   markOpenBridges(map); // the raised Ida B. Wells and Kinzie St bascules: no paint, props or traffic on their leaves
+  const eisenhower = planEisenhower(ctx); // the closed approach to the raised Eisenhower span shut to routing; its median barrier's runs (before the decks)
   prepShoppingStreets(map); // the Sullivan Center's rounded corner (its iron front comes with the shops)
   prepMillennium(map); // the park's generic lawns / beds / pools make way for the raised deck
   prepBuckingham(map); // ditto round Buckingham Fountain: the plaza, basin and gardens are built from reference
@@ -226,6 +228,7 @@ export async function buildCity(map, { focus = null } = {}) {
   ctx.shops = buildShopfronts(ctx); // State St + the Magnificent Mile: shop units along the sidewalk
   buildColliders(ctx);
   ctx.decks.build(ctx);
+  ctx.eisenhower = buildEisenhower(ctx, eisenhower); // median barrier, edge lines, abutments, the I-290 sign gantry, the road crew's closure
   await breathe();
   buildCuts(ctx);
   buildCovers(ctx); // (before the furniture: it keeps the cover clear)
@@ -323,6 +326,7 @@ export async function buildCity(map, { focus = null } = {}) {
     printersRow: ctx.printersRow,
     dearbornPark: ctx.dearbornPark,
     postOffice: ctx.postOffice,
+    eisenhower: ctx.eisenhower,
     shops: ctx.shops,
     stats: B.stats,
     meshes, // (the static city's meshes on their way in: mesh-stream.js; null once built here)

@@ -161,6 +161,17 @@ export function buildOldPostOffice({ map, B, occluders, overheads, decks }) {
     }
   }
 
+  // where the expressway rides up on its deck (fetch-chicago.js HOLD: one level from the river through the building), the
+  // portal's lower part is the building's own stone base: the roadway enters the facade at its upper level
+  for (const [a, nSign, s] of [[a1, 1, slabs[3]], [a0, -1, slabs[0]]]) {
+    const rY = s.soffit - CLEAR;
+    if (rY < 1.2) continue;
+    const n = [uax * nSign, uaz * nSign], rot = Math.atan2(n[0], n[1]);
+    const [lx, lz] = W(a, (t0 + t1) / 2), h = rY - 0.9;
+    B.obox(lx + n[0] * 0.35, h / 2, lz + n[1] * 0.35, t1 - t0 + 1.4, h, 0.7, rot, LIME_BASE);
+    B.obox(lx + n[0] * 0.55, h - 0.25, lz + n[1] * 0.55, t1 - t0 + 1.8, 0.5, 0.5, rot, LIME_TRIM); // its coping under the deck
+  }
+
   // the rooftop park on the main mass: lawn, a long promenade and crossing paths, trees, planters
   const RY = MAIN + 0.05, ri = 2.2;
   const ra0 = a0 + ri + 0.5, ra1 = eastA - ri, rb0 = b0 + TOWER_B + 1, rb1 = b1 - TOWER_B - 1;

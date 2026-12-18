@@ -525,6 +525,12 @@ const DIVES = [
   // …and beside it Randolph Dr's westbound lanes, which come up out of Lower Randolph there: they climb out of their
   // own pit instead of starting from sawhorses across the lanes
   { way: 24220275, mouth: [378, 143] },
+  // S Wacker south of the Eisenhower (user, 2026-12-18: "tunnel access ramps … cleaned up"): the two links up out of
+  // Lower Wacker by Harrison — to S Wacker northbound and up Franklin's west side — started 8 m apart at one shared
+  // stub of a pit (dug along a 12 m hidden connector, 1.3 m deep, angled off into the island's corner). Each now climbs
+  // out of its own pit in its own lane.
+  { way: 614566931, mouth: [-746.1, 1204.4] },
+  { way: 337681339, mouth: [-742, 1198.1] },
 ];
 const DIVE_LEN = 36;
 const diveMatch = (dv, r) => (dv.way ? r.id === dv.way : dv.name.test(r.name ?? '')); // (a dive names its street, or an unnamed link by OSM way)
@@ -539,6 +545,11 @@ const LSD_NAME = 'N Jean Baptiste Point DuSable Lake Shore Dr';
 const HOLD = [
   { name: LSD_NAME, box: [985, 1040, -702, -258] },
   { way: 24800188, box: [1010, 1060, -530, -365] }, // the Navy Pier exit ramp
+  // The Eisenhower (user, 2026-12-18: "a single continuous engineered corridor"): one level deck from the Old Post
+  // Office's west face, through its tunnel, over the river (the raised-for-good bascule, now a high bridge) and across
+  // the Wacker / Franklin interchange to the top of the ramp down to Wells. It used to sag to street level at the post
+  // office's east portal and climb 3.6 m again inside the tunnel, and wobble ±0.15 m over the interchange.
+  { name: 'Eisenhower Expressway', box: [-1090, -730, 1095, 1150] },
 ];
 // LIDS: the avenue stays flat (a slab `y` m up, no parapets) and the street below drops the whole clearance
 // into a tunnel beneath it. DIPS: a street held down at `depth` along a stretch (its ramps at `grade`; only
@@ -594,6 +605,16 @@ const DROP_WAYS = new Set([
   // Water St ends at its turning circle by the 400 Lake Shore towers (user, 2026-12-17): the short streets that ran on
   // east from the circle toward the Drive go (the Drive passes overhead on its viaduct, no way up to it)
   1361811956, 1361811957, 1361811959, 1491867954,
+  // the Eisenhower's median crossover between the river and the Old Post Office (user, 2026-12-18): the median barrier
+  // runs unbroken from the bridge abutment into the tunnel's centre wall
+  1569275812,
+  // S Wacker north of the Eisenhower (user, 2026-12-18): a 52 m surfaced piece of a Lower Wacker link lying inside the
+  // lanes of the riverside carriageway, down to the hidden level at both ends — its portal sawhorses stood in the lanes
+  194705199,
+  // …and the Lower Wacker ramp beside it (user, 2026-12-18, picked "one-lane ramp"): it was a 2-lane pit fed by two 1-lane
+  // links, one from the Wacker split and this one, a 220 m trunk link up beside Wacker from Harrison that only led into
+  // the pit — so the slot lined up with neither. Without it the pit takes its one feeder's lane, in line with it.
+  24953260,
 ]);
 // TRIM_WAYS: a way cut short at its vertex nearest `at`, as { id, at: [x, z] }, keeping the part from its first
 // point. (The 400 Lake Shore driveway that ran on under the Drive into DuSable Park used to be trimmed here; since
@@ -606,7 +627,9 @@ const SOLID_PARAPETS = [[985, 1065, -500, -330]];
 // at grade passes underneath — nobody drives into the dead space under them (user, 2026-12-17). Boxes [x0, x1, z0, z1]:
 // the Outer Drive viaduct north of the river (its Grand Ave / Illinois St underpasses stay open) and the Drive's
 // overpass at the top of Randolph (Randolph Dr and the links beneath it stay open).
-const ENCLOSED_DECKS = [[930, 1115, -945, -175], [820, 1070, -110, 330]];
+// The Eisenhower from the river's west bank into and through the Old Post Office (user, 2026-12-18): retaining walls
+// down to the ground the whole way, so the abutment, the walls and the portal read as one corridor.
+const ENCLOSED_DECKS = [[930, 1115, -945, -175], [820, 1070, -110, 330], [-1090, -897, 1100, 1150]];
 // DIVIDERS: a continuous concrete wall down the median between a local road and the carriageways beside it, so nobody
 // cuts across: the local N Lake Shore Dr and the Drive from Erie St to the north corner (user, 2026-12-17). `corridor`
 // names the roads on the far side (the Drive and the links between them); the wall stands midway between the kerbs
@@ -625,6 +648,11 @@ const UNIFORM = [
   // the Upper Wacker → Lower Wacker ramp by Michigan Ave: OSM's 14 m / 4 lanes ran 1–2.3 m into Upper Wacker's own lanes,
   // so its pit was trimmed narrower than the ramp and the pit wall stood in its lanes
   { way: 48785119, w: 7.8, lanes: 2 },
+  // the Eisenhower's eastbound lanes east of the river (user, 2026-12-18: clean up the interchange at the bridge start):
+  // OSM widens them from the bridge's 3 lanes to 4 (14.6 m) right at the abutment, where they ran 0.3–0.9 m into the
+  // westbound lanes and left no median; kept at the bridge's 11.2 m / 3 lanes all the way to Wells St, so the median
+  // barrier has its own strip down the middle
+  { name: /^Eisenhower Expressway$/, cls: 'motorway', box: [-840, -610, 1124, 1142], w: 11.2, lanes: 3 },
 ];
 // LINKS: hand-laid at-grade streets. A plain [x, z] point is a new vertex; { at: [x, z] } joins the street there —
 // an existing vertex within 1.5 m, or else spliced into the nearest street line within 2.5 m — and `signal` lights

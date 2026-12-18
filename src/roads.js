@@ -43,6 +43,14 @@ export class Decks {
     // feel each other's walls
     this.levelWorld = new CollisionWorld(24);
     this.covers = TUNNEL_COVERS;
+    // medians between twin carriageways where one concrete barrier stands down the middle instead of each deck's own
+    // parapet (eisenhower.js registers its runs before build): { pts: [[x, z] …], reach } — a parapet whose line lies
+    // within `reach` m of the run is left out (and no lamp stands on it)
+    this.medians = [];
+    // raised junctions where a deck keeps its own outer parapet right through (unless another deck really carries on
+    // past that edge, e.g. a ramp peeling off): boxes { x0, x1, z0, z1 }. Elsewhere every parapet within a few metres
+    // of a raised junction is left out, which left open drops beside the Eisenhower's Wacker ramps (eisenhower.js)
+    this.sealed = [];
     this.list = [];
     for (const e of map.edges) {
       if (!e.prof) continue;
@@ -85,6 +93,20 @@ export class Decks {
     return this.covers.some((c) => x >= c.x0 && x <= c.x1 && z >= c.z0 && z <= c.z1);
   }
 
+  /** Is (x, z) in a sealed-junction box (this.sealed)? */
+  sealedAt(x, z) {
+    return this.sealed.some((b) => x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1);
+  }
+
+  /** Does a parapet at (x, z) give way to a median barrier (this.medians)? */
+  medianAt(x, z) {
+    for (const m of this.medians) {
+      if (x < m.x0 || x > m.x1 || z < m.z0 || z > m.z1) continue;
+      if (distTo(x, z, m.pts) < m.reach) return true;
+    }
+    return false;
+  }
+
   /** Is the parapet in a solid-barrier zone (map.solidParapets: boxes {x0, x1, z0, z1} — the Drive over DuSable Park)? */
   solidAt(x, z) {
     return (this.map.solidParapets ?? []).some((b) => x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1);
@@ -97,12 +119,13 @@ export class Decks {
   parapetAt(d, s, sd) {
     const e = d.edge, hw = d.w / 2, map = this.map;
     const raisedJ = (n) => (map.nodes[n].h ?? 0) > 0.05 && map.adjacency[n].filter((a) => !a.edge.minor).length >= 3;
-    if ((raisedJ(e.a) && s < hw + 6) || (raisedJ(e.b) && s > d.len - hw - 6)) return null;
     if (d.wet.some(([a, b]) => s >= a - 2 && s <= b + 2)) return null;
     const y = this.heightAt(d, s);
     if (y <= 0.6) return null;
     const P = this.sample(d, s, {});
     const x = P.x - P.dz * sd * (hw + PAR_W / 2), z = P.z + P.dx * sd * (hw + PAR_W / 2);
+    if (((raisedJ(e.a) && s < hw + 6) || (raisedJ(e.b) && s > d.len - hw - 6)) && !this.sealedAt(x, z)) return null;
+    if (this.medianAt(x, z)) return null;
     if (this.query(x, z, []).some((c) => c.deck !== d && Math.abs(c.y - y) < 1.6)) return null;
     return { x, z, y, top: y + (this.solidAt(x, z) ? SOLID_H : PARAPET) };
   }
@@ -208,10 +231,15 @@ export class Decks {
           const bA = lid ? ya - SLAB : openA ? Math.max(0, ya - SLAB) : 0, bB = lid ? yb - SLAB : openB ? Math.max(0, yb - SLAB) : 0;
           const my = (ya + yb) / 2;
           // no wall between merging ramps / twin decks: skip where another deck carries on at this height
-          // (heights within 0.45 m anywhere, or within 1.6 m where the two decks meet at a shared node)
+          // (heights within 0.45 m anywhere, or within 1.6 m where the two decks meet at a shared node). "Carries on" =
+          // its pavement continues just outside this parapet's line: a ramp peeling off, a twin deck alongside. The next
+          // piece of the same road ending in line at a node, or a ramp running flush inside this edge, doesn't count —
+          // both decks used to leave their parapets out there, and the car could drive off the edge between them.
           const meets = (o) => (s < 30 && (o.edge.a === e.a || o.edge.b === e.a)) || (s > d.len - 30 && (o.edge.a === e.b || o.edge.b === e.b));
-          const shared = this.query(mx, mz, this._q2 ?? (this._q2 = [])).some((c) => c.deck !== d && (Math.abs(c.y - my) < 0.45 || (Math.abs(c.y - my) < 1.6 && meets(c.deck))));
-          const parapet = Math.max(ya, yb) > 0.5 && !nearJunction(s) && !shared;
+          const qx = mx - P.dz * sd * (PAR_W / 2 + 0.3), qz = mz + P.dx * sd * (PAR_W / 2 + 0.3);
+          const shared = this.query(qx, qz, this._q2 ?? (this._q2 = [])).some((c) => c.deck !== d && this.nearest(c.deck, qx, qz, this._qn ?? (this._qn = {})).d < c.deck.w / 2 &&
+            (Math.abs(c.y - my) < 0.45 || (Math.abs(c.y - my) < 1.6 && meets(c.deck))));
+          const parapet = Math.max(ya, yb) > 0.5 && (!nearJunction(s) || this.sealedAt(mx, mz)) && !shared && !this.medianAt(mx, mz);
           const solid = parapet && this.solidAt(mx, mz); // a solid concrete barrier, no open railing on top
           const o = parapet ? hw + PAR_W : hw; // the outer face sits on the parapet line
           const ph = solid ? SOLID_H : PARAPET;
@@ -315,7 +343,10 @@ export class Decks {
         const p0 = [n.x + Math.cos(a0) * r, y, n.z + Math.sin(a0) * r], p1 = [n.x + Math.cos(a1) * r, y, n.z + Math.sin(a1) * r];
         B.face([n.x, y, n.z], p0, p1, p1, UP, PALETTE.asphalt, { cast: false, surface: 'asphalt' });
         const bA = y > OPEN_BELOW ? y - SLAB : 0;
-        B.face([p0[0], bA, p0[2]], [p1[0], bA, p1[2]], p1, p0, [Math.cos((a0 + a1) / 2), 0, Math.sin((a0 + a1) / 2)], PALETTE.elevated);
+        // (its rim stops just under the top: on a level deck the pad lies flush with the lanes, and a rim reaching the
+        // surface showed through as a thin outline)
+        const q0 = [p0[0], y - 0.04, p0[2]], q1 = [p1[0], y - 0.04, p1[2]];
+        B.face([p0[0], bA, p0[2]], [p1[0], bA, p1[2]], q1, q0, [Math.cos((a0 + a1) / 2), 0, Math.sin((a0 + a1) / 2)], PALETTE.elevated);
       }
     }
   }

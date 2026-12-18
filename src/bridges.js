@@ -364,9 +364,19 @@ function openBridge(ctx, br) {
     const leaf = (s, l, y) => { const a = s * ct - y * st; return [hx + dx * a + rx * l, h + s * st + y * ct, hz + dz * a + rz * l]; };
     const span = (s, l, y) => [hx - dx * s + rx * l, h + y, hz - dz * s + rz * l]; // fixed approach: s back toward the bank
     const len = L * 0.38 - 0.4;
-    // the raised leaf: grated deck on its floor beams, side trusses deep at the trunnion
-    frameBox(B, leaf, 0, len, g0, g1, -1.1, -0.1, steelDark);
-    frameBox(B, leaf, 0.3, len - 0.3, g0 + 0.3, g1 - 0.3, -0.1, 0.0, grate, { cast: false });
+    // the raised leaf: an open steel grating deck (the fine see-through grate the lowered bascules carry, seen
+    // standing up) on its floor beams and stringers, main girders along both edges, side trusses deep at the trunnion
+    for (const [l0, l1] of [[g0, g0 + 0.5], [g1 - 0.5, g1]]) frameBox(B, leaf, 0, len, l0, l1, -1.1, -0.05, steelDark);
+    frameBox(B, leaf, 0, 0.7, g0, g1, -1.1, -0.05, steelDark); // the heel beam at the trunnion
+    frameBox(B, leaf, len - 0.5, len, g0, g1, -0.8, -0.05, steelDark); // the nose
+    for (let s = 3.2; s < len - 1.5; s += 3.2) frameBox(B, leaf, s - 0.17, s + 0.17, g0 + 0.5, g1 - 0.5, -0.85, -0.05, steelDark, { cast: false }); // floor beams
+    const nStr = Math.max(2, Math.round((g1 - g0) / 2.6));
+    for (let k = 1; k < nStr; k++) { const l = g0 + ((g1 - g0) * k) / nStr; frameBox(B, leaf, 0.7, len - 0.5, l - 0.12, l + 0.12, -0.45, -0.05, steelDark, { cast: false }); } // stringers
+    {
+      const q = [[0.4, g0 + 0.5], [len - 0.5, g0 + 0.5], [len - 0.5, g1 - 0.5], [0.4, g1 - 0.5]];
+      const [ox, oy, oz] = leaf(0, 0, 0), [tx, ty, tz] = leaf(0, 0, 1), nL = Math.hypot(tx - ox, ty - oy, tz - oz) || 1;
+      B.grateQuad(q.map(([s, l]) => leaf(s, l, 0)), q, [(tx - ox) / nL, (ty - oy) / nL, (tz - oz) / nL], grate);
+    }
     for (const l of [g0 - 0.3, g1 + 0.3]) {
       const top = (s) => 6.4 - 5.0 * (s / len);
       B.beam(...leaf(0, l, 0.1), ...leaf(len, l, 0.1), 0.5, steel);

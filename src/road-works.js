@@ -73,11 +73,11 @@ function carriesRaceRoute(e, segs) {
 }
 
 // --- the crew and kit (local: floor at y 0, +z forward) -----------------------------------------------
-const HI_VIS = ['#d7f43a', '#f4791e', '#e8f24a']; // fluorescent yellow-green and work orange
-const HATS = ['#f2c21a', '#f2c21a', '#f4f4f0']; // yellow and white hard hats
+export const HI_VIS = ['#d7f43a', '#f4791e', '#e8f24a']; // fluorescent yellow-green and work orange
+export const HATS = ['#f2c21a', '#f2c21a', '#f4f4f0']; // yellow and white hard hats
 
 /** A 2.4 m striped barricade (local x across the street): orange and white board on A-frame feet. */
-function barrier() {
+export function barrier() {
   const pb = new PartBuilder();
   for (let k = 0; k < 6; k++) pb.box(-1.0 + k * 0.4, 1.02, 0, 0.4, 0.3, 0.07, k % 2 ? '#f4f2ec' : '#f07018');
   pb.box(0, 1.24, 0, 2.2, 0.08, 0.09, '#3a3b42'); // top rail
@@ -91,7 +91,7 @@ function barrier() {
 }
 
 /** A 0.72 m traffic cone: orange with a white collar band on a dark base. */
-function cone() {
+export function cone() {
   const pb = new PartBuilder();
   pb.box(0, 0.03, 0, 0.44, 0.06, 0.44, '#2b2c33');
   pushGeo(pb, new THREE.ConeGeometry(0.21, 0.7, 8), M4(0, 0.38, 0), '#f07018');
@@ -136,7 +136,7 @@ function wordBoxes(pb, word, cx, cy, cz, cell, color, flip = false) {
 }
 
 /** A ROAD CLOSED board on two legs, lettered in the pixel font. */
-function closedSign() {
+export function closedSign() {
   const pb = new PartBuilder();
   for (const x of [-0.62, 0.62]) pb.box(x, 0.9, 0, 0.09, 1.8, 0.09, '#59616e');
   pb.box(0, 2.2, 0, 1.76, 1.06, 0.09, '#f4f2ec');
@@ -149,7 +149,7 @@ function closedSign() {
 
 /** A ROAD CLOSED plate that bolts onto the top of a barricade (dark lettering on both faces; `letters` false:
  *  the plain plate drawn in its place once the lettering is under a pixel). */
-function closedPlate(letters = true) {
+export function closedPlate(letters = true) {
   const pb = new PartBuilder();
   for (const x of [-0.46, 0.46]) pb.box(x, 1.28, -0.03, 0.07, 0.14, 0.07, '#3a3b42'); // mounts on the top rail
   pb.box(0, 1.82, 0, 1.36, 0.98, 0.06, '#f4f2ec'); // the plate
@@ -178,7 +178,7 @@ function chunk() {
 }
 
 /** A crew member's body: dark trousers and boots, hi-vis vest (white: the instance colour tints it). */
-function crewBody() {
+export function crewBody() {
   const pb = new PartBuilder();
   for (const s of [-1, 1]) {
     pb.box(s * 0.11, 0.42, 0, 0.16, 0.84, 0.19, '#2f3947');
@@ -194,13 +194,13 @@ function crewBody() {
   pb.box(0, 1.42, 0, 0.2, 0.07, 0.19, '#8d97a6'); // collar
   return pb.build().geometry;
 }
-function crewHead() {
+export function crewHead() {
   const pb = new PartBuilder();
   pb.box(0, 1.58, 0, 0.24, 0.26, 0.24, '#ffffff');
   return pb.build().geometry;
 }
 /** A hard hat: dome, brim and a ridge over the crown (white: the instance colour tints it). */
-function crewHat() {
+export function crewHat() {
   const pb = new PartBuilder();
   pushGeo(pb, new THREE.SphereGeometry(0.16, 8, 4, 0, Math.PI * 2, 0, Math.PI * 0.55), M4(0, 1.68, 0), '#ffffff');
   pushGeo(pb, new THREE.CylinderGeometry(0.21, 0.21, 0.03, 10), M4(0, 1.68, 0), '#ffffff');
