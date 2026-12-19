@@ -61,6 +61,10 @@ The South Loop itself:
   terraces toward the middle, a scalloped balcony lip on every floor, and boats tied up at its marina.
 - **Printer's Row** lines Dearborn between Harrison and Polk: red-brick printing-house lofts with restaurants and
   shops at street level (awnings, blade signs) and café tables, ending at Dearborn Station's clock tower at Polk.
+  Halfway down, in the gap on the west side, is **Printers Row Park**, laid out from its mapped footpaths: a brick
+  ring walk round a round lawn and its shade tree, then a diagonal walk down to a fountain plaza (an octagonal basin
+  and a two-tier fountain) with benches and acorn lamps. Across Dearborn, from Harrison back to Grace Place, is a
+  surface parking lot with ways in off Harrison (by the attendant's booth), Dearborn and Plymouth.
 - Behind the station, **Dearborn Park** is a walled-in community: a brick wall with stone-capped piers runs down
   Clark St from Polk, along Roosevelt to State, up State to Polk with its one opening at 9th St, and back along Polk,
   where the only ways in are Plymouth Ct and the drive north of S Park Terrace, either side of the station. Inside,

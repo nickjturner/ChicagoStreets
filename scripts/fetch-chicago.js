@@ -2780,7 +2780,7 @@ console.log(`• buildings: ${buildings.length} (${withParts} with real building
 
 // --- surface parking lots (hand-placed): the open part of a block, inside a sidewalk ring and clear of its
 // buildings, lawns and plazas, becomes a street-level asphalt lot (the land shows through), joined to the
-// service driveways that already run into it — or given a driveway off the nearest street at `entry`. The
+// service driveways that already run into it — or given driveways off the nearest streets at `entry` (a point or a list). The
 // app paints the stalls and parks the cars. (The Loop lots at Franklin/Randolph, State, and either side of
 // Wabash at Harrison reuse the same build: stalls, wheel stops, lot lights, the booth and the parked cars.)
 const LOTS = [
@@ -2797,6 +2797,10 @@ const LOTS = [
   { at: [-512, 1195], ring: 2.8, entry: [-562, 1195] }, // S Financial Pl, east side, Ida B. Wells to Harrison (way in off Financial)
   { at: [-810, 978], ring: 2.8, entry: [-810, 984] }, // W Van Buren, north side, S Wacker to S Franklin (way in off Van Buren)
   { at: [-785, 1018], ring: 2.8, entry: [-785, 1003] }, // W Van Buren, south side, S Wacker to S Franklin (way in off Van Buren)
+  // Printer's Row: the lot on Dearborn's east side, Harrison to Grace Place (OSM maps only its aisles), ways in where
+  // they meet Harrison, Dearborn and Plymouth — the booth by the Harrison one; a wide sidewalk ring so all three streets
+  // keep their parking bays (PARK_D + PARK_WALK of walk), and Jones College Prep's drive ending on Plymouth isn't a way in
+  { at: [-222, 1300], ring: 5.8, entry: [[-225, 1262], [-232, 1338.5], [-212, 1298]], alleys: false },
   // River North: the drive-in's lot west and south of its forecourt (way in off Ontario; a wide sidewalk ring so Clark St
   // keeps its parking bays, which need PARK_D + PARK_WALK of walk), and the motel's courtyard between its rooms and Ohio
   // St (way in off Ohio; the alleys behind aren't ways in) — no attendant's booth at either
@@ -2826,7 +2830,8 @@ for (const L of LOTS) {
   if (!blk) { console.warn(`  ! parking lot at ${L.at}: no block there`); continue; }
   const bb = ptsBox(blk.outer, 4), inBox = (p) => p.outer.some(([x, z]) => x > bb.x0 && x < bb.x1 && z > bb.z0 && z < bb.z1);
   const taken = [
-    ...offsetPolys(footprints.filter(inBox).map((f) => ({ outer: f.outer, holes: [] })), 2.2),
+    // (wound one way: offsetPolys takes a ring wound the other way for a hole and shrinks it away — Grace Place on Dearborn)
+    ...offsetPolys(footprints.filter(inBox).map((f) => ({ outer: oriented(f.outer, true), holes: [] })), 2.2),
     ...offsetPolys([...parks, ...plazas, ...landmarkOutlines.map((l) => ({ outer: l.outer, holes: [] })), ...lotKeepOut].filter(inBox), 1.0),
   ];
   let inner = offsetPolys([blk], -L.ring);
@@ -2850,8 +2855,10 @@ for (const L of LOTS) {
     }
   }
   if (L.entry && !drives.length) {
-    const d = curbDrive(L.entry, L.ring + 4.5, 3.4);
-    if (d) drives.push(d);
+    for (const e of Array.isArray(L.entry[0]) ? L.entry : [L.entry]) { // (one way in, or a list of them)
+      const d = curbDrive(e, L.ring + 4.5, 3.4);
+      if (d) drives.push(d);
+    }
   }
   const conn = drives.length ? boolOp(ClipType.ctIntersection, normPaths(bufferLines(drives, EndType.etOpenButt)), normPaths([blk])) : [];
   const lot = boolOp(ClipType.ctUnion, normPaths([...inner, ...conn]), null).filter(bigEnough(200)).sort((a, b) => Math.abs(area(b.outer)) - Math.abs(area(a.outer)))[0];

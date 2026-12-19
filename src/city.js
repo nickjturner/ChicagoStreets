@@ -18,6 +18,7 @@ import { Decks } from './roads.js';
 import { buildRiverwalk, RW_Y } from './riverwalk.js';
 import { buildBeaches } from './beaches.js';
 import { prepWashingtonSquare, buildWashingtonSquare } from './washington-square.js';
+import { prepPrintersRowPark, buildPrintersRowPark } from './printers-row-park.js';
 import { buildProps } from './props.js';
 import { PALETTE, signalMaterials, beaconMaterials, lightPool, thinLampMaterial, toonVC } from './materials.js';
 import { Poles } from './poles.js';
@@ -198,6 +199,7 @@ export async function buildCity(map, { focus = null } = {}) {
   prepMillennium(map); // the park's generic lawns / beds / pools make way for the raised deck
   prepBuckingham(map); // ditto round Buckingham Fountain: the plaza, basin and gardens are built from reference
   prepWashingtonSquare(map); // the bed round its fountain makes way for the walks and the plaza
+  prepPrintersRowPark(map); // OSM's round grass bed makes way for the ring walk
   buildTerrain(ctx);
   buildFreight(ctx); // its embankment, tracks, bridges, portals, street ends, the plinth lip and the train
   buildBlocks(ctx);
@@ -223,6 +225,7 @@ export async function buildCity(map, { focus = null } = {}) {
   buildRiverwalk(ctx);
   buildGardens(ctx);
   ctx.washingtonSquare = buildWashingtonSquare(ctx); // diagonal walks, the fountain plaza, benches, lamps, rows of trees
+  ctx.printersRowPark = buildPrintersRowPark(ctx); // Printers Row Park: ring walk round the round lawn, the fountain plaza, benches, lamps, trees
   buildBuildings(ctx);
   await breathe();
   ctx.postOffice = buildOldPostOffice(ctx); // the Eisenhower tunnels through it

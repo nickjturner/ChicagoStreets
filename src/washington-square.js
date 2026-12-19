@@ -108,7 +108,7 @@ export function buildWashingtonSquare(ctx) {
 }
 
 /** A park bench: slatted seat and back on black iron ends, its back toward local −z (`rot` faces it +z). */
-function bench(B, x, z, rot) {
+export function bench(B, x, z, rot) {
   const s = Math.sin(rot), c = Math.cos(rot), at = (l, f) => [x + c * l + s * f, z - s * l + c * f];
   const y = SLAB_H + 0.1;
   B.obox(x, y + 0.45, z, 1.9, 0.08, 0.48, rot, WOOD);
@@ -120,12 +120,12 @@ function bench(B, x, z, rot) {
   }
 }
 
-/** A black acorn lamp: fluted post, a white globe that glows after dark. */
-function lamp(B, x, z) {
+/** A black acorn lamp: fluted post, a white globe that glows after dark (`cast`: the globe joins the shadow casters). */
+export function lamp(B, x, z, { cast = false } = {}) {
   const y = SLAB_H + 0.1;
   B.geometry(GEO.cyl8, place(x, y + 0.25, z, 0.22, 0.5, 0.22), IRON);
   B.box(x - 0.07, y, z - 0.07, x + 0.07, y + 3.5, z + 0.07, IRON);
   B.geometry(GEO.cyl8, place(x, y + 3.55, z, 0.17, 0.12, 0.17), IRON);
-  B.geometry(GEO.ico, place(x, y + 3.95, z, 0.3, 0.42, 0.3), GLOBE, { cast: false, lit: GLOBE_LIT });
+  B.geometry(GEO.ico, place(x, y + 3.95, z, 0.3, 0.42, 0.3), GLOBE, { cast, lit: GLOBE_LIT });
   B.geometry(GEO.cone6, place(x, y + 4.45, z, 0.14, 0.25, 0.14), IRON);
 }
