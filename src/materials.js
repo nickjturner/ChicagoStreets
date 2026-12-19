@@ -306,41 +306,83 @@ export function muralMaterial() {
  *  stays the same in Filter 2 and Filter 3. */
 export const brakeMaterial = tagTier1(new THREE.MeshBasicMaterial({ color: '#ff2b3f' }));
 
-let beamMat = null;
-/** Headlight beam on the road ahead of a car: additive, warm, only after dark. */
-export function headlightBeamMaterial() {
-  if (beamMat) return beamMat;
-  beamMat = new THREE.MeshBasicMaterial({
-    color: '#fff0c2', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
-    polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5, vertexColors: true,
+// --- soft ground pool (AI traffic, parked alarms) and lens glow (player) -------------------------------
+// Both are procedural canvas textures with alpha that feathers to zero inside the quad: no polygon seams.
+const POOL_OPACITY = 0.11; // AI traffic ground wash: low, wide and soft (no bright centre)
+let poolTex = null;
+/**
+ * Shared headlight wash on the road (AI traffic, buses, parked alarms): a wide, feathered fan that starts
+ * under the bumper, spreads with distance and fades to 0 alpha well inside the quad edge. There is no
+ * round centre hotspot: the brightest band is a broad strip right ahead of the car.
+ */
+export function headlightPoolTexture() {
+  if (poolTex) return poolTex;
+  const S = 64, c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d'), img = g.createImageData(S, S);
+  const ss = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const u = ((x + 0.5) / S) * 2 - 1; // -1 … 1 across the quad's width
+    const d = 1 - (y + 0.5) / S; // 0 at the near edge (the bumper end, canvas bottom) … 1 at the far edge
+    const half = 0.28 + 0.72 * d; // the fan spreads out with distance from the car
+    const q = Math.abs(u) / half;
+    // rise off the bumper, fade to 0 well before the far edge, soft across the widening fan
+    const a = ss(0, 0.12, d) * (1 - ss(0.18, 0.96, d)) ** 1.35 * (q >= 1 ? 0 : (1 - q * q) ** 2);
+    img.data.set([255, 255, 255, Math.round(a * 255)], (y * S + x) * 4);
+  }
+  g.putImageData(img, 0, 0);
+  poolTex = new THREE.CanvasTexture(c);
+  return poolTex;
+}
+
+let glowTex = null;
+/** Radial glow for a headlight lens: a soft gaussian disc fading to 0 at the edge. */
+export function headlightGlowTexture() {
+  if (glowTex) return glowTex;
+  const S = 64, c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d'), img = g.createImageData(S, S);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const u = ((x + 0.5) / S) * 2 - 1, v = ((y + 0.5) / S) * 2 - 1;
+    const a = Math.max(0, 1 - Math.hypot(u, v)) ** 2.6;
+    img.data.set([255, 255, 255, Math.round(a * 255)], (y * S + x) * 4);
+  }
+  g.putImageData(img, 0, 0);
+  glowTex = new THREE.CanvasTexture(c);
+  return glowTex;
+}
+
+function softPoolMaterial(level, key) {
+  const m = new THREE.MeshBasicMaterial({
+    color: '#ffeec8', map: headlightPoolTexture(), transparent: true, opacity: POOL_OPACITY, alphaTest: 0,
+    blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+    polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5,
   });
-  beamMat.onBeforeCompile = (sh) => {
-    sh.uniforms.uNight = lampLevels.head;
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uNight = level;
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform float uNight;')
-      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= uNight;');
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor *= uNight;');
   };
-  beamMat.customProgramCacheKey = () => 'cjs2-headlight-beam';
+  m.customProgramCacheKey = () => key;
+  return m;
+}
+
+let beamMat = null;
+/** Headlight wash on the road ahead of an AI car or bus: one soft additive fan decal, warm, only after dark. */
+export function headlightBeamMaterial() {
+  if (beamMat) return beamMat;
+  beamMat = softPoolMaterial(lampLevels.head, 'cjs2-headlight-pool');
   beamMat.visible = false;
   nightOnly.add(beamMat);
   return beamMat;
 }
 
 let parkedBeamMat = null;
-/** A parked car's headlight beam (an alarm flashing its headlights after dark): the traffic's beam, at parkedHead. */
+/** A parked car's headlight wash (an alarm flashing its headlights after dark): the same soft fan, at parkedHead. */
 export function parkedBeamMaterial() {
   if (parkedBeamMat) return parkedBeamMat;
-  parkedBeamMat = new THREE.MeshBasicMaterial({
-    color: '#fff0c2', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
-    polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5, vertexColors: true,
-  });
-  parkedBeamMat.onBeforeCompile = (sh) => {
-    sh.uniforms.uNight = parkedHead;
-    sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uNight;')
-      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= uNight;');
-  };
-  parkedBeamMat.customProgramCacheKey = () => 'cjs2-parked-beam';
+  parkedBeamMat = softPoolMaterial(parkedHead, 'cjs2-parked-pool');
   return parkedBeamMat;
 }
 

@@ -156,6 +156,32 @@ async function start() {
 			vec2 edgeRoom = min( shadowCoord.xy, 1.0 - shadowCoord.xy );
 			shadowIntensity *= smoothstep( 0.0, 0.1, min( edgeRoom.x, edgeRoom.y ) ); // (ChicagoStreets: soft edge)`,
   );
+  // Spot lights (only the player's twin headlights) skip the cel ramp's hard steps on toon surfaces: a lamp
+  // about 1 m up puts the ramp's N·L = 1/3 step in a ring ~2.7 m ahead of the bumper, which read as a bright
+  // cut-off in front of the hood. A smooth angle falloff replaces it there (and only there: every other light
+  // keeps the 3-step ramp), so the beam is one continuous fan from the housings through the lanes.
+  THREE.ShaderChunk.lights_toon_pars_fragment = THREE.ShaderChunk.lights_toon_pars_fragment.replace(
+    'void RE_IndirectDiffuse_Toon(',
+    `void RE_Direct_Spot_Toon( const in IncidentLight directLight, const in vec3 geometryNormal, const in ToonMaterial material, inout ReflectedLight reflectedLight ) {
+
+	vec3 irradiance = vec3( smoothstep( -0.2, 0.45, dot( geometryNormal, directLight.direction ) ) ) * directLight.color;
+
+	reflectedLight.directDiffuse += irradiance * BRDF_Lambert( material.diffuseColor );
+
+}
+
+void RE_IndirectDiffuse_Toon(`,
+  );
+  // (match the SpotLight loop by its markers, not by whitespace: the bundler minifies the chunk)
+  THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin.replace(
+    /#undef SPOT_LIGHT_MAP_INDEX[\s\S]*?#if \( NUM_SUN_LIGHTS > 0 \)/,
+    (block) => block.replace('RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );',
+      `#if defined( TOON )
+		RE_Direct_Spot_Toon( directLight, geometryNormal, material, reflectedLight );
+		#else
+		RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
+		#endif`),
+  );
 
   // --- world ---------------------------------------------------------------------------------
   // (the city's meshes are merged nearest the start first, the rest coming in once you're playing: mesh-stream.js)

@@ -2,7 +2,7 @@
 // player's punchy arcade driving model: grip/slip, handbrake drifts, skids, smoke, slides.
 import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { xrayMaterials, vehicleMaterial, brakeMaterial, headlightBeamMaterial } from './materials.js';
+import { xrayMaterials, vehicleMaterial, brakeMaterial, headlightBeamMaterial, headlightGlowTexture, lampLevels } from './materials.js';
 import { angleDiff } from './path.js';
 import { groundAt, groundSlope } from './terrain.js';
 import { SLAB_H, WATER_Y } from './mapData.js';
@@ -239,27 +239,53 @@ const darker = (hex, k = 0.72) => {
   return `#${c.multiplyScalar(k).getHexString()}`;
 };
 
-const beamGeos = new Map();
-/** Flat headlight fan on the road: a wide dim outer step and a brighter inner step (vertex colours). */
+const poolGeos = new Map();
+/**
+ * Soft headlight wash ahead of an AI car, bus or parked alarm: one quad on the road from the bumper to 12.5 m
+ * ahead, carrying the shared feathered fan texture (starts at the nose, widens with distance, 0 alpha well
+ * inside the border). No shafts, no dot markers.
+ */
 export function beamGeometry(length, width) {
   const key = `${length}|${width}`;
-  if (beamGeos.has(key)) return beamGeos.get(key);
-  const pos = [], col = [];
-  const fan = (z0, z1, w0, w1, y, k) => {
-    const a = [-w0, y, z0], b = [w0, y, z0], c = [w1, y, z1], d = [-w1, y, z1];
-    for (const v of [a, c, b, a, d, c]) { pos.push(...v); col.push(0.095 * k, 0.085 * k, 0.055 * k); }
-  };
-  const z0 = length / 2 + 0.25, half = width / 2 - 0.2;
-  // just above kerb height, so the beam spills over curbs and sidewalks instead of stopping at them
+  if (poolGeos.has(key)) return poolGeos.get(key);
+  const z0 = length / 2 - 0.4, z1 = length / 2 + 12.5, hw = width / 2 + 4.0;
+  // just above kerb height, so the wash spills over curbs and sidewalks instead of stopping at them
   const y = SLAB_H + 0.04;
-  fan(z0, z0 + 13, half, half + 3.4, y, 1); // outer step
-  fan(z0, z0 + 7, half - 0.1, half + 1.6, y + 0.005, 0.8); // inner step (adds on top)
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('position', new THREE.Float32BufferAttribute([-hw, y, z0, hw, y, z0, hw, y, z1, -hw, y, z1], 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2));
+  g.setIndex([0, 1, 2, 0, 2, 3]);
   g.computeBoundingSphere();
-  beamGeos.set(key, g);
+  poolGeos.set(key, g);
   return g;
+}
+
+// Player headlights: strictly two real SpotLights (no shadow pass) at the lamp housings, splayed slightly outward,
+// wide and very soft-edged. The shallow decay and forward target keep the fan even from the housings through the
+// mid lanes and crosswalk: no hot band right at the bumper and no dark step behind it. No cone, ray or fill meshes
+// are attached to the player car.
+const HEADLIGHT = {
+  color: '#fff4d6', intensity: 34, angle: 0.7, penumbra: 0.9, distance: 58, decay: 1.3,
+  splay: 1.6, reach: 30, targetY: 0.25,
+};
+/**
+ * The front lenses' centres (model space) for the SpotLights and glow sprites: gather the headlight
+ * vertices at the nose of the built body and split them into the left and right lamps.
+ */
+function frontLenses(built, length, width) {
+  const p = built.geometry.getAttribute('position'), lamp = built.geometry.getAttribute('lamp');
+  const fallback = [{ x: -width * 0.3, y: 0.85, z: length / 2 }, { x: width * 0.3, y: 0.85, z: length / 2 }];
+  if (!p || !lamp) return fallback;
+  let zmax = -Infinity;
+  for (let i = 0; i < p.count; i++) if (lamp.getX(i) === LAMP.head) zmax = Math.max(zmax, p.getZ(i));
+  if (zmax === -Infinity) return fallback;
+  const acc = [{ n: 0, x: 0, y: 0, z: 0 }, { n: 0, x: 0, y: 0, z: 0 }];
+  for (let i = 0; i < p.count; i++) {
+    if (lamp.getX(i) !== LAMP.head || p.getZ(i) < zmax - 0.5) continue;
+    const a = acc[p.getX(i) < 0 ? 0 : 1];
+    a.n++; a.x += p.getX(i); a.y += p.getY(i); a.z += p.getZ(i);
+  }
+  return acc.map((a, i) => (a.n ? { x: a.x / a.n, y: a.y / a.n, z: a.z / a.n } : fallback[i]));
 }
 
 /**
@@ -792,10 +818,39 @@ export function buildCarModel(kind, color, { steerable = false, variant = 0 } = 
   const brake = new THREE.Mesh(bp.build().geometry, brakeMaterial);
   brake.visible = false;
   shell.add(brake);
-  // headlight beam: two stepped additive fans on the road ahead (night only)
-  const beam = new THREE.Mesh(beamGeometry(length, width), headlightBeamMaterial());
-  beam.renderOrder = 2;
-  root.add(beam);
+  // Headlights. Player models (steerable): exactly two real SpotLights at the lamp housings (castShadow off: no
+  // extra shadow pass) and a soft radial glow sprite at each lens — no beams, fans or cones. All other vehicles
+  // (AI traffic, buses, parked alarms) get one shared soft elliptical ground pool instead (night only).
+  let beam = null;
+  const headlights = [], headGlows = [];
+  if (steerable) {
+    for (const lens of frontLenses(built, length, width)) {
+      const side = lens.x < 0 ? -1 : 1;
+      const spot = new THREE.SpotLight(HEADLIGHT.color, 0, HEADLIGHT.distance, HEADLIGHT.angle, HEADLIGHT.penumbra, HEADLIGHT.decay);
+      spot.position.set(lens.x, lens.y + 0.06, lens.z + 0.1);
+      // low beam: aimed slightly forward and only a touch downward, splayed outward from its own lamp
+      spot.target.position.set(lens.x + side * HEADLIGHT.splay, HEADLIGHT.targetY, lens.z + HEADLIGHT.reach);
+      spot.castShadow = false;
+      spot.name = 'headlight-spot';
+      root.add(spot, spot.target);
+      headlights.push(spot);
+      const glow = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: headlightGlowTexture(), color: '#ffefc4', transparent: true, opacity: 0,
+        blending: THREE.AdditiveBlending, depthWrite: false,
+      }));
+      glow.position.set(lens.x, lens.y, lens.z + 0.12);
+      glow.scale.set(1.35, 1.35, 1);
+      glow.renderOrder = 3;
+      glow.name = 'headlight-glow';
+      root.add(glow);
+      headGlows.push(glow);
+    }
+  } else {
+    beam = new THREE.Mesh(beamGeometry(length, width), headlightBeamMaterial());
+    beam.renderOrder = 2;
+    beam.name = 'headlight-beam';
+    root.add(beam);
+  }
   // street tuners: a soft emissive underglow on the road beneath them (an additive plane, no lights)
   if (kind === 'import' || kind === 'tuner') {
     const col = kind === 'import' ? '#36c8ff' : ['#3a7dff', '#ff3b4a', '#b45cff'][variant % 3];
@@ -844,7 +899,7 @@ export function buildCarModel(kind, color, { steerable = false, variant = 0 } = 
       return g;
     });
   }
-  return { root, body, shell, built, frontWheels, length, width, wheelX, wheelZ, wheelR, brake, beam, turret, nozzle, doors, seats };
+  return { root, body, shell, built, frontWheels, length, width, wheelX, wheelZ, wheelR, brake, beam, headlights, headGlows, turret, nozzle, doors, seats };
 }
 
 // --- Player car --------------------------------------------------------------------------
@@ -1496,6 +1551,11 @@ export class PlayerCar {
     this.model.body.rotation.z = this.roll;
     this.model.body.rotation.x = this.pitch;
     for (const w of this.model.frontWheels) w.rotation.y = this.steer * 0.45;
+    // headlights follow the night: intensity 0 by day, full after dark (lights stay visible so the shader
+    // never recompiles at dusk)
+    const lit = lampLevels.head.value;
+    for (const s of this.model.headlights) s.intensity = HEADLIGHT.intensity * lit;
+    for (const g of this.model.headGlows) g.material.opacity = 0.45 * lit;
   }
 
   emitEffects(dt, input) {
