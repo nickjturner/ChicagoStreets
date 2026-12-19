@@ -38,6 +38,7 @@ export class StaticBuilder {
     // carry its id in a `pid` vertex attribute (−1 everywhere else in the same buckets), so one pole can be
     // found in the merged meshes and knocked out later
     this.pid = -1;
+    this.shopQuads = new Map(); // colour → shop windows / sign faces waiting to be merged (shopQuad)
   }
 
   /** Tag the vertices just emitted into bucket `b` (from float index n0) with the current pole id. */
@@ -71,7 +72,7 @@ export class StaticBuilder {
     return b;
   }
 
-  _emitBox(b, bottom) {
+  _emitBox(b, bottom, size = 0) {
     const n0 = b.pos.length;
     const c = this.corners;
     const N = this.normals;
@@ -88,7 +89,7 @@ export class StaticBuilder {
     this._tag(b, n0);
     // corners 1, 2 and 4 are corner 0 moved along the box's own x, y and z
     const edge = (k) => Math.hypot(c[k * 3] - c[0], c[k * 3 + 1] - c[1], c[k * 3 + 2] - c[2]);
-    this._size(b, n0, Math.max(edge(1), edge(2), edge(4)));
+    this._size(b, n0, Math.max(edge(1), edge(2), edge(4), size)); // (opts.size: the thing it's part of, if bigger)
   }
 
   _axisNormals() {
@@ -112,7 +113,7 @@ export class StaticBuilder {
       c[i * 3 + 2] = i & 4 ? z1 : z0;
     }
     this._axisNormals();
-    this._emitBox(this.bucket(color, opts), opts.bottom);
+    this._emitBox(this.bucket(color, opts), opts.bottom, opts.size);
   }
 
   /** Box centred at (cx,cy,cz) with size (sx,sy,sz), rotated about Y. */
@@ -134,7 +135,7 @@ export class StaticBuilder {
       N[f * 3 + 1] = ny;
       N[f * 3 + 2] = -nx * sn + nz * cs;
     }
-    this._emitBox(this.bucket(color, opts), opts.bottom);
+    this._emitBox(this.bucket(color, opts), opts.bottom, opts.size);
   }
 
   /** Unit box scaled by (sx,sy,sz) then transformed by an arbitrary matrix. */
@@ -154,7 +155,7 @@ export class StaticBuilder {
       N[f * 3 + 1] = _n.y;
       N[f * 3 + 2] = _n.z;
     }
-    this._emitBox(this.bucket(color, opts), true);
+    this._emitBox(this.bucket(color, opts), true, opts.size);
   }
 
   /** Square-section beam between two points (truss members, braces, sculptures). */
@@ -404,15 +405,58 @@ export class StaticBuilder {
       if (!geo?.getAttribute('position').count) return;
       const n = geo.getAttribute('position').count;
       const fa = new Float32Array(n * 4), col = new Float32Array(n * 3);
-      const style = i === 1 ? facade.style : 0;
+      const style = i === 1 ? facade.style : 0, raised = y0 > 1 ? 1 : 0; // (raised: no street level to dress)
       for (let k = 0; k < n; k++) {
-        fa[k * 4] = style; fa[k * 4 + 1] = y1; fa[k * 4 + 2] = y0;
+        fa[k * 4] = style; fa[k * 4 + 1] = y1; fa[k * 4 + 2] = y0; fa[k * 4 + 3] = raised;
         col[k * 3] = fc.r; col[k * 3 + 1] = fc.g; col[k * 3 + 2] = fc.b;
       }
       geo.setAttribute('facade', new THREE.BufferAttribute(fa, 4));
       geo.setAttribute('facadeColor', new THREE.BufferAttribute(col, 3));
       this.bucket(i === 1 ? color : roofColor, { ...opts, facade: true }).geos.push(geo);
     });
+  }
+
+  /**
+   * A picture on a wall — a shop window's interior or a blade sign's face (shopfronts.js) — for the facade shader to
+   * paint from the shop atlas (shop-atlas.js): the upright rectangle from p to q ([x, z], either order) between y0 and
+   * y1, facing n ([nx, nz]). `tile` = the atlas picture, `lit` = it glows after dark, `repeat` (m) = the picture
+   * repeats across the glass about every so many metres (0: once), `size` = the thing it's part of (m: see _size).
+   * It merges with the building shells (no draw call of its own); its vertex colour is `color` (a sign's panel, a
+   * name board take it).
+   */
+  shopQuad(p, q, y0, y1, n, tile, lit, color, repeat = 0, size = 0) {
+    // the shader's u runs along (−nz, nx), which is leftward as seen from in front: start from the left edge
+    const tx = -n[1], tz = n[0];
+    if ((q[0] - p[0]) * tx + (q[1] - p[1]) * tz > 0) [p, q] = [q, p];
+    const uL = p[0] * tx + p[1] * tz, uR = q[0] * tx + q[1] * tz, W = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    const panes = repeat > 0 ? Math.max(1, Math.round(W / repeat)) : 1;
+    let c = this.shopQuads.get(color);
+    if (!c) this.shopQuads.set(color, (c = { pos: [], nrm: [], fac: [], col: [], size: [] }));
+    const style = 4 + 2 * tile + (lit ? 1 : 0), du = (uR - uL) / panes;
+    const P = [[p[0], y0, p[1]], [q[0], y0, q[1]], [q[0], y1, q[1]], [p[0], y1, p[1]]];
+    const ax = P[1][0] - P[0][0], az = P[1][2] - P[0][2]; // (wound to face n: (p→q) × up points along (−az, ax))
+    const order = -az * n[0] + ax * n[1] >= 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2];
+    for (const k of order) {
+      c.pos.push(...P[k]);
+      c.nrm.push(n[0], 0, n[1]);
+      c.fac.push(style, y1, y0, 0);
+      c.col.push(uL, du, 0);
+      c.size.push(Math.max(W, y1 - y0, size));
+    }
+  }
+
+  /** The shop quads gathered so far, as one facade geometry per colour (before the buckets are merged). */
+  _flushShopQuads() {
+    for (const [color, c] of this.shopQuads) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(c.pos, 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(c.nrm, 3));
+      g.setAttribute('facade', new THREE.Float32BufferAttribute(c.fac, 4));
+      g.setAttribute('facadeColor', new THREE.Float32BufferAttribute(c.col, 3));
+      g.setAttribute('size', new THREE.Float32BufferAttribute(c.size, 1));
+      this.bucket(color, { facade: true }).geos.push(g);
+    }
+    this.shopQuads.clear();
   }
 
   /**
@@ -485,6 +529,7 @@ export class StaticBuilder {
    * the part of the build that needs three.js — each bucket's pieces merged into one triangle list. The buckets go.
    */
   _jobs() {
+    this._flushShopQuads();
     const jobs = [], classes = new Map(); // class key → its shader and flags (classOf)
     for (const b of this.buckets.values()) {
       const geos = [];

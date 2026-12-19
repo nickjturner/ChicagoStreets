@@ -227,7 +227,10 @@ export const SOUTH_LOOP_BUILDERS = {
   },
 };
 
-/** Printer's Row: striped awnings, blade signs and a few café tables along the Dearborn St fronts. */
+/**
+ * Printer's Row: a few café tables along the Dearborn St fronts. (The fronts themselves — windows, awnings, blade
+ * signs — are shopfronts.js's, with the rest of the city's shops and restaurants: these buildings carry `pr`.)
+ */
 export function buildPrintersRow(ctx) {
   const { map, B, world } = ctx;
   const dear = map.edges.filter((e) => /\bDearborn St\b/.test(e.name ?? '') && e.pts.some(([, z]) => z > 1230 && z < 1530));
@@ -237,7 +240,6 @@ export function buildPrintersRow(ctx) {
     for (const e of dear) for (const [px, pz] of e.pts) { const d = Math.abs(pz - z); if (d < bd) { bd = d; best = px; } }
     return best;
   };
-  const AWN = [['#2f6b4a', '#f1ece2'], ['#8c2f3a', '#f1ece2'], ['#1f3f6e', '#f1ece2'], ['#c8862a', '#3a2a24']];
   const rng = mulberry32(1871);
   let n = 0;
   for (const bld of map.buildings) {
@@ -255,17 +257,7 @@ export function buildPrintersRow(ctx) {
     }
     if (!best) continue;
     const z0 = Math.min(best.az, best.bz), z1 = Math.max(best.az, best.bz), fx = (best.ax + best.bx) / 2 + side * 0.05;
-    const [c0, c1] = AWN[Math.floor(rng() * AWN.length)];
-    // storefront awnings in bays (stripes), with the shop's sign board above
-    for (let z = z0 + 2; z < z1 - 4; z += 7) {
-      const za = z, zb = Math.min(z1 - 1.5, z + 5.5);
-      for (let k = 0, zz = za; zz < zb - 0.01; k++, zz += 0.9) B.mbox(place(fx + side * 0.9, 3.35, Math.min(zb, zz + 0.45), 1, 1, 1, 0, 0, -side * 0.42), 1.9, 0.08, Math.min(0.9, zb - zz), k % 2 ? c1 : c0, { cast: false });
-      B.box(Math.min(fx, fx + side * 0.12), 4.1, za + 0.5, Math.max(fx, fx + side * 0.12), 4.8, zb - 0.5, '#2a2630', { cast: false });
-    }
-    // a blade sign at the corner of the frontage
-    const bz = z0 + 3;
-    B.box(Math.min(fx, fx + side * 1.6), 5.2, bz - 0.06, Math.max(fx, fx + side * 1.6), 7.4, bz + 0.06, c0);
-    B.box(Math.min(fx, fx + side * 1.4), 5.4, bz - 0.08, Math.max(fx, fx + side * 1.4), 7.2, bz + 0.08, '#f4efe2', { cast: false });
+    rng(); // (the draw that picked its old awning colours: the tables stay where they were)
     // a couple of café tables on the sidewalk in front, where there's room
     for (let z = z0 + 5; z < z1 - 3; z += 9) {
       if (rng() < 0.45) continue;

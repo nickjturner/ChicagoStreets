@@ -59,8 +59,8 @@ The campus grounds tie it together:
 The South Loop itself:
 - **River City** curves along the South Branch: Goldberg's serpentine concrete block on its podium, stepping up in
   terraces toward the middle, a scalloped balcony lip on every floor, and boats tied up at its marina.
-- **Printer's Row** lines Dearborn between Harrison and Polk: red-brick printing-house lofts with striped awnings,
-  blade signs and café tables, ending at Dearborn Station's clock tower at Polk.
+- **Printer's Row** lines Dearborn between Harrison and Polk: red-brick printing-house lofts with restaurants and
+  shops at street level (awnings, blade signs) and café tables, ending at Dearborn Station's clock tower at Polk.
 - Behind the station, **Dearborn Park** is a walled-in community: a brick wall with stone-capped piers runs down
   Clark St from Polk, along Roosevelt to State, up State to Polk with its one opening at 9th St, and back along Polk,
   where the only ways in are Plymouth Ct and the drive north of S Park Terrace, either side of the station. Inside,
@@ -105,6 +105,22 @@ water taxis, and two more taxis run out on the lake between the pontoon on Navy 
 Campus stop on the Adler causeway (round the end of the harbour breakwaters). The taxis keep to the Chicago clock
 shown in the sky: they run from 7 am to 9 pm, then tie up at their stops for the night (any without a free berth
 slip away out of sight), so the water is quiet in the small hours.
+
+**Shops and restaurants** are only where the map says they are: every front on State Street through the Loop and the
+Magnificent Mile, plus the buildings OpenStreetMap maps as a shop (`shop=*`, `building=retail`) or a place to eat or
+drink (`amenity=restaurant|cafe|bar|pub|fast_food|…`) — about 1,500 mapped places, each dressing the stretch of its
+building's street front nearest it (the bake files them under their buildings as `pois`). A dressed front has its
+ground floor (~4.5 m) parted from the floors above by a stone cornice, windows onto lit rooms that have depth: each
+pane is a room behind the glass whose floor, ceiling lights and side walls swing round as you pass, with mannequins
+and display tables standing nearer the glass (clothes shops show a different department in each pane — rails, a
+boutique's lit niches, cubbies of folded denim), shelving and a counter, papered-over glass for an empty shop, or
+booths, a bar or a café counter over a café curtain for a place to eat, glowing amber after dark; the glass reflects
+more of the street the more glancing your view. Then a door set back in its frame, a sign band, often a
+navy, burgundy, dark green or charcoal awning, and for the mapped places a blade sign out over the sidewalk saying
+what they are: CAFE, DINER, GRILL, BAR, EAT, or OPEN for a shop. Offices, hotels and apartment blocks keep plain
+lobbies — tall glass between stone piers, a recessed entry here and there, a muted trim band. It all rides in the city's
+existing merged meshes (the windows and signs are pictures painted once on a canvas, `src/shop-atlas.js`), so it
+adds no draw calls, and nothing on the sidewalk moved for it.
 
 **The Civic Opera House** on Wacker Drive is Insull's "armchair", facing west over the river and built from its mapped
 parts: the 45-storey tower is the chair's back, standing along Wacker; the 22-storey wings at the Washington and Madison
@@ -206,7 +222,8 @@ right now with its distance and street, plus how many of each have come out this
 each one as it comes and goes, and `window.cityEvents` holds the log).
 
 **Eating out:** all year, little sidewalk cafés (bistro tables, planters, a stanchion rope) line the Financial
-District's LaSalle, Adams, Monroe and Jackson sidewalks. From May to September the Riverwalk fills with summer patios
+District's LaSalle, Adams, Monroe and Jackson sidewalks, each under its awning in front of the restaurant it belongs
+to (what OpenStreetMap has there if it's a place to eat, else a café). From May to September the Riverwalk fills with summer patios
 (umbrellas, bar counters, strings of warm bulbs), and the 400 block of N Clark St (Kinzie to Hubbard) closes for street
 dining: barricades, tables down the middle of the street, lights strung overhead, and traffic routes round it.
 Diners fill the tables, and you hear the chatter as you pass — there, at the Printer's Row café tables, on the Millennium

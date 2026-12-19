@@ -190,6 +190,7 @@ function buildShop(ctx, site) {
   const w = Math.min(8.4, hi - lo - 0.9); // the shop's frontage
   if (w < 3.6) return null;
   const lum = (lo + hi) / 2;
+  ctx.shopfronts?.take(at(lum - w / 2 - 0.6, 0), at(lum + w / 2 + 0.6, 0)); // (its front is its own: no shop front over it)
   const [stripeA, stripeB] = site.colors;
   const depth = Math.max(1.25, Math.min(2.05, band - 1.15)); // the awning, clear of the kerb
   const pitch = Math.atan2(0.42, depth);

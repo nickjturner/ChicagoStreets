@@ -22,6 +22,7 @@ import { Polyline } from './path.js';
 import { SUMMER, WINTER } from './calendar.js';
 import { RW_Y } from './riverwalk.js';
 import { OUTFITS, pickSkin } from './easter-eggs.js';
+import { AWNINGS, CREAM } from './shopfronts.js';
 
 export const UMBRELLAS = ['#e8505b', '#f2c94c', '#3fa7d6', '#f08a4b', '#3fae6b', '#f4f2ec'];
 
@@ -253,6 +254,7 @@ export function buildStreetDining(ctx) {
   kit.chatter = ctx.chatter ?? []; // { x, z, r0, r1, size }: full volume inside r0, silent past r1, size 0…1 = how big the crowd is (shared: the park cafe, Printer's Row)
   const stats = { cafes: financialCafes(ctx, kit) };
   stats.cafeAwnings = ctx.cafeAwnings; // (every café: wall-mounted, or on posts where there's no wall behind)
+  stats.cafeFronts = ctx.cafeFronts; // (the cafés whose wall became their restaurant's front: shopfronts.js)
   if (SUMMER) {
     stats.riverwalkPatios = riverwalkPatios(ctx, kit);
     stats.clarkStreet = clarkStreet(ctx, kit);
@@ -316,7 +318,7 @@ function financialCafes(ctx, kit) {
   const STREETS = /\b(LaSalle|Adams|Monroe|Jackson)\b/;
   const walk = (x, z) => surface.heightAt(x, z) >= SLAB_H - 0.01 && !world.hits(x, z, 0.3);
   const placed = [], t = {};
-  let awnings = 0;
+  let awnings = 0, fronts = 0;
   for (const e of map.edges) {
     if (e.minor || e.closed || !STREETS.test(e.name ?? '') || ctx.decks?.byEdge?.get(e)) continue;
     const A = map.nodes[e.a], N = map.nodes[e.b];
@@ -356,19 +358,24 @@ function financialCafes(ctx, kit) {
         const a0 = at(-span / 2 - 2.2, line - 1.3), a1 = at(span / 2 + 2.2, line - 1.3), b1 = at(span / 2 + 2.2, line + 1.0), b0 = at(-span / 2 - 2.2, line + 1.0);
         ctx.keepClear.push({ poly: [a0, a1, b1, b0] }); // no hydrants, news boxes or lamps in the café
         // an awning over the tables (user, 2026-12-12), clear of the kerb: off the building's wall, or on posts of its
-        // own where the café backs onto a plaza
+        // own where the café backs onto a plaza. Against a wall, that front becomes the café the tables belong to
+        // (shopfronts.js: its window, door and blade sign, under this awning)
         const wall = d + 0.25, depth = Math.min(2.6, wall - curb - 1.5);
-        cafeAwning(ctx.B, at, Math.atan2(-nx, -nz), span + 3.4, wall, depth, awnRng, !ctx.insideBuilding(...at(0, wall + 0.7), 0));
+        const posts = !ctx.insideBuilding(...at(0, wall + 0.7), 0);
+        cafeAwning(ctx.B, at, Math.atan2(-nx, -nz), span + 3.4, wall, depth, awnRng, posts);
+        if (!posts && ctx.shopfronts?.cafe({ x: at(0, wall)[0], z: at(0, wall)[1], nx: -nx, nz: -nz, w: span + 3.4 })) fronts++;
         awnings++;
       }
     }
   }
   ctx.cafeAwnings = awnings;
+  ctx.cafeFronts = fronts;
   return placed.length;
 }
 
-// muted canvas (user: shop awnings too colourful), striped on cream or plain
-const CAFE_AWNINGS = [['#2f4a3a', '#e9e2cf'], ['#5b2f35', '#e9e2cf'], ['#1f3550', '#e9e2cf'], ['#3a3b44', '#d9cfb8'], ['#6b4a2e', '#efe6d2'], ['#2f4a3a'], ['#5b2f35'], ['#1f3550'], ['#33343b']];
+// muted canvas (user: shop awnings too colourful) in the shop fronts' colours — navy, burgundy, dark green, charcoal —
+// striped on cream or plain
+const CAFE_AWNINGS = [...AWNINGS.map((c) => [c, CREAM]), ...AWNINGS.map((c) => [c])];
 /**
  * A café awning off a building wall into the merged city geometry: canvas stripes sloping out and down from a head
  * rail, a valance along the front, two iron arms. `at(a, l)` = world [x, z] `a` along the street and `l` out from

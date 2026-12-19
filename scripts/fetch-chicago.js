@@ -53,6 +53,8 @@ const inBounds = (x, z) => x >= minX && x <= maxX && z >= minZ && z <= maxZ;
 
 // --- Overpass (several small cached queries — gentler on the public servers) ---------------
 const bb = `${S},${W},${N},${E}`;
+// amenity=* values that are a shop front or a place to eat (src/shopfronts.js); the rest (theatres, churches, parking…) aren't
+const SHOP_AMENITY = 'restaurant|cafe|bar|pub|fast_food|ice_cream|food_court|biergarten|nightclub|pharmacy';
 const crop = `${S - 0.012},${W},${N + 0.012},${E + 0.02}`; // shoreline ways past the map edge
 const QUERIES = {
   buildings: `[out:json][timeout:180];(way["building"](${bb});relation["building"](${bb});way["building:part"](${bb});relation["building:part"](${bb}););out body;>;out skel qt;`,
@@ -65,6 +67,8 @@ const QUERIES = {
   rail: `[out:json][timeout:120];way["railway"="rail"](${bb});out geom tags;`,
   // curbside parking OSM maps as its own strips beside the carriageway (amenity=parking + parking=street_side …)
   parking: `[out:json][timeout:120];(way["amenity"="parking"]["parking"~"^(street_side|lane|on_kerb|half_on_kerb|layby)$"](${bb});node["amenity"="parking"]["parking"~"^(street_side|lane|on_kerb|half_on_kerb|layby)$"](${bb}););out tags geom;`,
+  // shops and places to eat (points, or areas by their centre): the app dresses their street-level fronts
+  pois: `[out:json][timeout:120];(node["shop"](${bb});node["disused:shop"](${bb});node["amenity"~"^(${SHOP_AMENITY})$"](${bb});way["shop"](${bb});way["amenity"~"^(${SHOP_AMENITY})$"](${bb}););out tags center;`,
 };
 const ENDPOINTS = [
   'https://overpass-api.de/api/interpreter',
@@ -2184,6 +2188,28 @@ function furnitureReason(t, A, minSide) {
   if (minSide < MIN_BUILDING_SIDE) return `sliver (< ${MIN_BUILDING_SIDE} m wide)`;
   return null;
 }
+/**
+ * What kind of shop front a set of OSM tags is (src/shopfronts.js dresses it), or null: places to eat and drink by
+ * what their blade sign says (cafe / bar / diner / grill, or eat when the cuisine says neither), shops as apparel or
+ * goods, and closed for the empty ones. Tagged shops only: building=retail is a retail building, not a kind.
+ */
+const SHOP_AMENITY_RE = new RegExp(`^(${SHOP_AMENITY})$`);
+function shopKind(t) {
+  const am = t.amenity ?? '', cu = `${t.cuisine ?? ''};${t.name ?? ''}`.toLowerCase();
+  if (t.shop === 'vacant' || (!t.shop && t['disused:shop']) || t.vacant === 'yes') return 'closed';
+  if (SHOP_AMENITY_RE.test(am) && am !== 'pharmacy') {
+    if (/^(cafe|ice_cream)$/.test(am) || /coffee|espresso|tea|donut|bakery|pastry|juice|bubble/.test(cu)) return 'cafe';
+    if (/^(bar|pub|biergarten|nightclub)$/.test(am) || /\b(tavern|pub|saloon|bar)\b/.test(cu)) return 'bar';
+    if (/diner|breakfast|pancake|brunch|deli|bagel|sandwich|american/.test(cu)) return 'diner';
+    if (/burger|steak|bbq|barbecue|grill|chicken|wings|hot_dog|mexican|taco|kebab|gyro/.test(cu)) return 'grill';
+    return 'eat';
+  }
+  if (am === 'pharmacy') return 'goods';
+  if (!t.shop || t.shop === 'kiosk' || t.shop === 'no') return null;
+  if (/^(coffee|tea|bakery|pastry|confectionery|chocolate|ice_cream)$/.test(t.shop)) return 'cafe';
+  if (/^(clothes|shoes|fashion|boutique|jewelry|department_store|bag|accessories|watches|cosmetics|perfumery|leather|tailor|fashion_accessories|optician|mall)$/.test(t.shop)) return 'apparel';
+  return 'goods';
+}
 const heroFound = { willis: false, marina: [] };
 const outlines = [], parts = [];
 for (const f of featurePolys((t) => t.building || (t['building:part'] && t['building:part'] !== 'no'))) {
@@ -2211,6 +2237,7 @@ for (const f of featurePolys((t) => t.building || (t['building:part'] && t['buil
     id: f.id, outer, holes: f.holes.map((h) => simplifyRing(h, 0.35)).filter((h) => h.length >= 3), A, cx, cz, name,
     ...massing(t, A), colour: colourOf(t['building:colour']), material: materialOf(t['building:material']),
     ...(!isPart && (t.amenity === 'fire_station' || (t.building === 'fire_station' && !t['disused:amenity'])) ? { fire: true } : {}),
+    ...(!isPart && (shopKind(t) || t.building === 'retail') ? { shop: shopKind(t) ?? 'retail' } : {}), // a shop mapped on its building
   };
   (isPart ? parts : outlines).push(rec);
 }
@@ -2685,6 +2712,7 @@ for (const o of [...outlines, ...orphanParts]) {
   if (est) base.est = 1;
   if (o.colour) base.c = o.colour;
   if (o.material) base.mat = o.material;
+  if (o.shop) base.shop = o.shop; // (shopfronts.js: dress its street fronts)
   // Printer's Row: the old printing-house lofts along Dearborn between Harrison and Polk are all red brick, with
   // shops and restaurants at street level (the app dresses their fronts)
   if (o.cx > -290 && o.cx < -195 && o.cz > 1240 && o.cz < 1515) { base.mat = 'brick'; base.pr = 1; }
@@ -3676,6 +3704,49 @@ for (const dv of DIVIDERS) {
     if (plLength(pts) >= 6) dividers.push({ pts: rp(simplify(pts, 0.15)) });
   }
   console.log(`• dividing wall: ${dv.local} — ${dividers.length} run(s), ${r1(dividers.reduce((a, d) => a + plLength(d.pts), 0))} m`);
+}
+
+// --- shops and places to eat: each OSM point (or shop area's centre) filed under the building it stands in, or the
+// nearest one within 6 m (a point dropped on the sidewalk outside), as [x, z, kind]: src/shopfronts.js dresses that
+// stretch of the building's street front. (Buildings mapped as shops themselves carry `shop` instead.)
+{
+  const ground = buildings.filter((b) => !(b.m >= 3)).map((b) => ({ b, box: bboxOf(b.o) }));
+  const inLandmark = (x, z) => landmarkOutlines.some((l) => inRing(x, z, l.outer));
+  const edgeDist = (x, z, ring) => {
+    let d = Infinity;
+    for (let i = 0; i < ring.length; i++) {
+      const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length], dx = bx - ax, dz = bz - az;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+      d = Math.min(d, Math.hypot(x - ax - dx * t, z - az - dz * t));
+    }
+    return d;
+  };
+  const stats = { filed: 0, snapped: 0, landmark: 0, loose: 0, kinds: {} };
+  for (const el of raw.pois.elements) {
+    const t = el.tags ?? {}, kind = shopKind(t);
+    if (!kind || (el.type !== 'node' && t.building)) continue; // (a shop mapped as its building: `shop` on it)
+    const ll = el.type === 'node' ? el : el.center;
+    if (!ll) continue;
+    const [x, z] = proj(ll.lon, ll.lat);
+    if (!inBounds(x, z)) continue;
+    if (inLandmark(x, z)) { stats.landmark++; continue; } // (the landmarks' own fronts are modelled)
+    let hit = ground.find(({ b, box }) => x >= box.x0 && x <= box.x1 && z >= box.z0 && z <= box.z1 && inRing(x, z, b.o))?.b;
+    if (!hit) {
+      let bd = 6;
+      for (const { b, box } of ground) {
+        if (x < box.x0 - bd || x > box.x1 + bd || z < box.z0 - bd || z > box.z1 + bd) continue;
+        const d = edgeDist(x, z, b.o);
+        if (d < bd) { bd = d; hit = b; }
+      }
+      if (hit) stats.snapped++;
+    }
+    if (!hit) { stats.loose++; continue; }
+    (hit.pois ??= []).push([r1(x), r1(z), kind]);
+    stats.filed++;
+    stats.kinds[kind] = (stats.kinds[kind] ?? 0) + 1;
+  }
+  const own = buildings.filter((b) => b.shop).length;
+  console.log(`• shops / places to eat: ${stats.filed} filed under buildings (${stats.snapped} snapped from the sidewalk; ${Object.entries(stats.kinds).map(([k, v]) => `${v} ${k}`).join(', ')}), ${stats.landmark} in landmarks, ${stats.loose} loose; ${own} buildings mapped as shops`);
 }
 
 // --- write -----------------------------------------------------------------------------------

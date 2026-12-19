@@ -2,8 +2,8 @@
 //
 // At every launch the city scans its streets for up to 50 valid frontages, and picks 8 of them. A valid
 // frontage is a straight, drivable block with a building wall fronting the sidewalk: no junction beside
-// it, no bridge or raised deck, no length of the L overhead, no narrow alley or service way, and no
-// street-parking bay. From that pool it picks 8 sites spread across the city and clear of the session's
+// it, no bridge or raised deck, no length of the L overhead, no narrow alley or service way, no
+// street-parking bay, and no shop awning or blade sign out over the walk (shopfronts.js). From that pool it picks 8 sites spread across the city and clear of the session's
 // road works, then stands at each one:
 //
 //   • the scaffold flush against the wall, its collision wholly inside the curb (so a wide vehicle
@@ -264,6 +264,7 @@ function siteAt(map, ctx, e, pl, s, side, s0, s1, wallOf) {
   const depth = Math.min(SCAFFOLD_MAX, walk - SCAFFOLD_GAP);
   if (depth < 1.9) return null;
   const scafX = m2.x + ux * wall2.d, scafZ = m2.z + uz * wall2.d;
+  if (ctx.shopfronts?.overhangNear(scafX, scafZ, width / 2 + 1.5)) return null; // not up through a shop's awning or blade sign
   // the block fills two lanes of the one-way street, from a little off the curb to a hand's width
   // into the second lane; it grows with the break so the dropped halves still span the two lanes
   const laneW = Math.min(3.7, e.w / Math.max(1, e.lanes ?? Math.round(e.w / 3.2)));

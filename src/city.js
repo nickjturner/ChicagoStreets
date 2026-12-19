@@ -29,7 +29,7 @@ import { VIEW_CEILING } from './cameraRig.js';
 import { buildMuddyWatersMural } from './mural.js';
 import { buildOldPostOffice, isPostOffice } from './post-office.js';
 import { planEisenhower, buildEisenhower } from './eisenhower.js';
-import { buildShopfronts, prepShoppingStreets } from './shopfronts.js';
+import { planShopfronts, emitShopfronts, prepShoppingStreets } from './shopfronts.js';
 import { EasterEggs, SEASON, KELLY_GREEN } from './easter-eggs.js';
 import { prepMillennium, buildMillennium } from './millennium.js';
 import { prepFreight, buildFreight, FRINGE } from './freight.js';
@@ -217,7 +217,7 @@ export async function buildCity(map, { focus = null } = {}) {
   ctx.railStats = buildRails(ctx); // the yards, the Rock Island embankment out of LaSalle Street Station and its diesel train
   ctx.metraStats = buildMetraElectric(ctx); // the Metra Electric in its sunk channel, bridges over it, its electric trains
   ctx.unionStats = buildUnionCut(ctx); // Union Station's four tracks sunk from Polk to Roosevelt, a Metra diesel and an Amtrak train
-  ctx.printersRow = buildPrintersRow(ctx); // awnings, signs and café tables along Dearborn
+  ctx.printersRow = buildPrintersRow(ctx); // café tables along Dearborn (its fronts: shopfronts.js)
   ctx.dearbornPark = buildDearbornParkWall(ctx); // the brick wall round the community behind Dearborn Station
   await breathe();
   buildRiverwalk(ctx);
@@ -226,7 +226,7 @@ export async function buildCity(map, { focus = null } = {}) {
   buildBuildings(ctx);
   await breathe();
   ctx.postOffice = buildOldPostOffice(ctx); // the Eisenhower tunnels through it
-  ctx.shops = buildShopfronts(ctx); // State St + the Magnificent Mile: shop units along the sidewalk
+  ctx.shopfronts = planShopfronts(ctx); // which fronts get shops / places to eat: the State St + Mag Mile corridors, OSM-mapped shops, Printer's Row (built below)
   buildColliders(ctx);
   ctx.decks.build(ctx);
   ctx.eisenhower = buildEisenhower(ctx, eisenhower); // median barrier, edge lines, abutments, the I-290 sign gantry, the road crew's closure
@@ -249,6 +249,7 @@ export async function buildCity(map, { focus = null } = {}) {
   // this session's road works: 8 blocks shut for the visit (set before any mission picks a start or a stop)
   ctx.roadWorks = planRoadWorks(map, ctx);
   const popcorn = buildPopcornStands(ctx); // two popcorn shops: striped awnings, signs and sidewalk queues (business hours)
+  ctx.shops = emitShopfronts(ctx); // the planned shop and restaurant fronts (now the cafés and the popcorn shops have claimed theirs)
   const parkEvents = new ParkEvents(ctx); // Millennium Park's summer (Movies in the Park in August …)
   const dibs = buildDibs(ctx); // January–February: chairs holding shovelled-out parking spots
   buildBounds(ctx);
@@ -331,6 +332,7 @@ export async function buildCity(map, { focus = null } = {}) {
     postOffice: ctx.postOffice,
     eisenhower: ctx.eisenhower,
     shops: ctx.shops,
+    shopfronts: ctx.shopfronts, // (the plan: which building fronts were dressed, and as what)
     stats: B.stats,
     meshes, // (the static city's meshes on their way in: mesh-stream.js; null once built here)
   };
