@@ -232,8 +232,12 @@ dark tire tracks, and so do the cars around you. Two orange Streets & Sanitation
 work the main routes, amber beacons flashing. Along the residential and side streets, folding chairs (and the odd
 bucket or cone) hold shovelled-out parking spots: Chicago "dibs".
 
-**The camera** flies like a helicopter chasing the car: it trails a little at speed, swings out wide through
-corners so you can see a slide, then settles back behind you. It behaves the same at 60 Hz and on 120 Hz+ displays.
+**The camera** has two views, cycled with `C`, the touch HUD camera icon or the Settings button (the choice is
+saved): the default flies like a helicopter chasing the car — it trails a little at speed, swings out wide through
+corners so you can see a slide, then settles back behind you — and the **chase camera** sits set back behind the
+car's tail looking down the road, pulling back and widening its lens with speed and acceleration, easing in under
+hard braking, swinging round to look behind while reversing, and pulling in short of walls, L pillars and tunnel
+ceilings. Both behave the same at 60 Hz and on 120 Hz+ displays.
 
 **The edge of the model:** a Chicago-style freight line runs round the west, north and south edges on a
 concrete embankment, with steel girder bridges over the river and tunnel portals at the lakefront. A freight
@@ -274,8 +278,10 @@ down to the plaza and ramps down to the deck. You'll find:
 | R | Next radio station (Blues → House → Indie → Christmas in December → Off) |
 | H | Horn in ordinary cars; mute or unmute the siren in emergency vehicles (lights keep flashing) |
 | M | Change Vehicle screen (or click the corner car button): ← → / A D to browse, Enter / Space to pick, Esc / M to close |
+| C | Switch camera: helicopter chase / chase cam (also a button in Settings, and a corner icon on touch screens) |
+| V | Comic look on / off |
 | Tab | View map: the whole city, north up, with you, the objective and a dashed line pointing the way (or click the minimap; Tab / Esc / click to close) |
-| P | Pause menu: resume, restart (mission modes only), change vehicle, volume (master, radio, sound effects) and controls |
+| P | Pause menu: resume, restart (mission modes only), change vehicle, camera view, volume (master, radio, sound effects) and controls |
 
 **Cars and modes:** the Red Sports Car plays **Free Drive**; the Police Cruiser plays **Police Pursuit**; the Fire
 Truck plays **Fire Dispatch**; the Ambulance plays **Medevac**; the Import Tuner plays **Street Race**; the Yellow

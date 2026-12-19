@@ -1,10 +1,12 @@
-// settings.js — player settings (master, radio and sound-effect volume), kept between visits through
-// save.js under the `settings` key. Every value is clamped on load and on save, so a hand-edited or old
-// record can never break the game. Old records without `radio`, or with the removed `music`, shake or
-// quality fields, load cleanly: missing volumes default to 100% and removed fields are ignored.
+// settings.js — player settings (master, radio and sound-effect volume, camera view), kept between
+// visits through save.js under the `settings` key. Every value is clamped on load and on save, so a
+// hand-edited or old record can never break the game. Old records without `radio`, `camera`, or with the
+// removed `music`, shake or quality fields, load cleanly: missing volumes default to 100%, the camera to
+// the helicopter chase, and removed fields are ignored.
 import { load, save } from './save.js';
 
-export const DEFAULTS = Object.freeze({ master: 1, radio: 1, sfx: 1 });
+export const CAMERA_MODES = Object.freeze(['heli', 'chase']); // high helicopter chase · low chase camera
+export const DEFAULTS = Object.freeze({ master: 1, radio: 1, sfx: 1, camera: 'heli' });
 
 const clamp01 = (v, fallback) => {
   const n = Number(v);
@@ -18,6 +20,7 @@ export function normalizeSettings(raw) {
     master: clamp01(s.master, DEFAULTS.master),
     radio: clamp01(s.radio, DEFAULTS.radio),
     sfx: clamp01(s.sfx, DEFAULTS.sfx),
+    camera: CAMERA_MODES.includes(s.camera) ? s.camera : DEFAULTS.camera,
   };
 }
 

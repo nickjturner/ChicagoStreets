@@ -16,7 +16,7 @@
 //                             so the canopies read clearly without flattening their faceted shading.
 //                             See FRAG_TIER and PROFILES.filter3.
 //
-// `?filter=0` turns it off, `?filter=1`, `?filter=2` and `?filter=3` pick a look (3 is the default), C toggles
+// `?filter=0` turns it off, `?filter=1`, `?filter=2` and `?filter=3` pick a look (3 is the default), V toggles
 // while you drive and F cycles every look (0 → 1 → 2 → 3), so they can be compared live in the engine.
 // Tuning: every look value is a uniform in `comic.uniforms` (see PROFILES below), and `comic.apply()`
 // takes a patch of them. In DEV they are live: `__chicago.comic.apply({ uInk: 0.8 })`.

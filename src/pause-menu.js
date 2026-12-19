@@ -13,6 +13,8 @@ const KEYBOARD_CONTROLS = [
   ['R', 'Radio'],
   ['H', 'Horn / Siren'],
   ['M', 'Change vehicle'],
+  ['C', 'Switch camera: heli / low chase'],
+  ['V', 'Comic look on / off'],
   ['TAB', 'View map'],
   ['P', 'Pause'],
 ];
@@ -21,7 +23,7 @@ const TOUCH_CONTROLS = [
   ['RIGHT THUMB', 'Drag left / right to steer'],
   ['BRAKE + STEER', 'Handbrake slide at speed'],
   ['NOS', 'Boost button (race)'],
-  ['TOP-LEFT ICONS', 'Car: change vehicle · radio: next station'],
+  ['TOP-RIGHT ICONS', 'Car: change vehicle · radio: next station · camera: switch view'],
   ['MAP', 'Tap the radar to view the map'],
   ['PAUSE ICON', 'Top left: open this menu'],
 ];
@@ -34,10 +36,11 @@ export class PauseMenu {
   /**
    * @param {{ input: import('./input.js').Input, audio?: { setVolumes?: Function },
    *   canRestart?: () => boolean, onOpen?: (open: boolean) => void,
-   *   onRestart?: () => void, onChangeVehicle?: () => void }} deps
+   *   onRestart?: () => void, onChangeVehicle?: () => void,
+   *   getCameraMode?: () => string, onCameraToggle?: () => void }} deps
    */
-  constructor({ input, audio, canRestart, onOpen, onRestart, onChangeVehicle } = {}) {
-    Object.assign(this, { input, audio, canRestart, onOpen, onRestart, onChangeVehicle });
+  constructor({ input, audio, canRestart, onOpen, onRestart, onChangeVehicle, getCameraMode, onCameraToggle } = {}) {
+    Object.assign(this, { input, audio, canRestart, onOpen, onRestart, onChangeVehicle, getCameraMode, onCameraToggle });
     this.settings = loadSettings();
     this.open = false;
     this._saveT = null;
@@ -69,6 +72,10 @@ export class PauseMenu {
                 <span class="pm-val" data-val="${key}"></span>
                 <input class="pm-range" type="range" min="0" max="100" step="1" data-set="${key}" aria-label="${LABELS[key]}">
               </label>`).join('')}
+            <div class="pm-row pm-camera-row">
+              <span class="pm-label">CAMERA VIEW</span>
+              <button class="pm-btn pm-camera-btn" type="button" data-act="camera" title="Switch camera view (C)" aria-label="Switch camera view">HELI</button>
+            </div>
           </section>
           <section class="pm-section">
             <div class="pm-keys">
@@ -94,6 +101,12 @@ export class PauseMenu {
       else this.hide();
     });
     el.addEventListener('click', (e) => { if (e.target === el) this.hide(); }); // tap the backdrop = resume
+    this.cameraBtn = el.querySelector('[data-act="camera"]');
+    this.cameraBtn.addEventListener('click', () => {
+      this.onCameraToggle?.();
+      this.sync();
+      this.scheduleSave();
+    });
     for (const range of el.querySelectorAll('.pm-range')) {
       range.addEventListener('input', () => this.setValue(range.dataset.set, Number(range.value) / 100));
       range.addEventListener('change', () => this.flushSave()); // (release / key step: save now)
@@ -109,7 +122,7 @@ export class PauseMenu {
     this.audio?.setVolumes?.({ master: s.master, radio: s.radio, sfx: s.sfx });
   }
 
-  /** Show the saved values on the sliders and labels. */
+  /** Show the saved values on the sliders and labels, and the current camera view on its button. */
   sync() {
     for (const key of RANGE_KEYS) {
       const range = this.el.querySelector(`[data-set="${key}"]`);
@@ -118,6 +131,10 @@ export class PauseMenu {
       if (range && Number(range.value) !== n) range.value = String(n);
       if (val) val.textContent = pct(this.settings[key]);
     }
+    const cam = this.getCameraMode?.() ?? this.settings.camera;
+    if (cam !== this.settings.camera) this.settings = normalizeSettings({ ...this.settings, camera: cam });
+    const label = cam === 'chase' ? 'CHASE CAM' : 'HELI';
+    if (this.cameraBtn && this.cameraBtn.textContent !== label) this.cameraBtn.textContent = label;
   }
 
   /** One setting changed: clamp, apply live, refresh the readouts and save (debounced while dragging). */

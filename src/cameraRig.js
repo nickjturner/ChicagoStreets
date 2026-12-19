@@ -62,6 +62,18 @@ export const CHASE = {
 // Phones in landscape: the short, wide screen makes the desktop framing feel distant, so sit closer and
 // slightly tighter. (Still well under VIEW_CEILING, which assumes the desktop rig.)
 export const CHASE_MOBILE = { ...CHASE, base: 30, trail: 4, closeAt: 0.16, fovMin: 52, fovMax: 60, nosFov: 2, skyPitch: 12, skyDrop: 1.5 }; // phones: closer (user); less trail, as the low angle shows far more for it; a touch more open-road tilt for the narrower lens
+// --- Low chase camera (C cycles the views) ----------------------------------------------------------
+// A camera set back behind the car's tail, looking ahead of it down the road. It pulls back and opens its
+// lens a little with speed and acceleration, eases in under hard braking, and while reversing it swings
+// smoothly round to face back past the car and lifts slightly, so obstacles behind stay in view. Position,
+// look-at point and heading are damped exponentially (frame-rate independent), and a sweep from the car to
+// the camera keeps it clear of buildings, L-train pillars and lowered ceilings.
+export const LOW_CHASE = {
+  dist: 9.2, height: 3.5, pivot: 1.6, lookUp: 1.3, lookAhead: 7.4, lookSpeed: 7.0,
+  speedPull: 3.4, accelPull: 1.4, accelFull: 14, brakePull: 1.8, brakeOn: 3, brakeFull: 10,
+  fovMin: 56, fovMax: 71, fovRate: 2.4, yawRate: 5.2, posRate: 7.5, aimRate: 6.0,
+  reverseLift: 0.8, reverseRate: 3.2, clear: 0.8, slideRate: 14,
+};
 // Camera framing follows the viewport itself, not the touch / mobile flag: a tablet shares the touch flag
 // with a phone but its big screen needs the desktop camera distance. The short edge picks the framing
 // smoothly (tight phone zoom below 500 px, full desktop pull-back from 700 px) and the aspect ratio adds
@@ -148,6 +160,14 @@ export function chaseConfigForViewport(width = window.innerWidth, height = windo
     skyDrop: mix(CHASE_MOBILE.skyDrop, CHASE.skyDrop),
   };
 }
+/** Low chase-camera tuning for a viewport: a little closer on phones, pulled back on 4:3 screens. */
+export function lowChaseConfigForViewport(width = window.innerWidth, height = window.innerHeight) {
+  const w = width > 0 ? width : 1280, h = height > 0 ? height : 720;
+  const shortEdge = Math.min(w, h), aspect = w / Math.max(1, h);
+  const size = smooth01((shortEdge - PHONE_SHORT) / (TABLET_SHORT - PHONE_SHORT));
+  const aspectPull = 1 + Math.max(0, REF_ASPECT - aspect) * 0.25;
+  return { ...LOW_CHASE, dist: LOW_CHASE.dist * (0.86 + 0.14 * size) * aspectPull };
+}
 /** Steady lag (seconds of travel) of an exponential damper `x += (goal - x)·(1 - e^(-k·dt))` chasing a goal
  *  that moves at constant speed: dt / (e^(k·dt) - 1). It tends to 1/k but shifts a little with frame rate,
  *  so the rig feeds the car's velocity forward by the difference and frames identically at 60 Hz or 144 Hz. */
@@ -169,8 +189,21 @@ export class CameraRig {
   constructor(camera, occluders, { width = window.innerWidth, height = window.innerHeight } = {}) {
     this.camera = camera;
     this.cfg = chaseConfigForViewport(width, height);
+    this.lowCfg = lowChaseConfigForViewport(width, height);
     this.occluders = occluders;
-    this.ceilings = []; // tall structures the car can drive under (the Old Post Office over the Eisenhower)
+    this.ceilings = []; // structures the car can drive under (the L, canopies, tunnels: walls / ceilings for the low chase)
+    this.world = null; // (main.js): the city's collision world, for the low chase's pillar / post sweep
+    this.mode = 'heli'; // 'heli' (high helicopter chase) or 'chase' (low chase)
+    this.chaseYaw = Math.PI; // rad: the heading the low chase looks along
+    this.chasePos = new THREE.Vector3(); // the low chase's damped camera body
+    this.chaseAim = new THREE.Vector3(); // the low chase's damped look-at point
+    this.chaseDist = this.lowCfg.dist; // its current follow distance (m)
+    this.chaseFov = this.lowCfg.fovMin; // its current lens (degrees)
+    this.chaseRev = 0; // 0…1: how far it has swung round to look back while reversing
+    this._chasePivot = new THREE.Vector3();
+    this._chaseGoal = new THREE.Vector3();
+    this._chaseLook = new THREE.Vector3();
+    this._chaseNear = [];
     this.liftPitch = 0; // extra downward tilt while lifted over one
     this.bounds = null; // the model's edges (main.js): near them the camera looks down more, keeping the void out of frame
     this.wallDist = null; // (x, z) → metres to the boundary wall (main.js): beside it the view turns inward
@@ -246,6 +279,13 @@ export class CameraRig {
   /** Recompute camera framing after the viewport changes (size or orientation). */
   setViewport(width = window.innerWidth, height = window.innerHeight) {
     this.cfg = chaseConfigForViewport(width, height);
+    this.lowCfg = lowChaseConfigForViewport(width, height);
+  }
+
+  /** Pick the camera view: 'heli' (the high helicopter chase) or 'chase' (the low chase). */
+  setMode(mode) {
+    this.mode = mode === 'chase' ? 'chase' : 'heli';
+    return this.mode;
   }
 
   addShake(amount) {
@@ -282,6 +322,11 @@ export class CameraRig {
     this.pursuitOn = false;
     this.pursuitW = this.tremor = 0;
     this._probeT = 0;
+    this.chaseYaw = this.desiredYaw(car);
+    this.chaseRev = 0;
+    this.chaseDist = this.lowCfg.dist;
+    this.chaseFov = this.lowCfg.fovMin;
+    this.chaseAim.copy(car.pos);
     this.target.copy(car.pos);
     this.update(0, car, true);
   }
@@ -679,6 +724,161 @@ export class CameraRig {
     }
   }
 
+  // --- low chase camera ---------------------------------------------------------------------
+  /** Heading the low chase looks along: the car's nose (leaning toward where it really travels through a
+   *  slide), turned right round while reversing so the view faces back past the tail. */
+  _chaseYawGoal(car) {
+    let yaw = car.spin?.t > 0 ? car.spin.yaw : car.heading;
+    const v = Math.hypot(car.vel.x, car.vel.y);
+    if (v > 3 && !(car.spin?.t > 0)) {
+      const along = (car.vel.x * Math.sin(car.heading) + car.vel.y * Math.cos(car.heading)) / v;
+      yaw += angleDiff(yaw, Math.atan2(car.vel.x, car.vel.y)) * 0.5 * Math.max(0, along) * Math.min(1, v / 10);
+    }
+    if (car.speed < -0.4) yaw += Math.PI; // reversing
+    return yaw;
+  }
+
+  /** Segment a → b against a box grown by `pad`: fraction 0…1 where it first enters (Infinity if clear). */
+  _enterPadded(ax, ay, az, dx, dy, dz, b, pad) {
+    let t0 = 0, t1 = 1, ta, tb, s;
+    const x0 = b.minX - pad, x1 = b.maxX + pad, y0 = b.minY - pad, y1 = b.maxY + pad, z0 = b.minZ - pad, z1 = b.maxZ + pad;
+    if (Math.abs(dx) < 1e-9) { if (ax < x0 || ax > x1) return Infinity; } else {
+      ta = (x0 - ax) / dx; tb = (x1 - ax) / dx;
+      if (ta > tb) { s = ta; ta = tb; tb = s; }
+      if (ta > t0) t0 = ta;
+      if (tb < t1) t1 = tb;
+      if (t0 > t1) return Infinity;
+    }
+    if (Math.abs(dy) < 1e-9) { if (ay < y0 || ay > y1) return Infinity; } else {
+      ta = (y0 - ay) / dy; tb = (y1 - ay) / dy;
+      if (ta > tb) { s = ta; ta = tb; tb = s; }
+      if (ta > t0) t0 = ta;
+      if (tb < t1) t1 = tb;
+      if (t0 > t1) return Infinity;
+    }
+    if (Math.abs(dz) < 1e-9) { if (az < z0 || az > z1) return Infinity; } else {
+      ta = (z0 - az) / dz; tb = (z1 - az) / dz;
+      if (ta > tb) { s = ta; ta = tb; tb = s; }
+      if (ta > t0) t0 = ta;
+      if (tb < t1) t1 = tb;
+      if (t0 > t1) return Infinity;
+    }
+    return t0;
+  }
+
+  /**
+   * Nearest fraction 0…1 along a → b where the segment enters a solid (buildings, overhead ceilings / L
+   * structures, and the city's untagged round pillars / posts), each grown by the low chase's clearance.
+   * 1 = the whole segment is clear.
+   */
+  _chaseSweep(a, b, pillars) {
+    const pad = this.lowCfg.clear, dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+    const minX = Math.min(a.x, b.x) - pad, maxX = Math.max(a.x, b.x) + pad;
+    const minY = Math.min(a.y, b.y) - pad, maxY = Math.max(a.y, b.y) + pad;
+    const minZ = Math.min(a.z, b.z) - pad, maxZ = Math.max(a.z, b.z) + pad;
+    let t = 1;
+    for (let pass = 0; pass < 2; pass++) {
+      const list = pass === 0 ? this.occluders : this.ceilings;
+      if (!list) continue;
+      for (const o of list) {
+        if (o.maxX + pad < minX || o.minX - pad > maxX || o.maxY + pad < minY || o.minY - pad > maxY || o.maxZ + pad < minZ || o.minZ - pad > maxZ) continue;
+        const h = this._enterPadded(a.x, a.y, a.z, dx, dy, dz, o, pad);
+        if (h > 0 && h < t) t = h;
+      }
+    }
+    // L-train pillars and other round street colliders (the car's own collision world; untagged posts only)
+    const w = this.world;
+    if (pillars && w?.hash) {
+      const near = w.hash.query(minX, minZ, maxX, maxZ, this._chaseNear);
+      const dd = dx * dx + dz * dz;
+      if (dd > 1e-9) for (const it of near) {
+        if (it.type !== 1 || it.off || it.tag || it.r < 0.45 || it.r > 1.4) continue;
+        const r = it.r + pad, ox = a.x - it.x, oz = a.z - it.z;
+        const c = ox * ox + oz * oz - r * r;
+        if (c <= 0) continue;
+        const bq = ox * dx + oz * dz;
+        if (bq >= 0) continue;
+        const disc = bq * bq - dd * c;
+        if (disc < 0) continue;
+        const h = (-bq - Math.sqrt(disc)) / dd;
+        if (h > 0 && h < t) t = h;
+      }
+    }
+    return t;
+  }
+
+  /** Per frame for the low chase camera: speed / braking dynamics, smoothing and collision pull-in. */
+  _updateChase(dt, car, instant, k) {
+    const L = this.lowCfg;
+    const vmax = Math.max(8, car.phys?.maxSpeed ?? PHYS.maxSpeed);
+    const sf = smooth01(Math.min(1, Math.abs(car.speed) / vmax)); // 0…1 speed share
+    const down = smooth01((-this.accel - L.brakeOn) / Math.max(1e-3, L.brakeFull - L.brakeOn));
+    const brakeW = down * (car.speed > 0.5 ? 1 : 0);
+    const accW = smooth01((this.accel - 1.5) / Math.max(1e-3, L.accelFull - 1.5));
+    const revGoal = car.speed < -0.5 ? 1 : 0;
+    this.chaseRev = instant ? revGoal : this.chaseRev + (revGoal - this.chaseRev) * k(L.reverseRate);
+    const revW = this.chaseRev;
+    // heading: damped toward the goal; turning right round for reverse is eased a little slower
+    const yawGoal = this._chaseYawGoal(car);
+    if (instant) this.chaseYaw = yawGoal;
+    else this.chaseYaw += angleDiff(this.chaseYaw, yawGoal) * k(L.yawRate * (1 - 0.35 * revW));
+    this.yaw = this.chaseYaw;
+    const sy = Math.sin(this.chaseYaw), cy = Math.cos(this.chaseYaw);
+    // distance: pulls back with speed and acceleration, eases in under hard braking
+    const nosKick = car.nos && car.speed > 4 ? 0.8 : 0;
+    const distGoal = L.dist + L.speedPull * sf + L.accelPull * accW - L.brakePull * brakeW + nosKick;
+    this.chaseDist = instant ? distGoal : this.chaseDist + (distGoal - this.chaseDist) * k(3.2);
+    // bigger vehicles (bus, fire engine) sit a touch taller so the low view clears their roof
+    const tall = Math.max(0, Math.min(1.1, ((car.half ?? 2.2) - 2.4) * 0.35));
+    const hGoal = L.height + tall + 0.22 * sf + L.reverseLift * revW - 0.18 * brakeW;
+    // the look-at point: a little ahead of the car down the road (behind it while reversing)
+    const la = L.lookAhead + L.lookSpeed * sf;
+    this._chaseLook.set(
+      car.pos.x + sy * la,
+      car.pos.y + L.lookUp + 0.25 * sf + tall * 0.4 + 0.2 * revW,
+      car.pos.z + cy * la,
+    );
+    if (instant) this.chaseAim.copy(this._chaseLook);
+    else this.chaseAim.lerp(this._chaseLook, k(L.aimRate));
+    this.target.copy(this.chaseAim);
+    // lens: opens slightly with speed and acceleration, tightens under braking
+    const fovGoal = L.fovMin + (L.fovMax - L.fovMin) * (0.65 * sf * sf + 0.35 * sf) + 1.4 * accW - 1.2 * brakeW
+      + (car.nos && car.speed > 4 ? 2.0 : 0);
+    this.chaseFov = instant ? fovGoal : this.chaseFov + (fovGoal - this.chaseFov) * k(L.fovRate);
+    this.fov = this.chaseFov;
+    const cam = this.camera;
+    if (cam.fov !== this.fov) {
+      cam.fov = this.fov;
+      cam.updateProjectionMatrix();
+    }
+    // the ideal spot low behind the car's tail, then pulled forward short of any wall, ceiling or pillar
+    const pivot = this._chasePivot.set(car.pos.x, car.pos.y + L.pivot + tall * 0.4, car.pos.z);
+    const goal = this._chaseGoal.set(car.pos.x - sy * this.chaseDist, car.pos.y + hGoal, car.pos.z - cy * this.chaseDist);
+    const pillars = !car.deck && (car.elev ?? 0) < 1.5;
+    goal.lerpVectors(pivot, goal, this._chaseSweep(pivot, goal, pillars));
+    if (instant) this.chasePos.copy(goal);
+    else {
+      // quick when an obstacle pushes the camera in, relaxed when the way opens up again
+      const closing = goal.distanceToSquared(pivot) < this.chasePos.distanceToSquared(pivot);
+      this.chasePos.lerp(goal, k(closing ? L.slideRate : L.posRate));
+      // hard guarantee: never a frame inside a wall, ceiling or pillar (the clearance sweep again)
+      const hitT = this._chaseSweep(pivot, this.chasePos, pillars);
+      if (hitT < 1) this.chasePos.lerpVectors(pivot, this.chasePos, hitT);
+      this.chasePos.y = Math.max(this.chasePos.y, car.pos.y + 0.75); // never under the road
+    }
+    this.dist = this.chaseDist;
+    this.pos.copy(this.chasePos);
+    cam.position.copy(this.chasePos);
+    if (this.shake > 0.001) {
+      const s = this.shake * 0.45;
+      cam.position.x += (Math.random() - 0.5) * s;
+      cam.position.y += (Math.random() - 0.5) * s;
+      cam.position.z += (Math.random() - 0.5) * s;
+      this.shake *= Math.exp(-7 * dt);
+    }
+    cam.lookAt(this.chaseAim);
+  }
+
   update(dt, car, instant = false) {
     const k = (rate) => (instant ? 1 : 1 - Math.exp(-rate * dt));
 
@@ -690,6 +890,7 @@ export class CameraRig {
     const raw = instant || !(dt > 0) || car.speed <= 0.1 ? 0 : (car.speed - this._prevSpeed) / dt;
     this._prevSpeed = car.speed;
     this.accel += (Math.max(-40, Math.min(40, raw)) - this.accel) * k(8);
+    if (this.mode === 'chase') { this._updateChase(dt, car, instant, k); return; }
     const lift = this._ceilingLift(car);
     this._moods(dt, car, k, lift > 0);
     // the look-at point: ahead of the car along its nose, leaning toward where it's really travelling (the

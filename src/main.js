@@ -35,6 +35,7 @@ import { loadApprovedRoutes, registerApprovedRoute, formatApprovedRouteEntry } f
 import { ComicFilter } from './comic.js';
 import { PauseMenu } from './pause-menu.js';
 import { FramePacer } from './frame-pacer.js';
+import { CAMERA_MODES, loadSettings, saveSettings } from './settings.js';
 
 // the splash page (index.html) stays up until the city is built, then fades away
 let loading = document.getElementById('loading');
@@ -113,7 +114,7 @@ async function start() {
   // kept), 3 is Filter 3 (the three-tier selective outline: crisp on vehicles, people, boats, movable
   // bridges and active props; thinner and distance-faded on street structures and near buildings; a soft
   // charcoal edge on foliage; none on roads, water and the distant skyline). 3 is the default when the
-  // parameter is absent or unknown. C toggles a filter on and off, F cycles all four, and one extra
+  // parameter is absent or unknown. V toggles a filter on and off, F cycles all four, and one extra
   // full-screen pass runs while it is on. Looks are tuned in comic.uniforms (see PROFILES).
   const filterParam = new URLSearchParams(location.search).get('filter');
   const filterLevel = filterParam === null ? 3 : Number(filterParam);
@@ -200,6 +201,8 @@ async function start() {
   rig.ceilings = city.overheads; // rises over the Old Post Office while you're in its tunnel
   rig.bounds = city.bounds; // and looks down near the model's edge, so you don't see past the freight line
   rig.wallDist = city.wallDist; // right beside the boundary wall it looks straight down
+  rig.world = city.world; // the low chase sweeps the city's round pillars / posts too
+  rig.setMode(loadSettings().camera); // the camera view picked last visit (heli or low chase)
   // what the camera can see this frame: traffic, ambient events and pop-ups only come and go out of shot
   const sight = new Sight(camera, city.occluders);
   traffic.sight = sight;
@@ -210,6 +213,21 @@ async function start() {
   const hud = new HUD(map);
   const input = new Input();
   rig.input = input; // hands off the controls at a standstill: the camera drifts into its parked orbit
+  // Camera view: C, the touch HUD camera icon or the Settings button cycles helicopter chase ↔ low chase.
+  // The choice is saved straight away in settings, and a brief toast names the new view.
+  let camMode = rig.mode;
+  function setCameraMode(mode, announce = true) {
+    camMode = rig.setMode(mode);
+    rig.snap(player);
+    try { saveSettings({ ...loadSettings(), camera: camMode }); } catch { /* private mode: this session only */ }
+    hud.setCamera(camMode);
+    if (announce) hud.toast(`CAMERA: ${camMode === 'chase' ? 'CHASE' : 'HELI'}`, 1400);
+  }
+  function cycleCamera() {
+    setCameraMode(CAMERA_MODES[(CAMERA_MODES.indexOf(camMode) + 1) % CAMERA_MODES.length]);
+  }
+  hud.onCameraClick = () => cycleCamera();
+  hud.setCamera(camMode);
   const touch = new TouchControls(input); // invisible two-thumb driving on phones / tablets
   // procedural sound (no audio files): starts on the first key / click / tap
   const { GameAudio } = await audioReady;
@@ -226,7 +244,8 @@ async function start() {
   const tod = new TimeOfDay({ scene, hemi, sun, sky });
   const winter = new Winter(scene); // (does nothing outside January–February)
   input.on('KeyT', () => tod.cycle());
-  input.on('KeyC', () => comic.toggle()); // comic look on / off
+  input.on('KeyC', () => cycleCamera()); // camera view: helicopter chase ↔ low chase
+  input.on('KeyV', () => comic.toggle()); // comic look on / off (moved off C for the camera toggle)
   // F: cycle every look (0 → 1 ink → 2 semi-cel → 3 Filter 3), so all styles can be compared while you drive
   input.on('KeyF', () => {
     const n = comic.cycleFilter();
@@ -565,6 +584,8 @@ async function start() {
   pauseMenu = new PauseMenu({
     input, audio,
     onOpen: syncPause,
+    getCameraMode: () => camMode,
+    onCameraToggle: () => cycleCamera(),
     canRestart: () => !!modes.mission?.active, // Restart shows only inside an active mission, never in Free Drive
     onRestart: () => {
       const mission = modes.mission;
@@ -580,7 +601,7 @@ async function start() {
 
   // Dev handle for debugging / automated checks.
   if (import.meta.env.DEV) window.__chicago = {
-    THREE, map, city, player, traffic, train, boats, rig, renderer, input, scene, groundAt, tod, modes, comic, carSelect, freeStats, audio, touch, syncPause, pauseMenu, craneSites: city.craneSites, pipeSpill, bridgeLift, ambient, roadWorks: city.roadWorks, drawDistance, sight, tow: TOW, // (tow: police-only pursuit leash — edit it live)
+    THREE, map, city, player, traffic, train, boats, rig, renderer, input, scene, groundAt, tod, modes, comic, carSelect, freeStats, audio, touch, syncPause, pauseMenu, craneSites: city.craneSites, pipeSpill, bridgeLift, ambient, roadWorks: city.roadWorks, drawDistance, sight, tow: TOW, cycleCamera, setCameraMode, // (tow: police-only pursuit leash — edit it live)
     // 400–500-iteration hazard-isolated dual-bake (legalGpsRoute + outlawDirectRoute) -> Approved Routes List
     bakeRoute: async (startId, turnaroundId, trials) => {
       const [{ bakeDualRoute, BAKER }] = await Promise.all([import('./route-baker.js'), loadApprovedRoutes()]); // (both load on demand)

@@ -283,6 +283,35 @@ body,
   height: 18px;
 }
 
+/* the camera view button: touch devices only (a small corner icon in the pill stack) */
+.hud-camera {
+  display: none;
+  pointer-events: auto;
+  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+  min-width: 42px;
+  min-height: 42px;
+  padding: 0 9px;
+  background: rgba(74, 45, 125, 0.82);
+  border: 3px solid #fff;
+  border-radius: 999px;
+  box-shadow: 0 3px 0 var(--purple);
+  -webkit-tap-highlight-color: transparent;
+}
+.hud-camera svg {
+  width: 24px;
+  height: 19px;
+  flex: none;
+}
+.hud-camera.chase {
+  border-color: var(--yellow);
+  background: rgba(98, 62, 160, 0.95);
+}
+.touch-device .hud-camera {
+  display: inline-flex;
+}
+
 /* --- Car Selection Screen ------------------------------------------------------------------------ */
 #car-select {
   position: fixed;
@@ -1682,6 +1711,14 @@ body:has(#pause-menu.show) #hud {
 .pm-row .pm-range:focus-visible {
   outline: 3px solid var(--yellow);
   outline-offset: 2px;
+}
+.pm-row .pm-camera-btn {
+  grid-column: 2;
+  grid-row: 1;
+  min-height: 34px;
+  padding: 4px 14px;
+  font-size: 12px;
+  justify-self: end;
 }
 .pm-keys {
   display: grid;
