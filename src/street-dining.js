@@ -23,6 +23,7 @@ import { SUMMER, WINTER } from './calendar.js';
 import { RW_Y } from './riverwalk.js';
 import { OUTFITS, pickSkin } from './easter-eggs.js';
 import { AWNINGS, CREAM } from './shopfronts.js';
+import { stationFront } from './south-loop.js';
 
 export const UMBRELLAS = ['#e8505b', '#f2c94c', '#3fa7d6', '#f08a4b', '#3fae6b', '#f4f2ec'];
 
@@ -259,6 +260,7 @@ export function buildStreetDining(ctx) {
     stats.riverwalkPatios = riverwalkPatios(ctx, kit);
     stats.clarkStreet = clarkStreet(ctx, kit);
   }
+  stats.stationBar = stationBar(ctx, kit); // (last: its diners draw after everyone else's)
   stats.diners = kit.kinds.diner.items.length;
   stats.pieces = kit.count();
   stats.meshes = kit.build(ctx).length;
@@ -371,6 +373,59 @@ function financialCafes(ctx, kit) {
   ctx.cafeAwnings = awnings;
   ctx.cafeFronts = fronts;
   return placed.length;
+}
+
+/**
+ * The bar in Dearborn Station's east bay on Polk (user, 2026-12-19: where South Loop Medical's entrance was — that moved
+ * to the west bay) and its patio on the wide sidewalk out front: a row of tables under the bar's awning against the
+ * wall, a second row toward the street (under umbrellas May–September), planters at the corners and a rope along the
+ * walkway side with a gap to walk in. The wall becomes the bar (shopfronts.js: windows onto it, a door, the BAR sign).
+ */
+function stationBar(ctx, kit) {
+  const { map, world } = ctx;
+  const ds = map.landmarks?.find((l) => l.kind === 'dearborn');
+  const w = stationFront(ds)?.east;
+  if (!w) return 0;
+  const rng = mulberry32(1885);
+  const { ax, az, tx, tz, nx, nz, L } = w;
+  const at = (a, l) => [ax + tx * a + nx * l, az + tz * a + nz * l]; // a along the wall, l out from it
+  const a0 = 0.6, a1 = L - 0.6, ac = (a0 + a1) / 2;
+  const STEP = 2.3, n = Math.max(2, Math.floor((a1 - a0 - 2.2) / STEP) + 1), half = ((n - 1) * STEP) / 2 + 1.3;
+  const rot = Math.atan2(-tz, tx); // chairs (local x) along the wall
+  const ROW1 = 1.25, ROW2 = 3.55, FENCE = 4.85;
+  const umbrella = AWNINGS[Math.floor(rng() * AWNINGS.length)];
+  let tables = 0;
+  const table = (kind, a, l) => {
+    const [x, z] = at(a, l);
+    if (!ctx.onSidewalk(x, z, 0.8)) return;
+    const r = rot + (rng() - 0.5) * 0.2, y = drapeY(x, SLAB_H, z);
+    kit.add(kind, x, y, z, r);
+    if (kind === 'setUmbrella') kit.add('canopy', x, y, z, rng() * 6.28, { color: umbrella });
+    seatDiners(kit, x, y, z, r, 0.75);
+    world.addCircle(x, z, 0.85);
+    tables++;
+  };
+  for (let i = 0; i < n; i++) table('setRattan', ac - ((n - 1) * STEP) / 2 + i * STEP, ROW1);
+  for (let i = 0; i < n - 1; i++) table(SUMMER ? 'setUmbrella' : 'setGreen', ac - ((n - 2) * STEP) / 2 + i * STEP, ROW2);
+  if (!tables) return 0;
+  for (const s of [-1, 1]) for (const l of [ROW1 + 0.2, FENCE]) { // planters at the patio's corners
+    const [x, z] = at(ac + s * (half + 0.3), l);
+    if (!ctx.onSidewalk(x, z, 0.5)) continue;
+    kit.add('planter', x, drapeY(x, SLAB_H, z), z, rot + Math.PI / 2);
+    world.addCircle(x, z, 0.6);
+  }
+  const runs = Math.max(2, Math.round((2 * half - 1) / 1.6)), gap = Math.floor(runs / 2); // the rope, open in the middle
+  for (let k = 0; k < runs; k++) {
+    if (k === gap) continue;
+    const [x, z] = at(ac - ((runs - 1) * 1.6) / 2 + k * 1.6, FENCE);
+    kit.add('stanchions', x, drapeY(x, SLAB_H, z), z, Math.atan2(tx, tz));
+  }
+  cafeAwning(ctx.B, (a, l) => at(ac + a, -l), Math.atan2(nx, nz), 2 * half - 0.4, 0, 2.6, rng); // (the wall at l = 0)
+  ctx.keepClear.push({ poly: [at(ac - half - 1.2, 0), at(ac + half + 1.2, 0), at(ac + half + 1.2, FENCE + 0.7), at(ac - half - 1.2, FENCE + 0.7)] }); // no hydrants or news boxes on the patio
+  const [cx, cz] = at(ac, 2.4);
+  kit.chatter.push({ x: cx, z: cz, r0: 12, r1: 50, size: 0.45 }); // a bar's patio: a livelier crowd than a café's
+  ctx.shopfronts?.wall({ id: 148261314, H: ds.H ?? 13, ax, az, bx: w.bx, bz: w.bz, nx, nz }, 'bar', { a0, a1, cafe: true });
+  return tables;
 }
 
 // muted canvas (user: shop awnings too colourful) in the shop fronts' colours — navy, burgundy, dark green, charcoal —

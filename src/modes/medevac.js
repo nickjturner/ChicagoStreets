@@ -23,6 +23,7 @@ import { groundAt } from '../terrain.js';
 import { hitTier, IMPACT_MAJOR } from './collisions.js';
 import { load, save } from '../save.js';
 import { medevacStats as readStats, medevacLine as statLine } from './mode-stats.js';
+import { urgentCareDoor } from '../south-loop.js';
 
 const PICKUP_R = 13; // m from the patient to stop and load
 const STOP_SPEED = 1.3; // m/s
@@ -87,14 +88,13 @@ export class Medevac {
       if (names.length >= 2) this.calls.push({ node: n, label: `${names[0]} & ${names[1]}`, adj });
     }
     this.hospitals = HOSPITALS.map(([name, lat, lon]) => this.makeBay(name, ...proj(lat, lon))).filter(Boolean);
-    // South Loop Medical at Dearborn Station (Polk & Dearborn): the bay on Polk St in front of the
-    // station, the entrance under its clock tower (the station is a landmark, so its own outline gets the door)
-    const ds = map.landmarks?.find((l) => l.kind === 'dearborn');
-    const ring = ds?.outlines?.[0];
-    if (ring) {
-      let x0 = Infinity, x1 = -Infinity, z0 = Infinity;
-      for (const [x, z] of ring) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); }
-      const bay = this.makeBay('South Loop Medical', (x0 + x1) / 2 + 24, z0 - 4, [ring]); // (on Polk's station-side curb, east of the Dearborn T)
+    // South Loop Medical at Dearborn Station (Polk & Dearborn): the urgent care's entrance in the station's west bay on
+    // Polk (user, 2026-12-19: moved from the east bay, which is a bar now) is part of the station (south-loop.js: the
+    // iron canopy, the arched doors), so the bay goes in Polk's station-side curb lane in front of it, west of the
+    // Dearborn T, and the hospital's crew come out of that door
+    const door = urgentCareDoor(map.landmarks?.find((l) => l.kind === 'dearborn'));
+    if (door) {
+      const bay = this.makeBay('South Loop Medical', door.x + door.nx * 4, door.z + door.nz * 4, null, door);
       if (bay) this.hospitals.push(bay);
     }
     // the crew: two EMTs carrying a stretcher (one group, walked about as a unit); the hospital's own pair
@@ -142,8 +142,11 @@ export class Medevac {
     this.scene3 = []; // incident meshes to clear afterwards
   }
 
-  /** A hospital drop-off bay on the street nearest the emergency entrance: glowing pad + an H sign. */
-  makeBay(name, hx, hz, rings = null) {
+  /**
+   * A hospital drop-off bay on the street nearest the emergency entrance: glowing pad + an H sign. `entrance`
+   * ({ x, z, nx, nz }): a door already built into the city (no canopy of our own then).
+   */
+  makeBay(name, hx, hz, rings = null, entrance = null) {
     let best = null;
     for (const e of this.map.edges) {
       if (e.minor || !e.ai || this.traffic.decks?.byEdge?.get(e)) continue;
@@ -180,8 +183,8 @@ export class Medevac {
     m.add(glow);
     // the emergency entrance: the hospital wall nearest the bay, across the sidewalk — a door under a red
     // canopy with a lit EMERGENCY band. The hospital's EMTs come out of it.
-    let door = null;
-    for (const r of rings ?? this.map.buildings.filter((b) => !b.m && (b.H ?? 0) >= 6).map((b) => b.o)) {
+    let door = entrance ? { d: 0, x: entrance.x, z: entrance.z, nx: entrance.nx, nz: entrance.nz } : null;
+    for (const r of entrance ? [] : rings ?? this.map.buildings.filter((b) => !b.m && (b.H ?? 0) >= 6).map((b) => b.o)) {
       if (Math.abs(r[0][0] - x) > 150 || Math.abs(r[0][1] - z) > 150) continue;
       for (let i = 0; i < r.length; i++) {
         const [ax, az] = r[i], [bx, bz] = r[(i + 1) % r.length], L = Math.hypot(bx - ax, bz - az);
@@ -195,6 +198,7 @@ export class Medevac {
       }
     }
     if (!door || door.d > 30) door = { x: x + rx * 7, z: z + rz * 7, nx: -rx, nz: -rz, d: 7 };
+    if (entrance) return { name, x, z, mesh: m, glow, door: [door.x + door.nx * 0.4, door.z + door.nz * 0.4] };
     const dp = new PartBuilder();
     dp.box(0, 1.4, 0.06, 2.4, 2.8, 0.12, '#2a2b32'); // the doorway
     dp.box(0, 3.1, 0.9, 3.6, 0.22, 1.8, '#c8323c'); // canopy

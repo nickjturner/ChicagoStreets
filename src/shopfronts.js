@@ -230,6 +230,16 @@ export function planShopfronts(ctx) {
       }
       return false;
     },
+    /**
+     * A wall that isn't a mapped building's — a landmark's own (Dearborn Station's east bay: the bar): a place of `kind`
+     * from a0 to a1 along it (from (ax, az) toward (bx, bz)), facing (nx, nz); `cafe`: tables out front under their own
+     * awning (so no awning of its own). No cornice: the landmark draws its own string courses.
+     */
+    wall({ id, H, ax, az, bx, bz, nx, nz }, kind, { a0, a1, cafe = false }) {
+      const L = Math.hypot(bx - ax, bz - az);
+      const f = { b: { id, H }, i: 0, ax, az, tx: (bx - ax) / L, tz: (bz - az) / L, nx, nz, L, corr: false, dear: false, solid: () => true, runs: [], pois: [{ a: (a0 + a1) / 2, kind }], cafes: cafe ? [[a0, a1]] : [], taken: [], noCornice: true };
+      return addRun(f, a0, a1, 'poi') ? f : null;
+    },
     /** A front someone else has built (a popcorn shop): the wall from p to q ([x, z]) is left alone. */
     take(p, q) {
       for (const f of active) {
@@ -277,7 +287,7 @@ export function emitShopfronts(ctx) {
     const solidAt = (a) => { const [x, z] = at(a, -0.4); return f.solid(x, z); };
     // the ground floor parted from the floors above: a stone cornice along the whole front (where its wall is drawn)
     const cornice = (s, e) => { if (e - s > 1) box3((s + e) / 2, 0.15, Y0 + (CORNICE[0] + CORNICE[1]) / 2, e - s, CORNICE[1] - CORNICE[0], 0.3, trim); };
-    for (const [s, e] of subtract([[0.25, f.L - 0.25]], f.taken)) {
+    for (const [s, e] of f.noCornice ? [] : subtract([[0.25, f.L - 0.25]], f.taken)) {
       const steps = Math.max(1, Math.ceil((e - s) / 2));
       let start = null, prev = s;
       for (let k = 0; k <= steps; k++) {

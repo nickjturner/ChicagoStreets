@@ -8,7 +8,7 @@
 // Plus Printer's Row itself: the lofts along Dearborn (brick, from the bake) get striped awnings, blade signs and a
 // few café tables at street level. All static geometry through the shared builder; no lights.
 import { GEO, place } from './builder.js';
-import { inRing, inPoly, mulberry32 } from './mapData.js';
+import { inRing, inPoly, mulberry32, SLAB_H } from './mapData.js';
 
 const CONCRETE = '#d9d4cf', CONCRETE_DK = '#bdb6b0', LIP = '#f1eee9', GLASS = '#6d7a92';
 const BRICK = '#a9523f', BRICK_DK = '#8a4033', TRIM = '#e4d6ba', ROOF_DK = '#5d4a48';
@@ -112,6 +112,7 @@ export const SOUTH_LOOP_BUILDERS = {
     world.addPolygon(ring);
     world.addBox(tx - W / 2, tz - W / 2, tx + W / 2, tz + W / 2);
     occluders.push({ minX: bb.x0, maxX: bb.x1, minY: 0, maxY: TH + 10, minZ: Math.min(bb.z0, tz - W / 2), maxZ: bb.z1 });
+    urgentCare(B, world, urgentCareDoor(lm));
   },
 
   // The Union Station power plant (the 1931 boiler house): brick turbine hall with tall arched windows, two stacks.
@@ -226,6 +227,100 @@ export const SOUTH_LOOP_BUILDERS = {
     keepClear.push({ x0: x - W / 2, x1: x + W / 2, z0: z - D / 2, z1: z + D / 2 });
   },
 };
+
+/**
+ * Dearborn Station's Polk front: the west-most and east-most of its north-facing walls (outline edges ≥ 8 m), each
+ * { ax, az, bx, bz, tx, tz, nx, nz, L, mx, mz } — (nx, nz) out to Polk. The west bay holds South Loop Medical's
+ * emergency entrance (modes/medevac.js), the east bay the bar with its patio (street-dining.js).
+ */
+export function stationFront(lm) {
+  const ring = lm?.outlines?.[0];
+  if (!ring) return null;
+  const walls = [];
+  for (let i = 0; i < ring.length; i++) {
+    const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length], L = Math.hypot(bx - ax, bz - az);
+    if (L < 8) continue;
+    const tx = (bx - ax) / L, tz = (bz - az) / L, mx = (ax + bx) / 2, mz = (az + bz) / 2;
+    let nx = tz, nz = -tx;
+    if (inRing(mx + nx * 0.3, mz + nz * 0.3, ring)) { nx = -nx; nz = -nz; } // outward
+    if (nz > -0.9) continue; // facing Polk (north)
+    walls.push({ ax, az, bx, bz, tx, tz, nx, nz, L, mx, mz });
+  }
+  if (!walls.length) return null;
+  walls.sort((p, q) => p.mx - q.mx);
+  return { west: walls[0], east: walls[walls.length - 1] };
+}
+
+/** South Loop Medical's entrance: the middle of the station's west bay on Polk, { x, z } on the wall, (nx, nz) out of it,
+ *  (tx, tz) along it. modes/medevac.js sends its hospital crew out of this door. */
+export function urgentCareDoor(lm) {
+  const w = stationFront(lm)?.west;
+  return w ? { x: w.mx, z: w.mz, nx: w.nx, nz: w.nz, tx: w.tx, tz: w.tz } : null;
+}
+
+/**
+ * The urgent care's entrance in the station's west bay (after the real one, user's photo 2026-12-19 — no names, no
+ * crosses): burgundy double doors under a fanlight in a round stone arch, and over the sidewalk a black Victorian iron
+ * canopy on two slim posts — arched ironwork under its front edge, lattice down its ends, a glass top —
+ * with a white sign box standing on it (a plain lettering bar; it glows after dark, as do the fanlight and the canopy's
+ * downlights). Part of the station: there in every mode, merged into the static city.
+ */
+function urgentCare(B, world, D) {
+  if (!D) return;
+  const Y0 = SLAB_H, IRON = '#2a2d35', GLASS = '#3d4558', WARM = '#ffd9a0', DOOR = '#7b2732', DOOR_DK = '#5c1d26';
+  const rot = Math.atan2(D.nx, D.nz);
+  const P = (a, l) => [D.x + D.tx * a + D.nx * l, D.z + D.tz * a + D.nz * l]; // a along the wall, l out of it
+  const box = (a, l, y, sa, sy, sl, color, opts) => { const [x, z] = P(a, l); B.obox(x, y, z, sa, sy, sl, rot, color, opts); };
+  const beam = (a0, l0, y0, a1, l1, y1, w, color = IRON) => { const [x0, z0] = P(a0, l0), [x1, z1] = P(a1, l1); B.beam(x0, y0, z0, x1, y1, z1, w, color); };
+  // the doorway: a dark reveal, the double doors with tall glass lites, the fanlight over them, the round stone arch
+  // (under the station's stone string course)
+  const R = 1.3, SPRING = Y0 + 2.45;
+  box(0, 0.04, (Y0 + SPRING) / 2, 2 * R, SPRING - Y0, 0.08, '#24262e');
+  for (const s of [-1, 1]) {
+    box(s * 0.6, 0.1, Y0 + 1.2, 1.12, 2.4, 0.06, DOOR);
+    box(s * 0.6, 0.14, Y0 + 1.5, 0.5, 1.3, 0.03, GLASS, { lit: WARM });
+    box(s * 0.6, 0.14, Y0 + 0.45, 0.8, 0.5, 0.03, DOOR_DK, { cast: false });
+  }
+  const [fx, fz] = P(0, 0.09);
+  B.geometry(GEO.cyl16, place(fx, SPRING, fz, R - 0.12, 0.06, R - 0.12, rot, Math.PI / 2), GLASS, { lit: WARM });
+  box(0, 0.12, SPRING, 2 * R, 0.12, 0.08, IRON, { cast: false }); // the fanlight's transom bar
+  for (const s of [-1, 1]) box(s * R, 0.12, (Y0 + SPRING) / 2, 0.3, SPRING - Y0, 0.24, TRIM); // the jambs
+  for (let k = 0; k < 9; k++) { // the arch
+    const p = (k / 9) * Math.PI, q = ((k + 1) / 9) * Math.PI;
+    beam(Math.cos(p) * R, 0.12, SPRING + Math.sin(p) * R, Math.cos(q) * R, 0.12, SPRING + Math.sin(q) * R, 0.3, TRIM);
+  }
+  // the iron canopy: a glass-topped roof meeting the wall at the string course, a fascia, two posts at the front
+  const CW = 6.2, CD = 3.4, TOP = Y0 + 4.45, PA = CW / 2 - 0.2, PL = CD - 0.15;
+  box(0, CD / 2, TOP, CW, 0.14, CD, IRON);
+  box(0, CD / 2 + 0.05, TOP + 0.09, CW - 0.4, 0.04, CD - 0.5, '#9fb3c4', { cast: false });
+  box(0, CD - 0.05, TOP - 0.12, CW, 0.34, 0.1, IRON);
+  for (const s of [-1, 1]) {
+    const [x, z] = P(s * PA, PL);
+    B.box(x - 0.08, Y0, z - 0.08, x + 0.08, TOP, z + 0.08, IRON);
+    B.box(x - 0.16, Y0, z - 0.16, x + 0.16, Y0 + 0.3, z + 0.16, IRON); // its base
+    B.geometry(GEO.cyl8, place(x, TOP + 0.12, z, 0.12, 0.2, 0.12), IRON); // a finial cap
+    world.addCircle(x, z, 0.2);
+    // the end: a bottom chord from the wall to the post, zig-zag lattice up to the roof
+    const LO = TOP - 0.85;
+    beam(s * PA, 0.05, LO, s * PA, PL, LO, 0.08);
+    for (let k = 0; k < 4; k++) {
+      const l0 = 0.05 + (k / 4) * (PL - 0.05), l1 = 0.05 + ((k + 1) / 4) * (PL - 0.05);
+      beam(s * PA, l0, k % 2 ? TOP - 0.08 : LO, s * PA, l1, k % 2 ? LO : TOP - 0.08, 0.05);
+    }
+  }
+  // the shallow arch of ironwork under the front edge, post to post, with its little hangers
+  const ARCH = 9;
+  for (let k = 0; k < ARCH; k++) {
+    const s0 = k / ARCH, s1 = (k + 1) / ARCH, y = (s) => TOP - 0.85 + 0.55 * Math.sin(Math.PI * s);
+    beam(-PA + 2 * PA * s0, PL, y(s0), -PA + 2 * PA * s1, PL, y(s1), 0.07);
+    if (k) beam(-PA + 2 * PA * s0, PL, y(s0), -PA + 2 * PA * s0, PL, TOP - 0.3, 0.035);
+  }
+  for (const a of [-1.4, 1.4]) box(a, CD / 2, TOP - 0.1, 0.7, 0.05, 0.35, '#fff3d6', { lit: WARM }); // downlights
+  // the sign box standing on the canopy's front edge: white, lit after dark, a plain dark lettering bar
+  box(0, CD - 0.3, TOP + 0.55, CW - 1.4, 0.85, 0.22, '#f4f4f0', { lit: '#fff6e0' });
+  box(0, CD - 0.18, TOP + 0.55, (CW - 1.4) * 0.62, 0.2, 0.03, '#3b3f4f', { cast: false });
+  for (const s of [-1, 1]) box(s * (CW / 2 - 1.2), CD - 0.3, TOP + 0.12, 0.08, 0.14, 0.08, IRON); // its feet
+}
 
 /**
  * Printer's Row: a few café tables along the Dearborn St fronts. (The fronts themselves — windows, awnings, blade

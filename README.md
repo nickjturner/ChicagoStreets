@@ -65,6 +65,11 @@ The South Loop itself:
   ring walk round a round lawn and its shade tree, then a diagonal walk down to a fountain plaza (an octagonal basin
   and a two-tier fountain) with benches and acorn lamps. Across Dearborn, from Harrison back to Grace Place, is a
   surface parking lot with ways in off Harrison (by the attendant's booth), Dearborn and Plymouth.
+  Dearborn Station itself has South Loop Medical's urgent care in its west bay on Polk, after the real one: burgundy
+  doors under a fanlight in a round stone arch, and a black Victorian iron canopy on slim posts (arched ironwork, lattice
+  ends, a glass top) with a white sign box on it that glows after dark — no names, no crosses. It's the Medevac
+  drop-off: the bay is in the curb lane in front, and the hospital's crew come out of those doors. In its east bay is a bar: BAR blade sign, an awning over a patio of tables with
+  people at them, planters at the corners and a rope round it, and the chatter as you pass.
 - Behind the station, **Dearborn Park** is a walled-in community: a brick wall with stone-capped piers runs down
   Clark St from Polk, along Roosevelt to State, up State to Polk with its one opening at 9th St, and back along Polk,
   where the only ways in are Plymouth Ct and the drive north of S Park Terrace, either side of the station. Inside,
@@ -347,8 +352,8 @@ straight back to the Wrigley zone to end the tour.
 someone down on the sidewalk, a patient by a building entrance, or a crash with the driver beside the smoking car,
 marked by a pulsing red cross. Pull up and stop: the rear doors open, two EMTs carry the stretcher out, load the
 patient and climb back in. Then get them to the nearest drop-off bay: Northwestern Memorial, County General, or
-South Loop Medical at Dearborn Station (Polk & Dearborn, under the clock tower). Calls are spread across
-town, so a shift uses more than one hospital. There's no clock. The HUD shows **CALL n/5** and the shift's score,
+South Loop Medical in the west end of Dearborn Station's Polk front (west of the Dearborn T). Calls are spread
+across town, so a shift uses more than one hospital. There's no clock. The HUD shows **CALL n/5** and the shift's score,
 with a beating heart and the **Patient Stability** bar while the patient is aboard. The bar ebbs slowly on its own and
 drops for rough driving: sliding the back out, slamming the pedals, the handbrake. A Major hit at 15 mph or more shakes the bar and costs at most 6%, a Minor one under 15 mph costs 1.5% and a Bump against street furniture 0.6%. If it hits 0% the patient is lost and the shift score takes a heavy penalty. Stop in the bay and two of
 the hospital's EMTs come out with a stretcher, take the patient from the back doors and wheel them inside. Each
