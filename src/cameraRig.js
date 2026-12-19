@@ -68,8 +68,14 @@ export const CHASE_MOBILE = { ...CHASE, base: 30, trail: 4, closeAt: 0.16, fovMi
 // smoothly round to face back past the car and lifts slightly, so obstacles behind stay in view. Position,
 // look-at point and heading are damped exponentially (frame-rate independent), and a sweep from the car to
 // the camera keeps it clear of buildings, L-train pillars and lowered ceilings.
+// height sits 2.7 m higher than before so the camera looks down on the roof and hood instead of flat from
+// behind; lookUp aims at road level just past the front bumper, so the hood and headlight throw show and
+// the storefronts and awnings still sit in frame.
+// bigRise / bigBack: extra camera height / distance for bigger vehicles (EMT, fire engine, tour bus, city
+// bus), scaled by their length beyond a sedan's; lookExtra keeps the aim point ahead of the longer nose.
 export const LOW_CHASE = {
-  dist: 9.2, height: 3.5, pivot: 1.6, lookUp: 1.3, lookAhead: 7.4, lookSpeed: 7.0,
+  dist: 9.2, height: 6.2, pivot: 1.6, lookUp: 0.05, lookAhead: 9.4, lookSpeed: 7.0,
+  bigRise: 1.6, bigBack: 3.2, bigSpan: 3.6,
   speedPull: 3.4, accelPull: 1.4, accelFull: 14, brakePull: 1.8, brakeOn: 3, brakeFull: 10,
   fovMin: 56, fovMax: 71, fovRate: 2.4, yawRate: 5.2, posRate: 7.5, aimRate: 6.0,
   reverseLift: 0.8, reverseRate: 3.2, clear: 0.8, slideRate: 14,
@@ -824,15 +830,18 @@ export class CameraRig {
     else this.chaseYaw += angleDiff(this.chaseYaw, yawGoal) * k(L.yawRate * (1 - 0.35 * revW));
     this.yaw = this.chaseYaw;
     const sy = Math.sin(this.chaseYaw), cy = Math.cos(this.chaseYaw);
-    // distance: pulls back with speed and acceleration, eases in under hard braking
+    // bigger vehicles (ambulance, fire engine, tour bus, city bus): 0 for a sedan, 1 for a city bus's length
+    const extra = Math.max(0, (car.half ?? 2.2) - 2.4);
+    const big = Math.min(1, extra / L.bigSpan);
+    // distance: pulls back with speed and acceleration, eases in under hard braking; a bigger vehicle sits back further
     const nosKick = car.nos && car.speed > 4 ? 0.8 : 0;
-    const distGoal = L.dist + L.speedPull * sf + L.accelPull * accW - L.brakePull * brakeW + nosKick;
+    const distGoal = L.dist + L.bigBack * big + L.speedPull * sf + L.accelPull * accW - L.brakePull * brakeW + nosKick;
     this.chaseDist = instant ? distGoal : this.chaseDist + (distGoal - this.chaseDist) * k(3.2);
-    // bigger vehicles (bus, fire engine) sit a touch taller so the low view clears their roof
-    const tall = Math.max(0, Math.min(1.1, ((car.half ?? 2.2) - 2.4) * 0.35));
-    const hGoal = L.height + tall + 0.22 * sf + L.reverseLift * revW - 0.18 * brakeW;
-    // the look-at point: a little ahead of the car down the road (behind it while reversing)
-    const la = L.lookAhead + L.lookSpeed * sf;
+    // and sits a little higher so the low view clears its roof and shows its hood
+    const tall = big;
+    const hGoal = L.height + L.bigRise * big + 0.22 * sf + L.reverseLift * revW - 0.18 * brakeW;
+    // the look-at point: a little ahead of the car down the road (behind it while reversing), past a longer nose
+    const la = L.lookAhead + extra * big + L.lookSpeed * sf;
     this._chaseLook.set(
       car.pos.x + sy * la,
       car.pos.y + L.lookUp + 0.25 * sf + tall * 0.4 + 0.2 * revW,
