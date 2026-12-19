@@ -96,15 +96,21 @@ const FAMILIES = {
   brick: { walls: ['#b8705a', '#c48266', '#a8644f', '#9d5d4a', '#c98f70'], glass: '#5f6a80', roof: '#a69389', style: 1 },
   // only reached via OSM building:colour — Mies-black steel towers and Cor-ten rust (Daley Center)
   dark: { walls: ['#565d6c', '#7a4e3e'], glass: '#8d98ac', roof: '#7d818c', style: 3 },
+  // true black steel and smoked glass, given by OSM id (MIES_BLACK) and kept out of the building:colour snapping
+  mies: { walls: ['#25272d'], glass: '#363d4a', roof: '#3b3e46', style: 3 },
 };
+// Federal Plaza (user, 2026-12-19): Mies's Kluczynski tower and the one-storey post office pavilion beside the
+// Flamingo are black, as built
+const MIES_BLACK = new Set([64391487, 73743541]);
 // a small fixed set of trims per family (cornice slab, parapet wall, light coping rim, penthouse)
 const TRIMS = {
   stone: { cornice: '#efe6d2', parapet: '#ddd0b6', coping: '#f6f0e3', penthouse: '#b8ae9a' },
   tower: { cornice: '#c9cfda', parapet: '#aab2c0', coping: '#e2e6ee', penthouse: '#7d8597' },
   brick: { cornice: '#e4d6ba', parapet: '#a8685a', coping: '#efe5d1', penthouse: '#8f6458' },
   dark: { cornice: '#8b919e', parapet: '#626a79', coping: '#a3a9b5', penthouse: '#4f5663' },
+  mies: { cornice: '#2e3037', parapet: '#25272d', coping: '#454952', penthouse: '#1f2126' },
 };
-const ALL_WALLS = Object.entries(FAMILIES).flatMap(([fam, f]) => f.walls.map((hex) => ({ fam, hex, c: new THREE.Color(hex) })));
+const ALL_WALLS = Object.entries(FAMILIES).filter(([fam]) => fam !== 'mies').flatMap(([fam, f]) => f.walls.map((hex) => ({ fam, hex, c: new THREE.Color(hex) })));
 /** Snap an OSM building:colour to the nearest palette wall so tagged buildings stay on-palette. */
 function nearestWall(hex) {
   const c = new THREE.Color(hex);
@@ -116,6 +122,7 @@ function nearestWall(hex) {
   return best;
 }
 function paletteFor(b, rng) {
+  if (MIES_BLACK.has(b.id)) return { fam: FAMILIES.mies, wall: FAMILIES.mies.walls[0] };
   if (b.c) {
     const w = nearestWall(b.c);
     return { fam: FAMILIES[w.fam], wall: w.hex };
@@ -772,7 +779,7 @@ function buildBuildings({ map, B, occluders }) {
           if (pent && ringArea(pent) > area * 0.2) {
             B.building({ outer: pent, holes: [] }, top, top + 6.5, trim.penthouse, { style: 0, color: fam.glass }, fam.roof);
             topY = Math.max(topY, roofline(B, pent, top + 6.5, trim.penthouse, trim));
-          } else roofDetails(B, ring, top, H, rng);
+          } else if (fam !== FAMILIES.mies) roofDetails(B, ring, top, H, rng); // (Mies's roofs stay clean: no water tank)
         }
       }
     }
