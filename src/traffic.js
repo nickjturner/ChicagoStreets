@@ -966,7 +966,7 @@ export class TrafficSystem {
     // lights on the way (police / fire on a call — the player's, or an ambient one with its siren going), from
     // behind or head-on down the other lanes: pull over to the curb and slow right down until it's by
     if (!car.agile && car.mode === 'edge') {
-      if (this.emergency) this.yieldTo(car, player.pos.x, player.pos.z, Math.sin(player.heading), Math.cos(player.heading));
+      if (this.emergency || this.rush) this.yieldTo(car, player.pos.x, player.pos.z, Math.sin(player.heading), Math.cos(player.heading), !this.emergency && !!this.rush);
       for (const e of this.sirenCars) this.yieldTo(car, e.pos.x, e.pos.z, e.pos.dx, e.pos.dz);
     }
     if (car.yieldT > 0) {
@@ -1331,12 +1331,13 @@ export class TrafficSystem {
    * or head-on down the oncoming lanes — both directions of traffic give way to a siren. `car` must be on an
    * edge (it pulls into its own curb lane either way).
    */
-  yieldTo(car, x, z, fx, fz) {
+  yieldTo(car, x, z, fx, fz, anyDir = false) {
     const rx = car.pos.x - x, rz = car.pos.z - z, ahead = rx * fx + rz * fz; // how far it is ahead of the lights
     const side = Math.abs(rx * -fz + rz * fx), facing = car.pos.dx * fx + car.pos.dz * fz;
     const range = Math.max(7, (car.edge?.w ?? 14) / 2); // its own lanes, and the oncoming ones across the road
     // in front of the lights and in their path — behind them in our own direction, or head-on down the other lanes
-    if (ahead > 2 && ahead < 60 && side < range && Math.abs(facing) > 0.5) car.yieldT = 1.6;
+    // (a Kids Control rush clears the whole road ahead, cross traffic included)
+    if (ahead > 2 && ahead < 60 && side < range && (anyDir || Math.abs(facing) > 0.5)) car.yieldT = 1.6;
   }
 
   /**

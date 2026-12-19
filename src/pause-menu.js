@@ -14,6 +14,7 @@ const KEYBOARD_CONTROLS = [
   ['H', 'Horn / Siren'],
   ['M', 'Change vehicle'],
   ['C', 'Switch camera: heli / low chase'],
+  ['K', 'Kids control on / off'],
   ['V', 'Comic look on / off'],
   ['TAB', 'View map'],
   ['P', 'Pause'],
@@ -37,10 +38,11 @@ export class PauseMenu {
    * @param {{ input: import('./input.js').Input, audio?: { setVolumes?: Function },
    *   canRestart?: () => boolean, onOpen?: (open: boolean) => void,
    *   onRestart?: () => void, onChangeVehicle?: () => void,
-   *   getCameraMode?: () => string, onCameraToggle?: () => void }} deps
+   *   getCameraMode?: () => string, onCameraToggle?: () => void,
+   *   getKidsControl?: () => boolean, onKidsToggle?: () => void }} deps
    */
-  constructor({ input, audio, canRestart, onOpen, onRestart, onChangeVehicle, getCameraMode, onCameraToggle } = {}) {
-    Object.assign(this, { input, audio, canRestart, onOpen, onRestart, onChangeVehicle, getCameraMode, onCameraToggle });
+  constructor({ input, audio, canRestart, onOpen, onRestart, onChangeVehicle, getCameraMode, onCameraToggle, getKidsControl, onKidsToggle } = {}) {
+    Object.assign(this, { input, audio, canRestart, onOpen, onRestart, onChangeVehicle, getCameraMode, onCameraToggle, getKidsControl, onKidsToggle });
     this.settings = loadSettings();
     this.open = false;
     this._saveT = null;
@@ -76,6 +78,10 @@ export class PauseMenu {
               <span class="pm-label">CAMERA VIEW</span>
               <button class="pm-btn pm-camera-btn" type="button" data-act="camera" title="Switch camera view (C)" aria-label="Switch camera view">HELI</button>
             </div>
+            <div class="pm-row pm-camera-row">
+              <span class="pm-label">KIDS CONTROL</span>
+              <button class="pm-btn pm-kids-btn" type="button" data-act="kids" title="Kids control (K)" aria-label="Kids control">OFF</button>
+            </div>
           </section>
           <section class="pm-section">
             <div class="pm-keys">
@@ -107,6 +113,12 @@ export class PauseMenu {
       this.sync();
       this.scheduleSave();
     });
+    this.kidsBtn = el.querySelector('[data-act="kids"]');
+    this.kidsBtn.addEventListener('click', () => {
+      this.onKidsToggle?.();
+      this.sync();
+      this.scheduleSave();
+    });
     for (const range of el.querySelectorAll('.pm-range')) {
       range.addEventListener('input', () => this.setValue(range.dataset.set, Number(range.value) / 100));
       range.addEventListener('change', () => this.flushSave()); // (release / key step: save now)
@@ -135,6 +147,10 @@ export class PauseMenu {
     if (cam !== this.settings.camera) this.settings = normalizeSettings({ ...this.settings, camera: cam });
     const label = cam === 'chase' ? 'CHASE CAM' : 'HELI';
     if (this.cameraBtn && this.cameraBtn.textContent !== label) this.cameraBtn.textContent = label;
+    const kids = this.getKidsControl?.() ?? this.settings.kids;
+    if (kids !== this.settings.kids) this.settings = normalizeSettings({ ...this.settings, kids });
+    const kidsLabel = kids ? 'ON' : 'OFF';
+    if (this.kidsBtn && this.kidsBtn.textContent !== kidsLabel) this.kidsBtn.textContent = kidsLabel;
   }
 
   /** One setting changed: clamp, apply live, refresh the readouts and save (debounced while dragging). */

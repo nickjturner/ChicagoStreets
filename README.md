@@ -305,6 +305,7 @@ down to the plaza and ramps down to the deck. You'll find:
 | H | Horn in ordinary cars; mute or unmute the siren in emergency vehicles (lights keep flashing) |
 | M | Change Vehicle screen (or click the corner car button): ← → / A D to browse, Enter / Space to pick, Esc / M to close |
 | C | Switch camera: helicopter chase / chase cam (also a button in Settings, and a corner icon on touch screens) |
+| K | Kids control on / off (also a button in the pause menu, saved in settings) |
 | V | Comic look on / off |
 | Tab | View map: the whole city, north up, with you, the objective and a dashed line pointing the way (or click the minimap; Tab / Esc / click to close) |
 | P | Pause menu: resume, restart (mission modes only), change vehicle, camera view, volume (master, radio, sound effects) and controls |

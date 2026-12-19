@@ -36,6 +36,7 @@ import { ComicFilter } from './comic.js';
 import { PauseMenu } from './pause-menu.js';
 import { FramePacer } from './frame-pacer.js';
 import { CAMERA_MODES, loadSettings, saveSettings } from './settings.js';
+import { KidsControl } from './kids-control.js';
 
 // the splash page (index.html) stays up until the city is built, then fades away
 let loading = document.getElementById('loading');
@@ -280,6 +281,18 @@ void RE_IndirectDiffuse_Toon(`,
   ['live', 'dawn', 'noon', 'dusk', 'night'].forEach((m, i) => input.on(`Digit${i}`, () => tod.set(m)));
   // game modes: Free Drive ↔ Police Pursuit (M, or the corner button)
   const modes = new ModeManager({ player, traffic, hud, map, scene, camera, city, rig, input });
+  // Kids Control: the car drives itself at about 50 mph, and follows a route to a mission target;
+  // the player's steering, throttle and brake still take over (K, or the pause menu; saved in settings)
+  const kids = new KidsControl({ map, traffic, player, modes, input });
+  let kidsOn = loadSettings().kids;
+  function setKidsControl(on, announce = true) {
+    kidsOn = !!on;
+    kids.setEnabled(kidsOn);
+    try { saveSettings({ ...loadSettings(), kids: kidsOn }); } catch { /* private mode: this session only */ }
+    if (announce) hud.toast(`KIDS CONTROL ${kidsOn ? 'ON' : 'OFF'}`, 1600);
+  }
+  kids.setEnabled(kidsOn);
+  input.on('KeyK', () => setKidsControl(!kidsOn));
   // the flotilla's real-time roll runs on a live leg of a mission and in Free Drive, but never during a race
   bridgeLift.canFire = () => modes.onTask && modes.id !== 'race';
   // debug / inspector: __chicago.bridgeLift.trigger('in') runs a wave now, .tuning holds every value
@@ -449,6 +462,7 @@ void RE_IndirectDiffuse_Toon(`,
     city.alleyBins.step(dt, player); // the alleys' dumpsters: near ones live (knocked about, trash flying), the rest asleep
     touch.update(dt);
     modes.update(dt);
+    kids.update(dt);
     ambient.update(dt);
     player.update(dt, input, traffic);
     bridgeLift.update(dt, player); // the flotilla wave: real-time roll, boats, leaves, the jump
@@ -612,6 +626,8 @@ void RE_IndirectDiffuse_Toon(`,
     onOpen: syncPause,
     getCameraMode: () => camMode,
     onCameraToggle: () => cycleCamera(),
+    getKidsControl: () => kidsOn,
+    onKidsToggle: () => setKidsControl(!kidsOn, false),
     canRestart: () => !!modes.mission?.active, // Restart shows only inside an active mission, never in Free Drive
     onRestart: () => {
       const mission = modes.mission;
