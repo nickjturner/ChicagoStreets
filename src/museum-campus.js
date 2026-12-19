@@ -1,7 +1,7 @@
 // museum-campus.js — the Museum Campus, moved up to just south of Balbo Dr (scripts/fetch-chicago.js makes
 // the land out of the south end of Monroe Harbor; each museum keeps its real east–west position):
-//   • the Field Museum: long white-marble Greek-revival hall, Ionic porticoes north and south up grand steps,
-//     the skylit central hall rising above the wings
+//   • the Field Museum: long white-marble Greek-revival hall, Ionic porticoes north and south up grand steps
+//     with a tall blue dinosaur banner either side of each, the skylit central hall rising above the wings
 //   • the Shedd Aquarium, north-east of it on its own peninsula: Greek-cross plan round an octagonal hall under a
 //     stepped pyramidal roof and lantern, a Doric portico facing west onto the forecourt it shares with the Field
 //     Museum's north steps, and the curved glass Oceanarium on the lake side
@@ -67,6 +67,93 @@ function portico(B, x, zf, nz, w, depth, y0, colH, nCols) {
   B.box(x - w / 2, y0 - 0.2, Math.min(zf, zc), x + w / 2, y0, Math.max(zf, zc), MARBLE_SH, { cast: false }); // portico floor
 }
 
+// The Field Museum's banners: blue cloth, white bones, the far legs in pale blue behind the near ones
+const BANNER = '#2443c0', BANNER_INK = '#f6f5f2', BANNER_FAR = '#9fb0ee', IRON = '#3b3a44';
+
+/**
+ * A tall blue banner hung off the wall z = zf (facing nz = ±1) on a rod and two brackets, centred on x, from y0 up
+ * to y1, w wide, like an exhibition banner: a T. rex skeleton rearing up the cloth in white (the old upright museum
+ * pose, tail on the ground), the exhibition's title in two bars under it. It faces right, or left if `flip`.
+ */
+function museumBanner(B, x, zf, nz, y0, y1, w, flip) {
+  const zb = zf + nz * 0.8, zl = zf + nz * 0.85; // the cloth's face; the picture just proud of it
+  B.box(x - w / 2, y0, zf + nz * 0.74, x + w / 2, y1, zb, BANNER, { cast: false });
+  B.box(x - w / 2 - 0.25, y1, zf + nz * 0.7, x + w / 2 + 0.25, y1 + 0.16, zf + nz * 0.9, IRON, { cast: false }); // the rod
+  B.box(x - w / 2 - 0.1, y0 - 0.14, zf + nz * 0.72, x + w / 2 + 0.1, y0, zf + nz * 0.84, IRON, { cast: false }); // its weight bar
+  for (const s of [-1, 1]) {
+    const xb = x + s * (w / 2 + 0.1);
+    B.box(xb - 0.07, y1 + 0.02, zf, xb + 0.07, y1 + 0.14, zf + nz * 0.8, IRON, { cast: false }); // a bracket off the wall
+  }
+  // drawn in banner widths: u rightward from the left edge, v down from the top, as you face the wall (rightward is
+  // along x · nz); dz lifts a patch off the cloth (the skull's openings sit on the bone, the far legs under it)
+  const at = ([u, v], dz) => [x + nz * ((flip ? 1 - u : u) - 0.5) * w, y1 - v * w, zl + nz * dz];
+  const patch = (pts, color = BANNER_INK, dz = 0) => {
+    const P = pts.map((p) => at(p, dz));
+    B.face(P[0], P[1], P[2], P[3] ?? P[2], [0, 0, nz], color);
+  };
+  const seg = (a, b, ta, tb, color, dz) => { // a bone from a to b, ta thick at a and tb at b
+    const L = Math.hypot(b[0] - a[0], b[1] - a[1]), nu = -(b[1] - a[1]) / L / 2, nv = (b[0] - a[0]) / L / 2;
+    patch([[a[0] + nu * ta, a[1] + nv * ta], [b[0] + nu * tb, b[1] + nv * tb], [b[0] - nu * tb, b[1] - nv * tb], [a[0] - nu * ta, a[1] - nv * ta]], color, dz);
+  };
+  const limb = (pts, t, color = BANNER_INK, dz = 0) => { // bones end to end, a knob at each joint
+    for (let i = 0; i + 1 < pts.length; i++) seg(pts[i], pts[i + 1], t[i], t[i + 1] ?? t[i], color, dz);
+    for (let i = 1; i + 1 < pts.length; i++) {
+      const [u, v] = pts[i], r = t[i] * 0.7;
+      patch([[u - r, v], [u, v - r], [u + r, v], [u, v + r]], color, dz);
+    }
+  };
+  // a backbone along the polyline pts: n vertebrae with gaps between, t0 thick at the start tapering to t1
+  const spine = (pts, n, t0, t1) => {
+    const lens = pts.slice(1).map((p, i) => Math.hypot(p[0] - pts[i][0], p[1] - pts[i][1])), total = lens.reduce((a, b) => a + b, 0);
+    const along = (s) => {
+      for (let i = 0; i < lens.length; i++) {
+        if (s <= lens[i] || i === lens.length - 1) {
+          const k = Math.min(1, s / lens[i]);
+          return [pts[i][0] + (pts[i + 1][0] - pts[i][0]) * k, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * k];
+        }
+        s -= lens[i];
+      }
+    };
+    const step = total / n;
+    for (let k = 0; k < n; k++) seg(along(k * step), along((k + 0.8) * step), t0 + (t1 - t0) * (k / n), t0 + (t1 - t0) * ((k + 0.8) / n));
+    return along;
+  };
+  // the far legs, under the near ones
+  limb([[0.24, 1.27], [0.38, 1.56], [0.28, 1.88], [0.33, 2.05], [0.47, 2.08]], [0.07, 0.06, 0.045, 0.03], BANNER_FAR, -0.015);
+  // the skull: cranium and snout, the lower jaw, teeth between, the openings in blue
+  patch([[0.54, 0.22], [0.96, 0.31], [0.96, 0.39], [0.54, 0.41]]);
+  patch([[0.56, 0.44], [0.94, 0.42], [0.92, 0.46], [0.6, 0.52]]);
+  for (let u = 0.64; u < 0.94; u += 0.065) patch([[u - 0.013, 0.39], [u + 0.013, 0.39], [u, 0.432]]);
+  patch([[0.62, 0.26], [0.675, 0.27], [0.675, 0.325], [0.62, 0.32]], BANNER, 0.02); // the eye socket
+  patch([[0.71, 0.29], [0.84, 0.315], [0.83, 0.36], [0.71, 0.365]], BANNER, 0.02); // the opening in front of it
+  patch([[0.64, 0.46], [0.72, 0.45], [0.705, 0.475], [0.65, 0.485]], BANNER, 0.02); // the jaw's
+  // the S of the neck, the back leaning down to the hips, spines up off it, ribs hanging under it
+  spine([[0.57, 0.39], [0.51, 0.47], [0.5, 0.57], [0.55, 0.66], [0.6, 0.72]], 6, 0.07, 0.085);
+  const back = spine([[0.6, 0.74], [0.47, 0.92], [0.34, 1.08], [0.24, 1.22]], 8, 0.09, 0.08);
+  for (let k = 0; k < 6; k++) {
+    const [u, v] = back(0.06 + k * 0.08);
+    seg([u, v], [u - 0.056, v - 0.042], 0.03, 0.02); // a neural spine
+    const len = [0.26, 0.3, 0.3, 0.27, 0.22, 0.16][k], m = [u + 0.024 + 0.59 * len * 0.55, v + 0.018 + 0.8 * len * 0.55];
+    limb([[u + 0.024, v + 0.018], m, [m[0] + 0.2 * len * 0.45, m[1] + 0.98 * len * 0.45]], [0.032, 0.03, 0.022]); // a rib
+  }
+  // the little arms, out in front of the ribs
+  limb([[0.62, 0.74], [0.74, 0.8], [0.79, 0.75]], [0.035, 0.032, 0.025]);
+  seg([0.79, 0.75], [0.82, 0.73], 0.02, 0.012);
+  seg([0.79, 0.75], [0.825, 0.765], 0.02, 0.012);
+  // the hips: the blade along the backbone, the pubis forward with its boot, the ischium back
+  seg([0.32, 1.1], [0.18, 1.3], 0.12, 0.1);
+  limb([[0.26, 1.24], [0.42, 1.4], [0.49, 1.41]], [0.045, 0.05, 0.04]);
+  seg([0.24, 1.27], [0.18, 1.42], 0.045, 0.03);
+  // the tail, down to the ground and round under the feet
+  spine([[0.24, 1.24], [0.15, 1.42], [0.09, 1.64], [0.08, 1.86], [0.12, 2.01], [0.21, 2.09], [0.3, 2.11]], 16, 0.075, 0.022);
+  // the near leg: thigh, shin, foot, toes
+  limb([[0.26, 1.25], [0.47, 1.52], [0.38, 1.86], [0.46, 2.05], [0.62, 2.08]], [0.085, 0.07, 0.055, 0.035]);
+  seg([0.45, 2.05], [0.38, 2.085], 0.03, 0.02);
+  // the exhibition's title
+  patch([[0.18, 2.2], [0.82, 2.2], [0.82, 2.265], [0.18, 2.265]]);
+  patch([[0.3, 2.3], [0.7, 2.3], [0.7, 2.33], [0.3, 2.33]]);
+}
+
 /** Pilaster strips along a long facade z = zf from x0 to x1 (every `gap` m), y0 → y1, standing out by `out`. */
 function pilasters(B, x0, x1, zf, nz, y0, y1, gap, color) {
   for (let x = x0 + gap / 2; x < x1; x += gap) B.box(x - 0.7, y0, Math.min(zf, zf + nz * 0.6), x + 0.7, y1, Math.max(zf, zf + nz * 0.6), color, { cast: false });
@@ -126,6 +213,8 @@ export const CAMPUS_BUILDERS = {
     for (const [zf, nz] of [[z0, -1], [z1, 1]]) {
       portico(B, cx, zf, nz, 62, 8, POD, 15, 8);
       steps(B, cx, zf + nz * 8, 0, nz, 70, POD, 6, 2.2);
+      // the big blue banners on the pavilion wall either side of the portico, clear of its end columns
+      for (const s of [-1, 1]) museumBanner(B, cx + s * 37.5, zf, nz, POD + 2.4, POD + 14.2, 4.8, s * nz > 0); // (facing the door)
     }
     // the corner pavilions' recessed porches (dark doorways) on the end walls
     B.box(x0 - 0.3, POD, cz - 9, x0, POD + 9, cz + 9, '#5a5468', { cast: false });
