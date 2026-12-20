@@ -337,6 +337,161 @@ const BUILDERS = {
     occluders.push({ minX: m.x - m.r, maxX: m.x + m.r, minY: 0, maxY: H + 3, minZ: m.z - m.r, maxZ: m.z + m.r });
   },
 
+  // Marina City's theatre, now the music hall (Goldberg, 1963–68), on Dearborn north of the west tower. It is a saddle
+  // shell clad in dark lead: a tall round-topped arch on Dearborn between two square stepped pylons, sagging east
+  // toward the towers almost to head height at its sides, then curling up into a lower arch on the plaza, with a thick
+  // cream concrete lip all round. Very low poly (about 700 triangles): the shell is one 6 × 9 grid, the walls follow
+  // its underside and the lip is a band of quads. The blue blade sign on the south-west pylon has plain light bars
+  // instead of lettering (no real branding).
+  musichall({ B, world, occluders, map }, lm) {
+    const ring0 = lm.outlines?.[0];
+    if (!ring0) return;
+    const LEAD = '#5d6273', ROOF = '#666b7d', LIP = '#e6ddc6', SOFFIT = '#cfc6b0', PYLON = '#727889', LOUVRE = '#30343f';
+    // square to the footprint's own walls (their length-weighted direction, mod 90°: the bake's least-area box leans
+    // 5° off Dearborn here); u runs east from the Dearborn end (0 … L), v across with +v to the south (the river side)
+    let c4 = 0, s4 = 0;
+    ring0.forEach(([x0, z0], i) => {
+      const [x1, z1] = ring0[(i + 1) % ring0.length], l = Math.hypot(x1 - x0, z1 - z0), a = Math.atan2(z1 - z0, x1 - x0);
+      c4 += l * Math.cos(4 * a); s4 += l * Math.sin(4 * a);
+    });
+    const th = Math.atan2(s4, c4) / 4;
+    const span = (dx, dz) => { let lo = Infinity, hi = -Infinity; for (const [x, z] of ring0) { const p = x * dx + z * dz; lo = Math.min(lo, p); hi = Math.max(hi, p); } return [lo, hi]; };
+    const [a0, a1] = span(Math.cos(th), Math.sin(th)), [b0, b1] = span(-Math.sin(th), Math.cos(th));
+    let [Ux, Uz] = a1 - a0 >= b1 - b0 ? [Math.cos(th), Math.sin(th)] : [-Math.sin(th), Math.cos(th)];
+    if (Ux < 0) { Ux = -Ux; Uz = -Uz; }
+    let Vx = -Uz, Vz = Ux;
+    if (Vz < 0) { Vx = -Vx; Vz = -Vz; }
+    const [ua, ub] = span(Ux, Uz), [va, vb] = span(Vx, Vz), vm = (va + vb) / 2;
+    const L = ub - ua, ox = Ux * ua + Vx * vm, oz = Uz * ua + Vz * vm; // (origin: the middle of the Dearborn end)
+    const P = (u, v, y) => [ox + Ux * u + Vx * v, y, oz + Uz * u + Vz * v];
+    const rot = Math.atan2(-Uz, Ux);
+    const box = (u0, u1, v0, v1, y0, y1, color, opts) => {
+      const [cx, , cz] = P((u0 + u1) / 2, (v0 + v1) / 2, 0);
+      B.obox(cx, (y0 + y1) / 2, cz, u1 - u0, y1 - y0, v1 - v0, rot, color, opts);
+    };
+    // the shell keeps clear of the towers' parking decks (radius 9.4 / 10.4 of the tower's): the west tower stands
+    // right against its south side
+    let vN = va - vm, vS = vb - vm, uE = L;
+    for (const m of map.landmarks ?? []) {
+      if (m.kind !== 'marina') continue;
+      const dx = m.x - ox, dz = m.z - oz, mu = dx * Ux + dz * Uz, mv = dx * Vx + dz * Vz, keep = (m.r * 9.4) / 10.4 + 1.8;
+      if (mu > -keep && mu < L + keep) {
+        if (mv > 0) vS = Math.min(vS, mv - keep);
+        else vN = Math.max(vN, mv + keep);
+      } else if (mu >= L + keep - 1e-6 && Math.abs(mv) < vS + keep) uE = Math.min(uE, mu - keep);
+    }
+    const vc = (vN + vS) / 2, hD = (vS - vN) / 2;
+    // the saddle: ridge R high over Dearborn, lowest ~70% of the way east, a little up again at the plaza end; the
+    // sides S droop lower still; across, the profile is a round-topped arch (|t|^2.2) from side to ridge
+    const u0 = 0.8, u1 = uE - 0.4, IN = 1.0; // shell edges; walls stand IN under them
+    const Y = (u, t) => {
+      const s = (u - u0) / (u1 - u0), R = 12.5 + 22.2 * (s - 0.72) ** 2, S = 4.2 + 13.8 * (s - 0.62) ** 2;
+      return S + (R - S) * (1 - Math.abs(t) ** 2.2);
+    };
+    const T = [-1, -0.93, -0.75, -0.48, -0.17, 0.17, 0.48, 0.75, 0.93, 1]; // closer near the steep sides, flat on top
+    const NU = 6, US = Array.from({ length: NU + 1 }, (_, i) => u0 + ((u1 - u0) * i) / NU);
+    const at = (u, t) => P(u, vc + t * hD, Y(u, t));
+    const solid = { cast: true };
+    const quad = (a, b, c, d, color, up) => { // normal from the diagonals, turned to `up` (−1: underneath)
+      const ex = c[0] - a[0], ey = c[1] - a[1], ez = c[2] - a[2], fx = d[0] - b[0], fy = d[1] - b[1], fz = d[2] - b[2];
+      let nx = ey * fz - ez * fy, ny = ez * fx - ex * fz, nz = ex * fy - ey * fx;
+      const l = Math.hypot(nx, ny, nz) || 1, s = Math.sign(ny * up) || 1;
+      B.face(a, b, c, d, [(nx / l) * s, (ny / l) * s, (nz / l) * s], color, solid);
+    };
+    // roof: lead on top, cream concrete underneath (seen under the low eaves)
+    for (let i = 0; i < NU; i++) {
+      for (let k = 0; k < T.length - 1; k++) {
+        const a = at(US[i], T[k]), b = at(US[i + 1], T[k]), c = at(US[i + 1], T[k + 1]), d = at(US[i], T[k + 1]);
+        quad(a, b, c, d, ROOF, 1);
+        quad(a, b, c, d, SOFFIT, -1);
+      }
+    }
+    // walls under the shell, IN from its edges, their tops on its underside
+    const tw = (hD - IN) / hD, uw = u0 + IN, ue = u1 - IN;
+    for (const [u, s] of [[uw, -1], [ue, 1]]) { // the Dearborn arch and the plaza arch
+      for (let k = 0; k < T.length - 1; k++) {
+        const t0 = T[k] * tw, t1 = T[k + 1] * tw;
+        B.face(P(u, vc + t0 * hD, -0.3), P(u, vc + t1 * hD, -0.3), P(u, vc + t1 * hD, Y(u, t1)), P(u, vc + t0 * hD, Y(u, t0)), [Ux * s, 0, Uz * s], LEAD, solid);
+      }
+    }
+    for (const s of [-1, 1]) { // the long sides
+      for (let i = 0; i < NU; i++) {
+        const wa = Math.max(uw, US[i]), wb = Math.min(ue, US[i + 1]), v = vc + s * tw * hD;
+        B.face(P(wa, v, -0.3), P(wb, v, -0.3), P(wb, v, Y(wb, s * tw)), P(wa, v, Y(wa, s * tw)), [Vx * s, 0, Vz * s], LEAD, solid);
+      }
+    }
+    // the lip: a band round each edge of the shell — across the ends it stands out of the arch's plane (O) and is
+    // thick in it (N); along the sides it sticks out sideways and stands up
+    const lip = (pts, O, end) => {
+      const sec = pts.map((p, i) => {
+        const q = pts[Math.min(i + 1, pts.length - 1)], r = pts[Math.max(i - 1, 0)];
+        const tx = q[0] - r[0], ty = q[1] - r[1], tz = q[2] - r[2];
+        let nx = ty * O[2] - tz * O[1], ny = tz * O[0] - tx * O[2], nz = tx * O[1] - ty * O[0]; // T × O
+        const l = Math.hypot(nx, ny, nz) || 1;
+        nx /= l; ny /= l; nz /= l;
+        // away from the shell: out from the foot of the arch's middle across the ends, up along the sides
+        const away = end ? (nx * Vx + nz * Vz) * ((p[0] - ox) * Vx + (p[2] - oz) * Vz - vc) + ny * p[1] : ny;
+        if (away < 0) { nx = -nx; ny = -ny; nz = -nz; }
+        const c = (o, n) => [p[0] + O[0] * o + nx * n, p[1] + O[1] * o + ny * n, p[2] + O[2] * o + nz * n];
+        return [c(-0.7, -0.35), c(0.7, -0.35), c(0.7, 0.85), c(-0.7, 0.85)];
+      });
+      for (let i = 0; i < sec.length - 1; i++) {
+        const a = sec[i], b = sec[i + 1];
+        for (let f = 0; f < 4; f++) {
+          const g = (f + 1) % 4, mid = [(a[f][0] + a[g][0]) / 2, (a[f][1] + a[g][1]) / 2, (a[f][2] + a[g][2]) / 2];
+          const ctr = [(a[0][0] + a[2][0]) / 2, (a[0][1] + a[2][1]) / 2, (a[0][2] + a[2][2]) / 2];
+          let n = [mid[0] - ctr[0], mid[1] - ctr[1], mid[2] - ctr[2]];
+          const l = Math.hypot(...n) || 1;
+          n = n.map((x) => x / l);
+          B.face(a[f], a[g], b[g], b[f], n, LIP, solid);
+        }
+      }
+      for (const [s, nb] of [[sec[0], sec[1]], [sec[sec.length - 1], sec[sec.length - 2]]]) { // end caps
+        const ctr = (q) => [(q[0][0] + q[2][0]) / 2, (q[0][1] + q[2][1]) / 2, (q[0][2] + q[2][2]) / 2];
+        const c0 = ctr(s), c1 = ctr(nb), n = [c0[0] - c1[0], c0[1] - c1[1], c0[2] - c1[2]], l = Math.hypot(...n) || 1;
+        B.face(s[0], s[1], s[2], s[3], n.map((x) => x / l), LIP, solid);
+      }
+    };
+    lip(T.map((t) => at(u0, t)), [-Ux, 0, -Uz], true);
+    lip(T.map((t) => at(u1, t)), [Ux, 0, Uz], true);
+    for (const s of [-1, 1]) lip(US.map((u) => at(u, s)), [Vx * s, 0, Vz * s], false);
+    // dark louvre bands across the Dearborn arch
+    for (const [y0, y1, w] of [[15.9, 16.6, 4.2], [12.7, 13.4, 5.2], [0.6, 1.8, 7.2]]) {
+      B.face(P(uw - 0.06, vc - w, y0), P(uw - 0.06, vc + w, y0), P(uw - 0.06, vc + w, y1), P(uw - 0.06, vc - w, y1), [-Ux, 0, -Uz], LOUVRE);
+    }
+    // the two square pylons on the Dearborn corners, stepped ribs under a narrower cap
+    const PW = 4.6;
+    for (const [p0, p1] of [[vN, vN + PW], [vS - PW, vS]]) {
+      box(0, PW, p0, p1, -0.3, 15.4, PYLON, solid);
+      box(-0.2, PW + 0.2, p0 - 0.2, p1 + 0.2, 15.4, 15.9, PYLON, solid);
+      box(0, PW, p0, p1, 15.9, 16.6, PYLON, solid);
+      box(-0.15, PW + 0.15, p0 - 0.15, p1 + 0.15, 16.6, 16.9, PYLON, solid);
+      box(0.35, PW - 0.35, p0 + 0.35, p1 - 0.35, 16.9, 17.6, PYLON, solid);
+    }
+    // the main door at the foot of the south-west pylon, and above it the blue blade sign standing out over Dearborn
+    // on the pylon's corner, light bars stacked down both faces (5, 2, 5: three words' worth, no letters)
+    B.face(P(-0.06, vS - 3.6, 0), P(-0.06, vS - 1.0, 0), P(-0.06, vS - 1.0, 3.0), P(-0.06, vS - 3.6, 3.0), [-Ux, 0, -Uz], '#2c2630', { lit: '#ffcf7a' });
+    box(-1.4, 0, vS - 3.9, vS - 0.7, 3.2, 3.45, LIP, solid);
+    const sx = (-Ux + Vx) * Math.SQRT1_2, sz = (-Uz + Vz) * Math.SQRT1_2; // out from the corner, south-west
+    const [kx, , kz] = P(0, vS, 0), cx = kx + sx * 0.9, cz = kz + sz * 0.9, srot = Math.atan2(sx, sz);
+    B.obox(cx, 10.4, cz, 0.4, 11.6, 1.9, srot, '#2f58b8', solid);
+    const tx = -sz, tz = sx; // across the sign's faces
+    let y = 15.6;
+    for (const [n, gap] of [[5, 0.9], [2, 0.9], [5, 0]]) {
+      for (let k = 0; k < n; k++, y -= 0.78) {
+        for (const side of [-1, 1]) {
+          const fx = cx + tx * side * 0.22, fz = cz + tz * side * 0.22;
+          B.face([fx - sx * 0.55, y - 0.5, fz - sz * 0.55], [fx + sx * 0.55, y - 0.5, fz + sz * 0.55], [fx + sx * 0.55, y, fz + sz * 0.55], [fx - sx * 0.55, y, fz - sz * 0.55], [tx * side, 0, tz * side], '#b8dcff', { lit: '#8fc8ff' });
+        }
+      }
+      y -= gap;
+    }
+    // the whole shell collides (the bake's footprint has notches round its edges) and blocks the camera
+    const ring = [P(0, vN, 0), P(uE, vN, 0), P(uE, vS, 0), P(0, vS, 0)].map(([x, , z]) => [x, z]);
+    world.addPolygon(ring);
+    occlude(occluders, [ring], Y(u0, 0) + 1);
+  },
+
   // Macy's on State (Marshall Field's): full-block granite store, show windows, cornice and the
   // two great bronze clocks hanging over the State Street corners.
   macys({ B, occluders }, lm) {

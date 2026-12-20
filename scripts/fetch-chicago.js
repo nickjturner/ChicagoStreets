@@ -2293,6 +2293,9 @@ const LANDMARK_SPECS = [
   // stage house = the OSM pavilion strip on the north side; the trellis runs south over the Great Lawn
   { id: 'pritzker', kind: 'pritzker', at: [-87.6219, 41.8835], osm: true, name: /jay pritzker pavilion/i, reach: 150 },
   { id: 'merchandise-mart', kind: 'mart', at: [-87.636, 41.8884], osm: true, name: /merchandise mart/i, reach: 180 },
+  // Marina City's saddle-roofed theatre on Dearborn (the music hall): its OSM footprint had no height, so it stood as a
+  // 31 m guessed block; dice: it still takes its turn on the height dice, so no other building's height moves
+  { id: 'house-of-blues', kind: 'musichall', at: [-87.62911, 41.88826], osm: true, name: /^house of blues$/i, reach: 40, dice: true },
   // parts: its OSM building:parts go to the model (the 45-storey tower on Wacker, the 22-storey wings at the Washington
   // and Madison ends, the lower "seat" to the river); arcade: the roof-only part on a min_level (the colonnade along
   // Wacker) is open underneath, so it's carved out of the collider and the model stands its piers there
