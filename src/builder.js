@@ -425,14 +425,23 @@ export class StaticBuilder {
    * name board take it).
    */
   shopQuad(p, q, y0, y1, n, tile, lit, color, repeat = 0, size = 0) {
+    const W = Math.hypot(q[0] - p[0], q[1] - p[1]), panes = repeat > 0 ? Math.max(1, Math.round(W / repeat)) : 1;
+    this.facadeQuad(p, q, y0, y1, n, 4 + 2 * tile + (lit ? 1 : 0), color, { panes, size });
+  }
+
+  /**
+   * A wall quad p → q from y0 to y1 facing n = [nx, nz], in facade `style`, laid out across its own width: its
+   * facadeColor is (u of its left edge, its width / panes — signed along u —, z). The shop windows and signs use it
+   * (shopQuad), and patterns drawn per face (the MCC's slit windows, mcc.js).
+   */
+  facadeQuad(p, q, y0, y1, n, style, color, { panes = 1, z = 0, size = 0 } = {}) {
     // the shader's u runs along (−nz, nx), which is leftward as seen from in front: start from the left edge
     const tx = -n[1], tz = n[0];
     if ((q[0] - p[0]) * tx + (q[1] - p[1]) * tz > 0) [p, q] = [q, p];
     const uL = p[0] * tx + p[1] * tz, uR = q[0] * tx + q[1] * tz, W = Math.hypot(q[0] - p[0], q[1] - p[1]);
-    const panes = repeat > 0 ? Math.max(1, Math.round(W / repeat)) : 1;
     let c = this.shopQuads.get(color);
     if (!c) this.shopQuads.set(color, (c = { pos: [], nrm: [], fac: [], col: [], size: [] }));
-    const style = 4 + 2 * tile + (lit ? 1 : 0), du = (uR - uL) / panes;
+    const du = (uR - uL) / panes;
     const P = [[p[0], y0, p[1]], [q[0], y0, q[1]], [q[0], y1, q[1]], [p[0], y1, p[1]]];
     const ax = P[1][0] - P[0][0], az = P[1][2] - P[0][2]; // (wound to face n: (p→q) × up points along (−az, ax))
     const order = -az * n[0] + ax * n[1] >= 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2];
@@ -440,7 +449,7 @@ export class StaticBuilder {
       c.pos.push(...P[k]);
       c.nrm.push(n[0], 0, n[1]);
       c.fac.push(style, y1, y0, 0);
-      c.col.push(uL, du, 0);
+      c.col.push(uL, du, z);
       c.size.push(Math.max(W, y1 - y0, size));
     }
   }

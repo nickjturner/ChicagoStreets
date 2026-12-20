@@ -16,6 +16,7 @@ import { SOUTH_LOOP_BUILDERS } from './south-loop.js';
 import { RIVER_NORTH_BUILDERS } from './river-north.js';
 import { pritzkerBowl } from './millennium.js';
 import { buildLaSallePlaza } from './lasalle.js';
+import { buildChasePlaza } from './chase-plaza.js';
 
 const UP = [0, 1, 0];
 
@@ -1152,35 +1153,9 @@ const BUILDERS = {
     world.addBox(px - 3, pz - 2.2, px + 3, pz + 2.2); // the pedestal, nothing more
   },
 
-  // Chagall's "Four Seasons" (Chase Tower Plaza): long mosaic box, every face tiled in colour.
-  chagall({ B, world, surface, keepClear }, lm) {
-    const { x, z } = lm, y0 = surface.heightAt(x, z);
-    const L = 21, D = 3, H = 4.3;
-    keepClear.push({ x0: x - L / 2 - 2, x1: x + L / 2 + 2, z0: z - D / 2 - 2, z1: z + D / 2 + 2 });
-    const tiles = ['#3b66b0', '#5c8fd6', '#2f4f86', '#5aa36b', '#e8c64f', '#d9584a', '#ece7dc', '#8a6fbf'];
-    B.box(x - L / 2 - 0.4, y0, z - D / 2 - 0.4, x + L / 2 + 0.4, y0 + 0.45, z + D / 2 + 0.4, '#8d8a96');
-    B.box(x - L / 2, y0 + 0.45, z - D / 2, x + L / 2, y0 + 0.45 + H, z + D / 2, '#3b66b0');
-    let k = 7;
-    const tile = (p0, p1, p2, p3, n) => {
-      k = (Math.imul(k, 1103515245) + 12345) >>> 0; // 32-bit LCG (plain JS multiply loses the low bits)
-      B.face(p0, p1, p2, p3, n, tiles[(k >>> 16) % tiles.length]);
-    };
-    const cw = 1.5, ch = 1.075, yb = y0 + 0.45;
-    for (let a = -L / 2; a < L / 2 - 0.01; a += cw)
-      for (let yy = 0; yy < H - 0.01; yy += ch)
-        for (const s of [-1, 1]) {
-          const zz = z + s * (D / 2 + 0.03);
-          tile([x + a, yb + yy, zz], [x + a + cw, yb + yy, zz], [x + a + cw, yb + yy + ch, zz], [x + a, yb + yy + ch, zz], [0, 0, s]);
-        }
-    for (let b = -D / 2; b < D / 2 - 0.01; b += cw)
-      for (let yy = 0; yy < H - 0.01; yy += ch)
-        for (const s of [-1, 1]) {
-          const xx = x + s * (L / 2 + 0.03);
-          const b1 = Math.min(D / 2, b + cw);
-          tile([xx, yb + yy, z + b], [xx, yb + yy, z + b1], [xx, yb + yy + ch, z + b1], [xx, yb + yy + ch, z + b], [s, 0, 0]);
-        }
-    B.box(x - L / 2 - 0.15, yb + H, z - D / 2 - 0.15, x + L / 2 + 0.15, yb + H + 0.35, z + D / 2 + 0.15, '#8d8a96');
-    world.addBox(x - L / 2 - 0.4, z - D / 2 - 0.4, x + L / 2 + 0.4, z + D / 2 + 0.4);
+  // Chagall's "Four Seasons" under its canopy, and the sunken plaza in front of Chase Tower round it (chase-plaza.js)
+  chagall(ctx) {
+    buildChasePlaza(ctx);
   },
 
   // Plensa's Crown Fountain: two glass-block towers (with their giant faces) either end of a

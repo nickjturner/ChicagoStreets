@@ -696,7 +696,8 @@ export const signalMaterials = {
 // Facade patterns for real OSM buildings. Per-vertex `facade` = (style, topY, baseY, raised) and
 // `facadeColor` (window glass). The fragment shader paints window grids on vertical faces from world
 // position — no textures, no extra geometry:
-//   1 = punched windows (limestone / brick), 2 = ribbon windows (mid-rise), 3 = glass curtain wall (towers).
+//   1 = punched windows (limestone / brick), 2 = ribbon windows (mid-rise), 3 = glass curtain wall (towers);
+//   0.75 = slit-windowed precast concrete, laid out per face (the MCC: mcc.js).
 // Far away the grid fades to its average tone so big facades never shimmer. Street level is a lobby (glass between
 // piers, now and then a recessed entry, a muted trim band); shops and restaurants get real fronts (shopfronts.js),
 // whose windows and blade signs ride in the same meshes as style 4 + 2 × tile + lit (builder.js shopQuad): its left
@@ -842,6 +843,50 @@ const FACADE_APPLY = /* glsl */ `
       vec3 warm = mix( vec3( 1.0, 0.92, 0.8 ), vec3( 1.1, 0.8, 0.46 ), dining );
       facadeGlow = ( room * warm * ( 1.0 - panel * 0.85 ) + vec3( 1.0, 0.9, 0.72 ) * lamp * 0.5 ) * mix( 0.24 * open, 0.95 * lit, uNight ) * ( 1.0 - clamp( sheen, 0.0, 0.85 ) * 0.7 );
     }
+  } else if ( vFacade.x > 0.6 && vFacade.x < 0.9 && abs( vFacadeN.y ) < 0.5 ) {
+    // style 0.75: precast concrete with slit windows (the MCC, mcc.js), laid out per face (builder facadeQuad):
+    // vFacadeColor = (the face's left edge along u, its signed width, the niche row's height over the wall's base).
+    // Storey-high panels with staggered joints; narrow slits scattered punch-card fashion across the middle of the
+    // face, closer and more regular under the row of deep square niches; the rooftop yard's screened slot under the
+    // parapet. Far away the slits settle to their average; after dark about half the cells are lit.
+    vec2 tang = normalize( vec2( -vFacadeN.z, vFacadeN.x ) + 1e-5 );
+    float s = ( dot( vFacadeW.xz, tang ) - vFacadeColor.x ) / vFacadeColor.y;
+    float x = s * abs( vFacadeColor.y ), h = vFacadeW.y - vFacade.z, top = vFacade.y - vFacade.z, nh = vFacadeColor.z;
+    vec3 wall = diffuseColor.rgb, dark = vec3( 0.13, 0.12, 0.14 );
+    float upper = step( nh + 1.0, h );
+    vec2 g = vec2( x / mix( 2.4, 1.6, upper ), h / 3.84 );
+    vec2 w = fwidth( g );
+    float far = smoothstep( 0.15, 0.4, max( w.x, w.y ) );
+    vec2 cid = floor( g ), f = fract( g );
+    // where the slits go: the middle of the face, clear of the niche row and the parapet
+    float field = step( 0.1, s ) * step( s, 0.9 ) * ( 1.0 - step( nh - 0.5, h ) * step( h, nh + 3.2 ) ) * step( h, top - 7.6 );
+    float dens = mix( 0.7, 0.6, upper );
+    float on = step( facadeHash( vec3( cid.x, floor( cid.y * 0.5 ), 5.0 + upper ) ), dens ) * step( facadeHash( vec3( cid, 9.0 ) ), 0.82 ) * field; // (columns run two storeys or so)
+    float sx = 0.22 + 0.56 * facadeHash( vec3( cid.x, floor( cid.y * 0.5 ), 3.0 ) );
+    float hw = 0.07 / mix( 1.5, 1.0, upper ); // (half a slit's width in cells: ~0.22 m wide either way)
+    float pair = step( facadeHash( vec3( cid.x, floor( cid.y * 0.5 ), 4.0 ) ), 0.4 ) * 0.2; // (now and then two side by side)
+    float slit = ( facadePulse( f.x, sx - hw, sx + hw, w.x * 0.75 ) + facadePulse( f.x, sx + pair - hw, sx + pair + hw, w.x * 0.75 ) * step( 0.1, pair ) )
+               * facadePulse( f.y, 0.13, 0.85, w.y * 0.75 ) * on;
+    float avg = field * dens * 0.82 * 2.8 * hw * 0.72;
+    // panel joints: a line at every storey, the vertical joints staggered row to row
+    float pj = x / 4.8 + facadeHash( vec3( cid.y, 2.0, 1.0 ) );
+    float joint = facadePulse( f.y, -0.02, 0.012, w.y ) + facadePulse( f.y, 0.988, 1.02, w.y ) + facadePulse( fract( pj ), -0.006, 0.006, fwidth( pj ) );
+    wall = mix( wall, wall * 0.88, clamp( joint, 0.0, 1.0 ) * ( 1.0 - far ) * 0.8 );
+    // the niche row: deep square recesses, in shadow but for the sill's lit lower corner
+    vec2 nq = vec2( x / 3.3, ( h - nh ) / 2.3 ), nf = fract( nq ), nw = fwidth( nq );
+    float niche = step( 0.1, s ) * step( s, 0.9 ) * facadePulse( nf.x, 0.22, 0.78, nw.x ) * facadePulse( nq.y, 0.0, 1.0, nw.y );
+    vec3 nicheC = mix( wall * 0.34, wall * 0.62, step( 0.25, ( nf.x - 0.22 ) / 0.56 - nq.y ) );
+    // the yard: a long screened slot under the parapet, dark behind light bars
+    float yard = step( 0.06, s ) * step( s, 0.94 ) * facadePulse( h, top - 6.5, top - 4.4, fwidth( h ) );
+    float bars = facadePulse( fract( x / 0.45 ), 0.42, 0.58, fwidth( x / 0.45 ) ) * ( 1.0 - far );
+    vec3 c = mix( wall, dark, mix( slit, avg, far ) * 0.94 );
+    c = mix( c, mix( nicheC, wall * 0.5, far ), niche );
+    c = mix( c, mix( dark, wall * 0.72, bars * 0.55 ), yard );
+    diffuseColor.rgb = c;
+    if ( uNight > 0.001 ) {
+      float lit = step( facadeHash( vec3( cid, 17.0 ) ), 0.58 );
+      facadeGlow = ( vec3( 1.0, 0.9, 0.72 ) * mix( slit * lit, avg * 0.58, far ) * 0.95 + vec3( 0.7, 0.78, 0.9 ) * yard * 0.18 ) * uNight;
+    }
   } else if ( vFacade.x > 0.5 && abs( vFacadeN.y ) < 0.5 ) {
     vec2 tang = normalize( vec2( -vFacadeN.z, vFacadeN.x ) + 1e-5 );
     float u = dot( vFacadeW.xz, tang );
@@ -926,7 +971,7 @@ export function toonFacade() {
     shader.uniforms.uNight = nightLevel;
     shader.uniforms.uShopAtlas = { value: shopAtlas() };
   };
-  m.customProgramCacheKey = () => 'cjs2-facade-v7-vc';
+  m.customProgramCacheKey = () => 'cjs2-facade-v8-vc';
   return m;
 }
 

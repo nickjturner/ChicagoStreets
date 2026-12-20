@@ -19,6 +19,8 @@ import { buildRiverwalk, RW_Y } from './riverwalk.js';
 import { buildBeaches } from './beaches.js';
 import { prepWashingtonSquare, buildWashingtonSquare } from './washington-square.js';
 import { prepPrintersRowPark, buildPrintersRowPark } from './printers-row-park.js';
+import { prepChasePlaza } from './chase-plaza.js';
+import { MCC_ID, MCC_WALL, buildMCC } from './mcc.js';
 import { buildProps } from './props.js';
 import { PALETTE, signalMaterials, beaconMaterials, lightPool, thinLampMaterial, toonVC } from './materials.js';
 import { Poles } from './poles.js';
@@ -127,6 +129,7 @@ function paletteFor(b, rng) {
   if (MIES_BLACK.has(b.id)) return { fam: FAMILIES.mies, wall: FAMILIES.mies.walls[0] };
   const classic = CLASSIC_FRONTS.get(b.id); // the LaSalle banks' pale limestone (lasalle.js)
   if (classic) return { fam: FAMILIES.stone, wall: classic.wall };
+  if (b.id === MCC_ID) return { fam: FAMILIES.stone, wall: MCC_WALL }; // the MCC's tan precast (mcc.js)
   if (b.c) {
     const w = nearestWall(b.c);
     return { fam: FAMILIES[w.fam], wall: w.hex };
@@ -218,6 +221,7 @@ export async function buildCity(map, { focus = null } = {}) {
   prepBuckingham(map); // ditto round Buckingham Fountain: the plaza, basin and gardens are built from reference
   prepWashingtonSquare(map); // the bed round its fountain makes way for the walks and the plaza
   prepPrintersRowPark(map); // OSM's round grass bed makes way for the ring walk
+  prepChasePlaza(map); // the sunken plaza in front of Chase Tower: a hole in its block's slab and the land under it
   buildTerrain(ctx);
   buildFreight(ctx); // its embankment, tracks, bridges, portals, street ends, the plinth lip and the train
   buildBlocks(ctx);
@@ -435,7 +439,10 @@ function buildTerrain({ map, B }) {
   B.box(minX - T, TABLE_Y - 1, minZ - T, maxX + T, TABLE_Y, maxZ + T, PALETTE.table, { cast: false }); // the table it sits on
   B.box(minX - M, TABLE_Y, minZ - M, maxX + M, PLINTH_Y, maxZ + M, PALETTE.dioramaBase, { cast: false }); // diorama plinth
   // matte toned asphalt on top; plain river walls down the sides
-  for (const p of map.land) B.extrude(p, -8, 0, PALETTE.asphalt, PALETTE.landBody, { cast: false, surface: 'asphalt' }, { cast: false });
+  for (const p of map.land) {
+    const pits = (map.pits ?? []).filter(({ land }) => inRing(land[0][0], land[0][1], p.outer) && !p.holes.some((h) => inRing(land[0][0], land[0][1], h))).map(({ land }) => land); // (sunken plazas)
+    B.extrude(pits.length ? { outer: p.outer, holes: [...p.holes, ...pits] } : p, -8, 0, PALETTE.asphalt, PALETTE.landBody, { cast: false, surface: 'asphalt' }, { cast: false });
+  }
   for (const p of map.water) {
     // the river is dyed Kelly green for St Patrick's month (the lake and fountains stay blue)
     const c = p.kind === 'lake' ? PALETTE.lake : SEASON.stPatricks ? KELLY_GREEN : PALETTE.water;
@@ -445,7 +452,8 @@ function buildTerrain({ map, B }) {
 
 function buildBlocks({ map, B, surface }) {
   for (const p of map.blocks) {
-    B.extrude(p, 0, SLAB_H, PALETTE.sidewalk, PALETTE.sidewalk, { surface: 'paving' }); // concrete slabs + joints
+    const pits = (map.pits ?? []).filter(({ slab }) => inRing(slab[0][0], slab[0][1], p.outer)).map(({ slab }) => slab); // sunken plazas (chase-plaza.js) are holes in it
+    B.extrude(pits.length ? { outer: p.outer, holes: [...p.holes, ...pits] } : p, 0, SLAB_H, PALETTE.sidewalk, PALETTE.sidewalk, { surface: 'paving' }); // concrete slabs + joints
     surface.addPolygon(p, SLAB_H);
   }
   for (const p of map.parks) {
@@ -766,7 +774,9 @@ function buildBuildings({ map, B, occluders, overheads, keepClear, porticoes }) 
       if (b.arc) arcade = buildArcade(B, b, wall, facade, fam.roof);
       const classic = CLASSIC_FRONTS.has(b.id) && minH <= 0 && roofH <= 0.5 && !b.arc && !b.h?.length
         ? buildClassicFront(B, ring, CLASSIC_FRONTS.get(b.id), wall, facade, fam.roof, offsetRing) : null;
-      if (classic) {
+      if (b.id === MCC_ID && minH <= 0 && roofH <= 0.5 && !b.arc) {
+        topY = buildMCC(B, top, wall); // the MCC (mcc.js): the slit-windowed triangle on its cut-back base
+      } else if (classic) {
         // the LaSalle banks (lasalle.js): the columned base with its loggia, then the plain limestone shaft over it
         porticoes.push(classic.span);
         keepClear.push({ poly: classic.clear });
