@@ -15,6 +15,7 @@ import { CAMPUS_BUILDERS } from './museum-campus.js';
 import { SOUTH_LOOP_BUILDERS } from './south-loop.js';
 import { RIVER_NORTH_BUILDERS } from './river-north.js';
 import { pritzkerBowl } from './millennium.js';
+import { buildLaSallePlaza } from './lasalle.js';
 
 const UP = [0, 1, 0];
 
@@ -130,6 +131,7 @@ function occlude(occluders, rings, top) {
 }
 const stone = (glass = '#7d8aa3') => ({ style: 1, color: glass });
 const POOL_DISC = new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2); // a lamp's light pool on the ground (night only)
+const DISC8 = new THREE.CircleGeometry(1, 8), DISC16 = new THREE.CircleGeometry(1, 16); // flat discs facing +z (medallions, clock faces)
 
 /**
  * The real street frontage of a footprint: among edges whose outward normal faces (dx, dz), the one
@@ -581,30 +583,69 @@ const BUILDERS = {
     occlude(occluders, lm.outlines, 28);
   },
 
-  // Chicago Board of Trade: Art Deco limestone base, stepped central tower on the Jackson Blvd
-  // front (closing the vista down LaSalle), copper pyramid roof and Ceres on top.
-  cbot({ B, occluders }, lm) {
+  // Chicago Board of Trade (1930): pale limestone Art Deco closing the vista down LaSalle. The 1930 block's Jackson Blvd
+  // front (the outline's north edge, centred on LaSalle): a smooth base with seven three-storey trading-hall windows,
+  // the carved name band between two medallions and the clock with its two hooded figures on the parapet; two wings
+  // rising flush from its front corners; between and behind them the tower, its recessed spine of dark window strips
+  // running to the eave, the sides stepping in near the top under the low pyramid roof and Ceres. The 1980 annex rises
+  // behind it; the rest of the block is base. (~450 triangles; the base front is laid over the facade shader's grid.)
+  cbot(ctx, lm) {
+    const { B, occluders } = ctx;
+    buildLaSallePlaza(ctx); // the plaza beside it on Jackson: the 1885 building's two goddesses, the fountain (lasalle.js)
     const H = (lm.H ?? 184) * HEIGHT_SCALE, k = H / 184;
-    const wall = '#cfc8b8', copper = '#5f8f7e';
-    const ob = lm.obb ?? lm.obbs.reduce((a, b) => (a.hw * a.hd > b.hw * b.hd ? a : b));
-    const baseTop = 52 * k;
-    for (const o of lm.outlines) B.building({ outer: o, holes: [] }, 0, baseTop, wall, stone(), '#c3bba8');
-    const fr = frame(ob);
-    const n = fr.face(0, -1); // north face → Jackson Blvd / LaSalle St
-    const W = Math.min(40, n.half * 1.6), D = Math.min(32, n.depth * 1.2);
-    const [nx, nz] = fr.at(n.a, n.b);
-    const tcx = nx - n.nx * (D / 2 + 2), tcz = nz - n.nz * (D / 2 + 2);
-    const rot = ob.rot;
-    const tiers = [[baseTop, 120 * k, 1], [120 * k, 148 * k, 0.82], [148 * k, 163 * k, 0.64]];
-    let ring = null;
-    for (const [y0, y1, sc] of tiers) {
-      ring = rectRing(tcx, tcz, W * sc, D * sc, rot);
-      B.building({ outer: ring, holes: [] }, y0, y1, wall, { style: 2, color: '#7d889e' }, '#c3bba8');
-    }
-    B.roof(rectRing(tcx, tcz, W * 0.6, D * 0.6, rot), 163 * k, 15 * k, copper);
-    B.box(tcx - 0.9, 178 * k, tcz - 0.9, tcx + 0.9, 179 * k, tcz + 0.9, '#b9b6a8');
-    B.geometry(GEO.cone6, place(tcx, 179 * k + 2.4, tcz, 0.9, 4.8, 0.9), '#cfd3da'); // Ceres
+    const wall = '#d6cfc0', trim = '#e4ded1', band = '#b9b09e', roofC = '#aeb3ba', statue = '#cfd3da';
+    const facade = stone('#6f7b91'), roofTop = '#c3bba8';
+    const BASE = 38 * k, WING = 100 * k, EAVE = 163 * k;
+    for (const o of lm.outlines) B.building({ outer: o, holes: [] }, 0, BASE, wall, facade, roofTop);
     occlude(occluders, lm.outlines, H);
+    const ring = lm.outlines.reduce((a, b) => (b.length > a.length ? b : a));
+    const E = frontEdge(ring, 0, -1); // the Jackson Blvd front (t eastward, n out of it, toward LaSalle)
+    if (!E) return;
+    const W = E.half, F = E;
+    const P = (t, n) => [E.x + E.tx * t + E.nx * n, E.z + E.tz * t + E.nz * n];
+    const rect = (t0, t1, n0, n1) => [P(t0, n0), P(t1, n0), P(t1, n1), P(t0, n1)];
+    const quad = (t0, t1, y0, y1, n, color, opts) => {
+      const [ax, az] = P(t0, n), [bx, bz] = P(t1, n);
+      B.face([ax, y0, az], [bx, y0, bz], [bx, y1, bz], [ax, y1, az], [E.nx, 0, E.nz], color, opts);
+    };
+    const disc = (geo, t, y, n, r, color) => { const [x, z] = P(t, n); B.geometry(geo, place(x, y, z, r, r, 1, Math.atan2(E.nx, E.nz)), color); };
+    // two wings flush with the base front at its corners, 17 m wide; the tower 4 m behind them, stepping in near the top
+    const WW = Math.min(17, W * 0.66), gap = W - WW;
+    for (const s of [-1, 1]) B.building({ outer: rect(s * W, s * gap, 0, -14), holes: [] }, BASE, WING, wall, facade, roofTop);
+    let top = null;
+    for (const [y0, y1, hw, back] of [[BASE, 124 * k, 22, 40], [124 * k, 140 * k, 20, 38], [140 * k, 152 * k, 17.5, 36], [152 * k, EAVE, 15, 34]]) {
+      top = rect(-Math.min(hw, W - 3), Math.min(hw, W - 3), -4, -back);
+      B.building({ outer: top, holes: [] }, y0, y1, wall, facade, roofTop);
+    }
+    // the spine between the wings: dark window strips between limestone piers, from over the clock to the eave
+    const sw = gap - 1;
+    faceBox(B, F, 0, (BASE + EAVE - 2) / 2, -3.5, 2 * sw, EAVE - 2 - BASE, 1, wall);
+    for (let i = 0; i < 6; i++) { const c = -sw + (2 * sw * (i + 0.5)) / 6; quad(c - 0.75, c + 0.75, BASE + 9 * k, EAVE - 6 * k, -2.88, '#4d576d'); }
+    // the base front: smooth stone over the window grid (the lobby band at street level left showing), the seven
+    // trading-hall windows, the central entrance, the name band and its medallions, the parapet's string course
+    quad(-W, W, 5.2, BASE, 0.06, wall);
+    const ww = 3.6, pitch = (2 * W - 9 - ww) / 6;
+    for (let i = 0; i < 7; i++) { const c = -W + 4.5 + ww / 2 + i * pitch; quad(c - ww / 2, c + ww / 2, 10.5 * k, 28.5 * k, 0.12, '#39414f', { lit: '#c99d5c' }); }
+    for (const c of [-3, 0, 3]) quad(c - 1.1, c + 1.1, 0.3, 4.6, 0.12, '#454b59', { lit: '#e2d2ad' }); // (the doors)
+    quad(-15, 15, 31.9 * k, 32.9 * k, 0.12, band);
+    for (const s of [-1, 1]) disc(DISC8, s * 19.5, 32.4 * k, 0.14, 1.4, band);
+    faceBox(B, F, 0, BASE - 0.5, 0.3, 2 * W + 0.6, 1, 0.6, trim);
+    // the clock on the parapet, in its stone frame, a hooded figure either side
+    faceBox(B, F, 0, BASE + 2.6, -1.9, 9.6, 6.4, 2.2, trim);
+    disc(DISC16, 0, BASE + 3, -0.72, 2.2, '#f2eee4');
+    const [cx, cz] = P(0, -0.66), y0 = BASE + 3;
+    B.beam(cx, y0, cz, cx, y0 + 1.7, cz, 0.2, '#2b2b2e', { cast: false, depth: 0.08 });
+    B.beam(cx, y0, cz, cx + E.tx * 1.2, y0 - 0.5, cz + E.tz * 1.2, 0.22, '#2b2b2e', { cast: false, depth: 0.08 });
+    for (const s of [-1, 1]) { const [x, z] = P(s * 3.7, -0.4); B.geometry(GEO.cone6, place(x, BASE + 2.4, z, 0.85, 5, 0.85), trim); }
+    // the low pyramid roof, the platform and Ceres
+    B.roof(top, EAVE, 7 * k, roofC);
+    const [sx, sz] = P(0, -19), apex = EAVE + 7 * k;
+    B.box(sx - 1.7, apex - 0.8, sz - 1.7, sx + 1.7, apex + 1.4, sz + 1.7, '#b9b6a8');
+    B.geometry(GEO.cone6, place(sx, apex + 1.4 + 3.6, sz, 1, 7.2, 1), statue);
+    B.geometry(GEO.ico, place(sx, apex + 1.4 + 7.8, sz, 0.6, 0.7, 0.6), statue);
+    // the 1980 annex behind (its top, like every top up there, is out of the camera's reach)
+    const annex = rect(-27, 21, -60, -110);
+    if (annex.every(([x, z]) => inside(x, z, ring))) B.building({ outer: annex, holes: [] }, BASE, 88 * k, '#cfc8ba', { style: 3, color: '#9fb0c4' }, roofTop);
   },
 
   // Wrigley Building: glazed white terracotta twins and the clock tower facing the river. The mesh is

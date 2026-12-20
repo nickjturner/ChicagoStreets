@@ -30,6 +30,7 @@ import { VIEW_CEILING } from './cameraRig.js';
 import { buildMuddyWatersMural } from './mural.js';
 import { buildOldPostOffice, isPostOffice } from './post-office.js';
 import { buildArcade } from './arcades.js';
+import { CLASSIC_FRONTS, buildClassicFront } from './lasalle.js';
 import { planEisenhower, buildEisenhower } from './eisenhower.js';
 import { planShopfronts, emitShopfronts, prepShoppingStreets } from './shopfronts.js';
 import { EasterEggs, SEASON, KELLY_GREEN } from './easter-eggs.js';
@@ -124,6 +125,8 @@ function nearestWall(hex) {
 }
 function paletteFor(b, rng) {
   if (MIES_BLACK.has(b.id)) return { fam: FAMILIES.mies, wall: FAMILIES.mies.walls[0] };
+  const classic = CLASSIC_FRONTS.get(b.id); // the LaSalle banks' pale limestone (lasalle.js)
+  if (classic) return { fam: FAMILIES.stone, wall: classic.wall };
   if (b.c) {
     const w = nearestWall(b.c);
     return { fam: FAMILIES[w.fam], wall: w.hex };
@@ -162,6 +165,7 @@ export async function buildCity(map, { focus = null } = {}) {
     occluders: [], // solid volumes the chase camera steers around
     overheads: [], // open structures overhead (the L) — trigger the x-ray outline only
     keepClear: [], // landmark plazas / pools / lawns where no tree, lamp or pole may be placed
+    porticoes: [], // the LaSalle banks' loggias on the street line ([[x, z], [x, z]]): no shop front across them
     families: FAMILIES, // building palettes (the blocks beyond the freight line borrow them)
     busStops: [],
     signPosts: [],
@@ -244,6 +248,7 @@ export async function buildCity(map, { focus = null } = {}) {
   await breathe();
   ctx.postOffice = buildOldPostOffice(ctx); // the Eisenhower tunnels through it
   ctx.shopfronts = planShopfronts(ctx); // which fronts get shops / places to eat: the State St + Mag Mile corridors, OSM-mapped shops, Printer's Row (built below)
+  for (const [p, q] of ctx.porticoes) ctx.shopfronts.take(p, q); // (the LaSalle banks' columns stay clear)
   buildColliders(ctx);
   ctx.decks.build(ctx);
   ctx.eisenhower = buildEisenhower(ctx, eisenhower); // median barrier, edge lines, abutments, the I-290 sign gantry, the road crew's closure
@@ -707,7 +712,7 @@ function roofline(B, ring, top, wall, trim) { // eslint-disable-line no-unused-v
   return top + 0.85;
 }
 
-function buildBuildings({ map, B, occluders, overheads }) {
+function buildBuildings({ map, B, occluders, overheads, keepClear, porticoes }) {
   // every wall ring as drawn — a building's outline, or its parts and the podium round them — so a wall that two of
   // them share goes to the taller one (coplanarInsets)
   const rings = [], slot = map.buildings.map((b) => {
@@ -759,7 +764,16 @@ function buildBuildings({ map, B, occluders, overheads }) {
       const ring = shell(b.o, at.o), area = ringArea(ring);
       const foot = b.arc ? b.arc.h : minH; // (over an arcade the walls start on its ceiling: arcades.js builds below it)
       if (b.arc) arcade = buildArcade(B, b, wall, facade, fam.roof);
-      if (roofH > 0.5) {
+      const classic = CLASSIC_FRONTS.has(b.id) && minH <= 0 && roofH <= 0.5 && !b.arc && !b.h?.length
+        ? buildClassicFront(B, ring, CLASSIC_FRONTS.get(b.id), wall, facade, fam.roof, offsetRing) : null;
+      if (classic) {
+        // the LaSalle banks (lasalle.js): the columned base with its loggia, then the plain limestone shaft over it
+        porticoes.push(classic.span);
+        keepClear.push({ poly: classic.clear });
+        B.building({ outer: ring, holes: [] }, classic.y, top, wall, facade, fam.roof);
+        topY = roofline(B, ring, top, wall, trim);
+        roofDetails(B, ring, top, H, rng);
+      } else if (roofH > 0.5) {
         B.building({ outer: ring, holes: b.h ?? [] }, foot, top, wall, facade, fam.roof);
         B.roof(ring, top, roofH, fam.roof);
       } else if (minH <= 0 && masonry && H >= 45 && area >= 450 && !b.h?.length) {
