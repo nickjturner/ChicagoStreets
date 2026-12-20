@@ -5,7 +5,8 @@
 //
 //   Catch-up bonus: nothing inside `catchUp.settle` m (alongside or right on the bumper); the bonus
 //   eases in up to `catchUp.minBonus` m/s by `catchUp.near` m (12 m), then up to `catchUp.maxBonus`
-//   m/s by `catchUp.full` m, so a cruiser 15–120 m back runs at the player's speed + 6–10 m/s.
+//   m/s by `catchUp.full` m (240 m), so a cruiser 12–240 m back runs at the player's speed + 12–16 m/s
+//   and reels the player back in across long straightaways.
 //   Race-police.js adds the bonus to the player's current speed and ai-pilot.js applies the smooth
 //   forward acceleration and lateral grip toward the player intercept point.
 //
@@ -25,15 +26,16 @@ export const TOW = {
   catchUp: {
     settle: 4, // m: alongside / right on the bumper: no bonus
     near: 12, // m: close striking range: bonus eases down here
-    full: 80, // m: well back: bonus reaches its maximum
-    minBonus: 6, // m/s (≈13 mph) at the near edge of pursuit range
-    maxBonus: 10, // m/s (≈22 mph) well back
+    full: 240, // m: well back: bonus reaches its maximum
+    minBonus: 12, // m/s (≈27 mph) at the near edge of pursuit range
+    maxBonus: 16, // m/s (≈36 mph) well back, across long straightaways
     accel: 10, // m/s² forward acceleration assist toward the player intercept
     grip: 2.5, // 1/s lateral-grip damping toward the player intercept
   },
   // off-camera one-way bypass: on beyond `far`, off again inside `close`
   bypass: { far: 45, close: 35 },
-  grace: 4.2, // s a breakaway pause lasts (enough to open a gap, short enough to matter)
+  grace: 2.0, // s a player breakaway (NOS / drift exit) pauses catch-up: breathing room, not an escape
+  joltGrace: 2.5, // s a pursuing cruiser's own crash pauses its catch-up
   jolt: 5, // m/s of speed lost in one tick that means it just hit traffic, a wall or a roadblock
   ease: 1.6, // 1/s: how fast the bonus is eased in (the pace never jumps)
 };
@@ -68,9 +70,9 @@ export class TowRope {
     this.breakawayT = Math.max(this.breakawayT, t ?? this.cfg.grace);
   }
 
-  /** This car hit something: its own catch-up pauses for `grace` s. */
+  /** This car hit something: its own catch-up pauses for `joltGrace` s. */
   jolt(car) {
-    this.of(car).grace = this.cfg.grace;
+    this.of(car).grace = this.cfg.joltGrace;
   }
 
   /** True while no catch-up bonus may apply to this car (the player's breakaway, or its own crash). */
@@ -107,7 +109,7 @@ export class TowRope {
    */
   watch(car, speed, dt) {
     const s = this.of(car);
-    if (Number.isFinite(speed) && speed < s.speed - this.cfg.jolt && s.speed > 10) s.grace = this.cfg.grace;
+    if (Number.isFinite(speed) && speed < s.speed - this.cfg.jolt && s.speed > 10) s.grace = this.cfg.joltGrace;
     if (Number.isFinite(speed)) s.speed = speed;
   }
 

@@ -1213,7 +1213,11 @@ export class StreetRace {
    */
   showPlace() {
     const next = this.state === 'done' ? null : this.nextLabel();
-    this.hud.setMission({ timer: next, tank: ORD(this.playerPlace || this.position || 1).toUpperCase(), place: true, stack: !!next });
+    const pin = this.state === 'race' ? (this.police?.pinProgress?.() ?? 0) : 0;
+    this.hud.setMission({
+      timer: next, tank: ORD(this.playerPlace || this.position || 1).toUpperCase(), place: true, stack: !!next,
+      meter: pin > 0 ? pin : null, meterLabel: pin > 0 ? 'PINNED — MOVE!' : '', meterColor: pin > 0.65 ? '#ff5a4a' : '#ffc23d',
+    });
   }
 
   /** Distance-remaining HUD: the next objective and the road distance to it (turnaround, then finish). */

@@ -49,7 +49,7 @@ const CFG = {
   launchSpeed: 32, // m/s immediate forward shove off the kerb on launch
   interceptLead: 0.15, // s: short velocity lead at close range
   interceptMax: 0.95, // s: cap on the short velocity lead at distance
-  recycle: 165, // m behind the player that a pursuer is dropped to free a slot for the next station
+  recycle: 280, // m behind the player that a pursuer is dropped to free a slot for the next station
   pace: 1.06, // a pursuer's top speed, as a share of your car's own (a marginal advantage: it closes on straights)
   farPace: 1.25, // the hard ceiling on that: a cruiser never runs more than this share of your own top speed
   towFloor: 8, // m/s: the pursuit floor while you are stopped (a pursuit never stalls)
@@ -57,16 +57,16 @@ const CFG = {
   launch: { mul: 1.4, time: 3.5 }, // pursuit launch: this share of its pull, for this long off the stakeout
   turn: 21, // m/s it takes corners at
   hitMin: 2, // m/s of closing speed that counts as a hit (a scrape doesn't)
-  giveUp: 320, // m: further back than this, it gives up
-  lostT: 7, // s well back (lostD) and out of sight: it gives up
+  giveUp: 450, // m: further back than this, it gives up
+  lostT: 12, // s well back (lostD) and out of sight: it gives up
   lostD: 140,
   gap: 150, // m at least between two stations
   lead: 1.2, // s: obstacle-fallback map target is the junction you'll reach about this far ahead
   pairGap: 13.5, // m between the two cars of a stationed pair, nose to tail at the kerb (room to pull out clear of each other)
   pairDelay: 1.4, // s the second car of a pair waits at the kerb before it follows the first out
-  pinSpeed: 6.7, // m/s (≈15 mph): held under this by a cruiser, the pin clock runs
-  pinTime: 2.5, // s pinned and it's a bust
-  pinRange: 9, // m a hunting cruiser must be within to count as pinning you
+  pinSpeed: 9.8, // m/s (≈22 mph): held under this by a cruiser, the pin clock runs
+  pinTime: 2.0, // s pinned and it's a bust
+  pinRange: 11, // m a hunting cruiser must be within to count as pinning you
   startClear: 75, // m: no police station, pursuer or roadblock spawns within this of the race start line
   // The rank tiers, best first: every rank at or better than `from` gets this heat. #1–#5 is the top tier.
   ranks: [
@@ -90,30 +90,32 @@ const PURSUIT = {
 };
 // The strike: a pursuer's deliberate ram / PIT, and the cooldown after it lands one.
 const STRIKE = {
-  range: 14, // m: a pursuer this close commits to a strike
-  reach: 22, // m: still committed this far out (it never abandons a strike half-way)
-  surge: [2.6, 4.5], // m/s over your speed (≈6–10 mph) held through the contact
-  brake: 24, // m/s² it plans its approach on: it is down to your speed plus the surge by the time it commits
+  range: 22, // m: a pursuer this close commits to a strike
+  reach: 34, // m: still committed this far out (it never abandons a strike half-way)
+  surge: [4.5, 7.0], // m/s over your speed (≈10–16 mph) held through the contact
+  brake: 16, // m/s² it plans its approach on: it is down to your speed plus the surge by the time it commits
   quarter: 0.55, // share of your car's half-width out to the rear quarter panel it aims at
   back: 0.55, // share of your car's half-length back from centre: the rear quarter, not the boot lid
   swipe: 5, // ranks #5 and better: a cruiser alongside you side-swipes instead
   flank: 3.2, // m alongside you that counts as flanked (a side-swipe)
-  cooldown: 2.8, // s it drops back after landing a hit (2.5–3 s)
-  dropBack: 9, // m behind you it settles at during that cooldown (1–2 car lengths)
+  cooldown: 1.4, // s it drops back after landing a hit
+  dropBack: 5, // m behind you it settles at during that cooldown (right on your bumper)
   standOff: 6, // m/s it gives away while dropping back
+  pincer: 35, // m: two or more active cruisers inside this close box the player in (#5–#1)
 };
 // Roadblocks (#5–#1): 150–220 m up the ideal line from a late gate, on a straight, shared out evenly across it,
 // or further up the route when the course has no straight that close; never on the launch corridor by the grid.
 const BLOCK = {
   lead: [150, 220], // m ahead of the gate it guards
   farLead: 420, // m: when no 150–220 m straight fits, search further back up the route before giving up
+  midFracs: [0.38, 0.52, 0.66, 0.8], // mid-race straightaways tried when the gate spots do not take both blocks
   straight: 60, // m of straight road needed before it (never round a blind turn into it)
   turn: 0.3, // rad: the most the road may bend over that approach and a little beyond
   carW: 2.05, // m: a cruiser's width
   cars: 5, // cruisers across the street at most
   slot: 2.0, // m of street aimed at between two cruisers, so the width sets how many there are
-  gapMin: 4.5, // m: guaranteed clear gap between parked cruisers (filled only with breakable sawhorses)
-  gapMax: 5.7, // m: cap on the blast gap when the street is wider
+  gapMin: 3.6, // m: guaranteed clear gap between parked cruisers (filled only with breakable sawhorses)
+  gapMax: 4.4, // m: cap on the blast gap when the street is wider
   kerbPad: 0.3, // m: total kerb clearance needed for the across-road cluster layout
   kerbOverhang: 2.8, // m per side: how far an angled cruiser may overhang the kerb to keep the gap open
   angleMin: 45, // deg: every roadblock cruiser sits strictly inside 45–90 off the road's forward direction
@@ -277,6 +279,19 @@ export class RacePolice {
         const spot = this.blockSpot(course, line, s);
         if (!spot) continue;
         if (!this.buildBlock(spot)) continue;
+        used.push(s);
+        placed++;
+        break;
+      }
+    }
+    // #5–#1: mid-race straightaways, so a block can come up earlier than the gate approaches.
+    for (const frac of BLOCK.midFracs) {
+      if (placed >= want) break;
+      for (const off of [0, 30, -30, 60, -60, 90, -90]) {
+        const s = line.length * frac + off;
+        if (s < Math.max(90, CFG.startClear) || used.some((u) => Math.abs(u - s) < 130)) continue;
+        const spot = this.blockSpot(course, line, s);
+        if (!spot || !this.buildBlock(spot)) continue;
         used.push(s);
         placed++;
         break;
@@ -798,8 +813,8 @@ export class RacePolice {
     if (!this.cops.length) return;
     const P = this.player, T = this.traffic, farTop = this.top(true);
     this.cool = Math.max(0, this.cool - dt);
-    // boxed in and held under ~15 mph by cruisers: that's a bust too (#5–#1, where they hunt in pairs)
-    if (racing && !this.busted && this.cfg.blocks) this.pinned(dt);
+    // boxed in and held under ~22 mph by a cruiser: that's a bust too (#15–#1, every active police rank)
+    if (racing && !this.busted && this.cap > 0) this.pinned(dt);
     let hunting = 0;
     const pv = Math.abs(P.speed), playerStopped = pv < 6;
     const refSpeed = Math.max(pv, CFG.towFloor);
@@ -883,6 +898,11 @@ export class RacePolice {
     return { x: P.pos.x + P.vel.x * lead, z: P.pos.z + P.vel.y * lead };
   }
 
+  /** 0…1 progress of the pin-bust clock (for the HUD warning gauge). */
+  pinProgress() {
+    return this.busted ? 0 : Math.max(0, Math.min(1, this.pinT / CFG.pinTime));
+  }
+
   /** Held under pinSpeed m/s with a cruiser close: PIN_T s of it and you're boxed in and busted. */
   pinned(dt) {
     const P = this.player;
@@ -902,7 +922,7 @@ export class RacePolice {
 
   /** A pursuer's strike state: lining you up, committed to the hit, or dropping back after one. */
   state(c) {
-    return c.strike ?? (c.strike = { phase: 'close', t: 0, side: 1, swipe: false, surge: this.strikeCfg.surge[0] });
+    return c.strike ?? (c.strike = { phase: 'close', t: 0, side: 1, swipe: false, front: false, surge: this.strikeCfg.surge[0] });
   }
 
   /**
@@ -917,6 +937,20 @@ export class RacePolice {
     st.phase = 'strike';
     st.swipe = this.cfg.rank <= SC.swipe && ahead > -1.5 && ahead < 4 && Math.abs(side) < SC.flank;
     st.side = Math.abs(side) < 0.8 ? (Math.random() < 0.5 ? 1 : -1) : Math.sign(side);
+    st.front = false;
+    // #5–#1 pincer: when another cruiser is already in close, take the opposite flank and drive at the
+    // front quarter, so two cruisers box the player in rather than queuing nose to tail behind one another.
+    if (this.cfg.rank <= 5) {
+      let other = null;
+      for (const o of this.cops) {
+        if (o === c || !o.hunting || !o.path) continue;
+        if (Math.hypot(o.pos.x - P.pos.x, o.pos.z - P.pos.z) > SC.pincer) continue;
+        const os = -(o.pos.x - P.pos.x) * fz + (o.pos.z - P.pos.z) * fx; // (+ = other is on your right)
+        other = Math.abs(os) < 0.8 ? (Math.random() < 0.5 ? 1 : -1) : Math.sign(os);
+        break;
+      }
+      if (other != null && !st.swipe) { st.side = -other; st.front = true; }
+    }
     st.surge = SC.surge[0] + Math.random() * (SC.surge[1] - SC.surge[0]);
     st.t = 0;
   }
@@ -943,10 +977,10 @@ export class RacePolice {
       const back = (P.half ?? 2.2) + SC.dropBack, ip = this.interceptPoint(c, 0.25);
       return { x: ip.x - fx * back + rx * fl, z: ip.z - fz * back + rz * fl, dist: this.goal?.dist };
     }
-    if (st?.phase === 'strike') { // the rear quarter (a PIT), or your flank if it's alongside you
+    if (st?.phase === 'strike') { // the rear quarter (a PIT), the front quarter (a pincer) or your flank (a side-swipe)
       const hw = (P.model?.width ?? 2.0) / 2, ip = this.interceptPoint(c, Math.min(0.35, d / Math.max(14, c.speed || 14)));
-      const back = (P.half ?? 2.2) * (st.swipe ? 0.15 : SC.back);
-      const lat = st.side * (st.swipe ? hw : hw * SC.quarter);
+      const back = (P.half ?? 2.2) * (st.swipe ? 0.15 : st.front ? -0.3 : SC.back);
+      const lat = st.side * (st.swipe ? hw : hw * (st.front ? 0.7 : SC.quarter));
       return { x: ip.x - fx * back + rx * lat, z: ip.z - fz * back + rz * lat, dist: this.goal?.dist };
     }
     const ip = this.interceptPoint(c);
