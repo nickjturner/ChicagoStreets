@@ -845,6 +845,28 @@ function rectRing(x, z, rot, hx, hz) {
   const c = Math.cos(rot), s = Math.sin(rot);
   return [[-hx, -hz], [hx, -hz], [hx, hz], [-hx, hz]].map(([a, b]) => [x + a * c + b * s, z - a * s + b * c]);
 }
+/** Inset a closed ring by d metres (inwards): every offset vertex is the miter join of its two offset edges. */
+function insetRing(ring, d) {
+  const edges = [];
+  for (let i = 0; i < ring.length; i++) {
+    const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length];
+    const L = Math.hypot(bx - ax, bz - az);
+    if (L < 1e-6) continue;
+    let nx = -(bz - az) / L, nz = (bx - ax) / L;
+    if (!inRing((ax + bx) / 2 + nx * 0.5, (az + bz) / 2 + nz * 0.5, ring)) { nx = -nx; nz = -nz; } // inwards
+    edges.push({ px: ax + nx * d, pz: az + nz * d, dx: bx - ax, dz: bz - az });
+  }
+  const out = [];
+  if (edges.length < 3) return out;
+  for (let i = 0; i < edges.length; i++) {
+    const a = edges[(i + edges.length - 1) % edges.length], b = edges[i];
+    const den = a.dx * b.dz - a.dz * b.dx;
+    if (Math.abs(den) < 1e-6) { out.push([b.px, b.pz]); continue; }
+    const t = ((b.px - a.px) * b.dz - (b.pz - a.pz) * b.dx) / den;
+    out.push([a.px + a.dx * t, a.pz + a.dz * t]);
+  }
+  return out;
+}
 
 // --- the Orleans St bridge: a rare coach over a tour boat -----------------------------------------------
 // Once every several minutes, and only when an architecture tour boat is about to slide under the Orleans
@@ -1609,7 +1631,12 @@ export class EasterEggs {
     // Daley Plaza = the city block round the Picasso (Washington / Dearborn / Randolph / Clark)
     const block = this.ctx.map.blocks.find((q) => inRing(pic.x, pic.z, q.outer));
     const inBlock = (x, z) => !block || inRing(x, z, block.outer);
-    const free = (x, z, r) => inBlock(x, z) && this.free(x, z, r);
+    // the closed barrier line sits 0.9 m inside the block's curb ring, with mitered corners so the panels meet;
+    // stalls and visitors stay inside it (visitors a body's width further in, so nobody stands outside the railing)
+    const fenceRing = block && block.outer.length >= 3 ? insetRing(block.outer, 0.9) : null;
+    const visitorRing = fenceRing && fenceRing.length >= 3 ? insetRing(fenceRing, 0.7) : null;
+    const inFence = (x, z) => !fenceRing ? inBlock(x, z) : inRing(x, z, fenceRing);
+    const free = (x, z, r) => inFence(x, z) && this.free(x, z, r);
     // back-to-back rows of stalls on the street grid (4 m aisles), filled from the Picasso outwards,
     // keeping a clearing round the sculpture
     const cands = [];
@@ -1652,6 +1679,7 @@ export class EasterEggs {
         x = h.x + fx * out + fz * along; z = h.z + fz * out - fx * along;
       } else { x = pic.x + (rng() - 0.5) * 120; z = pic.z + (rng() - 0.5) * 130; }
       if (Math.hypot(x - pic.x, z - pic.z) < 6 || inStall(x, z, 0.4)) continue;
+      if (visitorRing && !inRing(x, z, visitorRing)) continue; // everyone stands inside the railing
       if (trees.some((t) => Math.hypot(t.x - x, t.z - z) < 1.2) || (big && Math.hypot(big.x - x, big.z - z) < 2.4)) continue;
       if (people.some((p) => Math.abs(p.x - x) < 0.7 && Math.abs(p.z - z) < 0.7) || !free(x, z, 0.3)) continue;
       people.push({ x, z });
@@ -1667,26 +1695,19 @@ export class EasterEggs {
         phase: rng() * 6.28, bounce: 0.02 + rng() * 0.035, sway: 0.03 + rng() * 0.04, freq: 0.55 + rng() * 0.35,
       });
     }
-    // crowd barriers just inside the block's curb edge, all the way round (gaps for walkers only)
+    // crowd barriers just inside the block's curb edge: one unbroken ring, panels end to end (no gaps, mitered corners)
     const fence = [];
-    const run = (ax, az, bx, bz) => {
-      const L = Math.hypot(bx - ax, bz - az), n = Math.ceil(L / 2.4);
-      for (let i = 0; i < n; i++) {
-        if (i % 8 === 7) continue; // a narrow walk-in gap every ~19 m (too tight for a car)
-        const t0 = i / n, t1 = (i + 0.97) / n;
+    const ring = fenceRing ?? [];
+    for (let i = 0; i < ring.length; i++) {
+      const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length], L = Math.hypot(bx - ax, bz - az);
+      if (L < 0.05) continue;
+      const n = Math.max(1, Math.ceil(L / 2.4));
+      for (let k = 0; k < n; k++) {
+        const t0 = k / n, t1 = (k + 1) / n;
         const px = ax + (bx - ax) * t0, pz = az + (bz - az) * t0, qx = ax + (bx - ax) * t1, qz = az + (bz - az) * t1;
-        if (!free((px + qx) / 2, (pz + qz) / 2, 0.2)) continue;
         bikeRack(pb, px - pic.x, pz - pic.z, qx - pic.x, qz - pic.z);
         fence.push([px, pz, qx, qz]);
       }
-    };
-    const ring = block ? block.outer : [];
-    for (let i = 0; i < ring.length; i++) {
-      const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length], L = Math.hypot(bx - ax, bz - az);
-      if (L < 3) continue;
-      let nx = -(bz - az) / L, nz = (bx - ax) / L;
-      if (!inRing((ax + bx) / 2 + nx * 0.5, (az + bz) / 2 + nz * 0.5, ring)) { nx = -nx; nz = -nz; } // inwards
-      run(ax + nx * 0.9, az + nz * 0.9, bx + nx * 0.9, bz + nz * 0.9);
     }
     this.group.add(mesh(pb, pic.x, pic.z, 0, SLAB_H, 'egg-christkindlmarket'));
     const W = this.ctx.world;
