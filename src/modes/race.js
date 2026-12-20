@@ -44,7 +44,6 @@ import { groundAt } from '../terrain.js';
 import { Polyline, offsetPolyline } from '../path.js';
 import { resolveLandmarkSpot } from '../landmark-anchor.js';
 import { RacePolice, policeFor } from './race-police.js';
-import { IMPACT_MAJOR, MPH } from './collisions.js';
 import { Pilot } from '../ai-pilot.js';
 import { TowRope } from '../tow-rope.js';
 import { RacePaddock, PADDOCK } from './race-paddock.js';
@@ -143,17 +142,6 @@ const RANK_T = 0.25; // s between looks at the field (positions on the HUD)
 const ALERT_T = 3.5; // s the police alert holds the grid before the course map and the countdown
 const KEEP_CLEAR = 180; // m kept clear around a gate: about two Loop blocks, so no drop on the run in
 const NOS_T = 3.9; // s of NOS
-// knocks cost you control: a hit over 65 mph can spin the car right round, a lesser hit only fishtails it
-const HIT = {
-  floor: IMPACT_MAJOR, // m/s (15 mph): a lighter knock than this costs nothing — you only lose control on a real hit
-  huge: 65 * MPH, // m/s (65 mph): at or above this a hit can spin you out
-  tail: 0.7, // s of fishtail after a hit of 15–65 mph: the tail drifts out and the tyres let go a little
-  big: 1.1, // s of fishtail after a hit over 65 mph that doesn't spin you
-  spin: 0.1, // chance a hit over 65 mph spins you out instead (one in ten)
-  spinT: 2.2, // s a spin-out lasts, sliding to near enough a stop
-  spinGap: 15, // s with no spin-out possible after one (so a bad patch never pins you twice)
-  cooldown: 0.9, // s before another knock can take the car again (a scrape along a wall is one hit)
-};
 const POST_OUT = 1.6; // m the corner posts (and the checks) reach past the junction, out on the sidewalk corners
 const LANE_OFF = { 'racer-0': -4, 'racer-1': 0, 'racer-2': 4 }; // up an off-road finish walk side by side
 const ORD = (n) => `${n}${n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th'}`;
@@ -844,7 +832,7 @@ export class StreetRace {
     this.police.setup(course, rank);
     this.hud.toast(`#${rank} IN CHICAGO${streak ? ` · STREAK ${streak}` : ''}: ${this.label}`, 3600, 'dispatch');
     // a full NOS bottle (held keys don't fire it on the grid)
-    this.extras = { drift: 0, exit: 0, draft: false, nos: 0, nosUsed: false, nosHeld: true, clock: 0, lastHit: -9, lastSpin: -99 };
+    this.extras = { drift: 0, exit: 0, draft: false, nos: 0, nosUsed: false, nosHeld: true, clock: 0 };
     this.calm();
     this.hud.showNos(true);
     // at a rank with the police out (or back in the top tier): the police alert first, holding the grid
@@ -1087,7 +1075,7 @@ export class StreetRace {
         this.finishers.push(r);
         this.paddock?.cheer(PADDOCK.cheerFinish);
       }
-      if (this.state === 'race') { this.raceExtras(dt); this.takeHits(); }
+      if (this.state === 'race') this.raceExtras(dt);
       this.tow.tick(dt); // (the breakaway timers)
       this.police.update(dt, this.state === 'race');
       if (this.state === 'race' && this.police.busted) { // spun out, smoking: the race and the streak are over
@@ -1353,29 +1341,6 @@ export class StreetRace {
     if (X.nos > 0) { mul = 2.1; top = 15; }
     P.accelMul = mul; P.topBoost = top; P.nos = X.nos > 0;
     this.flame(X.nos);
-  }
-
-  /**
-   * A knock on the way round costs control (this frame's `player.impact`, the closing speed of the worst hit):
-   *   • under 15 mph — nothing, so a scrape costs you no control at all;
-   *   • 15–65 mph — the tail steps out and the tyres let go a moment: a fishtail you can gather up;
-   *   • over 65 mph — a fishtail, and one hit in ten spins the car right out the way it pushed it, with at
-   *     least `spinGap` s before the next spin-out is possible.
-   * One knock at a time: `cooldown` before the next can take the car.
-   */
-  takeHits() {
-    const P = this.player, X = this.extras, imp = P.impact;
-    if (!(imp >= HIT.floor) || X.clock - X.lastHit < HIT.cooldown) return;
-    X.lastHit = X.clock;
-    const dir = P.hitDir ?? (Math.random() < 0.5 ? -1 : 1); // (no side known: either way)
-    const huge = imp >= HIT.huge;
-    if (huge && X.clock - X.lastSpin >= HIT.spinGap && Math.random() < HIT.spin) {
-      X.lastSpin = X.clock;
-      P.spinOut?.(dir, HIT.spinT);
-      this.rig?.addShake?.(1.1);
-      return;
-    }
-    P.kick?.(dir, huge ? HIT.big : HIT.tail);
   }
 
   /** The blue NOS flame out of the exhausts, flickering, fading as the bottle empties. */

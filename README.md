@@ -401,11 +401,9 @@ There's nothing on screen to watch, you feel it in the car:
 - hold a drift and you come out of it accelerating extra hard;
 - tuck in behind another car and the slipstream pulls you along faster.
 
-Knocks cost you control, but only a real one. Under 15 mph you keep the car: a light scrape costs you nothing. A hit of
-15–65 mph steps the tail out and the tyres let go for a moment, so the car fishtails and you gather it up. Over 65 mph
-the fishtail is longer, and one hit in ten spins the car right out, sliding to a stop the way the hit pushed it. After a
-spin-out you cannot spin again for 15 seconds. One knock counts at a time: a scrape along a wall is one hit, not a stream
-of them.
+Normal crashes in a race never cost you control: bumps with traffic, walls and kerbs are just a bump. Only a police car
+hits you count. The first police hit jolts you and makes the tail step out a moment. The second one busts you: the car
+spins out and the race is over.
 
 Once per race you get a **NOS** shot (N, or the NOS button on a phone): a blue flame out of the exhausts and a
 hard shove for a couple of seconds. The checkpoint tops the bottle up, so a race has up to two shots; the last of
