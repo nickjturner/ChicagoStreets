@@ -418,10 +418,11 @@ Each rival's colour is a fixed personality. The **blue** Technician drives the c
 **red** Bruiser defends the inside line and leans on you side by side. The **green** Wildcard brakes late and now
 and then runs wide.
 
-Racing is the **Chicago Street Racer Ranking**. Your last **10** finishes score points by position — 1st +20, 2nd +8,
-3rd +2, and 4th, a DNF or a bust −10 — and the window is added up, held between 0 and 100 and turned straight into a
+Racing is the **Chicago Street Racer Ranking**. Your last **6** finishes score points by position — 1st +20, 2nd +4,
+3rd −6, 4th −14, and a DNF or a bust −18 — and the window is added up, held between 0 and 100 and turned straight into a
 rank: **#25 in Chicago** at 0 points up to **#1 in Chicago** at 100. Five wins on the trot from a clean career is 100
-points, so five in a row takes you to #1. The rank sets how quick and how sharp the rivals are and how hard the police
+points, so five in a row takes you to #1. The **#1 crown rule**: while your win streak is 0, your rank is held at #2
+or lower, so any non-win, bust or DNF immediately costs you #1; your next win takes it back. The rank sets how quick and how sharp the rivals are and how hard the police
 come (nobody stationed below #15, single cruisers at #15–#6, pairs and roadblocks at #5–#1), so a bad patch drops you
 back down the ladder — and a good one climbs it again. The **current streak** (1st places in a row) and the **best
 streak** of all time are kept with it; a win extends the streak and anything else ends it. All of it survives a

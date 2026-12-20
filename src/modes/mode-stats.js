@@ -2,7 +2,7 @@
 // so mode-manager can show every card's stats at startup without loading mission code (each mission
 // module is its own chunk, loaded only when that vehicle is chosen) or constructing a mission.
 import { load } from '../save.js';
-import { savedCareer, rankFor, windowPoints, resetCareerSave } from './race-rank.js';
+import { savedCareer, rankForCareer, resetCareerSave } from './race-rank.js';
 
 const TAXI_HISTORY = 20; // the permanent rating: the rolling average of the last 20 rides
 const pts = (n) => n.toLocaleString('en-US');
@@ -60,7 +60,7 @@ export const tourLine = () => 'NO TOURS YET';
 
 export const raceLine = () => {
   const c = savedCareer();
-  return `#${rankFor(windowPoints(c.recentResults))} in Chicago\nBest Win Streak - ${c.bestStreak}`;
+  return `#${rankForCareer(c)} in Chicago\nBest Win Streak - ${c.bestStreak}`;
 };
 
 export { TAXI_HISTORY, resetCareerSave };

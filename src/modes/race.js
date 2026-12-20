@@ -31,13 +31,15 @@
 //     slipstream gives you stronger acceleration and a little more top speed. Nothing on screen — you feel it.
 //   • One NOS shot per race (N, or the touch NOS button): a blue flame out of the exhausts and a
 //     hard shove for nearly four seconds. Passing the checkpoint tops the bottle up for another shot.
-//   • The Chicago Street Racer Ranking: only your last 10 finishes count. Each one scores by position
-//     (1st +20, 2nd +8, 3rd +2, 4th / DNF / busted −10), the window is added up, clamped to 0–100 pts and
+//   • The Chicago Street Racer Ranking: only your last 6 finishes count. Each one scores by position
+//     (1st +20, 2nd +4, 3rd −6, 4th −14, DNF / busted −18), the window is added up, clamped to 0–100 pts and
 //     mapped straight onto a rank from #25 in Chicago (0 pts) up to #1 in Chicago (100). Five wins on the trot
-//     from a clean career is 100 pts — #1. The rank, not the session, sets how quick and how sharp the rivals
-//     are and how hard the police come, so a bad patch drops you back down the ladder. Behind it the streak:
-//     every 1st place adds one, anything else ends it, and the all-time best is kept with the window. Nothing
-//     here is lost to a reload; the tuner card in the Mode Select shows the rank and the best streak.
+//     from a clean career is 100 pts — #1. The #1 crown rule: while your win streak is 0, your rank is capped
+//     at #2, so any non-win, bust or DNF immediately costs you #1. The rank, not the session, sets how quick
+//     and how sharp the rivals are and how hard the police come, so a bad patch drops you back down the ladder.
+//     Behind it the streak: every 1st place adds one, anything else ends it, and the all-time best is kept
+//     with the window. Nothing here is lost to a reload; the tuner card in the Mode Select shows the rank and
+//     the best streak.
 import * as THREE from 'three';
 import { BOUNDARY_CLEAR } from '../traffic.js';
 import { setUnderglowNight } from '../car.js';
@@ -51,9 +53,9 @@ import { TowRope } from '../tow-rope.js';
 import { RacePaddock, PADDOCK } from './race-paddock.js';
 import { approvedRoutes, routeSetForRank, ROUTE_SETS } from '../data/approved-race-routes.js';
 import { save } from '../save.js';
-import { RANK, pointsFor, windowPoints, rankFor, legacyCareer, savedCareer, resetCareerSave } from './race-rank.js';
+import { RANK, pointsFor, windowPoints, rankFor, rankForCareer, legacyCareer, savedCareer, resetCareerSave } from './race-rank.js';
 
-export { RANK, pointsFor, windowPoints, rankFor }; // (ranking helpers live in race-rank.js)
+export { RANK, pointsFor, windowPoints, rankFor, rankForCareer }; // (ranking helpers live in race-rank.js)
 
 // curated race landmarks (the Start/Finish and Turnaround candidates, filtered to the playable map bounds in resolveSpots)
 const LANDMARKS = [
@@ -1455,14 +1457,14 @@ export class StreetRace {
     save('race', this.career());
   }
 
-  /** The rolling window's points (0–100): how the last 10 finishes add up. */
+  /** The rolling window's points (0–100): how the last 6 finishes add up. */
   rankPoints() {
     return windowPoints(this.career().recentResults);
   }
 
-  /** Chicago Rank: #25 at 0 pts, #1 in Chicago at 100 pts. */
+  /** Chicago Rank: #25 at 0 pts, #1 in Chicago at 100 pts (capped at #2 while the win streak is 0). */
   rank() {
-    return rankFor(this.rankPoints());
+    return rankForCareer(this.career());
   }
 
   /** The streak in play: consecutive 1st places. */
