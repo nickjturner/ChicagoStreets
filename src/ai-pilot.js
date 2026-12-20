@@ -77,7 +77,7 @@ const ROUTE = {
   interceptMax: 35, // m down-route from the nearest spline point: maximum forward recovery intercept
   interceptPastBlock: 15, // m: a recovery intercept must be at least this far past any active roadblock
   roadblockDist: 50, // m from a roadblock gap: steer straight for the gap centre at full throttle
-  paceMul: 1, // rival pace is set by race difficulty tier in race.js (0.90×–1.08× player top speed)
+  paceMul: 1, // rival pace is set by race difficulty tier in race.js (0.90×–1.00× player top speed)
   arcadeGrip: 10.4, // route racer lateral-grip multiplier (~+6% from 9.8 to hold baked apexes at +5% pace)
   arcadeYaw: 5.2, // rad/s: route racer arcade turn-in rate (matches the baker's high apex-speed lines, with margin for top-rank pace up to 1.08×)
   arcadeSteer: 1.5, // route racer steering-gain scale so every personality tracks its apex
@@ -141,7 +141,7 @@ export class Pilot {
    * wanders either side of its line now and then (a desperate driver); `style` — its driving personality;
    * `spline(x, z, ahead)` — a point `ahead` m along its ideal line, which it bends onto as far as `lineBias`;
    * `route` — a pre-baked racing spline `{ line, turnEnd, speedAt(s), ... }` to follow autonomously;
-   * `pace` — target-speed multiplier (rivals: 0.90–1.08× by difficulty tier, police use null).
+   * `pace` — target-speed multiplier (rivals: 0.90–1.00× by difficulty tier, police use null).
    */
   attach(car, target, { wantFree = null, swerve = 0, style = null, spline = null, route = null, pace = 1, laneHome = 0, laneStart = laneHome } = {}) {
     car.style = style ?? car.style ?? null;
@@ -1057,7 +1057,7 @@ export class Pilot {
     let want;
     if (routeAI) {
       // Rival racer on the pre-approved baked spline: full autonomous pace from the curvature-planned target
-      // speed × the racer's current pace (difficulty tier + gentle rubber-banding, 0.90–1.08× base). Real
+      // speed × the racer's current pace (difficulty tier + gentle rubber-banding, 0.90–1.00× base). Real
       // acceleration/braking and lateral grip do the rest — no artificial corner-speed throttle or off-gas cut.
       if (car.hold) want = 0;
       else if (car.finished) {

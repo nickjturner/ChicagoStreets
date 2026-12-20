@@ -7,7 +7,7 @@
 //   • Rival racers are true autonomous racing AI (ai-pilot.js): each follows the pre-approved baked
 //     Out-and-Back spline (outbound leg, turnaround loop, return leg) with smooth lookahead steering and
 //     real vehicle acceleration/braking. They run at the baked target-speed profile scaled smoothly
-//     0.90×–1.08× by difficulty tier (with 0.88×–1.06× acceleration and small per-car offsets), plus subtle
+//     0.90×–1.00× by difficulty tier (with 0.88×–1.06× acceleration and small per-car offsets), plus subtle
 //     bounded rubber-banding that is zero within 65 m, capped on Easy, and fades out in the final 180 m.
 //     No player input mirroring and no artificial cornering speed throttle. A dynamic lateral lane-offset avoidance layer shifts them
 //     smoothly across lanes at speed to pass slower cars, civilian traffic, player wrecks/spins and active
@@ -76,12 +76,12 @@ const RIVALS = [
   { variant: 1, color: '#e5283a', accel: 28, turnV: 29, persona: 'bruiser', name: 'RED' }, // red fastback: leans on you
   { variant: 2, color: '#34cf6a', accel: 28, turnV: 30, persona: 'wildcard', name: 'GREEN' }, // green winged coupe: quickest
 ];
-const RIVAL_TOP = 44; // m/s tuner-class top speed (car.js TUNER.maxSpeed); tier pace scales it 0.90×–1.08×
+const RIVAL_TOP = 44; // m/s tuner-class top speed (car.js TUNER.maxSpeed); tier pace scales it 0.90×–1.00×
 // --- difficulty pace and rubber-banding tuning ----------------------------------------------------------
-// Race tiers scale rival top speed smoothly from 0.90× to 1.08× the player's tuner top speed, and accel
+// Race tiers scale rival top speed smoothly from 0.90× to 1.00× the player's tuner top speed, and accel
 // proportionally from 0.88× to 1.06×. Small per-car offsets spread the three-car pack naturally.
 export const AI_PACE = {
-  speedMin: 0.90, speedMax: 1.08,
+  speedMin: 0.90, speedMax: 1.00,
   accelMin: 0.88, accelMax: 1.06,
   variance: [-0.02, 0, 0.02], // per-rival speed/accel offset by grid slot
   rubberBand: {
@@ -95,7 +95,7 @@ export const AI_PACE = {
 };
 const smoothstep = (t) => { const x = clamp(t, 0, 1); return x * x * (3 - 2 * x); };
 
-/** Base and variance pace for a rival: tier speed/accel scale 0.90–1.08 / 0.88–1.06 plus slot offset. */
+/** Base and variance pace for a rival: tier speed/accel scale 0.90–1.00 / 0.88–1.06 plus slot offset. */
 export function rivalPaceFor(heat, slot = 0) {
   const h = clamp(Number(heat) || 0, 0, 1);
   const v = AI_PACE.variance[slot] ?? 0;
@@ -180,7 +180,7 @@ export function rivalRanksFor(playerRank) {
 /** How hard a race is at a given heat (0 = the bottom of the ranking, RANK.heat = #1 in Chicago). */
 const level = (n) => {
   const heat = clamp(n / RANK.heat, 0, 1); // 0 at #25 in Chicago … 1 at #1
-  return { heat, pace: AI_PACE.speedMin + (AI_PACE.speedMax - AI_PACE.speedMin) * heat }; // 0.90×–1.08×
+  return { heat, pace: AI_PACE.speedMin + (AI_PACE.speedMax - AI_PACE.speedMin) * heat }; // 0.90×–1.00×
 };
 const RANK_T = 0.25; // s between looks at the field (positions on the HUD)
 const ALERT_T = 3.5; // s the police alert holds the grid before the course map and the countdown
@@ -815,7 +815,7 @@ export class StreetRace {
     this.rivals = RIVALS.map((r, i) => {
       // (each rival holds its own grid lane off the line: see the grid-lane setup after attach below)
       const pet = PERSONAS[r.persona];
-      // difficulty-tier pace: 0.90×–1.08× top speed, 0.88×–1.06× accel, with per-car spread (−0.02/0/+0.02)
+      // difficulty-tier pace: 0.90×–1.00× top speed, 0.88×–1.06× accel, with per-car spread (−0.02/0/+0.02)
       const pt = rivalPaceFor(L.heat, i);
       const pace = pt.pace;
       // individual rank tier picks the baked route: rank > 10 -> legalGpsRoute, rank <= 10 -> outlawDirectRoute
