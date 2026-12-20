@@ -1457,6 +1457,97 @@ body:has(#car-select.show) #hud {
 .touch-device .hud-nos.show {
   display: block;
 }
+/* Kids Control on a touch device: a large left button, a brake button and a large right button at the
+   bottom centre (the auto driver holds the speed; the buttons steer and brake) */
+.kids-buttons {
+  position: fixed;
+  left: 50%;
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  z-index: 5;
+  display: none;
+  align-items: flex-end;
+  justify-content: center;
+  gap: clamp(10px, 2.6vw, 30px);
+  transform: translateX(-50%);
+  pointer-events: none;
+  touch-action: none;
+  font-family: var(--font);
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.kids-buttons.show {
+  display: flex;
+}
+.kids-btn {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  color: #fff;
+  background: rgba(74, 45, 125, 0.88);
+  border: 4px solid #fff;
+  box-shadow: 0 6px 0 var(--purple), 0 8px 18px rgba(20, 8, 40, 0.4);
+  touch-action: none;
+  cursor: pointer;
+  transition: transform 0.06s ease-out, box-shadow 0.06s ease-out, background 0.08s;
+}
+.kids-btn svg {
+  display: block;
+  width: 56%;
+  height: 56%;
+  pointer-events: none;
+}
+.kids-btn.kids-left,
+.kids-btn.kids-right {
+  width: clamp(88px, 23vmin, 154px);
+  height: clamp(88px, 23vmin, 154px);
+  border-radius: 26px;
+}
+.kids-btn.kids-brake {
+  width: clamp(72px, 17vmin, 120px);
+  height: clamp(72px, 17vmin, 120px);
+  margin-bottom: 4px;
+  border-radius: 50%;
+  border-color: #ffd84a;
+  background: rgba(190, 40, 36, 0.9);
+  font-size: clamp(11px, 2.1vmin, 16px);
+  letter-spacing: 0.06em;
+  box-shadow: 0 6px 0 #7a1916, 0 8px 18px rgba(20, 8, 40, 0.4);
+}
+.kids-btn.down {
+  transform: translateY(4px);
+  box-shadow: 0 2px 0 var(--purple), 0 3px 8px rgba(20, 8, 40, 0.35);
+  background: rgba(98, 62, 160, 0.96);
+}
+.kids-btn.kids-brake.down {
+  background: #e8453f;
+  box-shadow: 0 2px 0 #7a1916, 0 3px 8px rgba(20, 8, 40, 0.35);
+}
+@media (max-height: 520px) {
+  .kids-btn.kids-left,
+  .kids-btn.kids-right {
+    width: clamp(76px, 22vmin, 110px);
+    height: clamp(76px, 22vmin, 110px);
+    border-radius: 22px;
+  }
+  .kids-btn.kids-brake {
+    width: clamp(60px, 16vmin, 84px);
+    height: clamp(60px, 16vmin, 84px);
+  }
+}
+/* the driving HUD steps aside while a full-screen menu is up */
+body:has(#pause-menu.show) .kids-buttons,
+body:has(#car-select.show) .kids-buttons {
+  opacity: 0;
+  pointer-events: none;
+}
+body:has(#pause-menu.show) .kids-buttons .kids-btn,
+body:has(#car-select.show) .kids-buttons .kids-btn {
+  pointer-events: none;
+}
+
 /* Fire Dispatch's turret mode: the right thumb's aim dial (left stays gas / brake) */
 .turret-dial {
   position: fixed;

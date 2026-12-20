@@ -288,10 +288,12 @@ void RE_IndirectDiffuse_Toon(`,
   function setKidsControl(on, announce = true) {
     kidsOn = !!on;
     kids.setEnabled(kidsOn);
+    touch.setKidsButtons(kidsOn); // touch devices: large left / brake / right buttons at the bottom
     try { saveSettings({ ...loadSettings(), kids: kidsOn }); } catch { /* private mode: this session only */ }
     if (announce) hud.toast(`KIDS CONTROL ${kidsOn ? 'ON' : 'OFF'}`, 1600);
   }
   kids.setEnabled(kidsOn);
+  touch.setKidsButtons(kidsOn);
   input.on('KeyK', () => setKidsControl(!kidsOn));
   // the flotilla's real-time roll runs on a live leg of a mission and in Free Drive, but never during a race
   bridgeLift.canFire = () => modes.onTask && modes.id !== 'race';

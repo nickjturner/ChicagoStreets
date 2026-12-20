@@ -40,6 +40,9 @@ export class TouchControls {
     this.input.touchDevice = this.mobile; // (fire.js reads this to use the aim stick / auto spray)
     this.target = { steer: 0, throttle: 0, brake: 0 };
     this.locked = false;
+    this.kidsButtonsOn = false; // Kids Control on a touch device: big on-screen left / brake / right buttons
+    this.held = { left: false, brake: false, right: false };
+    this.kidsButtons = null;
 
     const opts = { passive: false };
     window.addEventListener('touchstart', (e) => this.start(e), opts);
@@ -56,6 +59,34 @@ export class TouchControls {
       this.dial.innerHTML = '<div class="turret-dial-ring"><div class="turret-dial-thumb"></div></div>';
       document.body.appendChild(this.dial);
       this.dialThumb = this.dial.querySelector('.turret-dial-thumb');
+      // Kids Control: a large left button, a brake button and a large right button at the bottom
+      this.kidsBar = document.createElement('div');
+      this.kidsBar.className = 'kids-buttons';
+      this.kidsBar.innerHTML = `
+        <button class="kids-btn kids-left" type="button" aria-label="Steer left"><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#ffd84a" stroke="#3a2470" stroke-width="4" stroke-linejoin="round" d="M34 8 14 24l20 16z"/></svg></button>
+        <button class="kids-btn kids-brake" type="button" aria-label="Brake">BRAKE</button>
+        <button class="kids-btn kids-right" type="button" aria-label="Steer right"><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#ffd84a" stroke="#3a2470" stroke-width="4" stroke-linejoin="round" d="M14 8l20 16-20 16z"/></svg></button>`;
+      document.body.appendChild(this.kidsBar);
+      this.kidsButtons = {
+        left: this.kidsBar.querySelector('.kids-left'),
+        brake: this.kidsBar.querySelector('.kids-brake'),
+        right: this.kidsBar.querySelector('.kids-right'),
+      };
+      for (const [key, btn] of Object.entries(this.kidsButtons)) {
+        const set = (down) => (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (!this.kidsButtonsOn) return;
+          this.held[key] = down;
+          btn.classList.toggle('down', down);
+        };
+        btn.addEventListener('touchstart', set(true), { passive: false });
+        btn.addEventListener('touchend', set(false), { passive: false });
+        btn.addEventListener('touchcancel', set(false), { passive: false });
+        btn.addEventListener('mousedown', set(true));
+        btn.addEventListener('mouseup', set(false));
+        btn.addEventListener('mouseleave', set(false));
+      }
       this.rotate = document.createElement('div');
       this.rotate.id = 'rotate';
       this.rotate.innerHTML = '<div class="rotate-phone"></div><div class="rotate-text outline-w">ROTATE TO LANDSCAPE</div>';
@@ -66,6 +97,17 @@ export class TouchControls {
       screen.orientation?.addEventListener?.('change', check);
       check();
     }
+  }
+
+  /** Kids Control on / off: show the large left / brake / right buttons in place of the invisible thumb zones. */
+  setKidsButtons(on) {
+    this.kidsButtonsOn = !!on && this.mobile;
+    if (!this.kidsBar) return;
+    this.kidsBar.classList.toggle('show', this.kidsButtonsOn);
+    if (!this.kidsButtonsOn) {
+      this.held.left = this.held.brake = this.held.right = false;
+      for (const btn of Object.values(this.kidsButtons ?? {})) btn.classList.remove('down');
+    } else this.release();
   }
 
   /** Portrait on a phone: cover the game and pause driving until it's turned sideways. */
@@ -91,7 +133,7 @@ export class TouchControls {
     if (e.target.closest?.('a, button, #car-select, #pause-menu, .hud-radar, .hud-bigmap')) return; // links, buttons, the car screen, the pause menu (sliders, scroll, tap outside) and the maps stay tappable
     e.preventDefault();
     this.tryLock();
-    if (this.input.blocked) return;
+    if (this.input.blocked || this.kidsButtonsOn) return;
     for (const t of e.changedTouches) {
       if (t.clientX >= window.innerWidth / 2) { // right thumb steers, left thumb works the pedals
         if (this.input.turretMode) { // … or aims the turret stick from where the thumb lands
@@ -102,7 +144,7 @@ export class TouchControls {
   }
 
   move(e) {
-    if (!this.steerTouch && !this.pedalTouch && !this.spinTouch) return;
+    if (this.kidsButtonsOn || (!this.steerTouch && !this.pedalTouch && !this.spinTouch)) return;
     e.preventDefault();
     const steerMax = Math.max(60, Math.min(140, window.innerWidth * 0.11));
     const pedalMax = Math.max(55, Math.min(120, window.innerHeight * 0.16));
@@ -146,19 +188,26 @@ export class TouchControls {
     // steer: +1 = left (the car's convention), so dragging left (dx < 0) steers left
     // (turret mode: the right half is the aim stick, so there is no steering to read)
     if (this.input.turretMode && this.steerTouch) this.steerTouch = null;
-    T.steer = this.steerTouch && !this.input.turretMode ? -axis(this.steerTouch.x - this.steerTouch.x0, steerMax) : 0;
-    const pedal = this.pedalTouch ? -axis(this.pedalTouch.y - this.pedalTouch.y0, pedalMax) : 0; // up = +
-    T.throttle = Math.max(0, pedal);
-    T.brake = Math.max(0, -pedal);
     const out = this.input.touch;
-    const ks = 1 - Math.exp(-dt * (this.steerTouch ? 22 : 9)); // follow the thumb closely, settle softly
-    const kp = 1 - Math.exp(-dt * (this.pedalTouch ? 22 : 12));
+    if (this.kidsButtonsOn) {
+      // Kids Control: the big buttons steer and brake; the auto driver holds the speed
+      T.steer = (this.held.left ? 1 : 0) - (this.held.right ? 1 : 0);
+      T.throttle = 0;
+      T.brake = this.held.brake ? 1 : 0;
+    } else {
+      T.steer = this.steerTouch && !this.input.turretMode ? -axis(this.steerTouch.x - this.steerTouch.x0, steerMax) : 0;
+      const pedal = this.pedalTouch ? -axis(this.pedalTouch.y - this.pedalTouch.y0, pedalMax) : 0; // up = +
+      T.throttle = Math.max(0, pedal);
+      T.brake = Math.max(0, -pedal);
+    }
+    const ks = 1 - Math.exp(-dt * ((this.kidsButtonsOn ? this.held.left || this.held.right : this.steerTouch) ? 22 : 9)); // follow the thumb closely, settle softly
+    const kp = 1 - Math.exp(-dt * ((this.kidsButtonsOn ? this.held.brake : this.pedalTouch) ? 22 : 12));
     out.steer += (T.steer - out.steer) * ks;
     out.throttle += (T.throttle - out.throttle) * kp;
     out.brake += (T.brake - out.brake) * kp;
     // the handbrake on a phone: pull the pedal thumb well down while steering hard at speed — the brake turns into
     // a handbrake flick (mostly sliding, only a little braking) so you can throw the car into a drift
-    out.handbrake = T.brake > 0.55 && Math.abs(T.steer) > 0.5 && this.input.vehicleSpeed > 9;
+    out.handbrake = !this.kidsButtonsOn && T.brake > 0.55 && Math.abs(T.steer) > 0.5 && this.input.vehicleSpeed > 9;
     if (out.handbrake) out.brake = Math.min(out.brake, 0.15);
     if (Math.abs(out.steer) < 1e-3) out.steer = 0;
     if (out.throttle < 1e-3) out.throttle = 0;

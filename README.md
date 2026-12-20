@@ -454,7 +454,8 @@ shift starts. The record streak, your best bust and your best shift are kept bet
 On phones and tablets (landscape): drag up / down with your **left thumb** to accelerate / brake, and
 drag sideways with your **right thumb** to steer. For the handbrake (drifts), pull the left thumb hard down while steering
 hard at speed: it becomes a handbrake flick, mostly sliding rather than braking. In a street race, tap the NOS button
-on the right (lettered like the STREETS logo) for your one NOS shot. The small car icon in the corner opens the Car Selection Screen (swipe
+on the right (lettered like the STREETS logo) for your one NOS shot. With **Kids Control** on, a touch screen
+swaps the thumb gestures for three large buttons at the bottom: left, brake (in the middle) and right. The small car icon in the corner opens the Car Selection Screen (swipe
 to browse, tap a car to drive it). Tap the minimap to view the map of the whole city, and tap again to close it. The RADIO button changes station. The game can be added to the home screen as an
 app.
 
