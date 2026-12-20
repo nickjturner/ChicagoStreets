@@ -3,6 +3,7 @@
 import './style.css';
 import * as THREE from 'three';
 import { loadChicagoMap } from './mapData.js';
+import { setChunkSize } from './mesh-work.js';
 import { buildCity } from './city.js';
 import { clearBeefSite } from './easter-eggs.js';
 import { updateBeacons, SKY, skyDome, surfaceTime } from './materials.js';
@@ -90,6 +91,10 @@ async function start() {
 
   // --- renderer / scene --------------------------------------------------------------------
   const mobile = isTouchDevice();
+  // Judder-hunting switches (2026-12-20), to compare on a phone: ?shadows=0 drops the sun's shadow pass,
+  // ?chunk=800 builds the static city in 800 m squares (fewer draw calls, coarser culling) instead of 400 m.
+  const debug = new URLSearchParams(location.search);
+  if (debug.get('chunk')) setChunkSize(Number(debug.get('chunk')));
   document.documentElement.classList.toggle('touch-device', mobile); // HUD swaps in the thumb hint
   // Battery: cap the pixel ratio at 1.5. Antialiasing stays on everywhere: the capped ratio leaves hard
   // stair-steps on the skyline and the kerbs, and that costs more than the extra samples. (Phones at 1.25 ×
@@ -99,7 +104,7 @@ async function start() {
   const renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true, powerPreference: 'default' });
   renderer.setPixelRatio(DPR);
   renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.enabled = debug.get('shadows') !== '0';
   renderer.shadowMap.type = THREE.PCFShadowMap;
   document.getElementById('app').appendChild(renderer.domElement);
 
@@ -442,8 +447,19 @@ void RE_IndirectDiffuse_Toon(`,
   const pacer = new FramePacer({ maxFrame: MAX_FRAME, fps: mobile ? 30 : 0 });
   // phones: where a drawn frame's time goes (ms, the worst of each HUD window): the fixed steps, the per-frame
   // work before drawing (camera, culling, HUD, audio), and handing the draw calls to WebGL. Judder hunting.
-  const perf = mobile ? { sim: 0, prep: 0, draw: 0, calls: 0, steps: 0 } : null;
-  if (perf) { renderer.info.autoReset = false; hud.perf = perf; } // (calls counted over the whole frame: every pass)
+  const perf = mobile ? { sim: 0, prep: 0, draw: 0, calls: 0, shadowCalls: 0, tris: 0, steps: 0 } : null;
+  if (perf) {
+    renderer.info.autoReset = false; // (calls and triangles counted over the whole frame: every pass)
+    hud.perf = perf;
+    // the shadow pass's own share (WebGLRenderer calls it on this same object, inside render)
+    const sm = renderer.shadowMap, shadowPass = sm.render.bind(sm), info = renderer.info.render;
+    sm.render = (...a) => {
+      const c0 = info.calls;
+      shadowPass(...a);
+      perf.frameShadow += info.calls - c0;
+    };
+    perf.frameShadow = 0;
+  }
   let clock = 0, acc = 0;
   // The hardest hit across this frame's steps, for the crash sound. player.update zeroes player.impact
   // at the start of every step, so on a frame that runs two or more steps an early hit would be gone
@@ -573,12 +589,14 @@ void RE_IndirectDiffuse_Toon(`,
       sirens: ambient.sirenSound(camera, dt), // ambient squad cars / ambulances / engines in earshot
     }, soundLevels(player.pos.x, player.pos.z));
     const tDraw = performance.now();
-    if (perf) renderer.info.reset();
+    if (perf) { renderer.info.reset(); perf.frameShadow = 0; }
     comic.render(scene, camera); // (plain renderer.render when the comic filter is off)
     if (perf) {
       perf.prep = Math.max(perf.prep, tDraw - tPrep);
       perf.draw = Math.max(perf.draw, performance.now() - tDraw);
       perf.calls = Math.max(perf.calls, renderer.info.render.calls);
+      perf.shadowCalls = Math.max(perf.shadowCalls, perf.frameShadow);
+      perf.tris = Math.max(perf.tris, renderer.info.render.triangles);
     }
   }
 

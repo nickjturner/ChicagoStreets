@@ -10,7 +10,11 @@ import { drapeArrays, groundOn } from './drape.js';
 
 // Map squares CHUNK on a side, so frustum culling skips what's off-screen. 400 m, not smaller: the low chase
 // views (and the open-road tilt) can see to the horizon, where every mesh × square is a draw call.
-export const CHUNK = 400;
+export let CHUNK = 400;
+/** Debug (?chunk=800, main.js): set the map-square size (m) before the city is built. */
+export function setChunkSize(size) {
+  CHUNK = size >= 100 && size <= 1024 ? size : 400;
+}
 const TALL = 6; // m over the ground: taller pieces are 'high' (skyline: they get a fog silhouette)
 const SMALL = 2; // m: things smaller than this are filed apart (draw-distance.js drops them once under a pixel)
 const GLOBAL = 200; // m: triangles longer than this (the table, the plinth, the lake) aren't cut into squares

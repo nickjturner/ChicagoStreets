@@ -12,7 +12,7 @@
 // Every shader class gets a one-point stand-in mesh from the start (warm), so a class first seen far off doesn't
 // compile its shader mid-drive; those go once the last square is in.
 import * as THREE from 'three';
-import { runPass, ringOf } from './mesh-work.js';
+import { runPass, ringOf, CHUNK } from './mesh-work.js';
 import { fogSilhouetteMaterial } from './materials.js';
 
 /** m: the rings of map squares round the start, by how close each square comes: ring 0 holds the splash (~20% of
@@ -138,7 +138,7 @@ export class MeshStream {
     worker.onerror = (e) => this._fail(e.message ?? e);
     for (const j of jobs) for (const a of j.attrs) a.array = own(a.array);
     const transfer = [...new Set(jobs.flatMap((j) => j.attrs.map((a) => a.array.buffer)))];
-    worker.postMessage({ env, jobs, focus: { x: this.focus.x, z: this.focus.z }, radii: this.radii }, transfer);
+    worker.postMessage({ env, jobs, focus: { x: this.focus.x, z: this.focus.z }, radii: this.radii, chunk: CHUNK }, transfer);
   }
 
   /** Per frame: take in the next squares from the worker, nearest first, up to the frame's vertex budget. */

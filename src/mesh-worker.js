@@ -1,13 +1,14 @@
 // mesh-worker.js — the static city's meshes, made off the main thread (mesh-stream.js MeshStream): the buckets come in
 // once, then each ring of map squares round the player's start goes back as soon as it's done, nearest first, its
 // arrays handed over rather than copied. Ring 0 is what the splash waits for; the rest arrives while you play.
-import { runPass, cellDistance } from './mesh-work.js';
+import { runPass, cellDistance, setChunkSize } from './mesh-work.js';
 
 self.postMessage({ ready: true }); // (it loaded: mesh-stream.js spawnMeshWorker)
 
 self.onmessage = ({ data }) => {
-  const { env, jobs, focus, radii } = data;
+  const { env, jobs, focus, radii, chunk } = data;
   try {
+    setChunkSize(chunk); // (the page's map squares: mesh-stream.js)
     for (let ring = 0; ring < radii.length; ring++) {
       const t0 = performance.now();
       const res = runPass(jobs, env, { ring, focus, radii });
