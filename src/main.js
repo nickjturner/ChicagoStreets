@@ -92,12 +92,13 @@ async function start() {
   // --- renderer / scene --------------------------------------------------------------------
   const mobile = isTouchDevice();
   // Judder-hunting switches (2026-12-20), to compare on a phone: ?shadows=0 drops the sun's shadow pass,
-  // ?chunk=800 builds the static city in 800 m squares (fewer draw calls, coarser culling) instead of 400 m.
-  // The pause menu's PERF TEST row sets the same on the device (the home-screen app has no address bar).
+  // ?chunk=200 builds the static city in squares of that size (m) instead of 400. The pause menu's PERF TEST
+  // row picks NO SHADOWS, SMALL SQUARES (200 m) or SHORT SHADOWS (a 120 m shadow box) on the device (the
+  // home-screen app has no address bar).
   const debug = new URLSearchParams(location.search), perfTest = perfTestMode();
-  const noShadows = debug.get('shadows') === '0' || perfTest === 'shadows' || perfTest === 'both';
-  const bigSquares = perfTest === 'chunk' || perfTest === 'both';
-  if (debug.get('chunk') || bigSquares) setChunkSize(Number(debug.get('chunk') ?? 800));
+  const noShadows = debug.get('shadows') === '0' || perfTest === 'shadows';
+  if (debug.get('chunk')) setChunkSize(Number(debug.get('chunk')));
+  else if (perfTest === 'small') setChunkSize(200); // (fewer triangles in both passes, more draw calls)
   document.documentElement.classList.toggle('touch-device', mobile); // HUD swaps in the thumb hint
   // Battery: cap the pixel ratio at 1.5. Antialiasing stays on everywhere: the capped ratio leaves hard
   // stair-steps on the skyline and the kerbs, and that costs more than the extra samples. (Phones at 1.25 ×
@@ -149,7 +150,7 @@ async function start() {
   // ~355 m ahead (phones ~295 m) against ~100 m behind, where only the foot of the frame is. The 4k map keeps
   // 11 cm texels over that span on a desktop. Shadows fade out over the box's outer tenth (patched in below),
   // so its edge never shows as a line where they pop in.
-  const SHADOW_HALF = mobile ? 190 : 230, SHADOW_AHEAD = SHADOW_HALF * 0.55;
+  const SHADOW_HALF = mobile ? (perfTest === 'short' ? 120 : 190) : 230, SHADOW_AHEAD = SHADOW_HALF * 0.55;
   Object.assign(sun.shadow.camera, { left: -SHADOW_HALF, right: SHADOW_HALF, top: SHADOW_HALF, bottom: -SHADOW_HALF, near: 10, far: 2600 });
   sun.shadow.camera.updateProjectionMatrix();
   // layer 1: pieces the view leaves out because the fog hides them (draw-distance.js) — the shadow pass still
