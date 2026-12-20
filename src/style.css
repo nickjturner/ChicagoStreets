@@ -821,7 +821,7 @@ body:has(#car-select.show) #hud {
 }
 .hud-result-row {
   display: grid;
-  grid-template-columns: 22px 1fr;
+  grid-template-columns: 22px 1fr auto;
   align-items: center;
   column-gap: 10px;
   padding: 7px 0;
@@ -850,6 +850,16 @@ body:has(#car-select.show) #hud {
   white-space: nowrap;
 }
 .hud-result-row.you .hud-result-name {
+  color: #FFD43B;
+}
+.hud-result-time {
+  font-weight: 800;
+  text-align: right;
+  color: rgba(255, 255, 255, 0.8);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.hud-result-row.you .hud-result-time {
   color: #FFD43B;
 }
 .hud-result-pip {

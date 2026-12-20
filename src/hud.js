@@ -393,6 +393,26 @@ export class HUD {
    * The street race's result card: a big coloured outcome headline, the Chicago rank, one compact streak
    * pill and the four-place standings in an inset table. null clears it.
    */
+  _raceRows(rows) {
+    return rows.map((row) => {
+      const line = document.createElement('div');
+      line.className = `hud-result-row${row.you ? ' you' : ''}`;
+      const pos = Object.assign(document.createElement('span'), { className: 'hud-result-pos', textContent: String(row.place) });
+      const name = document.createElement('span');
+      name.className = 'hud-result-name';
+      if (row.color) {
+        const pip = document.createElement('i');
+        pip.className = 'hud-result-pip';
+        pip.style.background = row.color;
+        name.append(pip);
+      }
+      name.append(document.createTextNode(row.name));
+      line.append(pos, name);
+      if (row.time) line.append(Object.assign(document.createElement('span'), { className: 'hud-result-time', textContent: row.time }));
+      return line;
+    });
+  }
+
   raceResult({ outcome, tone = 'gold', rank, delta = 0, streak = 0, rows = [] }, ms = 7000) {
     clearTimeout(this._cardT);
     const el = this.el.card;
@@ -407,25 +427,15 @@ export class HUD {
     if (delta > 0) rankEl.append(Object.assign(document.createElement('span'), { className: 'up', textContent: `▲ +${delta}` }));
     else if (delta < 0) rankEl.append(Object.assign(document.createElement('span'), { className: 'down', textContent: `▼ ${delta}` }));
     this.el.resultStreak.textContent = `STREAK ${streak}`;
-    this.el.resultStandings.replaceChildren(...rows.map((row) => {
-      const line = document.createElement('div');
-      line.className = `hud-result-row${row.you ? ' you' : ''}`;
-      const pos = Object.assign(document.createElement('span'), { className: 'hud-result-pos', textContent: String(row.place) });
-      const name = document.createElement('span');
-      name.className = 'hud-result-name';
-      if (row.color) {
-        const pip = document.createElement('i');
-        pip.className = 'hud-result-pip';
-        pip.style.background = row.color;
-        name.append(pip);
-      }
-      name.append(document.createTextNode(row.name));
-      line.append(pos, name);
-      return line;
-    }));
+    this.el.resultStandings.replaceChildren(...this._raceRows(rows));
     el.classList.remove('receipt');
     el.classList.add('result', 'show');
     this._cardT = setTimeout(() => el.classList.remove('show'), ms);
+  }
+
+  /** Redraw the result card's standings only (a late finisher's time appears without restarting the card timer). */
+  updateRaceResult(rows) {
+    this.el.resultStandings.replaceChildren(...this._raceRows(rows));
   }
 
   /** A one-off sound a mission asks for by name (wired to the audio by audio/index.js). */

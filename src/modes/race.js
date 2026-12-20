@@ -728,6 +728,7 @@ export class StreetRace {
     if (recordDnf && this.active && (this.state === 'grid' || this.state === 'race')) this.recordResult('dnf');
     this.active = false;
     this.state = 'idle';
+    this.resultLive = false;
     this.clearRace();
     this.input.throttleLock = false;
     this.calm();
@@ -773,6 +774,7 @@ export class StreetRace {
 
   /** New race (optionally a given start / finish by label, for testing). */
   setupRace(force = null) {
+    this.resultLive = false; // (the last card can take no more late finishers)
     this.clearRace();
     this._dist = new Map();
     const course = this.pickCourse(force);
@@ -897,6 +899,8 @@ export class StreetRace {
     this.input.throttleLock = true;
     this.finishers = [];
     this.playerPlace = 0;
+    this.playerTime = null; // s: the player's finishing time this race (null until over the line)
+    this.resultLive = false; // true while the result card is up and can still take a late finisher's time
     this.position = 1; // on the grid: the front row, the player's slot first
     this.elapsed = 0;
     this.rankClock = 0;
@@ -1100,7 +1104,7 @@ export class StreetRace {
     }
     if (!this.course) { if ((this.next -= dt) <= 0) this.setupRace(); return; } // (waiting for an approved route)
     if (this.state === 'race' || this.state === 'done') {
-      if (this.state === 'race') this.elapsed += dt;
+      if (this.state === 'race' || this.state === 'done') this.elapsed += dt; // (keeps running after your finish for the rivals' times)
       if (this.state === 'race') this.passChecks();
       if (this.state === 'race') this.clearTurnTraffic(dt);
       // rivals through the turnaround loop: flip from the outbound leg to the return leg when their
@@ -1131,8 +1135,10 @@ export class StreetRace {
         r.rollOn = this.rollOn(r);
         r.routeRoll = 0;
         r.finished = true;
+        r.finishTime = this.elapsed;
         this.finishers.push(r);
         this.paddock?.cheer(PADDOCK.cheerFinish);
+        if (this.resultLive) this.hud.updateRaceResult(this.resultRows()); // (a late finisher's time joins the card)
       }
       if (this.state === 'race') this.raceExtras(dt);
       this.tow.tick(dt); // (the breakaway timers)
@@ -1146,6 +1152,7 @@ export class StreetRace {
       const through = this.checks.every((c) => c.passed); // the finish only counts after the turnaround loop
       if (this.state === 'race' && through && this.inBox(P.pos.x, P.pos.z)) {
         this.finishers.push('player');
+        this.playerTime = this.elapsed;
         this.playerPlace = this.finishers.length;
         this.hud.cue('chime'); // (the result is on the card, no banner)
         this.paddock?.cheer(PADDOCK.cheerFinish);
@@ -1504,16 +1511,38 @@ export class StreetRace {
     return `#${this.rank()} in Chicago\nBest Win Streak - ${this.best()}`;
   }
 
-  /** The finishing order by name: the player and the three named rivals (the player last if still out). */
+  /**
+   * The finishing order by name: the player and the three named rivals (the player last if still out),
+   * each with its finishing time (seconds) once over the line, or null while still out.
+   */
   leaderboard() {
     const fin = this.finishers ?? [];
-    const names = fin.map((f) => (f === 'player' ? 'YOU' : f.name ?? 'RIVAL'));
+    const done = fin.map((f) => (f === 'player'
+      ? { name: 'YOU', time: this.playerTime ?? null }
+      : { name: f.name ?? 'RIVAL', time: f.finishTime ?? null }));
     // (the ones still out: the smallest remaining out-and-back distance to the finish first)
     const out = (this.rivals ?? []).filter((r) => !fin.includes(r))
       .sort((a, b) => this.remainingFor(a.leg ?? 0, a.pos.x, a.pos.z) - this.remainingFor(b.leg ?? 0, b.pos.x, b.pos.z));
-    for (const r of out) names.push(r.name ?? 'RIVAL');
-    if (!fin.includes('player')) names.push('YOU');
-    return names.map((name, i) => ({ place: i + 1, name }));
+    for (const r of out) done.push({ name: r.name ?? 'RIVAL', time: null });
+    if (!fin.includes('player')) done.push({ name: 'YOU', time: null });
+    return done.map((e, i) => ({ place: i + 1, name: e.name, time: e.time }));
+  }
+
+  /** The result card's rows from the current standings, times formatted m:ss.t (left off until a finish). */
+  resultRows() {
+    const pip = new Map(RIVALS.map((rv) => [rv.name, rv.color]));
+    const pretty = (name) => name.charAt(0).toUpperCase() + name.slice(1).toLowerCase();
+    const clock = (t) => {
+      const tenths = Math.round(t * 10), m = Math.floor(tenths / 600), s = (tenths % 600) / 10;
+      return `${m}:${s.toFixed(1).padStart(4, '0')}`;
+    };
+    return this.leaderboard().map((row) => ({
+      place: row.place,
+      name: pretty(row.name),
+      you: row.name === 'YOU',
+      color: row.name === 'YOU' ? '#FFD43B' : pip.get(row.name),
+      time: row.time != null ? clock(row.time) : null,
+    }));
   }
 
   /**
@@ -1528,15 +1557,8 @@ export class StreetRace {
     const busted = place === 'busted';
     const outcome = busted ? 'BUSTED' : place === 1 ? 'WIN' : place === 2 ? '2ND' : place === 3 ? '3RD' : 'LAST';
     const tone = busted || place >= 4 ? 'coral' : place === 1 ? 'gold' : place === 2 ? 'silver' : 'bronze';
-    const pip = new Map(RIVALS.map((rv) => [rv.name, rv.color]));
-    const pretty = (name) => name.charAt(0).toUpperCase() + name.slice(1).toLowerCase();
-    const rows = this.leaderboard().map((row) => ({
-      place: row.place,
-      name: pretty(row.name),
-      you: row.name === 'YOU',
-      color: row.name === 'YOU' ? '#FFD43B' : pip.get(row.name),
-    }));
-    this.hud.raceResult({ outcome, tone, rank: r.rank, delta: r.delta, streak: r.streak, rows }, 7000);
+    this.resultLive = true;
+    this.hud.raceResult({ outcome, tone, rank: r.rank, delta: r.delta, streak: r.streak, rows: this.resultRows() }, 7000);
     // the police come out (or come back) at #15: the word is out before the next race
     if (policeFor(r.rank).stations && !policeFor(r.before).stations) this.alertDue = true;
   }
