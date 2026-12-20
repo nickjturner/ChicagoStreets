@@ -6,13 +6,15 @@
 // the ring turns green and the bottle fills.
 //   • Rival racers are true autonomous racing AI (ai-pilot.js): each follows the pre-approved baked
 //     Out-and-Back spline (outbound leg, turnaround loop, return leg) with smooth lookahead steering and
-//     real vehicle acceleration/braking. They run at full pace — the baked target-speed profile scaled
-//     1.00×–1.08× by Chicago Rank / difficulty, then +5% globally (1.05×–1.134× effective) — with no catch-up assist, no player input mirroring and no
-//     artificial cornering speed throttle. A dynamic lateral lane-offset avoidance layer shifts them
+//     real vehicle acceleration/braking. They run at the baked target-speed profile scaled smoothly
+//     0.90×–1.08× by difficulty tier (with 0.88×–1.06× acceleration and small per-car offsets), plus subtle
+//     bounded rubber-banding that is zero within 65 m, capped on Easy, and fades out in the final 180 m.
+//     No player input mirroring and no artificial cornering speed throttle. A dynamic lateral lane-offset avoidance layer shifts them
 //     smoothly across lanes at speed to pass slower cars, civilian traffic, player wrecks/spins and active
 //     city events without slamming on the brakes or copying player crashes.
 //   • The one-way catch-up assist (tow-rope.js) applies ONLY to pursuing police cars (race-police.js): they
-//     gain speed and forward/grip assist to close on you, while your car gets zero drag or pull. Rivals never use it.
+//     gain speed and forward/grip assist to close on you, while your car gets zero drag or pull. Rivals use
+//     only their own gentle, bounded distance-based pace modifier (rivalPaceFor / rubberBandMul).
 //   • Each colour is a fixed personality (read at a glance): the blue Technician drives the clean, optimal
 //     line with smooth turns; the red Bruiser leans on you side by side; the green Wildcard is the quickest
 //     and most aggressive through traffic.
@@ -74,7 +76,49 @@ const RIVALS = [
   { variant: 1, color: '#e5283a', accel: 28, turnV: 29, persona: 'bruiser', name: 'RED' }, // red fastback: leans on you
   { variant: 2, color: '#34cf6a', accel: 28, turnV: 30, persona: 'wildcard', name: 'GREEN' }, // green winged coupe: quickest
 ];
-const RIVAL_TOP = 44; // m/s tuner-class top speed (car.js TUNER.maxSpeed) before rank pace (1.00–1.08×) and global +5% (ai-pilot ROUTE.paceMul)
+const RIVAL_TOP = 44; // m/s tuner-class top speed (car.js TUNER.maxSpeed); tier pace scales it 0.90×–1.08×
+// --- difficulty pace and rubber-banding tuning ----------------------------------------------------------
+// Race tiers scale rival top speed smoothly from 0.90× to 1.08× the player's tuner top speed, and accel
+// proportionally from 0.88× to 1.06×. Small per-car offsets spread the three-car pack naturally.
+export const AI_PACE = {
+  speedMin: 0.90, speedMax: 1.08,
+  accelMin: 0.88, accelMax: 1.06,
+  variance: [-0.02, 0, 0.02], // per-rival speed/accel offset by grid slot
+  rubberBand: {
+    deadzone: 65, // m: no assist inside this progress gap
+    fullGap: 250, // m: gap where catch-up/ease-off reach full strength
+    catchUp: 0.06, // max +6% for a trailing rival
+    easeOff: 0.05, // max −5% for a runaway leader
+    finalCutoff: 180, // m: rubber-banding fades to zero inside the final 180 m
+    easyCap: 0.96, // lowest-tier AI never exceeds this share of player top speed
+  },
+};
+const smoothstep = (t) => { const x = clamp(t, 0, 1); return x * x * (3 - 2 * x); };
+
+/** Base and variance pace for a rival: tier speed/accel scale 0.90–1.08 / 0.88–1.06 plus slot offset. */
+export function rivalPaceFor(heat, slot = 0) {
+  const h = clamp(Number(heat) || 0, 0, 1);
+  const v = AI_PACE.variance[slot] ?? 0;
+  return {
+    heat: h,
+    pace: clamp(AI_PACE.speedMin + (AI_PACE.speedMax - AI_PACE.speedMin) * h + v, AI_PACE.speedMin, AI_PACE.speedMax),
+    accel: clamp(AI_PACE.accelMin + (AI_PACE.accelMax - AI_PACE.accelMin) * h + v, AI_PACE.accelMin, AI_PACE.accelMax),
+  };
+}
+
+/**
+ * Distance-based rubber-banding multiplier on a rival's pace. `gap` is playerProgress − aiProgress
+ * (positive = rival trailing). Fades to 1 inside the final 180 m and inside the 65 m deadzone.
+ */
+export function rubberBandMul(gap, remainingToFinish, basePace, cfg = AI_PACE.rubberBand) {
+  const fade = clamp(remainingToFinish / cfg.finalCutoff, 0, 1);
+  const d = Math.abs(gap);
+  if (fade <= 0 || d <= cfg.deadzone) return 1;
+  const strength = smoothstep((d - cfg.deadzone) / (cfg.fullGap - cfg.deadzone)) * fade;
+  let mul = gap > 0 ? 1 + cfg.catchUp * strength : 1 - cfg.easeOff * strength; // trailing: +6%, leading: −5%
+  if (basePace < cfg.easyCap) mul = Math.min(mul, cfg.easyCap / basePace); // Easy AI cap ~0.96×
+  return mul;
+}
 // the districts over the river: a checkpoint or finish up here puts the north side on the course
 const NORTH = new Set(['RIVER NORTH', 'STREETERVILLE', 'NEAR NORTH SIDE', 'GOLD COAST']);
 // Approved Routes List tuning: live races select only pre-baked, approved Out-and-Back routes (>= 600 m).
@@ -136,7 +180,7 @@ export function rivalRanksFor(playerRank) {
 /** How hard a race is at a given heat (0 = the bottom of the ranking, RANK.heat = #1 in Chicago). */
 const level = (n) => {
   const heat = clamp(n / RANK.heat, 0, 1); // 0 at #25 in Chicago … 1 at #1
-  return { heat, pace: 1 + 0.08 * heat }; // rank pace factor 1.00×–1.08× (the global +5% is applied once in ai-pilot ROUTE.paceMul)
+  return { heat, pace: AI_PACE.speedMin + (AI_PACE.speedMax - AI_PACE.speedMin) * heat }; // 0.90×–1.08×
 };
 const RANK_T = 0.25; // s between looks at the field (positions on the HUD)
 const ALERT_T = 3.5; // s the police alert holds the grid before the course map and the countdown
@@ -769,15 +813,15 @@ export class StreetRace {
     this.rivals = RIVALS.map((r, i) => {
       // (each rival holds its own grid lane off the line: see the grid-lane setup after attach below)
       const pet = PERSONAS[r.persona];
-      // rank/difficulty pace: 1.05× at #25, up to 1.092× / 1.113× / 1.134× across the three rivals at #1
-      // (the single global +5% multiplier lives in ai-pilot ROUTE.paceMul; do not apply it again here)
-      const pace = Math.min(1.08, 1 + (0.04 + 0.02 * i) * L.heat);
+      // difficulty-tier pace: 0.90×–1.08× top speed, 0.88×–1.06× accel, with per-car spread (−0.02/0/+0.02)
+      const pt = rivalPaceFor(L.heat, i);
+      const pace = pt.pace;
       // individual rank tier picks the baked route: rank > 10 -> legalGpsRoute, rank <= 10 -> outlawDirectRoute
       const rivalRank = rivalRanks[i];
       const routeSet = routeSetForRank(rivalRank);
       const g = gridFor(routeSet);
       const slot = g.slots[i + 1] ?? g.slots[g.slots.length - 1], path = gridPath(g, slot[0]);
-      const car = T.addRacer({ ...r, cruise: RIVAL_TOP * pace, accel: r.accel, turnV: r.turnV, wander: 0, edge: g.edge, dir: g.dir, lane: slot[0], s: Math.min(slot[1], path.length - 0.05), path, goal: this.goals[0] });
+      const car = T.addRacer({ ...r, cruise: RIVAL_TOP * pace, accel: r.accel * pt.accel, turnV: r.turnV, wander: 0, edge: g.edge, dir: g.dir, lane: slot[0], s: Math.min(slot[1], path.length - 0.05), path, goal: this.goals[0] });
       car.leg = 0;
       car.name = r.name; // (BLUE, RED, GREEN: the name on the result card's finishing order)
       car.persona = r.persona; // (its colour's personality: Technician, Bruiser, Wildcard)
@@ -788,6 +832,10 @@ export class StreetRace {
       car.racerRoute = course.racerRoutes?.[routeSet] ?? course.racerRoute;
       car.speedMul = 1; // stock grip/brakes: the baked speed profile is already within the car's handling
       car.base = car.cruise;
+      car.basePace = pace; // (tier + variance pace before rubber-banding)
+      car.paceNow = pace;
+      car.paceTarget = pace;
+      car.aiRem = null;
       car.routeRoll = 0;
       return car;
     });
@@ -1066,6 +1114,17 @@ export class StreetRace {
           if (r.ai) { r.ai.splLeg = 1; r.ai.anchor = null; }
         }
       }
+      // rubber-banding: ease each rival's pace toward its distance-based target (zero inside final 180 m)
+      if (this.state === 'race') {
+        for (const r of this.rivals) {
+          if (!r.ai || r.finished) continue;
+          const cur = r.paceNow ?? r.basePace;
+          const next = cur + ((r.paceTarget ?? r.basePace) - cur) * Math.min(1, dt * 1.5);
+          r.paceNow = next;
+          r.ai.pace = next;
+          r.cruise = RIVAL_TOP * next;
+        }
+      }
       // finishers
       for (const r of this.rivals) { // (over the line only on the last/return leg)
         if (r.finished || (r.leg ?? 0) < this.goals.length - 1 || !this.inBox(r.pos.x, r.pos.z)) continue;
@@ -1099,7 +1158,7 @@ export class StreetRace {
         this.lateFor = (this.lateFor ?? 0) + dt;
         if (this.lateFor > 40) { this.hud.cue('fail'); this.state = 'done'; this.next = 5; this.playerPlace = 4; this.endRace(4); }
       } else this.lateFor = 0;
-      // positions on the field (rivals are autonomous: no catch-up assist, no rubber-banding, no input mirroring)
+      // positions on the field and rubber-band targets (rivals are autonomous: no input mirroring)
       if ((this.rankClock -= dt) <= 0) {
         this.rankClock = RANK_T;
         // Out-and-back progress: every car's remaining road distance to the finish, counting the full return
@@ -1107,12 +1166,20 @@ export class StreetRace {
         // whichever leg either car is on.
         const pLeg = this.playerLeg();
         const playerRem = this.remainingFor(pLeg, P.pos.x, P.pos.z);
+        for (let i = 0; i < this.rivals.length; i++) {
+          const r = this.rivals[i];
+          const aiRem = this.remainingFor(r.leg ?? 0, r.pos.x, r.pos.z);
+          r.aiRem = aiRem;
+          // gap = playerProgress − aiProgress = remainingAI − remainingPlayer
+          const gap = aiRem - playerRem;
+          r.paceTarget = r.basePace * rubberBandMul(gap, playerRem, r.basePace);
+        }
         const field = [
           { who: 'player', leg: pLeg, remaining: playerRem },
           ...this.rivals.map((r) => ({
             who: r,
             leg: r.leg ?? 0,
-            remaining: this.remainingFor(r.leg ?? 0, r.pos.x, r.pos.z),
+            remaining: r.aiRem,
           })),
         ];
         // over the line first, then the nearer the finish
