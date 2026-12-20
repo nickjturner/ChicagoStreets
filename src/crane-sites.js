@@ -33,6 +33,7 @@ import { SLAB_H, distToL, inRing } from './mapData.js';
 import { groundAt } from './terrain.js';
 import { vehicleMaterial, getGradientMap } from './materials.js';
 import { Polyline } from './path.js';
+import { arcadeTrim } from './arcades.js';
 import { scaffold } from './easter-eggs.js';
 import { BLOCK, SLING_TOP, blockHalfGeom, blockSlingGeom, blockRubbleGeom, blockDust } from './crane-block.js';
 import { craneTruck, craneBoom, boomSway, BOOM } from './crane-drop.js';
@@ -138,7 +139,9 @@ function wallIndex(map) {
     if (H < 10 || b.m) continue; // low sheds and the bake's modifiers are no frontage for a scaffold
     const ring = b.o ?? [];
     for (let i = 0; i < ring.length; i++) {
-      const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length];
+      const wall = arcadeTrim(b, ...ring[i], ...ring[(i + 1) % ring.length]); // (no scaffold across an arcade)
+      if (!wall) continue;
+      const [ax, az, bx, bz] = wall;
       if (Math.hypot(bx - ax, bz - az) < 7) continue;
       add({ ax, az, bx, bz, H });
     }

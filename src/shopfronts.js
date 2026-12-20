@@ -23,6 +23,7 @@
 import * as THREE from 'three';
 import { SLAB_H, mulberry32, inRing, distToL } from './mapData.js';
 import { isPostOffice } from './post-office.js';
+import { arcadeTrim } from './arcades.js';
 import { TILE, SIGN, NAME_BOARD } from './shop-atlas.js';
 
 const CORRIDORS = [
@@ -143,7 +144,9 @@ export function planShopfronts(ctx) {
     const solid = ground ? (x, z) => ground.some((p) => inRing(x, z, p.o)) : () => true;
     const ring = b.o, n = ring.length;
     for (let i = 0; i < n; i++) {
-      const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % n], L = Math.hypot(bx - ax, bz - az);
+      const wall = arcadeTrim(b, ...ring[i], ...ring[(i + 1) % n]); // (not across an arcade: its shops are behind the walk)
+      if (!wall) continue;
+      const [ax, az, bx, bz] = wall, L = Math.hypot(bx - ax, bz - az);
       if (L < 3.5) continue;
       const tx = (bx - ax) / L, tz = (bz - az) / L, mx = (ax + bx) / 2, mz = (az + bz) / 2;
       let nx = tz, nz = -tx;

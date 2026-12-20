@@ -2659,6 +2659,79 @@ const YARD_GONE = new Set([
   210542752, 210542796, 1043321748, 1168380784, // sheds in the yard
 ]);
 const PARK_GONE = new Set([1361811960]); // DuSable Park's one OSM building (an untagged shed that stood as a 22 m guessed block)
+
+// Ida B. Wells Dr (Congress Pkwy) from Michigan to State was widened in the 1950s over its old sidewalks, and the walks
+// went into arcades cut through the ground floors on both sides: the fronts stand on a row of piers at the kerb and the
+// sidewalk runs under the building behind them. By OSM id. face: the way the front looks (+1 south, −1 north); style:
+// arch = round-arched bays (the Auditorium's granite arcade), pier = square piers under a lintel; h = the arcade's
+// ceiling, d = its depth from the front, w × pd = a pier's width × depth, pitch = the bay spacing aimed for. The open
+// strip comes out of the colliders, the piers go in, and b.arc tells the app what to build.
+const ARCADES = new Map([
+  [124873917, { face: 1, style: 'arch', h: 7.4, d: 4.8, w: 1.9, pd: 1.0, pitch: 7.2 }], // the Auditorium Building (Michigan → Wabash, north side)
+  [147077318, { face: 1, style: 'pier', h: 4.8, d: 4.2, w: 0.9, pd: 0.9, pitch: 7.6 }], // the parking garage west of Wabash
+  [124873929, { face: 1, style: 'pier', h: 5.4, d: 4.4, w: 1.2, pd: 1.1, pitch: 6.6 }], // Leiter II, on the State St corner
+  [147077307, { face: -1, style: 'pier', h: 5.6, d: 4.8, w: 1.6, pd: 1.3, pitch: 6.4 }], // the Congress Plaza Hotel (Michigan → the alley, south side)
+  [147077308, { face: -1, style: 'pier', h: 5.6, d: 4.6, w: 0.9, pd: 0.9, pitch: 7.2 }], // the hotel's garage wing
+  [124873933, { face: -1, style: 'pier', h: 5.0, d: 4.2, w: 1.0, pd: 1.0, pitch: 6.6 }], // Wabash → State, south side
+]);
+const arcadeOpen = [], arcadePiers = [], arcadeStats = [];
+const r2 = (v) => Math.round(v * 100) / 100;
+/** The arcade along a building piece's Ida B. Wells front (b.arc), or null; its open strip and piers are filed for the colliders. */
+function arcadeOf(id, q) {
+  const A = ARCADES.get(id);
+  if (!A) return null;
+  const ring = q.outer, n = ring.length;
+  // the front: edges looking the street's way, out at the building's street-side extreme
+  const edges = [];
+  for (let i = 0; i < n; i++) {
+    const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % n], L = Math.hypot(bx - ax, bz - az);
+    if (L < 0.5) continue;
+    let nx = (bz - az) / L, nz = -(bx - ax) / L;
+    if (inRing((ax + bx) / 2 + nx * 0.05, (az + bz) / 2 + nz * 0.05, ring)) { nx = -nx; nz = -nz; } // outward
+    if (nz * A.face > 0.9) edges.push({ ax, az, bx, bz, L, nx, nz });
+  }
+  if (!edges.length) return null;
+  // (measured along the way they look as a whole: a front a degree or two off the grid still counts end to end)
+  const dir = (list) => { let x = 0, z = 0; for (const e of list) { x += e.nx * e.L; z += e.nz * e.L; } const l = Math.hypot(x, z); return [x / l, z / l]; };
+  const [ex, ez] = dir(edges), ext = Math.max(...edges.flatMap((e) => [e.ax * ex + e.az * ez, e.bx * ex + e.bz * ez]));
+  const front = edges.filter((e) => Math.min(e.ax * ex + e.az * ez, e.bx * ex + e.bz * ez) > ext - 2.5);
+  if (front.reduce((s, e) => s + e.L, 0) < 6) return null; // (a sliver's corner, not a front)
+  const [nx, nz] = dir(front);
+  const tx = -nz, tz = nx, N = (x, z) => x * nx + z * nz, T = (x, z) => x * tx + z * tz, P = (t, m) => [tx * t + nx * m, tz * t + nz * m];
+  const c = Math.max(...front.flatMap((e) => [N(e.ax, e.az), N(e.bx, e.bz)]));
+  const t0 = Math.min(...front.flatMap((e) => [T(e.ax, e.az), T(e.bx, e.bz)])), t1 = Math.max(...front.flatMap((e) => [T(e.ax, e.az), T(e.bx, e.bz)]));
+  // the open strip between the front and the wall set back d behind it, no further along than the front runs (so
+  // never past its end piers); the ground floor is the rest
+  const cut = c - A.d, band = { outer: [P(t0, cut), P(t1, cut), P(t1, c + 40), P(t0, c + 40)], holes: [] };
+  const body = normPaths([{ outer: ring, holes: [] }]);
+  const strip = boolOp(ClipType.ctIntersection, body, normPaths([band])).filter(bigEnough(4));
+  const ground = boolOp(ClipType.ctDifference, body, normPaths([band])).filter(bigEnough(4));
+  if (strip.length !== 1 || ground.length !== 1) { console.warn(`  ! arcade ${id}: the front doesn't cut cleanly (${strip.length} strip, ${ground.length} ground pieces)`); return null; }
+  // piers: one flush with each end of the front, the bays between as near the pitch as they divide; each stands on
+  // the front's line where it is (the nearer in of its two edges, so it is never proud of the wall above)
+  const faceAt = (t) => {
+    let best = -Infinity;
+    for (const e of front) {
+      const ta = T(e.ax, e.az), tb = T(e.bx, e.bz);
+      if ((t - ta) * (t - tb) > 0) continue;
+      const k = Math.abs(tb - ta) < 1e-6 ? 0 : (t - ta) / (tb - ta);
+      best = Math.max(best, N(e.ax, e.az) + k * (N(e.bx, e.bz) - N(e.ax, e.az)));
+    }
+    return best > -Infinity ? best : c;
+  };
+  const span = t1 - t0 - A.w, bays = Math.max(1, Math.round(span / A.pitch)), step = span / bays, piers = [];
+  for (let i = 0; i <= bays; i++) {
+    const t = t0 + A.w / 2 + i * step, f = Math.min(faceAt(t - A.w / 2 + 0.05), faceAt(t + A.w / 2 - 0.05));
+    piers.push([r2(t), r2(f)]);
+    arcadePiers.push({ outer: [P(t - A.w / 2, f), P(t + A.w / 2, f), P(t + A.w / 2, f - A.pd), P(t - A.w / 2, f - A.pd)], holes: [] });
+  }
+  arcadeOpen.push(strip[0]);
+  arcadeStats.push(`${id} ${A.style} ${r1(t1 - t0)} m × ${bays} bays`);
+  return {
+    s: A.style, n: [Math.round(nx * 1e4) / 1e4, Math.round(nz * 1e4) / 1e4], c: r2(c), t: [r2(t0), r2(t1)],
+    h: A.h, d: A.d, w: A.w, pd: A.pd, p: piers, g: rp(ground[0].outer), o: rp(strip[0].outer),
+  };
+}
 const buildings = [];
 const footprints = []; // ground-level footprints → colliders
 let inParkDropped = 0, clipped = 0, estimated = 0, withParts = 0, spans = 0;
@@ -2764,6 +2837,8 @@ for (const o of [...outlines, ...orphanParts]) {
       const ps = partList && i === 0 && cut === null ? (alleyCut ? partsWithin(partList, qq) : j === 0 ? partList : null) : null;
       if (ps?.length) { b.parts = ps; if (alleyCut) alleyStats.parts++; }
       else if (o.roof && !partList) b.roof = o.roof;
+      const arc = !b.parts && !b.m && !b.roof ? arcadeOf(o.id, qq) : null; // (Ida B. Wells' arcades)
+      if (arc) b.arc = arc;
       buildings.push(b);
       if (!(o.m >= 3)) footprints.push(qq);
     });
@@ -2937,8 +3012,10 @@ const cleanRings = (polys, minA, keepClear = null) => {
     .filter((r) => r.length >= 3 && Math.abs(area(r)) >= minA)
     .map(rp);
 };
-const colliders = { buildings: cleanRings(footprints, 4, roadCore), water: cleanRings(railings, 1) };
+// (Ida B. Wells' arcades: the walk under the fronts is open, the piers at the kerb solid)
+const colliders = { buildings: [...cleanRings(footprints, 4, [...roadCore, ...arcadeOpen]), ...arcadePiers.map((p) => rp(p.outer))], water: cleanRings(railings, 1) };
 console.log(`• colliders: ${colliders.buildings.length} building rings (from ${footprints.length} footprints), ${colliders.water.length} waterfront rings`);
+console.log(`• arcades: ${arcadeStats.length} fronts (${arcadeStats.join(' · ')}), ${arcadePiers.length} piers`);
 
 // --- barricades: Lower Wacker portals + map-boundary exits -------------------------------------
 const barricades = [];

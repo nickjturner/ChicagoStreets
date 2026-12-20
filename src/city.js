@@ -29,6 +29,7 @@ import { Polyline, offsetPolyline } from './path.js';
 import { VIEW_CEILING } from './cameraRig.js';
 import { buildMuddyWatersMural } from './mural.js';
 import { buildOldPostOffice, isPostOffice } from './post-office.js';
+import { buildArcade } from './arcades.js';
 import { planEisenhower, buildEisenhower } from './eisenhower.js';
 import { planShopfronts, emitShopfronts, prepShoppingStreets } from './shopfronts.js';
 import { EasterEggs, SEASON, KELLY_GREEN } from './easter-eggs.js';
@@ -171,7 +172,13 @@ export async function buildCity(map, { focus = null } = {}) {
   const cleared = (x, z) => inKeepClear(ctx.keepClear, x, z);
   ctx.cleared = cleared;
   ctx.parked = new ParkedCars(); // every parked car (the lots', the streets'): drawn together, culled per car
-  ctx.onSidewalk = (x, z, r = 0.45) => ctx.surface.heightAt(x, z) >= SLAB_H - 0.01 && !cleared(x, z) && !ctx.world.hits(x, z, r);
+  // (the walks in Ida B. Wells' arcades are open ground under the buildings: nothing is put there — a lamp would stand
+  // through the ceiling)
+  const arcades = map.buildings.filter((b) => b.arc).map((b) => b.arc.o), aPts = arcades.flat();
+  const aBox = aPts.length ? [Math.min(...aPts.map((p) => p[0])), Math.max(...aPts.map((p) => p[0])), Math.min(...aPts.map((p) => p[1])), Math.max(...aPts.map((p) => p[1]))] : null;
+  const inArcade = (x, z, r) => !!aBox && x > aBox[0] - r && x < aBox[1] + r && z > aBox[2] - r && z < aBox[3] + r &&
+    [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]].some(([dx, dz]) => arcades.some((o) => inRing(x + dx, z + dz, o)));
+  ctx.onSidewalk = (x, z, r = 0.45) => ctx.surface.heightAt(x, z) >= SLAB_H - 0.01 && !cleared(x, z) && !ctx.world.hits(x, z, r) && !inArcade(x, z, r);
   // building footprints are only turned into colliders later, so query the data directly
   const bBoxes = map.buildings.map((b) => {
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
@@ -700,7 +707,7 @@ function roofline(B, ring, top, wall, trim) { // eslint-disable-line no-unused-v
   return top + 0.85;
 }
 
-function buildBuildings({ map, B, occluders }) {
+function buildBuildings({ map, B, occluders, overheads }) {
   // every wall ring as drawn — a building's outline, or its parts and the podium round them — so a wall that two of
   // them share goes to the taller one (coplanarInsets)
   const rings = [], slot = map.buildings.map((b) => {
@@ -726,7 +733,7 @@ function buildBuildings({ map, B, occluders }) {
     const trim = TRIMS[Object.keys(FAMILIES).find((k) => FAMILIES[k] === fam)] ?? TRIMS.stone;
     const H = Math.max(4, b.H * HEIGHT_SCALE);
     const minH = (b.m ?? 0) * HEIGHT_SCALE;
-    let topY = H;
+    let topY = H, arcade = null;
     if (b.parts) {
       // where the mapped parts leave most of the outline bare at street level (a tower part mapped over
       // a bigger lot), the rest of the outline stands as a podium — the collider follows the outline, so
@@ -750,8 +757,10 @@ function buildBuildings({ map, B, occluders }) {
       const roofH = (b.roof?.h ?? 0) * HEIGHT_SCALE;
       let top = Math.max(minH + 1.5, H - roofH) - drop(at.o);
       const ring = shell(b.o, at.o), area = ringArea(ring);
+      const foot = b.arc ? b.arc.h : minH; // (over an arcade the walls start on its ceiling: arcades.js builds below it)
+      if (b.arc) arcade = buildArcade(B, b, wall, facade, fam.roof);
       if (roofH > 0.5) {
-        B.building({ outer: ring, holes: b.h ?? [] }, minH, top, wall, facade, fam.roof);
+        B.building({ outer: ring, holes: b.h ?? [] }, foot, top, wall, facade, fam.roof);
         B.roof(ring, top, roofH, fam.roof);
       } else if (minH <= 0 && masonry && H >= 45 && area >= 450 && !b.h?.length) {
         // traditional Loop masonry: a set-back crown tier with its own cornice
@@ -760,18 +769,18 @@ function buildBuildings({ map, B, occluders }) {
         const crown = offsetRing(ring, -inset);
         const split = top * 0.84;
         if (crown && ringArea(crown) > area * 0.3) {
-          B.building({ outer: ring, holes: [] }, 0, split, wall, facade, fam.roof);
+          B.building({ outer: ring, holes: [] }, foot, split, wall, facade, fam.roof);
           roofline(B, ring, split, wall, trim);
           B.building({ outer: crown, holes: [] }, split, top, wall, facade, fam.roof);
           topY = roofline(B, crown, top, wall, trim);
           roofDetails(B, crown, top, H, rng);
         } else {
-          B.building({ outer: ring, holes: [] }, 0, top, wall, facade, fam.roof);
+          B.building({ outer: ring, holes: [] }, foot, top, wall, facade, fam.roof);
           topY = roofline(B, ring, top, wall, trim);
           roofDetails(B, ring, top, H, rng);
         }
       } else {
-        B.building({ outer: ring, holes: b.h ?? [] }, minH, top, wall, facade, fam.roof);
+        B.building({ outer: ring, holes: b.h ?? [] }, foot, top, wall, facade, fam.roof);
         if (minH <= 0) {
           topY = roofline(B, ring, top, wall, trim);
           // glass towers: a darker mechanical penthouse crowning the shaft
@@ -785,7 +794,14 @@ function buildBuildings({ map, B, occluders }) {
     }
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
     for (const [x, z] of b.o) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
-    occluders.push({ minX: x0, maxX: x1, minY: minH, maxY: Math.max(H, topY), minZ: z0, maxZ: z1 });
+    if (arcade) {
+      // over an arcade: the ground floor's box under its ceiling, the whole building's above it, and the walk an
+      // overhead (driving in shows the car's outline; kept low, so the camera doesn't rise over the roof for it)
+      const { ground: g, strip: s } = arcade, h = b.arc.h;
+      occluders.push({ ...g, minY: 0, maxY: h });
+      occluders.push({ minX: x0, maxX: x1, minY: h, maxY: Math.max(H, topY), minZ: z0, maxZ: z1 });
+      overheads.push({ ...s, minY: h - 0.7, maxY: h + 1.5 });
+    } else occluders.push({ minX: x0, maxX: x1, minY: minH, maxY: Math.max(H, topY), minZ: z0, maxZ: z1 });
   }
 }
 
