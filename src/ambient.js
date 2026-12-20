@@ -64,7 +64,7 @@ import { person, pickSkin, OUTFITS, HAIR } from './easter-eggs.js';
 import { logEvent } from './event-log.js';
 import { BIN, DumpsterStop, TrashPile } from './dumpster.js';
 import { MOVING_TRUCK_TUNING, TRUCK_COLLIDER_OFFSETS, TRUCK_COLLIDER_R, MovingTruckStop } from './moving-truck.js';
-import { CRANE_RECOVERY_TUNING, CraneRecoveryStop, recoveryLayout, TRUCK_HALF_L, CAR_Z, OUTRIGGER_X, OUTRIGGER_Z } from './crane-recovery.js';
+import { CRANE_RECOVERY_TUNING, CraneRecoveryStop, recoveryLayout, TRUCK_HALF_L, CAR_HALF_W, CAR_Z, OUTRIGGER_X, OUTRIGGER_Z } from './crane-recovery.js';
 import { distToL } from './mapData.js';
 
 const params = new URLSearchParams(typeof location !== 'undefined' ? location.search : '');
@@ -1056,7 +1056,8 @@ export class AmbientEvents {
 
   /**
    * A crane recovery scene: a 2+ lane street ahead and out of shot, along the outer kerb lane, with
-   * at least one lane left open for passing traffic and enough clear carriageway/kerb for the rig.
+   * enough clear carriageway/kerb for the rig. Traffic merges into an open same-side lane, or onto a
+   * two-way street crosses the centreline into the oncoming lane when no same-side lane is free.
    */
   spawnCraneRecovery() {
     const spot = this.pickRecoverySpot();
@@ -1097,9 +1098,17 @@ export class AmbientEvents {
       if (Math.hypot(bdx, bdz) > maxD + 4) continue;
 
       const lay = recoveryLayout(e, T);
-      const openLanes = this.traffic.lanesFor(e).filter((l) => l <= lay.openLimit + 0.01);
-      if (!openLanes.length) continue; // no same-side lane stays clear of the truck + car strip
-      const openLat = Math.max(...openLanes); // nearest open lane to the occupied kerb lanes
+      const sameSide = this.traffic.lanesFor(e);
+      const openLanes = sameSide.filter((l) => l <= lay.openLimit + 0.01);
+      let openLat;
+      if (openLanes.length) openLat = Math.max(...openLanes); // nearest open lane to the occupied kerb lanes
+      else {
+        // no same-side lane stays clear: on a two-way street, traffic crosses the centreline and passes in the
+        // nearest oncoming lane (this blocks the street for a moment now and then, which is allowed)
+        if (e.one) continue;
+        openLat = -sameSide[0]; // nearest oncoming lane centre
+        if (lay.innerLat - (openLat + CAR_HALF_W) < T.passClearance) continue; // the strip must leave a gap beside it
+      }
       const pl = this.centre(e, d.dir);
       const [s0, s1] = this.traffic.laneSpan(e, d.dir, pl.length);
       // start at least mergeAhead before the scene (inside the junction-trimmed lane) so blocked-lane traffic

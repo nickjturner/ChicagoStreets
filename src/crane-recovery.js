@@ -15,7 +15,7 @@ import { beam, geo } from './easter-eggs.js';
 import { MPH } from './modes/collisions.js';
 
 export const CRANE_RECOVERY_TUNING = {
-  minLanes: 2, // lane metadata minimum (placement also needs room to park the rig and keep a lane open)
+  minLanes: 2, // lane metadata minimum (two-way streets may have 1 lane each way: traffic then passes in the oncoming lane)
   spawnMin: 84, // m: nearest distance from the player a scene may spawn
   spawnMax: 98, // m: farthest (kept inside clearDist so a fresh cluster never self-despawns)
   spawnAhead: 0.05, // fraction of the spawn distance that must be ahead of the player's heading

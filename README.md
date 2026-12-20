@@ -215,9 +215,10 @@ scatters as you drive through. (Both are placed from lists worked out offline fr
 Traffic eases out round anything
 standing at the kerb (the garbage truck, a breakdown, a traffic stop, a medical call, the fire engine) when the
 way beside it is clear, waiting a few lengths back for a gap in the oncoming lane. A flatbed recovery
-rig also comes out now and then on a 2+ lane street with room to park at the outer kerb and leave a lane open:
+rig also comes out now and then on a 2+ lane street with room to park at the outer kerb:
 the flatbed truck stands with outriggers down and amber strobes going, its blue front-mounted claw crane hoisting a
-broken-down car beside the bed as you approach while civilian traffic merges into the open lane. Hit the recovery truck above 15 mph and
+broken-down car beside the bed as you approach while civilian traffic merges into the open same-side lane, or
+crosses the centreline into the oncoming lane when a two-way street has only one lane each way. Hit the recovery truck above 15 mph and
 the cable snaps, dropping the car smoking onto the road with sparks, suspension bounce and a metallic crash;
 it stays as a solid obstacle until the whole scene clears 100 m behind you. A CFD ambulance also drives
 round in the ordinary traffic between calls. Up to three are out at once, a new one every 10–20 seconds or so,
