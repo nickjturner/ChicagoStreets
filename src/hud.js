@@ -215,6 +215,10 @@ export class HUD {
     this.worldImage = this.renderWorld();
     this.fpsAcc = 0;
     this.fpsFrames = 0;
+    // touch devices also show the slowest drawn frame in the window (real ms): at the 30 fps lock one 50 ms
+    // frame among fifteen 33 ms ones barely moves the average, but it is the judder
+    this.fpsWorst = document.documentElement.classList.contains('touch-device') ? 0 : null;
+    this.fpsLast = 0;
     this.lastText = {};
     this.el.mode.addEventListener('click', () => this.onModeClick?.());
     this.el.radio.addEventListener('click', () => this.onRadioClick?.());
@@ -577,10 +581,17 @@ export class HUD {
     // FPS
     this.fpsAcc += dt;
     this.fpsFrames++;
+    if (this.fpsWorst != null) {
+      const now = performance.now(), gap = now - this.fpsLast;
+      this.fpsLast = now;
+      if (gap < 250) this.fpsWorst = Math.max(this.fpsWorst, gap); // (not the gap over a pause)
+    }
     if (this.fpsAcc >= 0.5) {
-      this.text('fps', this.el.fps, `${Math.round(this.fpsFrames / this.fpsAcc)} FPS`);
+      const fps = `${Math.round(this.fpsFrames / this.fpsAcc)} FPS`;
+      this.text('fps', this.el.fps, this.fpsWorst != null ? `${fps} · ${Math.round(this.fpsWorst)} MS` : fps);
       this.fpsAcc = 0;
       this.fpsFrames = 0;
+      if (this.fpsWorst != null) this.fpsWorst = 0;
     }
     // The DOM readouts run at 10 Hz and the minimap at 15 Hz on every device, not once per animation
     // frame: the map is a per-pixel canvas redraw and the text costs a layout each time. The timers keep

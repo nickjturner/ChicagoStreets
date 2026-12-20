@@ -1193,13 +1193,19 @@ body:has(#car-select.show) #hud {
 }
 
 /* touch devices: the bottom left belongs to the throttle / brake thumb alone. The minimap takes the top
-   right under the clock, the CARS / RADIO pills sit at the top left under the road name, and the FPS and
-   keyboard hints go. (The clock and pills are placed on their own, so the column box is dropped.) */
+   right under the clock, the CARS / RADIO pills sit at the top left under the road name, and the keyboard
+   hints go. (The clock, FPS and pills are placed on their own, so the column box is dropped.) */
 .touch-device .hud-tr {
   display: contents;
 }
+/* the FPS readout (with the slowest frame, for judder hunting): small, bottom centre, between the thumbs */
 .touch-device .hud-fps {
-  display: none;
+  position: absolute;
+  bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 12px;
+  white-space: nowrap;
 }
 .touch-device .hud-clock {
   position: absolute;
