@@ -1205,7 +1205,8 @@ body:has(#car-select.show) #hud {
   left: 50%;
   transform: translateX(-50%);
   font-size: 12px;
-  white-space: nowrap;
+  white-space: pre; /* (two lines: the rate, then where the frame's time goes) */
+  text-align: center;
 }
 .touch-device .hud-clock {
   position: absolute;

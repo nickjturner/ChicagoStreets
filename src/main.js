@@ -91,11 +91,11 @@ async function start() {
   // --- renderer / scene --------------------------------------------------------------------
   const mobile = isTouchDevice();
   document.documentElement.classList.toggle('touch-device', mobile); // HUD swaps in the thumb hint
-  // Mobile: cap the pixel ratio at 1.25 and draw the scene itself at 0.8 of that (comic renderScale), so the
-  // shader-heavy outline pass and the MSAA scene target use far fewer pixels. Antialiasing stays on everywhere:
-  // the capped ratio leaves hard stair-steps on the skyline and the kerbs, and that costs more than the samples.
+  // Battery: cap the pixel ratio at 1.5. Antialiasing stays on everywhere: the capped ratio leaves hard
+  // stair-steps on the skyline and the kerbs, and that costs more than the extra samples. (Phones at 1.25 ×
+  // a 0.8 render scale, 2026-12-20, looked like an old CRT and didn't shorten the iPhone's 50 ms frames.)
   const rawDPR = window.devicePixelRatio || 1;
-  const DPR = Math.min(rawDPR, mobile ? 1.25 : 1.5);
+  const DPR = Math.min(rawDPR, 1.5);
   const renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true, powerPreference: 'default' });
   renderer.setPixelRatio(DPR);
   renderer.setSize(window.innerWidth, window.innerHeight);
@@ -123,7 +123,7 @@ async function start() {
   const level = [0, 1, 2, 3].includes(filterLevel) ? filterLevel : 3;
   // (mobile: the ink is scaled to the small render height, so a pole or truss stays a clean line, not a smear)
   const profile = level === 1 ? 'ink' : level === 3 ? 'filter3' : 'semi';
-  const comic = new ComicFilter(renderer, { samples: mobile ? 2 : 4, profile, mobile, renderScale: mobile ? 0.8 : 1 });
+  const comic = new ComicFilter(renderer, { samples: mobile ? 2 : 4, profile, mobile });
   comic.setEnabled(level !== 0);
   comic.setSize(window.innerWidth, window.innerHeight);
 
@@ -135,12 +135,12 @@ async function start() {
   scene.add(hemi);
   const sun = new THREE.DirectionalLight('#fffee6', 2.2);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(mobile ? 1024 : 4096, mobile ? 1024 : 4096);
+  sun.shadow.mapSize.set(mobile ? 2048 : 4096, mobile ? 2048 : 4096);
   // A wide orthographic frustum, 230 m (phones 190 m) each way, pushed out ahead of the car the way the camera
   // looks (updateSun): the low chase view sees a long way down the road, so that's where the shadow goes —
   // ~355 m ahead (phones ~295 m) against ~100 m behind, where only the foot of the frame is. The 4k map keeps
-  // 11 cm texels over that span on a desktop (phones: a 1k map, ~37 cm, for speed). Shadows fade out over the
-  // box's outer tenth (patched in below), so its edge never shows as a line where they pop in.
+  // 11 cm texels over that span on a desktop. Shadows fade out over the box's outer tenth (patched in below),
+  // so its edge never shows as a line where they pop in.
   const SHADOW_HALF = mobile ? 190 : 230, SHADOW_AHEAD = SHADOW_HALF * 0.55;
   Object.assign(sun.shadow.camera, { left: -SHADOW_HALF, right: SHADOW_HALF, top: SHADOW_HALF, bottom: -SHADOW_HALF, near: 10, far: 2600 });
   sun.shadow.camera.updateProjectionMatrix();
@@ -440,6 +440,10 @@ void RE_IndirectDiffuse_Toon(`,
   const MAX_STEPS = 5; // fixed steps per rendered frame (83 ms of simulation)
   const RENDER_DT = 0.05; // s: clamp the dt given to camera / HUD / audio smoothing
   const pacer = new FramePacer({ maxFrame: MAX_FRAME, fps: mobile ? 30 : 0 });
+  // phones: where a drawn frame's time goes (ms, the worst of each HUD window): the fixed steps, the per-frame
+  // work before drawing (camera, culling, HUD, audio), and handing the draw calls to WebGL. Judder hunting.
+  const perf = mobile ? { sim: 0, prep: 0, draw: 0, calls: 0, steps: 0 } : null;
+  if (perf) { renderer.info.autoReset = false; hud.perf = perf; } // (calls counted over the whole frame: every pass)
   let clock = 0, acc = 0;
   // The hardest hit across this frame's steps, for the crash sound. player.update zeroes player.impact
   // at the start of every step, so on a frame that runs two or more steps an early hit would be gone
@@ -513,6 +517,7 @@ void RE_IndirectDiffuse_Toon(`,
    *  steps covered (clamped to RENDER_DT for the smoothing); `hudDt` is that time unclamped, for the HUD's
    *  10 / 15 Hz timers, so their rates hold on slow frames too. */
   function render(dt, hudDt = dt) {
+    const tPrep = performance.now();
     if ((sizeClock -= dt) <= 0) { sizeClock = 0.25; settle(); } // a viewport that changed without telling us
     updateBeacons(clock); // (beacon blink time comes from the fixed-step simulation clock)
     surfaceTime.value = clock;
@@ -567,7 +572,14 @@ void RE_IndirectDiffuse_Toon(`,
       alarm: city.parked.alarmSound(camera), // the loudest parked car's alarm in earshot
       sirens: ambient.sirenSound(camera, dt), // ambient squad cars / ambulances / engines in earshot
     }, soundLevels(player.pos.x, player.pos.z));
+    const tDraw = performance.now();
+    if (perf) renderer.info.reset();
     comic.render(scene, camera); // (plain renderer.render when the comic filter is off)
+    if (perf) {
+      perf.prep = Math.max(perf.prep, tDraw - tPrep);
+      perf.draw = Math.max(perf.draw, performance.now() - tDraw);
+      perf.calls = Math.max(perf.calls, renderer.info.render.calls);
+    }
   }
 
   function frame(now) {
@@ -576,6 +588,7 @@ void RE_IndirectDiffuse_Toon(`,
     const elapsed = pacer.frame(now);
     if (elapsed < 0) return;
     acc += elapsed;
+    const tSim = performance.now();
     let steps = 0;
     frameImpact = 0;
     while (acc >= STEP - 1e-9 && steps < MAX_STEPS) { // (the 1e-9: float noise never costs a step)
@@ -585,6 +598,7 @@ void RE_IndirectDiffuse_Toon(`,
       steps++;
     }
     if (steps === MAX_STEPS) acc = 0; // drop the leftover backlog after a very slow frame
+    if (perf && steps) { perf.sim = Math.max(perf.sim, performance.now() - tSim); perf.steps = Math.max(perf.steps, steps); }
     // Draw only when the game moved, and move the camera by the same game time. Drawing between steps
     // (every other refresh on a 120 Hz screen) would show the camera gliding on round a car that hasn't
     // moved — a judder of the hero car. So a 120 Hz screen draws a steady 60 fps.
