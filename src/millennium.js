@@ -548,7 +548,7 @@ function lurieGarden({ B, world, map }) {
   const L = Math.hypot(sx1 - sx0, sz1 - sz0), ux = (sx1 - sx0) / L, uz = (sz1 - sz0) / L, rx = uz, rz = -ux;
   B.obox((sx0 + sx1) / 2, y + 0.05, (sz0 + sz1) / 2, 4, 0.1, L, Math.atan2(ux, uz), C.wood, { cast: false });
   B.obox((sx0 + sx1) / 2 + rx * 2.9, y + 0.03, (sz0 + sz1) / 2 + rz * 2.9, 1.6, 0.06, L, Math.atan2(ux, uz), PALETTE.water, { cast: false });
-  // two big perennial beds (raised, kerbed), drifts of muted colour (in January–February: dormant under snow)
+  // two big perennial beds (raised, kerbed), drifts of muted colour (in December–February: dormant under snow)
   const DRIFT = WINTER ? ['#eef0f6', '#e4e7ef', '#d9d2c4', '#eef0f6', '#c9c2b2'] : ['#9b72c8', '#c86f9e', '#e8c45a', '#f0eee8', '#7a9a48'];
   const sideOf = (x, z) => (x - sx0) * rx + (z - sz0) * rz;
   const xd = (z) => sx0 + ((z - sz0) * ux) / uz; // the boardwalk's centre line

@@ -153,7 +153,7 @@ function paletteFor(b, rng) {
 // each frame after. Without one (headless builds) they're merged here and now, all of them.
 export async function buildCity(map, { focus = null } = {}) {
   if (focus) spawnMeshWorker(); // (loading while the city is laid out)
-  applyWinterLook(FAMILIES); // January–February: snow on the ground and the roofs, slush on the streets
+  applyWinterLook(FAMILIES); // December–February: snow on the ground and the roofs, slush on the streets
   prepFreight(map); // the freight corridor round the edge: streets and buildings trimmed back from it
   await breathe();
   prepKerbs(map); // the street-parking bays the bake stepped back into the sidewalks (map.curbAt for curb furniture)
@@ -277,7 +277,7 @@ export async function buildCity(map, { focus = null } = {}) {
   const popcorn = buildPopcornStands(ctx); // two popcorn shops: striped awnings, signs and sidewalk queues (business hours)
   ctx.shops = emitShopfronts(ctx); // the planned shop and restaurant fronts (now the cafés and the popcorn shops have claimed theirs)
   const parkEvents = new ParkEvents(ctx); // Millennium Park's summer (Movies in the Park in August …)
-  const dibs = buildDibs(ctx); // January–February: chairs holding shovelled-out parking spots
+  const dibs = buildDibs(ctx); // December–February: chairs holding shovelled-out parking spots
   buildBounds(ctx);
   const props = buildProps(ctx); // subway entrances, shelters, manholes (static) + smashables (instanced)
   const alleyBins = new AlleyDumpsters(ctx, props); // dumpsters down the alleys: instances asleep, live bins near the player

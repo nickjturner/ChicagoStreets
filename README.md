@@ -253,7 +253,7 @@ Park cafe's patio, and round the market stalls (Taste of Chicago, the Christkind
 - **August:** Movies in the Park. A big screen on the Pritzker stage plays in the evening, and the lawn is covered in
   picnic blankets. A soft soundtrack drifts over the park.
 
-**Winter** (January and February; preview with `?month=1`): snow covers the sidewalks, plazas, parks and flat roofs,
+**Winter** (December to February; preview with `?month=1`): snow covers the sidewalks, plazas, parks and flat roofs,
 the trees are frosted and the planters wear snow caps, and the streets turn to grey slush. Your rear wheels leave
 dark tire tracks, and so do the cars around you. Two orange Streets & Sanitation salt trucks with yellow plow blades
 work the main routes, amber beacons flashing. Along the residential and side streets, folding chairs (and the odd

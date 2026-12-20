@@ -1,4 +1,4 @@
-// winter.js — January and February on the Chicago calendar (preview with ?month=1):
+// winter.js — December to February on the Chicago calendar (preview with ?month=1):
 //   • Snow: sidewalks, plazas, lawns and parks go matte off-white (the paving and mowing patterns swap for
 //     soft drifts), the streets are packed grey slush, flat roofs carry snow, trees are frosted, planters
 //     wear snow caps (riverwalk.js / street-dining.js).

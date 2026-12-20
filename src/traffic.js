@@ -71,7 +71,7 @@ const FLEET = [
   { kind: 'bus', color: '#f4f6fa' },
   { kind: 'bus', color: '#f4f6fa' },
 ];
-// January–February: two Streets & Sanitation salt / plow trucks work the main routes (in place of two sedans)
+// December–February: two Streets & Sanitation salt / plow trucks work the main routes (in place of two sedans)
 if (WINTER) FLEET.splice(FLEET.findIndex((s) => s.kind === 'sedan'), 2, { kind: 'plow', color: '#f07a1a' }, { kind: 'plow', color: '#f07a1a' });
 const BUS_ROADS = new Set(['primary', 'secondary', 'tertiary', 'trunk']);
 

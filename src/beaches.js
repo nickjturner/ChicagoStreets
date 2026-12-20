@@ -10,7 +10,7 @@ import { WINTER } from './calendar.js';
 
 export const BEACH_BERM = -1.3; // the dry sand along the wall (street level 0): the wall stands ~2 m proud of it
 const SLOPE = 0.12; // the foreshore's fall toward the water
-// (January–February: snow on the dry sand, like the rest of the city)
+// (December–February: snow on the dry sand, like the rest of the city)
 const SAND = WINTER ? '#e9ecf3' : '#efdcb0', SAND_MID = WINTER ? '#dde1ea' : '#e7d1a0', SAND_WET = '#cdb07c', FOAM = '#f3fbff', WALL = '#d1cbc0', COPING = '#e8e3d9';
 const WALL_TOP = SLAB_H + 0.75; // knee-high from the park side
 // the sand's cross-section: distances in from the waterline (negative: under the water), each capped at the wall
