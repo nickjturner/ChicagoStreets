@@ -91,10 +91,11 @@ async function start() {
   // --- renderer / scene --------------------------------------------------------------------
   const mobile = isTouchDevice();
   document.documentElement.classList.toggle('touch-device', mobile); // HUD swaps in the thumb hint
-  // Battery: cap the pixel ratio at 1.5. Antialiasing stays on everywhere: the capped ratio leaves hard
-  // stair-steps on the skyline and the kerbs, and that costs more than the extra samples.
+  // Mobile: cap the pixel ratio at 1.25 and draw the scene itself at 0.8 of that (comic renderScale), so the
+  // shader-heavy outline pass and the MSAA scene target use far fewer pixels. Antialiasing stays on everywhere:
+  // the capped ratio leaves hard stair-steps on the skyline and the kerbs, and that costs more than the samples.
   const rawDPR = window.devicePixelRatio || 1;
-  const DPR = Math.min(rawDPR, 1.5);
+  const DPR = Math.min(rawDPR, mobile ? 1.25 : 1.5);
   const renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true, powerPreference: 'default' });
   renderer.setPixelRatio(DPR);
   renderer.setSize(window.innerWidth, window.innerHeight);
@@ -122,7 +123,7 @@ async function start() {
   const level = [0, 1, 2, 3].includes(filterLevel) ? filterLevel : 3;
   // (mobile: the ink is scaled to the small render height, so a pole or truss stays a clean line, not a smear)
   const profile = level === 1 ? 'ink' : level === 3 ? 'filter3' : 'semi';
-  const comic = new ComicFilter(renderer, { samples: mobile ? 2 : 4, profile, mobile });
+  const comic = new ComicFilter(renderer, { samples: mobile ? 2 : 4, profile, mobile, renderScale: mobile ? 0.8 : 1 });
   comic.setEnabled(level !== 0);
   comic.setSize(window.innerWidth, window.innerHeight);
 
@@ -134,12 +135,12 @@ async function start() {
   scene.add(hemi);
   const sun = new THREE.DirectionalLight('#fffee6', 2.2);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(mobile ? 2048 : 4096, mobile ? 2048 : 4096);
+  sun.shadow.mapSize.set(mobile ? 1024 : 4096, mobile ? 1024 : 4096);
   // A wide orthographic frustum, 230 m (phones 190 m) each way, pushed out ahead of the car the way the camera
   // looks (updateSun): the low chase view sees a long way down the road, so that's where the shadow goes —
   // ~355 m ahead (phones ~295 m) against ~100 m behind, where only the foot of the frame is. The 4k map keeps
-  // 11 cm texels over that span on a desktop. Shadows fade out over the box's outer tenth (patched in below),
-  // so its edge never shows as a line where they pop in.
+  // 11 cm texels over that span on a desktop (phones: a 1k map, ~37 cm, for speed). Shadows fade out over the
+  // box's outer tenth (patched in below), so its edge never shows as a line where they pop in.
   const SHADOW_HALF = mobile ? 190 : 230, SHADOW_AHEAD = SHADOW_HALF * 0.55;
   Object.assign(sun.shadow.camera, { left: -SHADOW_HALF, right: SHADOW_HALF, top: SHADOW_HALF, bottom: -SHADOW_HALF, near: 10, far: 2600 });
   sun.shadow.camera.updateProjectionMatrix();
