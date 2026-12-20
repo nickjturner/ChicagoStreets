@@ -56,11 +56,21 @@ const ROUTE = {
   rejoinHold: 6, // s on the lanes before trying the spline again
   launchHold: 90, // m from the start line: hold the grid lane and follow the car ahead instead of diving across lanes
   turnHold: 45, // m before/through the turnaround loop: centre on the baked line and follow single file
-  straightMargin: 1.8, // m kept between the car side and the kerb on a straight corridor (car half-width + margin)
+  straightMargin: 1.5, // m kept between the car side and the kerb on a straight corridor (car half-width + margin)
   straightLead: 40, // m before a straight corridor where direct corridor steering replaces the whisker fan
   straightLookBase: 3, // m: tight lookahead at a standstill on a straight corridor
-  straightLookSpeed: 0.22, // … plus this many m for every m/s
-  straightLookMin: 4, straightLookMax: 15,
+  straightLookSpeed: 0.26, // … plus this many m for every m/s
+  straightLookMin: 4, straightLookMax: 18,
+  straightLaneTol: 0.4, // m: lane-centring deadband on straights (minor offsets are left alone)
+  straightSteerDeadband: 0.014, // rad: heading corrections smaller than this are ignored on straights
+  curvLook: 90, // m: multi-segment cumulative curvature look-ahead (75–100 m)
+  curvStep: 6, // m between tangent samples in the look-ahead
+  straightFullThrottleDeg: 18, // °: cumulative turn under this keeps 100% throttle
+  cornerTurnDeg: 40, // °: cumulative turn that marks a genuine corner worth braking for
+  cornerZoneDeg: 15, // °: local (±10 m) turn that marks a corner zone for the corner-speed lookup
+  cornerSeenDeg: 30, // °: local (±10 m) turn that confirms a genuine tight corner (e.g. mid-turnaround)
+  lateBrakeMargin: 2.0, // m: sharper late-braking threshold (brakes later than the baked ramp)
+  planDecel: 0.96, // share of brake force used to place the corner braking point
   recoverOff: 6.5, // m off the baked spline: knocked loose, recover straight to a forward intercept
   recoverExit: 4.2, // m: close enough to the spline to hand steering back to the normal route line
   interceptMin: 25, // m down-route from the nearest spline point: minimum forward recovery intercept
@@ -592,10 +602,10 @@ export class Pilot {
       return;
     }
     ai.blast = false; ai.directAim = false; ai.fullThrottle = false; ai.recoverNode = null;
-    // Trust the baked target speed directly: the profile already contains every braking zone. There is no
-    // extra look-ahead braking and no double-braking for static walls here; dynamic hazards cap via followCap.
-    const rs = typeof R.speedAt === 'function' ? R.speedAt(s) : (car.cruise ?? 20);
-    ai.routeSpeed = rs;
+    // Multi-segment curvature look-ahead: stay at 100% throttle whenever cumulative turn over the next
+    // 90 m stays under 18°, and brake only for genuine corners (> 40° cumulative turn) using late-braking
+    // thresholds. Dynamic hazards still cap via followCap below.
+    ai.routeSpeed = this.routeSpeedPlan(car, ai, s, hi);
     // dynamic lateral lane-offset avoidance (looks ahead for slower cars, traffic, wrecks and active events)
     if ((ai.avoidT -= ROUTE.navT) <= 0) {
       ai.avoidT = 0.08;
@@ -637,13 +647,64 @@ export class Pilot {
     ai.az = ai.azBase + ai.nz * ai.laneOff;
   }
 
+  /**
+   * Speed/braking planner for route racers from cumulative curvature over the next 75–100 m of spline.
+   * Straightaways and sub-40° bends get the car's full straight-line speed (zero false braking from
+   * intersection node seams); genuine corners get a late-braking envelope into the baked corner speed.
+   */
+  routeSpeedPlan(car, ai, s, hi) {
+    const R = ai.route, L = R.line, pace = Math.max(0.1, ai.pace ?? 1);
+    const stockTop = (car.cruise ?? 20) / pace; // tuner-class base top speed (44 m/s)
+    const end = Math.min(hi, s + ROUTE.curvLook);
+    if (end - s < ROUTE.curvStep) { ai.curvDeg = 0; ai.openStraight = true; return stockTop; }
+    const p0 = this._planP0 ?? (this._planP0 = {});
+    const p1 = this._planP1 ?? (this._planP1 = {});
+    const p2 = this._planP2 ?? (this._planP2 = {});
+    L.sample(s, p0);
+    let prevH = Math.atan2(p0.dx, p0.dz), cum = 0;
+    const k = pace * ROUTE.paceMul;
+    const decel = ((car.brakeRate ?? 28) * ROUTE.routeBrake * ROUTE.planDecel) / (k * k);
+    const inLoop = R.outEnd != null && s >= R.outEnd - ROUTE.turnHold && s <= R.turnEnd;
+    let env = stockTop, cornerSeen = inLoop;
+    for (let d = 0; d <= end - s + 0.01; d += ROUTE.curvStep) {
+      const q = s + d;
+      if (d > 0) {
+        L.sample(q, p1);
+        const h = Math.atan2(p1.dx, p1.dz);
+        cum += Math.abs(wrap(h - prevH));
+        prevH = h;
+        if ((cum * 180) / Math.PI >= ROUTE.cornerTurnDeg) cornerSeen = true;
+      }
+      // Corner zone from local ±10 m turn: a single node seam cannot trigger braking. The d=0
+      // sample enforces the corner speed limit at the car's current arc position too.
+      L.sample(Math.max(0, q - 10), p0);
+      L.sample(Math.min(L.length, q + 10), p2);
+      const local = (Math.abs(wrap(Math.atan2(p2.dx, p2.dz) - Math.atan2(p0.dx, p0.dz))) * 180) / Math.PI;
+      if (local < ROUTE.cornerZoneDeg) continue;
+      if (local >= ROUTE.cornerSeenDeg) cornerSeen = true;
+      const vt = typeof R.speedAt === 'function' ? R.speedAt(q) : stockTop;
+      const req = Math.sqrt(vt * vt + 2 * decel * Math.max(0, d - ROUTE.lateBrakeMargin));
+      if (req < env) env = req;
+    }
+    ai.curvDeg = (cum * 180) / Math.PI;
+    if (ai.curvDeg < ROUTE.straightFullThrottleDeg || !cornerSeen) { ai.openStraight = true; return stockTop; }
+    ai.openStraight = false;
+    return Math.min(stockTop, env);
+  }
+
   /** Smoothly apply the lane offset to the current lookahead aim (called every frame for route racers). */
   routeApplyOffset(ai, dt) {
-    const maxMove = ROUTE.laneRate * dt;
     const d = ai.laneWant - ai.laneOff;
-    ai.laneOff += Math.max(-maxMove, Math.min(maxMove, d));
-    ai.ax = ai.axBase + ai.nx * ai.laneOff;
-    ai.az = ai.azBase + ai.nz * ai.laneOff;
+    const tol = ai.straight && !ai.recoverMode ? ROUTE.straightLaneTol : 0;
+    if (Math.abs(d) > tol) {
+      const move = d > 0 ? d - tol : d + tol;
+      const maxMove = ROUTE.laneRate * dt;
+      ai.laneOff += Math.max(-maxMove, Math.min(maxMove, move));
+    }
+    if (ai.axBase != null) {
+      ai.ax = ai.axBase + ai.nx * ai.laneOff;
+      ai.az = ai.azBase + ai.nz * ai.laneOff;
+    }
   }
 
   /**
@@ -716,7 +777,10 @@ export class Pilot {
     const needGap = (t) => myHalfW + t.halfW + 1.45; // (clear side-by-side margin: no paint trading)
     const inLane = (cand, t) => Math.abs(cand - t.lat) < needGap(t);
     const straight = this.straightAt(R, s0) ?? ai.straight;
-    const maxOff = this.maxLaneAt(R, s0, straight);
+    // Limit lateral offset away from straights and through the turnaround so avoidance can never
+    // chase a wide lane around a tight bend and pin the car against the kerb.
+    const turnZone = R.outEnd != null && s0 >= R.outEnd - ROUTE.turnHold && s0 <= R.turnEnd;
+    const maxOff = Math.min(this.maxLaneAt(R, s0, straight), turnZone ? 1.8 : straight ? ROUTE.maxLaneOff : 2.6);
     const offsetClear = (cand) => {
       const q = this._qA ?? (this._qA = {});
       // Fine 1.5 m steps and a generous body margin so thin streetlight poles on the baked line
@@ -732,11 +796,12 @@ export class Pilot {
     const home = Math.max(-maxOff, Math.min(maxOff, ai.laneHome ?? 0));
     const defaultLane = () => {
       if (offsetClear(home)) return home;
-      for (const raw of [0, 1.4, -1.4, 2.7, -2.7, 4.2, -4.2, maxOff, -maxOff]) {
+      const fallback = straight ? [0, 1.4, -1.4, 2.7, -2.7, 4.2, -4.2, maxOff, -maxOff] : [0, 1.4, -1.4, 2.2, -2.2];
+      for (const raw of fallback) {
         const cand = Math.max(-maxOff, Math.min(maxOff, raw));
         if (offsetClear(cand)) return cand;
       }
-      return ai.laneWant;
+      return home; // nothing clear: stay on the validated baked line, never chase a wall
     };
     if (!threats.length && !sideThreats.length) {
       ai.followCap = null;
@@ -986,10 +1051,13 @@ export class Pilot {
     const routeGrip = routeAI ? ROUTE.arcadeGrip * pace * pace * topBoost : 1;
     const LAT = this.tune.latGrip * this.tune.gripMul * mul * (1 + fast * (pf?.grip ?? 0)) * routeGrip, S = ai.style ?? STYLE;
     const dh = wrap(ai.head - k.yaw);
+    // On a straight corridor ignore sub-degree steering corrections: minor lateral drift does not scrub
+    // speed through tyre friction or make the car wiggle at top speed.
+    const steerErr = routeAI && ai.straight && !ai.recoverMode && !ai.fullThrottle && Math.abs(dh) < ROUTE.straightSteerDeadband ? 0 : dh;
     let want;
     if (routeAI) {
-      // Rival racer on the pre-approved baked spline: full autonomous pace from the baked target speed
-      // profile × rank pace (1.00–1.08×) × global 1.05×. Real acceleration/braking and lateral grip do the
+      // Rival racer on the pre-approved baked spline: full autonomous pace from the curvature-planned target
+      // speed × rank pace (1.00–1.08×) × global 1.05×. Real acceleration/braking and lateral grip do the
       // rest — no artificial corner-speed throttle, no off-gas steering cut and no rubber-band speed override.
       if (car.hold) want = 0;
       else if (car.finished) {
@@ -1051,7 +1119,7 @@ export class Pilot {
     const sp = Math.abs(vF), yawLimit = routeAI ? ROUTE.arcadeYaw : this.tune.yawMax;
     const wMax = Math.min(yawLimit, LAT / Math.max(4, sp), sp / 3.5 + 0.05);
     const steerGain = this.tune.steerGain * (routeAI ? ROUTE.arcadeSteer : 1);
-    const wT = Math.max(-wMax, Math.min(wMax, dh * steerGain * mul * (1 + fast * (pf?.steer ?? 0)) * (S.steer ?? 1))); // (backing out, the nose still swings toward its line)
+    const wT = Math.max(-wMax, Math.min(wMax, steerErr * steerGain * mul * (1 + fast * (pf?.steer ?? 0)) * (S.steer ?? 1))); // (backing out, the nose still swings toward its line)
     k.w += (wT - k.w) * Math.min(1, dt * this.tune.steerRate);
     if (slip > 2) k.w *= Math.exp(-this.tune.yawRecover * Math.min(1, slip / 6) * dt); // (a sliding nose gathers back in)
     k.vx = fx * vF + rx * vL;

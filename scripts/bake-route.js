@@ -53,6 +53,8 @@ for (const name of Object.keys(ROUTE_SET_DEFS)) {
   console.log(`  ${name} [${set.rankRule}; seed ${set.seedMode}; one-ways ${set.onewayRule}; turns ${set.turnRule}]: ${st.trials} trials, ${st.clean} clean`);
   console.log(`    hazard isolation: police roadblocks ${st.hazardIsolation.policeRoadblocks ? 'ON' : 'OFF'}, dynamic traffic ${st.hazardIsolation.dynamicTraffic ? 'ON' : 'OFF'}, static props ${st.hazardIsolation.staticPropCount}, corridor lock ${st.hazardIsolation.corridorLock ? 'ON' : 'OFF'}`);
   console.log(`    seed legs: out ${st.seedLegs.outboundMeters} m, return ${st.seedLegs.returnMeters} m; rejected: wall ${st.wall}, stall ${st.stall}, oob ${st.oob}, off-route ${st.offRoute}, one-way ${st.oneWay}, timeout ${st.timeout}`);
+  const tm = st.turnMetrics;
+  console.log(`    turns: out ${tm.outbound.major} major/${tm.outbound.curve} curve/${tm.outbound.hairpin} hairpin, ret ${tm.return.major}/${tm.return.curve}/${tm.return.hairpin}; angles out [${tm.outbound.angles.join(', ')}] ret [${tm.return.angles.join(', ')}]`);
   console.log(`    fastest clean: ${set.bestCleanTimeSec} s, ${set.distanceMeters} m; waypoints: outbound ${set.outboundWaypoints.length}, turnaround ${set.turnaroundWaypoints.length}, return ${set.returnWaypoints.length}`);
   console.log(`    search: ${st.exploreTrials} explore + ${st.mutateTrials} mutate top ${st.mutateTop} (${st.clean} clean, ${st.corners} corner groups); winner ${JSON.stringify(st.winning)}`);
 }

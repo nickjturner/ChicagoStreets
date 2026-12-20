@@ -55,6 +55,8 @@ for (let k = 0; k < targets.length; k++) {
       const set = entry[name], st = stats[name];
       const oneWay = set.distanceMeters / 2;
       console.log(`    ${name.padEnd(18)} ${set.bestCleanTimeSec}s, ${set.distanceMeters}m total (${oneWay.toFixed(0)}m one-way), clean ${st.clean}/${st.trials}, wall ${st.wall}, off-route ${st.offRoute}, seed out/ret ${st.seedLegs.outboundMeters}/${st.seedLegs.returnMeters}m`);
+      const tm = st.turnMetrics;
+      console.log(`      turns: out ${tm.outbound.major} major/${tm.outbound.curve} curve/${tm.outbound.hairpin} hairpin, ret ${tm.return.major}/${tm.return.curve}/${tm.return.hairpin}; angles out [${tm.outbound.angles.join(', ')}] ret [${tm.return.angles.join(', ')}]`);
     }
   } catch (err) {
     failed++;

@@ -13,7 +13,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { prepareMap, SLAB_H } from '../src/mapData.js';
 import { resolveLandmarkSpot } from '../src/landmark-anchor.js';
-import { bakeWorld } from '../src/route-baker.js';
+import { bakeWorld, bakeGraph, turnAwarePathSteps, stepsToPts, stepTurnMetrics, BAKER } from '../src/route-baker.js';
 import { buildHeadlessCity, staticPoleColliders } from './headless-city.js';
 import { computeRaceRouteEdges } from './race-route-edges.js';
 import { RACE_ROUTE_EDGE_IDS } from '../src/data/approved-race-edges.js';
@@ -34,6 +34,28 @@ const polyLen = (wps) => {
 };
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+const dirDeg = (a, b) => Math.acos(Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1]))) * 180 / Math.PI;
+/** Angle (deg) between a heading and the closest road edge incident to `node`. */
+const incidentAlignmentDeg = (node, ux, uz) => {
+  let best = 0;
+  for (const a of map.adjacency[node.id] ?? []) {
+    const pts = a.edge.a === node.id ? a.edge.pts : a.edge.pts.slice().reverse();
+    if (pts.length < 2) continue;
+    const ex = pts[1][0] - pts[0][0], ez = pts[1][1] - pts[0][1], el = Math.hypot(ex, ez) || 1;
+    best = Math.max(best, Math.abs((ex * ux + ez * uz) / el));
+  }
+  return Math.acos(Math.min(1, best)) * 180 / Math.PI;
+};
+const distToPts = (x, z, pts) => {
+  let best = Infinity;
+  for (let i = 1; i < pts.length; i++) {
+    const [ax, az] = pts[i - 1], [bx, bz] = pts[i];
+    const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
+    best = Math.min(best, Math.hypot(x - ax - dx * t, z - az - dz * t));
+  }
+  return best;
+};
 const validWp = (w) => w && isNum(w.x) && isNum(w.z) && isNum(w.targetSpeed) && w.targetSpeed > 0 && isNum(w.brake) && isNum(w.apex);
 
 let failures = 0;
@@ -137,6 +159,44 @@ for (const r of routes) {
       }
     }
 
+    // Turn metrics: the heading-aware seed path should have only 1–4 natural major corners per leg (never a
+    // block-by-block staircase zigzag) and no mid-route hairpin.
+    const seedGraph = bakeGraph(map, { legal: setName === 'legalGpsRoute' });
+    const outSteps = turnAwarePathSteps(seedGraph, startSpot.node.id, turnSpot.node.id);
+    const retSteps = turnAwarePathSteps(seedGraph, turnSpot.node.id, startSpot.node.id);
+    if (!outSteps || !retSteps) { fail(`${r.id}[${setName}]: no heading-aware seed path`); continue; }
+    const turns = { outbound: stepTurnMetrics(outSteps), return: stepTurnMetrics(retSteps) };
+    if (turns.outbound.hairpin + turns.return.hairpin > 0) fail(`${r.id}[${setName}]: mid-route hairpin in seed path`);
+    if (turns.outbound.major > 4 || turns.return.major > 4) fail(`${r.id}[${setName}]: zigzag seed path (out ${turns.outbound.major} major turns, ret ${turns.return.major}; expected 1–4 per leg)`);
+
+    // Start-grid heading and finish-gate orientation must align with the rebaked opening/closing road segments.
+    const prevWp = s.returnWaypoints[s.returnWaypoints.length - 2];
+    const fdx = s.outboundWaypoints[1].x - s.outboundWaypoints[0].x, fdz = s.outboundWaypoints[1].z - s.outboundWaypoints[0].z;
+    const fl = Math.hypot(fdx, fdz) || 1, fux = fdx / fl, fuz = fdz / fl;
+    const ldx = last.x - prevWp.x, ldz = last.z - prevWp.z;
+    const ll = Math.hypot(ldx, ldz) || 1, lux = ldx / ll, luz = ldz / ll;
+    const startAlign = incidentAlignmentDeg(startSpot.node, fux, fuz);
+    const finishAlign = incidentAlignmentDeg(startSpot.node, lux, luz);
+    if (startAlign > 30) fail(`${r.id}[${setName}]: starting grid heading ${startAlign.toFixed(1)}° off the opening road segment`);
+    if (finishAlign > 30) fail(`${r.id}[${setName}]: finish gate heading ${finishAlign.toFixed(1)}° off the closing road segment`);
+
+    // Corridor lock: every baked waypoint outside the turnaround loop must stay near its heading-aware seed path.
+    const outSeedPts = stepsToPts(map, startSpot.node, outSteps);
+    const retSeedPts = stepsToPts(map, turnSpot.node, retSteps);
+    let maxCorrOut = 0, maxCorrRet = 0;
+    for (const w of s.outboundWaypoints) maxCorrOut = Math.max(maxCorrOut, distToPts(w.x, w.z, outSeedPts));
+    for (const w of s.returnWaypoints) maxCorrRet = Math.max(maxCorrRet, distToPts(w.x, w.z, retSeedPts));
+    const corridorMax = BAKER.corridorMax + 2;
+    if (maxCorrOut > corridorMax || maxCorrRet > corridorMax) fail(`${r.id}[${setName}]: corridor lock drift out ${maxCorrOut.toFixed(1)} m / ret ${maxCorrRet.toFixed(1)} m (max ${corridorMax} m)`);
+
+    // Minimap / 3D marks: all route line points finite and inside the map bounds, marks on the route.
+    const marks = [{ x: startSpot.node.x, z: startSpot.node.z, kind: 'startfinish' }, { x: turnSpot.node.x, z: turnSpot.node.z, kind: 'turn' }];
+    const allPts = [...s.outboundWaypoints, ...s.turnaroundWaypoints, ...s.returnWaypoints];
+    const mb = map.bounds;
+    if (!allPts.every((w) => isNum(w.x) && isNum(w.z)) ||
+        !allPts.every((w) => w.x >= mb.minX && w.x <= mb.maxX && w.z >= mb.minZ && w.z <= mb.maxZ)) fail(`${r.id}[${setName}]: route line off the minimap bounds`);
+    if (!marks.every((m) => m.x >= mb.minX && m.x <= mb.maxX && m.z >= mb.minZ && m.z <= mb.maxZ)) fail(`${r.id}[${setName}]: checkpoint mark off the minimap bounds`);
+
     // Static prop / building / water collision check along the baked spline (1 m samples, 1.15 m body).
     const wps = [...s.outboundWaypoints, ...s.turnaroundWaypoints, ...s.returnWaypoints];
     let collisions = 0, minPropClear = Infinity;
@@ -157,6 +217,7 @@ for (const r of routes) {
     if (collisions > 0) fail(`${r.id}[${setName}]: ${collisions} static collision samples (body radius 1.15 m)`);
 
     console.log(`  ${r.id.padEnd(22)} ${setName.padEnd(18)} start=${r.startLandmarkId.padEnd(9)} turn=${r.turnaroundLandmarkId.padEnd(10)} total=${s.distanceMeters.toFixed(1)}m oneWay=${oneWay.toFixed(0)}m out=${outLen.toFixed(0)} ret=${retLen.toFixed(0)} time=${s.bestCleanTimeSec}s iter=${s.iterations} turnLoop=${turnLen.toFixed(0)}m minR=${minTurnR.toFixed(0)}m maxR=${maxTurnR.toFixed(0)}m propClear=${minPropClear.toFixed(2)}m collisions=${collisions}`);
+    console.log(`    turns out=${turns.outbound.major}major/${turns.outbound.curve}curve ret=${turns.return.major}major/${turns.return.curve}curve angles out[${turns.outbound.angles.join(',')}] ret[${turns.return.angles.join(',')}] align start=${startAlign.toFixed(0)}° finish=${finishAlign.toFixed(0)}° corridor out=${maxCorrOut.toFixed(1)}m ret=${maxCorrRet.toFixed(1)}m`);
   }
 }
 

@@ -1,10 +1,12 @@
 // route-baker.js — dual-bake Out-and-Back route baker for the Approved Routes List.
 //
 // Every approved course stores two baked route sets:
-//   • legalGpsRoute (rank > 10): seeded with standard civilian GPS routing on the legal directed road
-//     graph (one-way street flags obeyed, no illegal immediate U-turn / wrong-way turns), then tuned.
-//   • outlawDirectRoute (rank <= 10): seeded with pure physical road geometry (one-way flags and turn
-//     restrictions ignored), then tuned.
+//   • legalGpsRoute (rank > 10): seeded on the legal directed road graph (one-way street flags obeyed, no
+//     wrong-way turns) with heading-aware turn penalties, then tuned.
+//   • outlawDirectRoute (rank <= 10): seeded on pure physical road geometry (one-way flags ignored) with the
+//     same heading-aware turn penalties, then tuned.
+// Both seeds minimize turns: straight continuations cost no extra, sweeping curves a small amount, 90°
+// intersection turns ~220 m of road, and mid-route hairpins are prohibited, so routes hold long avenues.
 //
 // Given a prepared map (loadChicagoMap / prepareMap) and two landmark ids, a bake pass:
 //   1. resolves the in-bounds Start/Finish and Turnaround landmark junctions,
@@ -48,16 +50,22 @@ export const BAKER = {
   minOneWayMeters: 600, // legal GPS detours can shorten one leg (e.g. Art Institute → Daley Plaza)
   maxOneWayMeters: 2300, // legal one-way detours can lengthen a leg (Buckingham Fountain → Civic Opera House)
   wpStep: 12, // m between baked waypoints
-  vMax: 40.5, // m/s straight-line profile cap (rivals scale this 1.00–1.08× by rank)
+  vMax: 44, // m/s straight-line profile cap: matches the player's import tuner top speed (car.js TUNER.maxSpeed)
   cornerGrip: 20, // m/s² base curvature ceiling (arcade corner floors override the 90° turns)
   brakeMax: 30, // m/s² planned braking in the speed profile (Pilot brakes at 30)
-  accelMax: 12, // m/s² planned acceleration in the speed profile
+  accelMax: 27, // m/s² planned acceleration in the speed profile (matches the tuner-class pull)
   turnInset: 12, // m of outbound/return trimmed either side of the turnaround junction
   // aggressive apex / min-max search bounds (per 100-trial bake)
   apexMin: 3.5, // m: minimum lateral out-in-out offset from the road centreline
   apexMax: 6.5, // m: maximum lateral offset up to the curb / clear-sidewalk apex line
-  lateBrakeMin: 12, // m: shortest late-braking window before a 90° corner (12–22 m range)
-  lateBrakeMax: 22, // m: longest late-braking window before a 90° corner
+  lateBrakeMin: 8, // m: shortest late-braking window before a 90° corner (8–14 m range)
+  lateBrakeMax: 14, // m: longest late-braking window before a 90° corner
+  // Multi-segment curvature look-ahead for the speed profile: full straight-line speed whenever the
+  // cumulative turn over the next 90 m stays under 18°, and braking reserved for genuine corners (> 40°).
+  curvLookM: 90, // m: cumulative turn-angle look-ahead window
+  straightCumDeg: 18, // °: below this over the look-ahead the profile stays at full straight speed
+  cornerTurnDeg: 40, // °: minimum cumulative turn for a genuine corner that may require braking
+  cornerLocalDeg: 15, // °: local (±10 m) turn that marks a candidate corner zone
   cornerFloorMin: 0.75, // × top speed: lowest arcade cornering speed floor explored
   cornerFloorMax: 0.98, // × top speed: highest arcade cornering speed floor explored
   exploreShare: 0.6, // share of trials spent exploring randomly before mutating the top 5
@@ -69,6 +77,18 @@ export const BAKER = {
   // while corners may use full out-in-out apex cuts and clear-sidewalk apex lines.
   corridorLock: true,
   corridorMax: 14, // m: max lateral distance from the primary branch outside the turnaround loop
+  // Heading-aware turn penalties for the route search, in metres of extra road. The turn angle is
+  // measured between the arrival tangent of the incoming edge and the departure tangent of the next edge.
+  turnPenalty: {
+    straightDeg: 20, // < 20°: collinear straight continuation, zero penalty
+    curveDeg: 55, // 20–55°: sweeping curve, small penalty so avenues flow smoothly
+    hairpinDeg: 135, // 55–135°: intersection turn; > 135°: mid-route U-turn
+    curveMeters: 35,
+    turnMeters: 220, // ~180–250 m equivalent: beats a one-block staircase detour
+    hairpinMeters: Infinity, // prohibitive outside the designated turnaround checkpoint
+    narrowWidth: 9.5, // m: side streets narrower than this pay a small per-metre factor
+    narrowFactor: 1.1, // favours long, wide, high-speed avenue corridors
+  },
   // fast-forward vehicle used to validate trials (same handling envelope as ai-pilot.js rivals;
   // route racers use an arcade lateral-grip multiplier to hold the baked apex speeds cleanly)
   sim: {
@@ -230,18 +250,72 @@ function pathSteps(graph, map, from, goal, dist, cost) {
   return steps;
 }
 
-/**
- * Legal GPS seeding path (edge-state Dijkstra): obeys one-way street flags and refuses illegal immediate
- * U-turns back along the street just used. Returns the directed steps from `fromId` to `toId` or null.
- */
-function legalPathSteps(graph, fromId, toId) {
-  const inSteps = graph.out.map(() => []);
-  const all = [];
-  for (let from = 0; from < graph.out.length; from++) {
-    for (const o of graph.out[from]) { inSteps[o.to].push(o); all.push(o); }
+/** Direction of travel leaving the start of a directed edge, measured `reach` m along its polyline. */
+function edgeStartTangent(edge, dir, reach = 8) {
+  const q = dir > 0 ? edge.pts : edge.pts.slice().reverse();
+  let acc = 0, px = q[0][0], pz = q[0][1];
+  for (let i = 1; i < q.length; i++) {
+    const dx = q[i][0] - q[i - 1][0], dz = q[i][1] - q[i - 1][1], seg = Math.hypot(dx, dz);
+    if (seg < 1e-6) continue;
+    if (acc + seg >= reach) { const t = (reach - acc) / seg; px = q[i - 1][0] + dx * t; pz = q[i - 1][1] + dz * t; break; }
+    acc += seg; px = q[i][0]; pz = q[i][1];
   }
-  const isReverse = (p, o) => p.edge === o.edge && p.dir === -o.dir;
-  const dist = new Map();
+  const dx = px - q[0][0], dz = pz - q[0][1], l = Math.hypot(dx, dz) || 1;
+  return [dx / l, dz / l];
+}
+
+/** Direction of travel arriving at the end of a directed edge, measured `reach` m back from the end. */
+function edgeEndTangent(edge, dir, reach = 8) {
+  const q = dir > 0 ? edge.pts : edge.pts.slice().reverse();
+  const n = q.length;
+  let acc = 0, px = q[n - 1][0], pz = q[n - 1][1];
+  for (let i = n - 2; i >= 0; i--) {
+    const dx = q[i + 1][0] - q[i][0], dz = q[i + 1][1] - q[i][1], seg = Math.hypot(dx, dz);
+    if (seg < 1e-6) continue;
+    if (acc + seg >= reach) { const t = (reach - acc) / seg; px = q[i + 1][0] - dx * t; pz = q[i + 1][1] - dz * t; break; }
+    acc += seg; px = q[i][0]; pz = q[i][1];
+  }
+  const dx = q[n - 1][0] - px, dz = q[n - 1][1] - pz, l = Math.hypot(dx, dz) || 1;
+  return [dx / l, dz / l];
+}
+
+const DEG = Math.PI / 180;
+/** Turn angle (degrees, 0–180) between two unit travel tangents. */
+export function headingDeltaDeg(a, b) {
+  const d = clamp(a[0] * b[0] + a[1] * b[1], -1, 1);
+  return Math.acos(d) / DEG;
+}
+
+/** Distance-equivalent turn cost in metres for a heading change of `deg` degrees. */
+export function turnPenaltyMeters(deg) {
+  const T = BAKER.turnPenalty;
+  if (deg < T.straightDeg) return 0;
+  if (deg <= T.curveDeg) return T.curveMeters;
+  if (deg <= T.hairpinDeg) return T.turnMeters;
+  return T.hairpinMeters;
+}
+
+/** Per-metre road cost: wide avenues cost base distance, narrow side streets pay a small premium. */
+function roadCost(edge) {
+  const T = BAKER.turnPenalty;
+  return edge.len * (edge.w < T.narrowWidth ? T.narrowFactor : 1);
+}
+
+/**
+ * Heading-aware seeding path (edge-state Dijkstra over (nodeId, incomingEdge) states). The graph already
+ * obeys one-way flags in legal mode; here every transition pays the turn penalty for the angle between the
+ * incoming edge's arrival tangent and the outgoing edge's departure tangent:
+ *   < 20° straight continuation: 0 m
+ *   20–55° sweeping curve: small penalty (35 m)
+ *   55–135° intersection turn: high penalty (220 m) so the solver holds a straight avenue instead of
+ *          staircase-zigzagging across grid blocks
+ *   > 135° mid-route U-turn / hairpin: prohibitive (only the designated turnaround checkpoint ends a leg)
+ * Returns the directed steps from `fromId` to `toId` or null when no route exists.
+ */
+export function turnAwarePathSteps(graph, fromId, toId) {
+  if (fromId === toId) return [];
+  const best = new Map();
+  const prev = new Map();
   const heap = [];
   const push = (it) => {
     heap.push(it);
@@ -265,40 +339,59 @@ function legalPathSteps(graph, fromId, toId) {
     }
     return top;
   };
-  for (const o of all) if (o.to === toId) { dist.set(o, 0); push([0, o]); }
+  for (const s of graph.out[fromId] ?? []) {
+    const c = roadCost(s.edge);
+    best.set(s, c); prev.set(s, null); push([c, s]);
+  }
+  let endStep = null;
   while (heap.length) {
     const [d, o] = pop();
-    if (d > (dist.get(o) ?? Infinity)) continue;
-    for (const p of inSteps[o.from]) {
-      if (isReverse(p, o)) continue;
-      const nd = d + o.len;
-      if (nd < (dist.get(p) ?? Infinity)) { dist.set(p, nd); push([nd, p]); }
+    if (d > (best.get(o) ?? Infinity)) continue;
+    if (o.to === toId) { endStep = o; break; }
+    const inTan = edgeEndTangent(o.edge, o.dir);
+    for (const nx of graph.out[o.to] ?? []) {
+      if (nx.edge === o.edge && nx.dir === -o.dir) continue; // no immediate reversal back down the street
+      const deg = headingDeltaDeg(inTan, edgeStartTangent(nx.edge, nx.dir));
+      const pen = turnPenaltyMeters(deg);
+      if (!Number.isFinite(pen)) continue; // mid-route hairpin: only the turnaround checkpoint ends a leg
+      const c = d + pen + roadCost(nx.edge);
+      if (c < (best.get(nx) ?? Infinity)) { best.set(nx, c); prev.set(nx, o); push([c, nx]); }
     }
   }
-  let best = null, bc = Infinity;
-  for (const s of graph.out[fromId]) {
-    const c = s.len + (dist.get(s) ?? Infinity);
-    if (c < bc) { bc = c; best = s; }
+  if (!endStep) return null;
+  const steps = [];
+  const seen = new Set();
+  let cur = endStep;
+  while (cur && !seen.has(cur)) {
+    seen.add(cur);
+    steps.push(cur);
+    cur = prev.get(cur) ?? null;
   }
-  if (!best || !Number.isFinite(bc)) return null;
-  const steps = [best];
-  let cur = best;
-  let guard = 0;
-  while (cur.to !== toId && guard++ < 5000) {
-    let pick = null, pc = Infinity;
-    for (const o of graph.out[cur.to]) {
-      if (isReverse(cur, o)) continue;
-      const c = o.len + (dist.get(o) ?? Infinity);
-      if (c < pc) { pc = c; pick = o; }
-    }
-    if (!pick) return null;
-    steps.push(pick);
-    cur = pick;
-  }
-  return cur.to === toId ? steps : null;
+  steps.reverse();
+  return steps.length ? steps : null;
 }
 
-function stepsToPts(map, fromNode, steps) {
+/** Turn metrics for a directed step list: major corners (55–135°), sweeping curves (20–55°), hairpins. */
+export function stepTurnMetrics(steps) {
+  const m = { straight: 0, curve: 0, major: 0, hairpin: 0, total: 0, angles: [] };
+  if (!steps || steps.length < 2) return m;
+  const T = BAKER.turnPenalty;
+  for (let i = 1; i < steps.length; i++) {
+    const p = steps[i - 1], o = steps[i];
+    const deg = headingDeltaDeg(edgeEndTangent(p.edge, p.dir), edgeStartTangent(o.edge, o.dir));
+    if (deg < T.straightDeg) m.straight++;
+    else {
+      m.total++;
+      m.angles.push(+deg.toFixed(1));
+      if (deg <= T.curveDeg) m.curve++;
+      else if (deg <= T.hairpinDeg) m.major++;
+      else m.hairpin++;
+    }
+  }
+  return m;
+}
+
+export function stepsToPts(map, fromNode, steps) {
   const pts = [[fromNode.x, fromNode.z]];
   const push = (q) => {
     const last = pts[pts.length - 1];
@@ -698,8 +791,10 @@ function kappaAt(line, s, total, d = 5) {
 }
 
 /**
- * Sample curvature (adaptive spacing) and build the aggressive speed profile: arcade corner speed floors
- * (0.75–0.98× top speed), late braking 12–22 m before 90° turns, and braking / apex metadata for the spline.
+ * Sample curvature (adaptive spacing) and build the aggressive speed profile. Multi-segment curvature
+ * look-ahead keeps 100% straight-line speed when cumulative turn over the next 90 m stays under 18°,
+ * so minor lane/node jogs never cause false braking. Arcade corner speed floors (0.75–0.98× top speed)
+ * and late braking 8–14 m apply only to genuine corners (> 40° cumulative turn).
  */
 function buildWaypoints(track, params) {
   const { line } = track;
@@ -735,30 +830,70 @@ function buildWaypoints(track, params) {
     const l = kappas[Math.max(0, i - 1)], c = kappas[i], r = kappas[Math.min(n - 1, i + 1)];
     ks[i] = (l + 2 * c + r) / 4;
   }
-  const vMax = clamp(params.vMax ?? 40.4, 30, S.vMax);
-  const lateBrake = clamp(params.lateBrake ?? 16, S.lateBrakeMin, S.lateBrakeMax);
+  const vMax = clamp(params.vMax ?? S.vMax, 30, S.vMax);
+  const lateBrake = clamp(params.lateBrake ?? 11, S.lateBrakeMin, S.lateBrakeMax);
   const cornerFloor = clamp(params.cornerFloor ?? 0.85, S.cornerFloorMin, S.cornerFloorMax);
   const floorV = cornerFloor * vMax;
   const inTurn = (q) => q >= sPin - 1.5 && q <= sPout + 1.5;
-  // curvature corner groups outside the turnaround loop (90° street turns)
+  const hp = {};
+  const headingAt = (q) => { line.sample(clamp(q, 0, total), hp); return Math.atan2(hp.dx, hp.dz); };
+  // Multi-segment curvature look-ahead: cumulative absolute turn over the next 90 m (6 m steps).
+  const cumTurnDeg = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    let cum = 0, prev = headingAt(svals[i]);
+    for (let q = svals[i] + 6; q <= Math.min(total, svals[i] + S.curvLookM) + 0.01; q += 6) {
+      const h = headingAt(q);
+      cum += Math.abs(wrap(h - prev));
+      prev = h;
+    }
+    cumTurnDeg[i] = (cum * 180) / Math.PI;
+  }
+  // Candidate corner zones from local (±10 m) turn — never from a single node-seam curvature spike.
+  const cornerPt = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    if (inTurn(svals[i])) continue;
+    const loc = Math.abs(wrap(headingAt(svals[i] + 10) - headingAt(svals[i] - 10))) * 180 / Math.PI;
+    if (loc >= S.cornerLocalDeg) cornerPt[i] = 1;
+  }
   const groups = [];
   let cur = null;
   for (let i = 0; i < n; i++) {
-    const kap = Math.abs(ks[i]);
-    if (!inTurn(svals[i]) && kap > 0.02) {
+    if (cornerPt[i]) {
       if (!cur) { cur = { i0: i, i1: i, peak: 0 }; groups.push(cur); }
-      cur.i1 = i; cur.peak = Math.max(cur.peak, kap);
+      cur.i1 = i; cur.peak = Math.max(cur.peak, Math.abs(ks[i]));
     } else cur = null;
   }
-  const corners = groups.filter((g) => g.peak > 0.028);
+  // A group is a genuine corner only when its total cumulative turn reaches 40°: gentler bends and
+  // node seams keep full straight-line speed (no false braking).
+  const cornerMark = new Uint8Array(n);
+  const corners = [];
+  for (const g of groups) {
+    const q0 = Math.max(0, svals[g.i0] - 10), q1 = Math.min(total, svals[g.i1] + 10);
+    let turn = 0, prev = headingAt(q0);
+    for (let q = q0 + 3; q <= q1 + 0.01; q += 3) {
+      const h = headingAt(q);
+      turn += Math.abs(wrap(h - prev));
+      prev = h;
+    }
+    g.turnDeg = (turn * 180) / Math.PI;
+    if (g.turnDeg < S.cornerTurnDeg) continue;
+    corners.push(g);
+    for (let i = g.i0; i <= g.i1; i++) cornerMark[i] = 1;
+  }
   const grip = S.cornerGrip;
   const v = new Float64Array(n);
   for (let i = 0; i < n; i++) {
-    const kap = Math.abs(ks[i]);
-    let lim = Math.min(vMax, Math.sqrt(grip / Math.max(kap, 1e-4) + 25)); // +25: tiny kappa floor
-    // arcade cornering floor through city corners (turnaround stays grip-limited)
-    if (!inTurn(svals[i]) && kap > 0.02) lim = Math.max(lim, floorV);
-    v[i] = lim;
+    if (inTurn(svals[i])) {
+      const kap = Math.abs(ks[i]);
+      v[i] = Math.min(vMax, Math.sqrt(grip / Math.max(kap, 1e-4) + 25)); // turnaround stays grip-limited
+    } else if (cornerMark[i] && cumTurnDeg[i] >= S.straightCumDeg) {
+      const kap = Math.abs(ks[i]);
+      const lim = Math.min(vMax, Math.sqrt(grip / Math.max(kap, 1e-4) + 25));
+      v[i] = Math.max(lim, floorV); // arcade cornering floor through genuine city corners
+    } else {
+      // Straightaways and sub-40° bends: full straight-line speed; the late braking ramp below sets entry speed.
+      v[i] = vMax;
+    }
   }
   // late-braking ramps: hold straight-line speed, then brake over lateBrake m into the corner entry speed
   for (const g of corners) {
@@ -955,17 +1090,12 @@ export function bakeRoute(map, startId, turnId, opts = {}) {
   const graph = bakeGraph(map, { legal });
   const staticProps = normalizeStaticProps(opts);
   const world = bakeWorld(map, staticProps);
-  const baseCost = (edge) => edge.len;
   const seedSteps = (fromNode, toNode, label) => {
-    if (legal) {
-      const steps = legalPathSteps(graph, fromNode.id, toNode.id);
-      if (!steps) throw new Error(`No legal road route ${label} (${startId} -> ${turnId})`);
-      return steps;
-    }
-    const dist = distancesTo(graph.rev, toNode.id, baseCost);
-    if (!Number.isFinite(dist[fromNode.id])) throw new Error(`No road route ${label} (${startId} -> ${turnId})`);
-    const steps = pathSteps(graph, map, fromNode.id, toNode.id, dist, baseCost);
-    if (!steps) throw new Error(`Could not trace ${label} route (${startId} -> ${turnId})`);
+    // Heading-aware search: both route sets use the same turn-penalised edge-state Dijkstra. Legal mode's
+    // graph already obeys one-way flags; outlaw mode takes both ways down each street but still refuses
+    // mid-route U-turns and staircase ziggzags through the turn penalties.
+    const steps = turnAwarePathSteps(graph, fromNode.id, toNode.id);
+    if (!steps) throw new Error(`No ${legal ? 'legal ' : ''}road route ${label} (${startId} -> ${turnId})`);
     return steps;
   };
   const outSteps = seedSteps(a.node, b.node, 'outbound');
@@ -990,6 +1120,8 @@ export function bakeRoute(map, startId, turnId, opts = {}) {
     routeSet, seedMode: def.seedMode, iterations: trials,
     onewayRule: def.onewayRule, turnRule: def.turnRule,
     seedLegs: { outboundMeters: Math.round(outBase.len * 10) / 10, returnMeters: Math.round(retBase.len * 10) / 10 },
+    turnMetrics: { outbound: stepTurnMetrics(outSteps), return: stepTurnMetrics(retSteps) },
+    turnPenalty: { ...BAKER.turnPenalty },
     trials: 0, clean: 0, wall: 0, wallBuild: 0, wallSim: 0, stall: 0, oob: 0, offRoute: 0, timeout: 0, oneWay: 0,
     exploreTrials: 0, mutateTrials: 0, mutateTop: BAKER.mutateTop,
     outVariants: outVariants.map((v) => v.tag), retVariants: retVariants.map((v) => v.tag), cleanTimes: [],
@@ -1013,7 +1145,7 @@ export function bakeRoute(map, startId, turnId, opts = {}) {
     cut: 10 + rng() * 11, // 10–21 m corner giveaway
     turnRadius: 9 + rng() * 8, // 9–17 m turnaround loop
     turnSide: rng() < 0.5 ? 1 : -1,
-    vMax: 39.8 + rng() * 0.9, // 39.8–40.7 m/s straight-line target
+    vMax: 43.0 + rng() * 1.0, // 43–44 m/s straight-line target (tuner-class top speed)
   });
   const pickBranch = (variants) => (variants.length > 1 ? variants[1 + ((rng() * (variants.length - 1)) | 0)] : variants[0]);
   const mutate = (parent) => {
@@ -1028,7 +1160,7 @@ export function bakeRoute(map, startId, turnId, opts = {}) {
         case 4: p.cut = clamp(p.cut + (rng() * 2 - 1) * 2.5, 8, 23); break;
         case 5: p.turnRadius = clamp(p.turnRadius + (rng() * 2 - 1) * 2.2, 8, 18); break;
         case 6: p.turnSide = rng() < 0.5 ? p.turnSide : -p.turnSide; break;
-        default: p.vMax = clamp(p.vMax + (rng() * 2 - 1) * 0.4, 39.4, 41); break;
+        default: p.vMax = clamp(p.vMax + (rng() * 2 - 1) * 0.4, 42.8, 44); break;
       }
     }
     return {

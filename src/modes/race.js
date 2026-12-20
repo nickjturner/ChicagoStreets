@@ -71,11 +71,11 @@ const PERSONAS = {
   wildcard: { label: 'Wildcard', contact: 0.25, steer: 1.08 }, // quickest and most aggressive through traffic
 };
 const RIVALS = [
-  { variant: 0, color: '#3f6fe0', accel: 24.5, turnV: 28.5, persona: 'technician', name: 'BLUE' }, // blue boxy coupe: clean and quick
-  { variant: 1, color: '#e5283a', accel: 25, turnV: 29, persona: 'bruiser', name: 'RED' }, // red fastback: leans on you
-  { variant: 2, color: '#34cf6a', accel: 26, turnV: 30, persona: 'wildcard', name: 'GREEN' }, // green winged coupe: quickest
+  { variant: 0, color: '#3f6fe0', accel: 28, turnV: 28.5, persona: 'technician', name: 'BLUE' }, // blue boxy coupe: clean and quick
+  { variant: 1, color: '#e5283a', accel: 28, turnV: 29, persona: 'bruiser', name: 'RED' }, // red fastback: leans on you
+  { variant: 2, color: '#34cf6a', accel: 28, turnV: 30, persona: 'wildcard', name: 'GREEN' }, // green winged coupe: quickest
 ];
-const RIVAL_TOP = 42; // m/s base top speed before the rank pace (1.00–1.08×) and global +5% pace (ai-pilot ROUTE.paceMul) are applied
+const RIVAL_TOP = 44; // m/s tuner-class top speed (car.js TUNER.maxSpeed) before rank pace (1.00–1.08×) and global +5% (ai-pilot ROUTE.paceMul)
 // the districts over the river: a checkpoint or finish up here puts the north side on the course
 const NORTH = new Set(['RIVER NORTH', 'STREETERVILLE', 'NEAR NORTH SIDE', 'GOLD COAST']);
 // Approved Routes List tuning: live races select only pre-baked, approved Out-and-Back routes (>= 600 m).
@@ -419,8 +419,10 @@ export class StreetRace {
     const racerRoute = course.racerRoutes?.[set] ?? course.racerRoute;
     if (!racerRoute?.line) return null;
     const L = racerRoute.line;
-    const p0 = L.sample(0, {}), p25 = L.sample(Math.min(25, L.length), {});
-    const tX = p25.x - p0.x, tZ = p25.z - p0.z, tL = Math.hypot(tX, tZ) || 1;
+    // Use a short initial baseline (first 8 m) so the grid heading locks to the opening road segment itself
+    // and cannot be skewed toward a corner later down the route.
+    const p0 = L.sample(0, {}), p1 = L.sample(Math.min(8, L.length), {});
+    const tX = p1.x - p0.x, tZ = p1.z - p0.z, tL = Math.hypot(tX, tZ) || 1;
     const tx = tX / tL, tz = tZ / tL;
     const edgeAlign = (edge, dir) => {
       const pts = dir > 0 ? edge.pts : edge.pts.slice().reverse();
@@ -436,13 +438,24 @@ export class StreetRace {
     const steps = course.stepsBySet?.[set] ?? course.steps ?? [];
     let startIdx = steps.findIndex((st) => st.d && (st.d.from === start.node.id || st.d.edge.a === start.node.id || st.d.edge.b === start.node.id));
     if (startIdx < 0) startIdx = 0;
-    let chosen = null;
+    let chosen = null, turnedFit = null, nodeId = start.node.id;
     for (let i = startIdx; i < steps.length; i++) {
       const d = steps[i].d;
       if (!d || !d.edge || d.edge.closed || !d.edge.ai) continue;
-      if (!edgeAlign(d.edge, d.dir)) break; // never skip a corner to a later straight
-      if (fits(d.edge, d.dir)) { chosen = { d, s0: steps[i].s0 ?? 0 }; break; }
+      // Follow the connected step chain only: bakedSteps can match a waypoint segment to a nearby
+      // side/carriageway edge that does not start at the current junction.
+      const startsAt = d.dir > 0 ? d.edge.a === nodeId : d.edge.b === nodeId;
+      if (!startsAt) continue;
+      nodeId = d.to;
+      if (edgeAlign(d.edge, d.dir)) {
+        if (fits(d.edge, d.dir)) { chosen = { d, s0: steps[i].s0 ?? 0 }; break; }
+        continue; // short aligned split link: walk on along the same road
+      }
+      // Opening connector too short for the grid: take the first fitting edge after this single corner.
+      if (!turnedFit && fits(d.edge, d.dir)) turnedFit = { d, s0: steps[i].s0 ?? 0 };
+      if (turnedFit) break;
     }
+    if (!chosen) chosen = turnedFit;
     if (!chosen) { // fallback: an edge out of the start junction matching the route's opening tangent
       let best = null, bd = Infinity;
       for (const q of T.outAll[start.node.id] ?? []) {
@@ -818,7 +831,7 @@ export class StreetRace {
       else if (Math.hypot(c.pos.x - turn.node.x, c.pos.z - turn.node.z) < TURN.clearR) T.spawnNear(c, _p.x, _p.z, 120, 220);
     }
     this.rig?.snap(this.player);
-    this.buildGate(this.junctionBox(fin.node));
+    this.buildGate(this.finishBox(fin.node, course.racerRoute ?? course.racerRoutes?.[course.primaryRouteSet ?? 'legalGpsRoute'] ?? course.racerRoutes?.outlawDirectRoute));
     this.label = `${start.label} · out and back to ${turn.label}`;
     const rank = this.rank(), streak = this.current();
     // the start/finish paddock: rank-scaled crowd and parked cars at the Start/Finish landmark
@@ -874,6 +887,32 @@ export class StreetRace {
   /** The finish box on the plaza: square on the paving, lined up with the walk. */
   plazaBox(f) {
     return { x: f.x, z: f.z, y: f.y ?? 0, ux: f.ux, uz: f.uz, hx: f.half, hz: f.half };
+  }
+
+  /**
+   * The finish box at the start/finish junction, oriented across the baked route's closing road segment
+   * (the return leg's final tangent) so the 3D finish gate, minimap box and roll-on line up with the road
+   * the cars actually finish on. Falls back to junctionBox's widest-street alignment when no route line exists.
+   */
+  finishBox(node, racerRoute) {
+    const L = racerRoute?.line;
+    if (!L || L.length < 8) return this.junctionBox(node);
+    const end = L.sample(L.length, {});
+    // average the final 10 m of the return leg so a corner cut cannot twist the gate off the road
+    const p0 = L.sample(Math.max(0, L.length - 10), {});
+    let ux = end.x - p0.x, uz = end.z - p0.z;
+    const l = Math.hypot(ux, uz);
+    if (l < 1) { ux = end.dx; uz = end.dz; } else { ux /= l; uz /= l; }
+    const adj = (this.map.adjacency[node.id] ?? []).filter((a) => !a.edge.minor);
+    let along = 10, across = 10;
+    for (const a of adj) {
+      const pts = a.edge.a === node.id ? a.edge.pts : a.edge.pts.slice().reverse();
+      if (pts.length < 2) continue;
+      const ex = pts[1][0] - pts[0][0], ez = pts[1][1] - pts[0][1], el = Math.hypot(ex, ez) || 1;
+      const par = Math.abs((ex * ux + ez * uz) / el);
+      if (par > 0.7) across = Math.max(across, a.edge.w); else along = Math.max(along, a.edge.w);
+    }
+    return { x: node.x, z: node.z, y: 0, ux, uz, hx: across / 2 + 0.5, hz: along / 2 + 0.5 };
   }
 
   /** The finish box at a junction: the whole junction, lined up with its widest street. */

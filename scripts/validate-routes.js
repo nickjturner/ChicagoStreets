@@ -187,7 +187,7 @@ function makeRival(route, racerRoute, style, pace) {
   const car = {
     id: 'rival-test', kind: 'tuner', racer: true, agile: true, bus: false, model,
     half: 2.2, offsets, circles: offsets.map(() => ({ x: p0.x, z: p0.z, r: 1.1 })),
-    cruise: 42, base: 42, accel: 25, brakeRate: 30, turnV: 29, baseTurn: 29, mass: 1.2,
+    cruise: 44, base: 44, accel: 28, brakeRate: 30, turnV: 29, baseTurn: 29, mass: 1.2, // same tuner-class parity as race.js rivals
     style, pace, speedMul: 1, hold: false, finished: false, leg: 0,
     knock: { x: p0.x, z: p0.z, yaw: Math.atan2(p0.dx, p0.dz), vx: 0, vz: 0, w: 0, t: 0, still: 0, roll: 0, drive: true },
     pos: { x: p0.x, z: p0.z, dx: p0.dx, dz: p0.dz },
