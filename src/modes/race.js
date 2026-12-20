@@ -1544,12 +1544,13 @@ export class StreetRace {
       const tenths = Math.round(t * 10), m = Math.floor(tenths / 600), s = (tenths % 600) / 10;
       return `${m}:${s.toFixed(1).padStart(4, '0')}`;
     };
+    const busted = !!this.police?.busted;
     return this.leaderboard().map((row) => ({
       place: row.place,
       name: pretty(row.name),
       you: row.name === 'YOU',
       color: row.name === 'YOU' ? '#FFD43B' : pip.get(row.name),
-      time: row.time != null ? clock(row.time) : null,
+      time: row.name === 'YOU' && busted ? 'BUSTED' : row.time != null ? clock(row.time) : null,
     }));
   }
 
