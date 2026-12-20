@@ -802,7 +802,11 @@ export class StreetRace {
       return g;
     };
     const s0 = grid.s0;
-    const [pl, ps] = grid.slots[0];
+    // Randomize the grid positions: the four slots go to the player and the three rivals in random order.
+    const order = [0, 1, 2, 3];
+    for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+    const playerSlot = order[0], rivalSlot = order.slice(1);
+    const [pl, ps] = grid.slots[playerSlot];
     gridPath(grid, pl).sample(ps, _p);
     this.player.reset(_p.x, _p.z, Math.atan2(_p.dx, _p.dz));
     this.player.vel.set(0, 0);
@@ -822,7 +826,7 @@ export class StreetRace {
       const rivalRank = rivalRanks[i];
       const routeSet = routeSetForRank(rivalRank);
       const g = gridFor(routeSet);
-      const slot = g.slots[i + 1] ?? g.slots[g.slots.length - 1], path = gridPath(g, slot[0]);
+      const slot = g.slots[Math.min(rivalSlot[i], g.slots.length - 1)], path = gridPath(g, slot[0]);
       const car = T.addRacer({ ...r, cruise: RIVAL_TOP * pace, accel: r.accel * pt.accel, turnV: r.turnV, wander: 0, edge: g.edge, dir: g.dir, lane: slot[0], s: Math.min(slot[1], path.length - 0.05), path, goal: this.goals[0] });
       car.leg = 0;
       car.name = r.name; // (BLUE, RED, GREEN: the name on the result card's finishing order)
@@ -901,7 +905,7 @@ export class StreetRace {
     this.playerPlace = 0;
     this.playerTime = null; // s: the player's finishing time this race (null until over the line)
     this.resultLive = false; // true while the result card is up and can still take a late finisher's time
-    this.position = 1; // on the grid: the front row, the player's slot first
+    this.position = playerSlot < 2 ? 1 : 3; // on the grid: the front row is #1, the back row #3
     this.elapsed = 0;
     this.rankClock = 0;
     this.ranks = [];
