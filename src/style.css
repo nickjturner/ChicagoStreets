@@ -1820,7 +1820,8 @@ body:has(#pause-menu.show) #hud {
   outline: 3px solid var(--yellow);
   outline-offset: 2px;
 }
-.pm-row .pm-camera-btn {
+.pm-row .pm-camera-btn,
+.pm-row .pm-perf-btn {
   grid-column: 2;
   grid-row: 1;
   min-height: 34px;

@@ -34,7 +34,7 @@ import { MODES } from './modes/mode-manager.js';
 import { TOW } from './tow-rope.js';
 import { loadApprovedRoutes, registerApprovedRoute, formatApprovedRouteEntry } from './data/approved-race-routes.js';
 import { ComicFilter } from './comic.js';
-import { PauseMenu } from './pause-menu.js';
+import { PauseMenu, perfTestMode, perfTestLabel } from './pause-menu.js';
 import { FramePacer } from './frame-pacer.js';
 import { CAMERA_MODES, loadSettings, saveSettings } from './settings.js';
 import { KidsControl } from './kids-control.js';
@@ -93,8 +93,11 @@ async function start() {
   const mobile = isTouchDevice();
   // Judder-hunting switches (2026-12-20), to compare on a phone: ?shadows=0 drops the sun's shadow pass,
   // ?chunk=800 builds the static city in 800 m squares (fewer draw calls, coarser culling) instead of 400 m.
-  const debug = new URLSearchParams(location.search);
-  if (debug.get('chunk')) setChunkSize(Number(debug.get('chunk')));
+  // The pause menu's PERF TEST row sets the same on the device (the home-screen app has no address bar).
+  const debug = new URLSearchParams(location.search), perfTest = perfTestMode();
+  const noShadows = debug.get('shadows') === '0' || perfTest === 'shadows' || perfTest === 'both';
+  const bigSquares = perfTest === 'chunk' || perfTest === 'both';
+  if (debug.get('chunk') || bigSquares) setChunkSize(Number(debug.get('chunk') ?? 800));
   document.documentElement.classList.toggle('touch-device', mobile); // HUD swaps in the thumb hint
   // Battery: cap the pixel ratio at 1.5. Antialiasing stays on everywhere: the capped ratio leaves hard
   // stair-steps on the skyline and the kerbs, and that costs more than the extra samples. (Phones at 1.25 ×
@@ -104,7 +107,7 @@ async function start() {
   const renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true, powerPreference: 'default' });
   renderer.setPixelRatio(DPR);
   renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.shadowMap.enabled = debug.get('shadows') !== '0';
+  renderer.shadowMap.enabled = !noShadows;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   document.getElementById('app').appendChild(renderer.domElement);
 
@@ -451,6 +454,7 @@ void RE_IndirectDiffuse_Toon(`,
   if (perf) {
     renderer.info.autoReset = false; // (calls and triangles counted over the whole frame: every pass)
     hud.perf = perf;
+    perf.mode = perfTest ? perfTestLabel(perfTest) : ''; // (the readout names a test mode, so a screenshot says which)
     // the shadow pass's own share (WebGLRenderer calls it on this same object, inside render)
     const sm = renderer.shadowMap, shadowPass = sm.render.bind(sm), info = renderer.info.render;
     sm.render = (...a) => {

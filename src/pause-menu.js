@@ -33,6 +33,22 @@ const NATIVE_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 
 const FOCUSABLE = 'button, input, [href], [tabindex]:not([tabindex="-1"])';
 const pct = (v) => `${Math.round(v * 100)}%`;
 
+// Judder hunting on a phone (2026-12-20): a performance test mode, kept on the device and applied by reloading
+// (main.js reads it at start; works in the home-screen app, where there's no address bar for ?shadows=0 / ?chunk=800).
+const PERF_KEY = 'cs-perf-test';
+const PERF_MODES = ['', 'shadows', 'chunk', 'both'];
+const PERF_LABELS = { '': 'NORMAL', shadows: 'NO SHADOWS', chunk: 'BIG SQUARES', both: 'BOTH' };
+/** The saved test mode: '' (normal), 'shadows' (sun shadows off), 'chunk' (800 m squares) or 'both'. */
+export function perfTestMode() {
+  try {
+    const m = localStorage.getItem(PERF_KEY) ?? '';
+    return PERF_MODES.includes(m) ? m : '';
+  } catch {
+    return '';
+  }
+}
+export const perfTestLabel = (m = perfTestMode()) => PERF_LABELS[m];
+
 export class PauseMenu {
   /**
    * @param {{ input: import('./input.js').Input, audio?: { setVolumes?: Function },
@@ -82,6 +98,10 @@ export class PauseMenu {
               <span class="pm-label">KIDS CONTROL</span>
               <button class="pm-btn pm-kids-btn" type="button" data-act="kids" title="Kids control (K)" aria-label="Kids control">OFF</button>
             </div>
+            ${touch ? `<div class="pm-row pm-camera-row">
+              <span class="pm-label">PERF TEST · RELOADS</span>
+              <button class="pm-btn pm-perf-btn" type="button" data-act="perf" aria-label="Performance test mode">${perfTestLabel()}</button>
+            </div>` : ''}
           </section>
           <section class="pm-section">
             <div class="pm-keys">
@@ -118,6 +138,12 @@ export class PauseMenu {
       this.onKidsToggle?.();
       this.sync();
       this.scheduleSave();
+    });
+    el.querySelector('[data-act="perf"]')?.addEventListener('click', () => {
+      const next = PERF_MODES[(PERF_MODES.indexOf(perfTestMode()) + 1) % PERF_MODES.length];
+      try { localStorage.setItem(PERF_KEY, next); } catch { return; }
+      this.flushSave();
+      location.reload(); // (the shadow pass and the map squares are set up at start)
     });
     for (const range of el.querySelectorAll('.pm-range')) {
       range.addEventListener('input', () => this.setValue(range.dataset.set, Number(range.value) / 100));
