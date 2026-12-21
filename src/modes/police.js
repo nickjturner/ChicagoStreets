@@ -14,7 +14,8 @@
 //   • Each call gives you 30 s to catch the suspect, counted from when you reach the scene (within ON_SCENE
 //     of where it was stolen) or first see it from close by — not shown, kept internal. A far-off sighting
 //     does not start the clock or spook the suspect: it stays on the lanes until the cruiser is close. Once
-//     that's gone it gets away as soon as it's out of sight (a moment's grace round a corner).
+//     that's gone it gets away as soon as the cruiser has lost sight of it every way round — behind buildings,
+//     down a tunnel or further off than it can be followed — not merely off screen (a moment's grace round a corner).
 //   • The top of the HUD is two pills: the shift clock, and SHIFT SCORE.
 //   • Scoring: each bust pays by how quick the intercept was, multiplied by the arrest streak
 //     (×1, ×1.5, ×2 … ×4). An escape costs points and ends the streak; every collateral crash into
@@ -28,6 +29,7 @@ import { BOUNDARY_CLEAR } from '../traffic.js';
 import { lampLevels } from '../materials.js';
 import { inRing } from '../mapData.js';
 import { hitTier } from './collisions.js';
+import { segmentHitsBox } from '../collision.js';
 import { load, save } from '../save.js';
 import { policeStats as readStats, policeLine as statLine } from './mode-stats.js';
 
@@ -58,6 +60,8 @@ const pressure = (ramp, streak) => ({
   escapeDist: Math.max(230, 460 - streak * 35 - ramp * 80), // this far ahead: SUSPECT PULLING AWAY (a warning)
   grace: Math.max(1, 2 - streak * 0.15 - ramp * 0.5), // seconds out of sight (the window gone) before it's away
 });
+const EYE = 1.3, ROOF = 1.3; // m over the road: the cruiser driver's eye, and the suspect's roof (what's sighted)
+const SIGHT_NEAR = 4; // m: building squares this close to either car don't cut the line (a car hugging a wall still sees past it)
 const _pv = new THREE.Matrix4(), _frustum = new THREE.Frustum(), _sphere = new THREE.Sphere();
 const COLORS = [['Red', '#d8343a'], ['Blue', '#2f6fd6'], ['Green', '#2f9a4a'], ['Yellow', '#f2c14e'], ['Orange', '#f07a2a'], ['Purple', '#7b3fa0'], ['Silver', '#b9bfcc'], ['Teal', '#1fa39a']];
 
@@ -409,17 +413,20 @@ export class PolicePursuit {
         const nearSuspect = Math.hypot(s.pos.x - P.x, s.pos.z - P.z) < ON_SCENE;
         // a far-off sighting is no sighting: the suspect stays on the lanes and the clock stays stopped
         const seen = this.onScreen(s) && (nearScene || nearSuspect);
-        this.hiddenFor = seen ? 0 : this.hiddenFor + dt;
+        // harder as the shift runs on (and with the streak): quicker, sooner gone, less grace
+        const X = this.press = pressure(this.ramp(), this.streak);
+        // once spotted, it's in sight while the cruiser has a clear line to it any way round, not just on
+        // screen: a U-turn that puts it behind you hasn't lost you. Buildings, a tunnel lid or escapeDist break it.
+        const inSight = seen || (this.spotted && this.inSight(s, X.escapeDist));
+        this.hiddenFor = inSight ? 0 : this.hiddenFor + dt;
         // easy to reach, hard to catch: it potters along like traffic until it's close on screen with the
-        // cruiser, then floors it (and keeps fleeing hard for a few seconds after slipping out of view)
-        s.chased = seen || this.hiddenFor < 3;
+        // cruiser, then floors it (and keeps fleeing hard for a few seconds after slipping out of sight)
+        s.chased = inSight || this.hiddenFor < 3;
         if (seen) this.spotted = true;
         // the catch clock: from reaching the scene (or seeing the suspect from close by, if that's first)
         if (!this.onScene && (this.spotted || nearScene)) this.onScene = true;
         if (this.onScene) this.chaseTime += dt;
-        // harder as the shift runs on (and with the streak): quicker, sooner gone, less grace
         // (it eases off when it slows to traffic pace, never stamping on the brakes for no reason)
-        const X = this.press = pressure(this.ramp(), this.streak);
         const want = s.chased ? X.cruise : 15;
         s.cruise = want >= s.cruise ? want : Math.max(want, s.cruise - 3 * dt);
         s.accel = s.chased ? X.accel : 7;
@@ -427,7 +434,8 @@ export class PolicePursuit {
         this.gap = Math.hypot(s.pos.x - this.player.pos.x, s.pos.z - this.player.pos.z);
         if (this.spotted && this.gap > X.escapeDist * 0.72 && !this.warned) { this.warned = true; this.hud.toast('SUSPECT PULLING AWAY!', 1600, 'lost'); }
         if (this.gap < X.escapeDist * 0.6) this.warned = false;
-        // the window to catch it gone: it gets away as soon as it's out of sight (a moment's grace round corners)
+        // the window to catch it gone: it gets away as soon as it's out of the cruiser's sight every way round
+        // (a moment's grace round corners)
         if (this.spotted && this.chaseTime >= CATCH_T && this.hiddenFor > X.grace) this.escaped('SUSPECT GOT AWAY');
       }
     }
@@ -500,6 +508,48 @@ export class PolicePursuit {
     _pv.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
     _frustum.setFromProjectionMatrix(_pv);
     return _frustum.intersectsSphere(_sphere.set(s.model.root.position, 2.2));
+  }
+
+  /**
+   * Can the cruiser see the suspect, whichever way round, within `far` m? A clear line from the driver's eye to
+   * the suspect's roof: not cut by a building (the occlusion height map, occlusion.js) or by a lid / deck
+   * overhead (a tunnel's roof). Squares next to either car don't count, so hugging a wall still sees past it.
+   */
+  inSight(s, far) {
+    const P = this.player.pos, Q = s.model.root.position;
+    const dx = Q.x - P.x, dz = Q.z - P.z, L = Math.hypot(dx, dz);
+    if (L > far) return false;
+    if (L < SIGHT_NEAR * 2) return true;
+    const ay = P.y + EYE, by = Q.y + ROOF, rise = (by - ay) / L;
+    const g = this.city?.occlusion;
+    if (g) {
+      // walk the height map's squares along the line (as occlusion.js marches its rays)
+      const C = g.cell, ux = dx / L, uz = dz / L, nx = g.nx, nz = g.nz, top = g.top;
+      let i = Math.floor((P.x - g.x0) / C), j = Math.floor((P.z - g.z0) / C);
+      const si = ux > 0 ? 1 : -1, sj = uz > 0 ? 1 : -1;
+      const stepX = ux !== 0 ? C / Math.abs(ux) : Infinity, stepZ = uz !== 0 ? C / Math.abs(uz) : Infinity;
+      let tX = ux !== 0 ? (g.x0 + (i + (ux > 0 ? 1 : 0)) * C - P.x) / ux : Infinity;
+      let tZ = uz !== 0 ? (g.z0 + (j + (uz > 0 ? 1 : 0)) * C - P.z) / uz : Infinity;
+      let t0 = 0;
+      while (t0 < L - SIGHT_NEAR) {
+        const t1 = Math.min(tX, tZ);
+        if (t1 > SIGHT_NEAR && i >= 0 && j >= 0 && i < nx && j < nz) {
+          const T = top[j * nx + i] * 0.1;
+          // (the line's lowest across the square: one of its ends)
+          if (T > 0 && T > ay + rise * (rise < 0 ? Math.min(t1, L) : t0)) return false;
+        }
+        if (tX < tZ) { i += si; t0 = tX; tX += stepX; } else { j += sj; t0 = tZ; tZ += stepZ; }
+      }
+    }
+    // tunnel lids, decks and the like overhead — or, with no height map (headless), the buildings' boxes too
+    const boxes = g ? this.city?.overheads : [...(this.city?.occluders ?? []), ...(this.city?.overheads ?? [])];
+    const minX = Math.min(P.x, Q.x), maxX = Math.max(P.x, Q.x), minZ = Math.min(P.z, Q.z), maxZ = Math.max(P.z, Q.z);
+    const minY = Math.min(ay, by), maxY = Math.max(ay, by);
+    for (const o of boxes ?? []) {
+      if (o.maxX < minX || o.minX > maxX || o.maxZ < minZ || o.minZ > maxZ || o.maxY < minY || o.minY > maxY) continue;
+      if (segmentHitsBox(P.x, ay, P.z, Q.x, by, Q.z, o)) return false;
+    }
+    return true;
   }
 
   /** No GPS route line: the suspect moves, so the pulsing minimap blip / rim arrow is the guide. */
