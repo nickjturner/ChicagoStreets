@@ -60,7 +60,7 @@ import { groundAt } from './terrain.js';
 import { lampLevels, vehicleMaterial, tagTier1 } from './materials.js';
 import { Polyline } from './path.js';
 import { SLAB_H } from './mapData.js';
-import { person, pickSkin, OUTFITS, HAIR } from './easter-eggs.js';
+import { person, pickSkin, OUTFITS, HAIR, torsoBand } from './easter-eggs.js';
 import { logEvent } from './event-log.js';
 import { BIN, DumpsterStop, TrashPile } from './dumpster.js';
 import { MOVING_TRUCK_TUNING, TRUCK_COLLIDER_OFFSETS, TRUCK_COLLIDER_R, MovingTruckStop } from './moving-truck.js';
@@ -779,8 +779,7 @@ export class AmbientEvents {
     const cop = this.addParked('police', '#1b1c22', x, z, Math.atan2(fx * Math.cos(t) - rx * Math.sin(t), fz * Math.cos(t) - rz * Math.sin(t)), { kerb: 0.3 });
     this.lightbar(cop.model, 'police');
     // the officer: CPD navy, a peaked cap with the checkered band
-    const pb = person({ coat: '#1d2738', legs: '#1d2738', shirt: '#2a3550', cap: '#1a1f2c', skin: pickSkin(), shoes: '#141418' });
-    pb.box(0, 2.31, 0, 0.37, 0.05, 0.38, '#f2f2ee'); // hat band
+    const pb = person({ coat: '#1d2738', legs: '#1d2738', shirt: '#2a3550', cap: '#1a1f2c', capBand: '#f2f2ee', skin: pickSkin(), shoes: '#141418' });
     const officer = figure(pb);
     const half = DIMS[civ[0]][1] / 2;
     let ox = cx + fx * 0.7 + rx * (half + 0.55), oz = cz + fz * 0.7 + rz * (half + 0.55), face = Math.atan2(-rx, -rz);
@@ -829,8 +828,7 @@ export class AmbientEvents {
     pt.rotation.x = -Math.PI / 2; // lying back along the stretcher, head away from the doors
     for (const sd of [-1, 1]) {
       const pb = person({ coat: '#22314f', legs: '#22314f', shirt: '#f2f2ee', cap: '#22314f', skin: pickSkin() });
-      pb.box(0, 1.25, 0.18, 0.62, 0.06, 0.02, '#f2d24a'); // reflective band
-      pb.box(0, 1.25, -0.18, 0.62, 0.06, 0.02, '#f2d24a');
+      torsoBand(pb, pb.fig, 1.3, 0.06, '#f2d24a'); // reflective band
       add(amb.model.root, figure(pb), sd * 0.78, 0, sz + sd * 0.25, sd > 0 ? -Math.PI / 2 : Math.PI / 2); // facing in over the patient
     }
     // a passer-by or two on the sidewalk, watching
@@ -890,9 +888,9 @@ export class AmbientEvents {
     if (at) { // (by the car, wherever the walk there is free of lamp posts and the like)
       const [dx, dz] = at;
       const coat = OUTFITS[(Math.random() * OUTFITS.length) | 0];
-      const pb = person({ coat, hair: HAIR[(Math.random() * HAIR.length) | 0] });
-      pb.box(0.3, 1.82, 0.1, 0.13, 0.46, 0.13, coat); // forearm up …
-      pb.box(0.2, 2.06, 0.1, 0.07, 0.2, 0.11, '#24242c'); // … the phone at the ear
+      const pb = person({ coat, hair: HAIR[(Math.random() * HAIR.length) | 0], phone: 1 }); // forearm up …
+      const [hx, hy, hz] = pb.fig.hands[1];
+      pb.box(hx - 0.04, hy + 0.04, hz, 0.025, 0.15, 0.08, '#24242c'); // … the phone at the ear
       const driver = figure(pb);
       driver.position.set(dx, this.standY(dx, dz), dz);
       driver.rotation.y = Math.atan2(-rx * 0.6 + fx, -rz * 0.6 + fz);
@@ -927,10 +925,8 @@ export class AmbientEvents {
     }
     // a loader riding the back step on the kerb side, hi-vis on, a hand on the grab bar
     const kerbX = rx * -fz + rz * fx > 0 ? -1 : 1; // which side of the truck the kerb is on, in its own frame (right = −x)
-    const pb = person({ coat: '#c9de3c', legs: '#2c3446', cap: '#2c3446', skin: pickSkin(), shoes: '#1c1c22', noArm: kerbX });
-    for (const y of [1.25, 1.55]) pb.box(0, y, 0, 0.6, 0.05, 0.36, '#e8ebee'); // reflective bands
-    pb.box(kerbX * 0.36, 1.76, 0.42, 0.14, 0.14, 0.66, '#c9de3c'); // the kerb-side arm out to the grab bar …
-    pb.box(kerbX * 0.36, 1.76, 0.8, 0.12, 0.13, 0.12, '#3a3b40'); // … gloved hand on it
+    const pb = person({ coat: '#c9de3c', legs: '#2c3446', cap: '#2c3446', skin: pickSkin(), shoes: '#1c1c22', gloves: '#3a3b40', reach: kerbX }); // the kerb-side arm out to the grab bar
+    for (const y of [1.25, 1.55]) torsoBand(pb, pb.fig, y, 0.05, '#e8ebee'); // reflective bands
     const loader = figure(pb);
     loader.position.set(kerbX * (DIMS.garbage[1] / 2 - 0.3), 0.62, -DIMS.garbage[0] / 2 - 0.18);
     truck.model.root.add(loader);

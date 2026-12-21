@@ -245,14 +245,8 @@ export class RacePaddock {
       const p = person({
         coat, legs: pick(rng, PANTS), shoes: pick(rng, SHOES), skin, hair: pick(rng, HAIR),
         scale: k, girth, long: !cap && rng() < 0.12, hood: !cap && rng() < 0.14,
-        shirt: rng() < 0.28 ? '#f2f0ea' : null, cap, noArm: cheering ? 1 : 0,
+        shirt: rng() < 0.28 ? '#f2f0ea' : null, cap, up: cheering ? 1 : 0, // (cheering: one arm pumped up in the air)
       });
-      if (cheering) { // one arm pumped up in the air
-        const w = 0.5 * k * girth, sh = 1.6 * k, armW = 0.15 * k * Math.min(1.6, girth);
-        const ax = w / 2 + armW / 2 + 0.005, depth = 0.18 * k * Math.min(1.5, girth);
-        p.box(ax, sh + 0.14 * k, 0.02, armW, 0.68 * k, depth, coat);
-        p.box(ax, sh + 0.55 * k, 0.03, 0.12 * k, 0.12 * k, 0.12 * k, skin);
-      }
       const bounce = tier.idle.bounce * (0.58 + rng() * 0.76);
       const sway = tier.idle.sway * (0.6 + rng() * 0.75);
       const freq = tier.idle.freq * (0.9 + rng() * 0.2);

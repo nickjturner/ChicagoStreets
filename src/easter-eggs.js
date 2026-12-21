@@ -161,56 +161,238 @@ export function pickSkin(rng = Math.random) {
   for (let i = 0; i < SKIN_CUM.length; i++) if (k < SKIN_CUM[i]) return SKIN[i];
   return SKIN[SKIN.length - 1];
 }
-/** A low-poly standing figure (feet at y 0, facing +z) as a PartBuilder; also used by medevac.js. */
+/**
+ * A tapered block: an axis-aligned rectangle `b` = { x, z, w, d } (centre, width across x, depth along z) at
+ * height y0, up to another, `t`, at y1. Twelve triangles like a box, but it can narrow, flare or lean.
+ */
+export function frustum(pb, y0, y1, b, t, color) {
+  const c = [];
+  for (let i = 0; i < 8; i++) {
+    const r = i & 2 ? t : b;
+    c.push([(r.x ?? 0) + (i & 1 ? 0.5 : -0.5) * r.w, i & 2 ? y1 : y0, (r.z ?? 0) + (i & 4 ? 0.5 : -0.5) * r.d]);
+  }
+  pb.hexa(c, color);
+}
+/**
+ * A tapered limb from point a to point b, cross-section `sa` = [across, deep] at a and `sb` at b ("across" runs
+ * along the figure's x wherever the limb allows). Twelve triangles.
+ */
+export function limb(pb, a, b, sa, sb, color) {
+  _d.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+  const L = _d.length();
+  if (L < 1e-4) return;
+  _d.divideScalar(L);
+  _u.set(1 - _d.x * _d.x, -_d.x * _d.y, -_d.x * _d.z); // the figure's x, square to the limb …
+  if (_u.lengthSq() < 0.05) _u.set(-_d.z * _d.x, -_d.z * _d.y, 1 - _d.z * _d.z); // (… or its z, for a limb held out along x)
+  _u.normalize();
+  _w.crossVectors(_d, _u); // (u, w, d) right-handed, as hexa() wants its corners
+  const c = [];
+  for (let i = 0; i < 8; i++) {
+    const p = i & 4 ? b : a, s = i & 4 ? sb : sa, su = (i & 1 ? 0.5 : -0.5) * s[0], sw = (i & 2 ? 0.5 : -0.5) * s[1];
+    c.push([p[0] + _u.x * su + _w.x * sw, p[1] + _u.y * su + _w.y * sw, p[2] + _u.z * su + _w.z * sw]);
+  }
+  pb.hexa(c, color);
+}
+
+// Arm poses for person(): the elbow's offset from the shoulder, then the wrist's from the elbow (figure
+// units, before the scale; x is mirrored for the arm on −x).
+const ARM_POSES = {
+  down: [[0, -0.3, -0.01], [-0.005, -0.25, 0.03]], // hanging close against the body, a slight bend at the elbow
+  carry: [[0.02, -0.27, 0.02], [-0.04, -0.07, 0.26]], // forearm out in front: a box, drumsticks, a flag pole
+  up: [[0.1, 0.27, 0.02], [0.02, 0.26, 0.03]], // raised: waving, cheering
+  reach: [[0, -0.03, 0.29], [-0.01, 0, 0.26]], // straight out ahead at shoulder height (a grab bar)
+  out: [[0.27, -0.12, 0], [0.25, -0.06, 0.03]], // held out to the side for balance (skaters)
+  phone: [[0.05, -0.25, 0.08], null], // hand up at the ear
+};
+/**
+ * One of a person()'s arms, posed (`ARM_POSES`), on side `s` (±1 along x) of the figure `fig` (person()'s
+ * pb.fig). `origin`: build it with the shoulder at (0, 0, 0) instead — a separate part to swing about
+ * (taxi.js's waving fare). Returns the hand's centre [x, y, z].
+ */
+export function personArm(pb, fig, s, pose = 'down', { origin = false } = {}) {
+  const { k, am } = fig, P = ARM_POSES[pose] ?? ARM_POSES.down;
+  const S = origin ? [0, 0, 0] : [s * fig.shoulder[0], fig.shoulder[1], fig.shoulder[2]];
+  const E = [S[0] + s * P[0][0] * k, S[1] + P[0][1] * k, S[2] + P[0][2] * k];
+  const W = P[1] ? [E[0] + s * P[1][0] * k, E[1] + P[1][1] * k, E[2] + P[1][2] * k]
+    : [S[0] + s * (fig.head.w / 2 + 0.03 * k - fig.shoulder[0]), S[1] + fig.head.y0 + 0.02 * k - fig.shoulder[1], S[2] + 0.05 * k]; // (phone: by the cheek)
+  limb(pb, S, E, [0.15 * k * am, 0.16 * k * am], [0.13 * k * am, 0.14 * k * am], fig.coat); // upper arm
+  limb(pb, E, W, [0.13 * k * am, 0.135 * k * am], [0.11 * k * am, 0.115 * k * am], fig.sleeve); // forearm
+  const dx = W[0] - E[0], dy = W[1] - E[1], dz = W[2] - E[2], f = (0.09 * k) / Math.hypot(dx, dy, dz);
+  const H = [W[0] + dx * f, W[1] + dy * f, W[2] + dz * f];
+  limb(pb, W, H, [0.11 * k * am, 0.12 * k * am], [0.1 * k * am, 0.1 * k * am], fig.handColor); // hand
+  return [(W[0] + H[0]) / 2, (W[1] + H[1]) / 2, (W[2] + H[2]) / 2];
+}
+/** The torso's section { w, d, z } at height y (a built person()'s pb.fig, seated or not). */
+export function torsoAt(fig, y) {
+  const T = fig.T, [a, b] = y < T[1].y ? [T[0], T[1]] : [T[1], T[2]], f = Math.max(0, Math.min(1, (y - a.y) / (b.y - a.y)));
+  return { w: a.w + (b.w - a.w) * f, d: a.d + (b.d - a.d) * f, z: a.z + (b.z - a.z) * f };
+}
+/** A band round a person()'s torso, centred at height y, h tall, just proud of the cloth (hi-vis stripes, seams). */
+export function torsoBand(pb, fig, y, h, color, grow = 0.012 * fig.k) {
+  const a = torsoAt(fig, y - h / 2), b = torsoAt(fig, y + h / 2);
+  frustum(pb, y - h / 2, y + h / 2, { ...a, w: a.w + grow, d: a.d + grow }, { ...b, w: b.w + grow, d: b.d + grow }, color);
+}
+/**
+ * A thin plate on a person()'s torso, front (or `back`), from height y0 to y1, centred at x and w wide,
+ * following the cloth's slope (split at the chest): braces, bibs, a band's front panel.
+ */
+export function onTorso(pb, fig, y0, y1, x, w, color, { lift = 0.01 * fig.k, back = false } = {}) {
+  const cuts = [y0, ...(y0 < fig.T[1].y && y1 > fig.T[1].y ? [fig.T[1].y] : []), y1], sg = back ? -1 : 1, d = 0.012 * fig.k;
+  for (let i = 0; i + 1 < cuts.length; i++) {
+    const a = torsoAt(fig, cuts[i]), b = torsoAt(fig, cuts[i + 1]);
+    frustum(pb, cuts[i], cuts[i + 1], { x, w, d, z: a.z + sg * (a.d / 2 + lift) }, { x, w, d, z: b.z + sg * (b.d / 2 + lift) }, color);
+  }
+}
+/**
+ * A low-poly standing figure (feet at y 0, facing +z) as a PartBuilder; also used by medevac.js. Every part is
+ * a tapered block (frustum / limb): trousers narrowing to the ankle, a torso broad at the chest with sloped
+ * shoulders, a head narrower at the jaw under a hair cap, three-part arms and wedge shoes — about 200
+ * triangles. Chunky toy proportions, about six heads tall, at `scale` (default 1.12) times a 2 m figure.
+ * Arms: `arms` = a pose for both (see ARM_POSES); `up`, `reach`, `phone` = ±1, that side posed so; `noArm` =
+ * ±1 (or `wave`, +1) leaves that arm off for the caller to add. `sleeve: 'short'` bares the forearms.
+ * The returned builder carries `pb.fig`, the figure's measurements (seated ones included), so callers can
+ * dress it (hats, bands, things in hand) without copying the numbers. `rig` (standing only): the legs and arms
+ * go into their own builders instead, each about its hip / shoulder pivot, in `pb.rig` (see walkingPerson).
+ */
 export function person(o = {}) {
   const pb = new PartBuilder();
   const k = o.scale ?? 1.12, g = o.girth ?? (o.wide ? 1.48 : 1), df = 1 + (g - 1) * 0.6; // girth: width multiplier
-  const w = 0.5 * k * g, skin = o.skin ?? pickSkin();
-  const coat = o.coat ?? '#3a3f55', legs = o.legs ?? '#2c2f3c', y0 = 0.16 * k, hip = 0.98 * k, sh = 1.6 * k;
+  const skin = o.skin ?? pickSkin(), coat = o.coat ?? '#3a3f55', legs = o.legs ?? '#2c2f3c', shoes = o.shoes ?? '#24222c';
+  const hair = o.hair ?? '#4a3426', hip = 0.95 * k, sh = 1.6 * k, yc = sh - 0.22 * k, top = sh + 0.03 * k; // crotch, shoulder, chest, collar
+  const lg = Math.min(1.5, df), lx = 0.105 * k * Math.min(1.4, g), fx = 0.11 * k * Math.min(1.4, g); // leg girth, hip and ankle x
   const sit = o.sit ?? 0; // seat height (m): the hips rest there, the thighs go forward and the feet stay down
+  const rig = o.rig && !sit ? { legs: {}, arms: {}, legAt: {}, armAt: {} } : null;
+  const shoe = (x, z0, into) => { // a wedge: tall at the heel, low at the toe
+    const hw = 0.075 * k * Math.min(1.4, df), c = [];
+    for (let i = 0; i < 8; i++) {
+      const up = i & 2, front = i & 4, w = hw - (up ? 0.01 * k : 0);
+      c.push([x + (i & 1 ? w : -w), up ? (front ? 0.065 : 0.11) * k : 0, z0 + (front ? (up ? 0.14 : 0.22) : up ? -0.075 : -0.085) * k]);
+    }
+    into.hexa(c, shoes);
+  };
   for (const s of [-1, 1]) {
     if (sit) {
-      pb.box(s * w * 0.24, sit - 0.09 * k, 0.2 * k, 0.2 * k * df, 0.18 * k, 0.44 * k, legs); // thigh over the seat edge
-      pb.box(s * w * 0.24, (y0 + sit - 0.17 * k) / 2, 0.4 * k, 0.19 * k * Math.min(1.2, df), sit - y0 - 0.17 * k, 0.2 * k, legs); // shin
-      pb.box(s * w * 0.24, y0 / 2, 0.45 * k, 0.2 * k * Math.min(1.4, df), y0, 0.32 * k, o.shoes ?? '#24222c'); // shoe
+      const H = [s * lx, sit - 0.08 * k, -0.02 * k], K = [s * fx, sit - 0.08 * k, 0.42 * k], A = [s * fx, 0.07 * k, 0.44 * k];
+      limb(pb, H, K, [0.21 * k * lg, 0.2 * k * lg], [0.16 * k * lg, 0.16 * k * lg], legs); // thigh over the seat edge
+      limb(pb, K, A, [0.16 * k * lg, 0.16 * k * lg], [0.15 * k * lg, 0.15 * k * lg], legs); // shin
+      shoe(s * fx, A[2], pb);
     } else {
-      pb.box(s * w * 0.24, y0 / 2, 0.04, 0.2 * k * Math.min(1.4, df), y0, 0.32 * k, o.shoes ?? '#24222c');
-      pb.box(s * w * 0.24, (y0 + hip) / 2, 0, 0.2 * k * Math.min(1.5, df), hip - y0, 0.24 * k * df, legs);
+      const L = rig ? (rig.legs[s] = new PartBuilder()) : pb;
+      frustum(L, 0.07 * k, hip + 0.08 * k, { x: s * fx, w: 0.15 * k * lg, d: 0.16 * k * lg, z: 0.005 * k }, { x: s * lx, w: 0.21 * k * lg, d: 0.26 * k * lg }, legs);
+      shoe(s * fx, 0, L);
+      if (rig) rig.legAt[s] = [s * lx, hip + 0.02 * k, 0]; // the hip joint
     }
   }
   const upper = pb.pos.length / 3; // when seated, everything above the hips drops onto the seat
-  pb.box(0, (hip + sh) / 2, 0, w, sh - hip, 0.3 * k * df, coat); // torso
-  if (o.long) pb.box(0, hip - 0.18 * k, 0, w + 0.04, 0.36 * k, 0.31 * k * df, coat); // overcoat skirt
-  if (o.quilt) for (const y of [hip + 0.12 * k, hip + 0.32 * k, hip + 0.52 * k]) pb.box(0, y, 0, w + 0.03, 0.04 * k, 0.3 * k * df + 0.03, o.quilt); // puffy parka seams
-  if (o.shirt) {
-    pb.box(0, sh - 0.14 * k, 0.155 * k * df, 0.14 * k, 0.24 * k, 0.02, o.shirt);
-    if (o.tie) pb.box(0, sh - 0.2 * k, 0.17 * k * df, 0.05 * k, 0.3 * k, 0.02, o.tie);
+  // torso: hem (just below the crotch) → chest → collar; the chest → collar taper is the sloped shoulders
+  const T = [
+    { y: hip - 0.03 * k, w: 0.47 * k * g, d: 0.28 * k * df, z: 0 },
+    { y: yc, w: 0.5 * k * g, d: 0.3 * k * df, z: 0 },
+    { y: top, w: 0.36 * k * Math.min(1.3, g), d: 0.21 * k * df, z: -0.015 * k },
+  ];
+  frustum(pb, T[0].y, T[1].y, T[0], T[1], coat);
+  frustum(pb, T[1].y, T[2].y, T[1], T[2], coat);
+  const hs = 1.2 * k * (g > 1.2 ? 1.1 : 1), chin = sh + 0.06 * k, cheek = chin + 0.1 * hs, crown = chin + 0.23 * hs, brow = cheek + 0.045 * hs;
+  const fig = pb.fig = {
+    k, g, df, am: Math.min(1.6, df), sh, hip, T, coat, sleeve: o.sleeve === 'short' ? skin : coat, handColor: o.gloves ?? skin, skin,
+    shoulder: [T[1].w / 2 + 0.03 * k * Math.min(1.6, df), sh - 0.06 * k, 0], feet: fx,
+    head: { y0: chin, y1: crown, brow, w: 0.2 * hs, d: 0.225 * hs, top: crown + 0.04 * hs, eye: cheek + 0.02 * hs, face: 0.114 * hs },
+    hands: {},
+  };
+  if (o.long) frustum(pb, hip - 0.4 * k, T[0].y + 0.02 * k, { w: T[0].w + 0.06 * k, d: T[0].d + 0.05 * k }, { w: T[0].w + 0.012 * k, d: T[0].d + 0.012 * k }, coat); // overcoat skirt
+  if (o.quilt) for (const y of [hip + 0.12 * k, hip + 0.32 * k, hip + 0.52 * k]) torsoBand(pb, fig, y, 0.04 * k, o.quilt, 0.03); // puffy parka seams
+  if (o.shirt) { // the shirt front in a V of open collar, down the slope of the chest (and a tie on it, down to the belt)
+    const zb = T[1].d / 2 + 0.006 * k, zt = T[2].z + T[2].d / 2 + 0.006 * k;
+    frustum(pb, yc, top, { w: 0.03 * k, d: 0.012 * k, z: zb }, { w: 0.15 * k, d: 0.012 * k, z: zt }, o.shirt);
+    if (o.tie) {
+      const lo = hip + 0.22 * k, zl = torsoAt(fig, lo).d / 2 + 0.008 * k;
+      frustum(pb, lo, yc, { w: 0.065 * k, d: 0.012 * k, z: zl }, { w: 0.055 * k, d: 0.012 * k, z: zb + 0.006 * k }, o.tie);
+      frustum(pb, yc, top - 0.03 * k, { w: 0.055 * k, d: 0.012 * k, z: zb + 0.006 * k }, { w: 0.045 * k, d: 0.012 * k, z: zt + 0.004 * k }, o.tie);
+    }
   }
-  const arm = 0.15 * k * Math.min(1.6, df);
   for (const s of [-1, 1]) {
-    if ((o.wave && s === 1) || o.noArm === s) continue; // that arm is a separate part (taxi.js hailers' waving one, a garbage loader's on the grab bar)
-    pb.box(s * (w / 2 + arm / 2 + 0.005), sh - 0.3 * k, 0, arm, 0.6 * k, 0.18 * k * Math.min(1.5, df), coat);
-    pb.box(s * (w / 2 + arm / 2 + 0.005), sh - 0.66 * k, 0.01, 0.12 * k, 0.12 * k, 0.12 * k, skin);
+    if ((o.wave && s === 1) || o.noArm === s) continue; // that arm is a separate part (taxi.js hailers' waving one)
+    const pose = o.up === s ? 'up' : o.reach === s ? 'reach' : o.phone === s ? 'phone' : o.arms ?? 'down';
+    fig.hands[s] = personArm(rig ? (rig.arms[s] = new PartBuilder()) : pb, fig, s, pose);
+    if (rig) rig.armAt[s] = [s * fig.shoulder[0], fig.shoulder[1], fig.shoulder[2]];
   }
-  if (o.hood) pb.box(0, sh + 0.04 * k, -0.12 * k * df, w * 0.7, 0.16 * k, 0.16 * k, coat); // parka hood bunched at the collar
-  pb.box(0, sh + 0.06 * k, 0, 0.12 * k, 0.1 * k, 0.12 * k, skin); // neck
-  const hw = 0.28 * k * (g > 1.2 ? 1.12 : 1);
-  pb.box(0, sh + 0.26 * k, 0, hw, 0.32 * k, 0.28 * k, skin); // head
+  if (o.hood) frustum(pb, sh - 0.08 * k, top + 0.05 * k, { w: 0.34 * k * Math.min(1.3, g), d: 0.12 * k, z: -0.15 * k * df }, { w: 0.3 * k * Math.min(1.3, g), d: 0.12 * k, z: -0.13 * k * df }, coat); // parka hood bunched at the collar
+  frustum(pb, sh - 0.02 * k, chin + 0.02 * k, { w: 0.095 * hs, d: 0.095 * hs, z: 0.005 * k }, { w: 0.085 * hs, d: 0.085 * hs, z: 0.01 * k }, skin); // neck
+  const J = { w: 0.13 * hs, d: 0.15 * hs, z: 0.03 * hs }, C = { w: 0.2 * hs, d: 0.225 * hs, z: 0.005 * hs }, R = { w: 0.175 * hs, d: 0.2 * hs, z: -0.005 * hs };
+  frustum(pb, chin, cheek, J, C, skin); // jaw, narrow at the chin
+  frustum(pb, cheek, crown, C, R, skin); // cranium
   if (o.trapper) { // leather trapper hat: crown, fur brim and ear flaps
-    pb.box(0, sh + 0.49 * k, -0.01, hw + 0.04, 0.16 * k, 0.32 * k, o.trapper);
-    pb.box(0, sh + 0.41 * k, 0.005, hw + 0.07, 0.07 * k, 0.335 * k, o.fur ?? '#8a6a48');
-    for (const s of [-1, 1]) pb.box(s * (hw / 2 + 0.035), sh + 0.27 * k, -0.01, 0.06 * k, 0.22 * k, 0.2 * k, o.fur ?? '#8a6a48');
+    const fur = o.fur ?? '#8a6a48';
+    frustum(pb, brow - 0.02 * hs, crown + 0.07 * hs, { w: 0.22 * hs, d: 0.25 * hs, z: -0.005 * hs }, { w: 0.18 * hs, d: 0.2 * hs, z: -0.01 * hs }, o.trapper);
+    frustum(pb, brow - 0.035 * hs, brow + 0.03 * hs, { w: 0.235 * hs, d: 0.265 * hs }, { w: 0.235 * hs, d: 0.265 * hs }, fur);
+    for (const s of [-1, 1]) frustum(pb, cheek - 0.07 * hs, brow, { x: s * 0.105 * hs, w: 0.035 * hs, d: 0.13 * hs, z: -0.01 * hs }, { x: s * 0.11 * hs, w: 0.035 * hs, d: 0.14 * hs, z: -0.01 * hs }, fur);
   } else {
-    pb.box(0, sh + 0.44 * k, -0.02, hw + 0.02, 0.08 * k, 0.31 * k, o.hair ?? '#4a3426');
-    pb.box(0, sh + 0.32 * k, -0.13 * k, hw + 0.02, 0.2 * k, 0.06 * k, o.hair ?? '#4a3426');
+    // hair down the back of the head, and a cap of it over the crown (under any cap)
+    frustum(pb, chin + 0.05 * hs, brow + 0.01 * hs, { w: 0.17 * hs, d: 0.05 * hs, z: -0.075 * hs }, { w: 0.205 * hs, d: 0.05 * hs, z: -0.1 * hs }, hair);
+    if (!o.cap) frustum(pb, brow, crown + 0.04 * hs, { w: 0.21 * hs, d: 0.24 * hs, z: 0 }, { w: 0.17 * hs, d: 0.2 * hs, z: -0.01 * hs }, hair);
   }
-  if (o.moustache) pb.box(0, sh + 0.2 * k, 0.145 * k, 0.15 * k, 0.035 * k, 0.02, o.moustache);
-  if (o.cap) { pb.box(0, sh + 0.5 * k, 0, 0.32 * k, 0.1 * k, 0.33 * k, o.cap); pb.box(0, sh + 0.46 * k, 0.2 * k, 0.3 * k, 0.03, 0.14 * k, o.cap); }
+  if (o.moustache) frustum(pb, chin + 0.05 * hs, chin + 0.075 * hs, { w: 0.09 * hs, d: 0.012 * hs, z: 0.118 * hs }, { w: 0.1 * hs, d: 0.012 * hs, z: 0.12 * hs }, o.moustache);
+  if (o.cap) { // a peaked cap: crown and brim (and a band round it, for a police cap)
+    frustum(pb, brow - 0.01 * hs, crown + 0.045 * hs, { w: 0.21 * hs, d: 0.24 * hs, z: -0.005 * hs }, { w: 0.17 * hs, d: 0.19 * hs, z: -0.01 * hs }, o.cap);
+    frustum(pb, brow - 0.012 * hs, brow + 0.008 * hs, { w: 0.17 * hs, d: 0.12 * hs, z: 0.16 * hs }, { w: 0.17 * hs, d: 0.11 * hs, z: 0.155 * hs }, o.cap);
+    if (o.capBand) frustum(pb, brow - 0.005 * hs, brow + 0.04 * hs, { w: 0.216 * hs, d: 0.246 * hs, z: -0.005 * hs }, { w: 0.21 * hs, d: 0.24 * hs, z: -0.006 * hs }, o.capBand);
+    fig.head.top = crown + 0.045 * hs;
+  }
   if (sit) { // the built upper body keeps its proportions; it just sits down over the seat
     const drop = hip - sit;
     for (let i = upper * 3 + 1; i < pb.pos.length; i += 3) pb.pos[i] -= drop;
+    fig.sh -= drop; fig.hip -= drop; fig.shoulder[1] -= drop;
+    for (const t of T) t.y -= drop;
+    for (const key of ['y0', 'y1', 'brow', 'top', 'eye']) fig.head[key] -= drop;
+    for (const s in fig.hands) fig.hands[s][1] -= drop;
+  }
+  if (rig) { // each limb about its own pivot
+    for (const [parts, at] of [[rig.legs, rig.legAt], [rig.arms, rig.armAt]]) for (const s in parts) {
+      const P = parts[s].pos, [x, y, z] = at[s];
+      for (let i = 0; i < P.length; i += 3) { P[i] -= x; P[i + 1] -= y; P[i + 2] -= z; }
+    }
+    pb.rig = rig;
   }
   return pb;
+}
+/**
+ * A person() that walks (the medics, the taxi fares): the body as one mesh and each leg and arm its own, on a
+ * pivot at the hip / shoulder. `group` stands at its feet like any person() mesh (move and turn it as one);
+ * `stride(dist, legs, arms)` poses it `dist` metres into a walk, the legs and arms swinging `legs` / `arms`
+ * radians each way (0, 0: standing), dipping a little at the long point of each step so the feet stay down.
+ * `arms[s]` / `legs[s]` are the pivots (s = ±1: a waving fare's raised arm swings about its shoulder); `step` the
+ * metres a step, and `steps(s, len)` maps s of a len-metre walk to a whole number of steps, so it ends standing.
+ */
+export function walkingPerson(o = {}, material = vehicleMaterial()) {
+  const pb = person({ ...o, rig: true }), R = pb.rig, group = new THREE.Group(), root = new THREE.Group();
+  const part = (b, at) => {
+    const pivot = new THREE.Group(), m = new THREE.Mesh(b.build().geometry, material);
+    m.castShadow = true;
+    pivot.position.set(...at);
+    pivot.add(m);
+    root.add(pivot);
+    return pivot;
+  };
+  const body = new THREE.Mesh(pb.build().geometry, material);
+  body.castShadow = true;
+  root.add(body);
+  group.add(root);
+  const legs = {}, arms = {};
+  for (const s of [-1, 1]) {
+    legs[s] = part(R.legs[s], R.legAt[s]);
+    if (R.arms[s]) arms[s] = part(R.arms[s], R.armAt[s]);
+  }
+  const hipY = R.legAt[1][1], STEP = 0.75 * pb.fig.k; // metres a step
+  const stride = (dist, legAmp = 0.42, armAmp = 0.34) => {
+    const a = Math.sin((dist / STEP) * Math.PI), sw = a * legAmp;
+    legs[-1].rotation.x = sw;
+    legs[1].rotation.x = -sw;
+    if (arms[-1]) arms[-1].rotation.x = -a * armAmp;
+    if (arms[1]) arms[1].rotation.x = a * armAmp;
+    root.position.y = -hipY * (1 - Math.cos(sw)); // straight legs swung apart: the hips come down a touch
+  };
+  const steps = (s, len) => (len > 0 ? (s / len) * Math.max(1, Math.round(len / STEP)) * STEP : 0);
+  return { group, stride, steps, step: STEP, legs, arms, fig: pb.fig };
 }
 
 // --- the props ---------------------------------------------------------------------------------------
@@ -264,14 +446,13 @@ function singers() {
   const step = { bounce: 0.22, sway: 0.15, freq: 104 / 120 }; // a bob on every beat of their 104 BPM cue (music.js)
   // Elwood is the tall thin one; Jake is the short stocky one — a head and a bit shorter than his brother.
   for (const [x, o] of [[-0.75, { scale: 1.2, hair: HAIR[2], skin: SKIN[1] }], [0.85, { scale: 1.0, wide: true, hair: HAIR[4], skin: SKIN[2] }]]) {
-    const p = person({ ...suit, ...o });
-    const k = o.scale ?? 1.12, sh = 1.6 * k, hw = 0.28 * k * (o.wide ? 1.12 : 1), hd = 0.28 * k; // as person() builds the head
-    p.box(0, sh + 0.47 * k, 0, hw + 0.15, 0.035, hd + 0.15, black); // hat brim
-    p.box(0, sh + 0.58 * k, -0.005, hw - 0.02, 0.2 * k, hd - 0.02, black); // crown
-    p.box(0, sh + 0.51 * k, -0.005, hw, 0.05 * k, hd, '#34343e'); // hat band
-    p.box(0, sh + 0.3 * k, hd / 2 + 0.012, hw + 0.012, 0.075 * k, 0.025, '#0b0b0e'); // dark glasses
+    const p = person({ ...suit, ...o }), H = p.fig.head, hs = H.w / 0.2; // (the head's own scale)
+    p.box(0, H.brow + 0.012, 0, H.w + 0.15, 0.035, H.d + 0.15, black); // hat brim
+    p.box(0, H.brow + 0.11 * hs, -0.005, 0.22 * hs, 0.2 * hs, 0.25 * hs, black); // crown
+    p.box(0, H.brow + 0.045 * hs, -0.005, 0.226 * hs, 0.05 * hs, 0.256 * hs, '#34343e'); // hat band
+    p.box(0, H.eye, H.face + 0.012, H.w + 0.012, 0.06 * hs, 0.025, '#0b0b0e'); // dark glasses
     dance(pb, p, x, 0, 0, 0, step);
-    const mouth = sh + 0.2 * k;
+    const mouth = H.y0 + 0.05 * hs;
     geo(pb, CYL8, mat(x, 0.02, 0.75, 0.22, 0.04, 0.22), '#2b2b30');
     beam(pb, [x, 0, 0.75], [x, mouth - 0.1, 0.66], 0.04, '#8c8f99');
     beam(pb, [x, mouth - 0.1, 0.66], [x, mouth - 0.02, 0.48], 0.07, '#2b2b30'); // the mic
@@ -293,12 +474,10 @@ function bucket(pb, x, z, color) {
  */
 function bucketBoy(d) {
   const sit = 0.4, skin = d.skin ?? SKIN[8];
-  const p = person({ sit, scale: 1.06, coat: d.shirt, legs: d.legs, shoes: '#f2f0e8', skin, hair: d.hair ?? HAIR[3], cap: d.cap, hood: d.hood });
+  const p = person({ sit, scale: 1.06, coat: d.shirt, legs: d.legs, shoes: '#f2f0e8', skin, hair: d.hair ?? HAIR[3], cap: d.cap, hood: d.hood, arms: 'carry' });
   for (const s of [-1, 1]) {
-    const hand = s * 0.23;
-    beam(p, [s * 0.3, sit + 0.35, 0.04], [hand, sit + 0.22, 0.32], 0.14, d.shirt); // forearm out to the drum
-    p.box(hand, sit + 0.2, 0.34, 0.12, 0.11, 0.12, skin); // hand
-    beam(p, [hand, sit + 0.22, 0.36], [s * 0.1, 0.45, 0.66], 0.032, '#d9b25a'); // drumstick
+    const [hx, hy, hz] = p.fig.hands[s]; // forearms out over the drum
+    beam(p, [hx, hy + 0.02, hz], [s * 0.1, 0.45, 0.66], 0.032, '#d9b25a'); // drumstick
   }
   return p;
 }
@@ -328,22 +507,17 @@ function bucketBoys() {
  * Carmy's stubbled). Built on the shared person() figure, so the proportions match every pedestrian.
  */
 function apronCook(o = {}) {
-  const pb = person({ ...o, coat: '#f4f2ec' });
-  const k = o.scale ?? 1.12, g = o.girth ?? 1, df = 1 + (g - 1) * 0.6;
-  const w = 0.5 * k * g, hip = 0.98 * k, sh = 1.6 * k, front = 0.15 * k * df;
-  const apron = o.apron ?? '#2f5f9e', tie = '#24487a';
-  pb.box(0, hip + 0.3 * k, front + 0.02, w * 0.6, 0.56 * k, 0.03, apron); // bib
-  pb.box(0, hip - 0.2 * k, front + 0.02, w * 0.86, 0.56 * k, 0.03, apron); // skirt
-  pb.box(0, hip - 0.02 * k, front + 0.04, w * 0.9, 0.08 * k, 0.03, tie); // waistband
-  pb.box(0, hip - 0.18 * k, front + 0.05, 0.26 * k, 0.2 * k, 0.02, tie); // pocket
-  pb.box(0, hip - 0.04 * k, -front - 0.02, 0.2 * k, 0.08 * k, 0.03, tie); // tie at the back
-  pb.box(0, hip - 0.2 * k, -front - 0.03, 0.1 * k, 0.28 * k, 0.02, tie);
-  for (const s of [-1, 1]) {
-    pb.box(s * 0.11 * k, hip + 0.52 * k, front + 0.02, 0.05 * k, 0.24 * k, 0.02, apron); // neck strap
-    pb.box(s * (w / 2 + 0.075 * k), sh - 0.52 * k, 0.02, 0.16 * k, 0.22 * k, 0.2 * k, o.skin ?? '#e7b48f'); // bare forearm below the sleeve
-  }
-  if (o.braids) for (const s of [-1, 1]) pb.box(s * 0.11 * k, 1.28 * k, -0.19 * k, 0.09 * k, 0.6 * k, 0.09 * k, o.hair ?? '#1f1815');
-  if (o.stubble) pb.box(0, sh + 0.17 * k, 0.145 * k, 0.2 * k, 0.06 * k, 0.02, o.hair ?? '#3b2a1e');
+  const pb = person({ ...o, coat: '#f4f2ec', sleeve: 'short' }), f = pb.fig, k = f.k, H = f.head, hs = H.w / 0.2;
+  const apron = o.apron ?? '#2f5f9e', tie = '#24487a', hem = f.T[0].y, waist = f.hip + 0.1 * k, chest = f.T[1].y;
+  const front = (y, lift) => { const t = torsoAt(f, y); return t.z + t.d / 2 + lift; };
+  onTorso(pb, f, waist, chest - 0.02 * k, 0, 0.28 * k * f.g, apron); // bib
+  frustum(pb, hem - 0.42 * k, waist, { w: 0.48 * k * f.g, d: 0.02, z: front(hem, 0.03) }, { w: 0.46 * k * f.g, d: 0.02, z: front(waist, 0.014) }, apron); // skirt, out over the trousers
+  torsoBand(pb, f, waist, 0.07 * k, tie); // the strings, round the waist …
+  pb.box(0, waist - 0.16 * k, -front(waist, 0.02), 0.1 * k, 0.26 * k, 0.02, tie); // … tied at the back
+  pb.box(0, hem - 0.14 * k, front(hem, 0.045), 0.26 * k, 0.18 * k, 0.015, tie); // pocket
+  for (const s of [-1, 1]) onTorso(pb, f, chest - 0.02 * k, f.T[2].y, s * 0.11 * k, 0.05 * k, apron); // neck straps
+  if (o.braids) for (const s of [-1, 1]) limb(pb, [s * 0.08 * hs, H.brow, -0.09 * hs], [s * 0.1 * k, chest - 0.2 * k, -front(chest, 0.04)], [0.07 * k, 0.07 * k], [0.06 * k, 0.06 * k], o.hair ?? '#1f1815');
+  if (o.stubble) frustum(pb, H.y0 - 0.005, H.y0 + 0.06 * hs, { w: 0.135 * hs, d: 0.01, z: 0.108 * hs }, { w: 0.175 * hs, d: 0.01, z: 0.117 * hs }, o.hair ?? '#3b2a1e');
   return pb;
 }
 
@@ -613,39 +787,42 @@ function spectator(rng, { flag = false } = {}) {
   const pb = new PartBuilder();
   const kid = rng() < 0.16, k = kid ? 0.7 : 1.05 + rng() * 0.12, coat = OUTFITS[Math.floor(rng() * OUTFITS.length)];
   const skin = pickSkin(rng), legs = rng() < 0.6 ? '#2e3a5c' : '#24242c';
-  const hip = 0.92 * k, sh = 1.5 * k, w = (0.46 + rng() * 0.14) * k;
-  pb.box(0, hip / 2, 0, w * 0.82, hip, 0.26 * k, legs);
-  pb.box(0, (hip + sh) / 2, 0, w, sh - hip + 0.06, 0.32 * k, coat);
-  const wave = rng() < 0.3;
+  // person()'s proportions in seven tapered blocks (84 triangles): two legs, the torso, two arms, the head and its
+  // hair or beanie — crowds are seen packed and from a distance
+  const hip = 0.92 * k, sh = 1.55 * k, w = (0.46 + rng() * 0.1) * k; // w: across the chest
+  for (const s of [-1, 1]) frustum(pb, 0, hip + 0.06 * k, { x: s * 0.1 * k, w: 0.14 * k, d: 0.17 * k, z: 0.02 * k }, { x: s * w * 0.215, w: w * 0.43, d: 0.25 * k }, legs); // legs
+  frustum(pb, hip - 0.03 * k, sh + 0.03 * k, { w: w * 0.96, d: 0.27 * k }, { w: w * 0.74, d: 0.21 * k, z: -0.01 * k }, coat); // shoulders sloping in
+  const wave = rng() < 0.3, ax = w / 2 + 0.03 * k, hand = [ax + 0.1 * k, sh + 0.5 * k, 0.04 * k];
   for (const s of [-1, 1]) {
-    if (wave && s > 0) pb.box(s * (w / 2 + 0.07 * k), sh + 0.25 * k, 0.04, 0.14 * k, 0.62 * k, 0.16 * k, coat); // arm up
-    else pb.box(s * (w / 2 + 0.07 * k), sh - 0.3 * k, 0, 0.14 * k, 0.58 * k, 0.16 * k, coat);
+    const tip = wave && s > 0 ? hand : [s * ax, sh - 0.66 * k, 0.04 * k]; // (an arm up, waving)
+    limb(pb, [s * ax, sh - 0.06 * k, 0], tip, [0.14 * k, 0.15 * k], [0.11 * k, 0.11 * k], coat);
   }
-  pb.box(0, sh + 0.2 * k, 0, 0.26 * k, 0.3 * k, 0.26 * k, skin);
-  if (rng() < 0.35) pb.box(0, sh + 0.4 * k, 0, 0.28 * k, 0.14 * k, 0.28 * k, OUTFITS[Math.floor(rng() * OUTFITS.length)]); // beanie
-  else pb.box(0, sh + 0.37 * k, -0.02, 0.28 * k, 0.08 * k, 0.29 * k, HAIR[Math.floor(rng() * HAIR.length)]);
+  frustum(pb, sh + 0.05 * k, sh + 0.32 * k, { w: 0.17 * k, d: 0.19 * k, z: 0.02 * k }, { w: 0.21 * k, d: 0.24 * k }, skin); // head, narrower at the jaw
+  if (rng() < 0.35) frustum(pb, sh + 0.21 * k, sh + 0.42 * k, { w: 0.24 * k, d: 0.265 * k }, { w: 0.2 * k, d: 0.23 * k }, OUTFITS[Math.floor(rng() * OUTFITS.length)]); // beanie
+  else frustum(pb, sh + 0.22 * k, sh + 0.36 * k, { w: 0.235 * k, d: 0.26 * k }, { w: 0.205 * k, d: 0.245 * k, z: -0.01 * k }, HAIR[Math.floor(rng() * HAIR.length)]);
   if (flag && wave) { // a little stars-and-stripes on a stick
-    beam(pb, [w / 2 + 0.07 * k, sh + 0.5 * k, 0.04], [w / 2 + 0.07 * k, sh + 1.05 * k, 0.04], 0.03, '#d9d4c8');
-    pb.box(w / 2 + 0.07 * k + 0.2, sh + 0.9 * k, 0.04, 0.36, 0.22, 0.02, '#c8323c');
-    pb.box(w / 2 + 0.07 * k + 0.11, sh + 0.96 * k, 0.05, 0.16, 0.1, 0.02, '#2a3f8f');
+    beam(pb, [hand[0], hand[1] - 0.05, hand[2]], [hand[0], hand[1] + 0.5 * k, hand[2]], 0.03, '#d9d4c8');
+    pb.box(hand[0] + 0.2, hand[1] + 0.38 * k, hand[2], 0.36, 0.22, 0.02, '#c8323c');
+    pb.box(hand[0] + 0.11, hand[1] + 0.44 * k, hand[2] + 0.01, 0.16, 0.1, 0.02, '#2a3f8f');
   }
   return pb;
 }
 
 /** A marching-band musician: maroon and white uniform, white shako and plume, with an instrument. */
 function bandMember(kind, rng) {
-  const pb = person({ coat: '#7a1f2b', legs: '#7a1f2b', shoes: '#f4f2ec', skin: pickSkin(rng), hair: HAIR[Math.floor(rng() * HAIR.length)] });
-  const k = 1.12;
-  pb.box(0, 1.32 * k, 0.16 * k, 0.26 * k, 0.6 * k, 0.03, '#f4f2ec'); // white front panel
-  for (const s of [-1, 1]) pb.box(s * 0.13 * k, 0.56 * k, 0, 0.03, 0.8 * k, 0.25 * k, '#f4f2ec'); // trouser stripes
-  pb.box(0, 2.1 * k, 0, 0.3 * k, 0.3 * k, 0.3 * k, '#f4f2ec'); // shako
-  pb.box(0, 2.38 * k, 0, 0.08, 0.3, 0.08, '#ffffff'); // plume
+  const pb = person({ coat: '#7a1f2b', legs: '#7a1f2b', shoes: '#f4f2ec', skin: pickSkin(rng), hair: HAIR[Math.floor(rng() * HAIR.length)], arms: kind === 'sousa' ? 'down' : 'carry' });
+  const f = pb.fig, k = f.k, H = f.head, hs = H.w / 0.2;
+  onTorso(pb, f, f.hip + 0.05 * k, f.T[2].y - 0.02 * k, 0, 0.24 * k, '#f4f2ec'); // white front panel
+  for (const s of [-1, 1]) frustum(pb, 0.1 * k, f.hip, { x: s * (f.feet + 0.08 * k), w: 0.012, d: 0.06 * k }, { x: s * 0.215 * k, w: 0.012, d: 0.07 * k }, '#f4f2ec'); // trouser stripes
+  frustum(pb, H.brow - 0.01, H.brow + 0.26 * k, { w: 0.22 * hs, d: 0.25 * hs }, { w: 0.24 * hs, d: 0.27 * hs }, '#f4f2ec'); // shako
+  pb.box(0, H.brow + 0.38 * k, 0, 0.08, 0.3, 0.08, '#ffffff'); // plume
+  const mouth = H.y0 + 0.04 * hs;
   if (kind === 'sousa') { // white fibreglass sousaphone: bell over the shoulder, tubing round the body
     geo(pb, new THREE.CylinderGeometry(0.62, 0.14, 0.9, 10, 1, true), mat(-0.18, 2.35, 0.25, 1, 1, 1, 0, Math.PI / 2 - 0.35), '#f4f2ec');
     geo(pb, RING, mat(0, 1.35, 0, 0.42, 0.42, 0.42, 0, 1.2), '#f4f2ec');
   } else if (kind === 'brass') {
-    geo(pb, new THREE.CylinderGeometry(0.2, 0.05, 0.42, 8, 1, true), mat(0.12, 1.62, 0.55, 1, 1, 1, 0, Math.PI / 2), '#d4a73a');
-    beam(pb, [0.12, 1.62, 0.1], [0.12, 1.62, 0.36], 0.06, '#d4a73a');
+    geo(pb, new THREE.CylinderGeometry(0.2, 0.05, 0.42, 8, 1, true), mat(0, mouth, 0.55, 1, 1, 1, 0, Math.PI / 2), '#d4a73a');
+    beam(pb, [0, mouth, H.face], [0, mouth, 0.36], 0.06, '#d4a73a');
   } else if (kind === 'drum') {
     geo(pb, CYL8, mat(0, 1.05, 0.32, 0.3, 0.26, 0.3), '#f4f2ec');
     geo(pb, CYL8, mat(0, 1.19, 0.32, 0.31, 0.03, 0.31), '#c8323c');
@@ -706,12 +883,11 @@ function streetFloat(rng) {
       ? person({ coat: rng() < 0.5 ? '#c8323c' : '#2f7a4a', legs: skin, shirt: '#f8f6f0', hair, skin })
       : person({ coat: '#f8f6f0', legs: '#6b4a32', hair, cap: '#2f5d3a', skin });
     if (kind === 'd') p.box(0, 0.78, 0, 0.66, 0.5, 0.42, rng() < 0.5 ? '#c8323c' : '#2f7a4a'); // full skirt
-    else for (const s of [-1, 1]) p.box(s * 0.12, 1.45, 0.17, 0.05, 0.62, 0.02, '#4a3020'); // braces
+    else for (const s of [-1, 1]) onTorso(p, p.fig, p.fig.hip, p.fig.T[2].y, s * 0.13, 0.055, '#4a3020'); // braces
     dance(pb, p, x, top, z, rng() * 1.2 - 0.6, { phase: rng() * 6.28, bounce: 0.26, sway: 0.17, freq: 1.05 });
   });
   // the performer up top: jeans and a jumper, arms up to the crowd
-  const lead = person({ coat: '#5a5f6e', legs: '#3d5a8c', shirt: '#f4f4f0', hair: HAIR[Math.floor(rng() * HAIR.length)], skin: pickSkin(rng) });
-  lead.box(-0.38, 2.15, 0.05, 0.16, 0.62, 0.18, '#5a5f6e'); // left arm raised
+  const lead = person({ coat: '#5a5f6e', legs: '#3d5a8c', shirt: '#f4f4f0', hair: HAIR[Math.floor(rng() * HAIR.length)], skin: pickSkin(rng), up: -1 }); // left arm raised
   dance(pb, lead, 0, H + 1.2, -3.2, 0, { bounce: 0.22, sway: 0.2, freq: 1.05 });
   for (const [x, z, c] of [[-1.4, 4.4, '#f08ab0'], [1.5, 3.8, '#ffd23f'], [1.3, -5.0, '#f08ab0']]) { // balloons
     beam(pb, [x, H, z], [x, H + 2.4, z], 0.02, '#e8e8e8');
@@ -755,10 +931,11 @@ function streetParade(L, w, onWalk, rng, floatAt = null) {
   const fz = front - kinds.length * 1.9 - 8.5;
   merge(column, streetFloat(rng), 0, 0, fz, 0);
   for (let c = 0; c < 4; c++) {
-    const fb = person({ coat: '#2a3f8f', legs: '#f4f2ec', shirt: '#f4f2ec', skin: pickSkin(rng), hair: HAIR[Math.floor(rng() * HAIR.length)] });
-    beam(fb, [0.35, 0.9, 0.25], [0.35, 3.6, 0.25], 0.06, '#d9d9df');
-    for (let r = 0; r < 5; r++) fb.box(1.05, 3.4 - r * 0.16, 0.25, 1.35, 0.16, 0.03, r % 2 ? '#f4f4f0' : '#c8323c');
-    fb.box(0.68, 3.25, 0.26, 0.6, 0.48, 0.04, '#2a3f8f');
+    const fb = person({ coat: '#2a3f8f', legs: '#f4f2ec', shirt: '#f4f2ec', skin: pickSkin(rng), hair: HAIR[Math.floor(rng() * HAIR.length)], arms: 'carry' });
+    const [px, , pz] = fb.fig.hands[1]; // the pole in the hand
+    beam(fb, [px, 0.9, pz], [px, 3.6, pz], 0.06, '#d9d9df');
+    for (let r = 0; r < 5; r++) fb.box(px + 0.7, 3.4 - r * 0.16, pz, 1.35, 0.16, 0.03, r % 2 ? '#f4f4f0' : '#c8323c');
+    fb.box(px + 0.33, 3.25, pz + 0.01, 0.6, 0.48, 0.04, '#2a3f8f');
     dance(column, fb, (c - 1.5) * 1.8, 0, fz - 9.5, 0, { phase: Math.PI / 2, bounce: 0.16, sway: 0.05, freq: 1 });
   }
   return { still: pb, column, front };

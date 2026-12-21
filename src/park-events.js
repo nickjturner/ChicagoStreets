@@ -26,7 +26,7 @@ import * as THREE from 'three';
 import { vehicleMaterial, dancerMaterial } from './materials.js';
 import { drapeY, groundAt } from './terrain.js';
 import { inRing, mulberry32 } from './mapData.js';
-import { MONTH, HAIR, OUTFITS, pickSkin, person, merge, dance, stall } from './easter-eggs.js';
+import { MONTH, HAIR, OUTFITS, pickSkin, person, merge, dance, stall, frustum, limb } from './easter-eggs.js';
 import { PartBuilder, LAMP } from './car.js';
 import { SUMMER } from './calendar.js';
 import { pavilionStage } from './museum-campus.js';
@@ -185,8 +185,8 @@ export class ParkEvents {
     instanced(boxGeo([[0, 0.1, -0.5, 0.34, 0.14, 0.8], [0, 0.12, 0.32, 0.42, 0.18, 0.56], [0.28, 0.09, 0.3, 0.11, 0.11, 0.6], [-0.28, 0.09, 0.3, 0.11, 0.11, 0.6], [0, 0.15, 0.78, 0.24, 0.22, 0.27]]), lying, () => pickSkin(rng));
     instanced(boxGeo([[0, 0.12, -0.02, 0.4, 0.19, 0.32]]), lying, pickOf(SWIM));
     // people sitting on their towels, looking out at the lake
-    instanced(boxGeo([[0, 0.38, 0, 0.42, 0.5, 0.26], [0, 0.1, 0.3, 0.38, 0.16, 0.56]]), sitting, pickOf(SWIM));
-    instanced(boxGeo([[0, 0.8, 0, 0.26, 0.28, 0.25]]), sitting, () => pickSkin(rng));
+    instanced(sittingBody(), sitting, pickOf(SWIM));
+    instanced(sittingHead(), sitting, () => pickSkin(rng));
     // striped parasols: a white pole, the canopy in two sets of wedges (coloured / white)
     const wedges = (start) => { const pb = new PartBuilder(); for (let i = 0; i < 4; i++) pushGeo(pb, new THREE.ConeGeometry(1.3, 0.5, 2, 1, true, start + (i * Math.PI) / 2, Math.PI / 4), new THREE.Matrix4().makeTranslation(0, 2.35, 0), '#ffffff'); return pb.build().geometry; };
     instanced(boxGeo([[0, 1.1, 0, 0.05, 2.3, 0.05]]), parasols, '#e9e6de', { tilt: true });
@@ -271,8 +271,7 @@ export class ParkEvents {
     }
     spots.sort((a, b) => (b.day ? 1 : 0) - (a.day ? 1 : 0));
     const blanketGeo = boxGeo([[0, 0.02, 0, 2.0, 0.04, 1.6]]);
-    const torso = boxGeo([[0, 0.38, 0, 0.42, 0.5, 0.26], [0, 0.1, 0.3, 0.38, 0.16, 0.56]]);
-    const headGeo = boxGeo([[0, 0.8, 0, 0.26, 0.28, 0.25]]);
+    const torso = sittingBody(), headGeo = sittingHead();
     const mat = vehicleMaterial();
     const blankets = new THREE.InstancedMesh(blanketGeo, mat, spots.length), people = [];
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1), p3 = new THREE.Vector3(), c = new THREE.Color();
@@ -633,6 +632,32 @@ function boxGeo(list) {
   for (const [x, y, z, sx, sy, sz] of list) pb.box(x, y, z, sx, sy, sz, '#ffffff');
   return pb.build().geometry;
 }
+/** White geometry (the instance colour paints it) drawn by `draw(pb)`. */
+function shapeGeo(draw) {
+  const pb = new PartBuilder();
+  draw(pb);
+  return pb.build().geometry;
+}
+// The crowds' cut-down people, in person()'s proportions (easter-eggs.js) but fewer, tapered blocks: a body
+// (legs, torso, arms: 6 blocks) in the outfit colour, and a head (jaw + cranium) in the skin colour.
+const WHITE = '#ffffff';
+const crowdArm = (pb, s, up) => limb(pb, [s * 0.245, 1.4, 0], up ? [s * 0.33, 1.98, 0.05] : [s * 0.25, 0.82, 0.04], [0.14, 0.15], [0.11, 0.11], WHITE);
+const crowdBody = (up) => shapeGeo((pb) => {
+  for (const s of [-1, 1]) frustum(pb, 0, 0.9, { x: s * 0.11, w: 0.14, d: 0.15, z: 0.01 }, { x: s * 0.1, w: 0.2, d: 0.24 }, WHITE); // legs
+  frustum(pb, 0.83, 1.5, { w: 0.44, d: 0.27 }, { w: 0.34, d: 0.21, z: -0.01 }, WHITE); // torso, shoulders sloping in
+  crowdArm(pb, -1, false);
+  crowdArm(pb, 1, up);
+});
+/** Sitting on the ground (a blanket, the sand), legs out in front: body, then head. */
+const sittingBody = () => shapeGeo((pb) => {
+  frustum(pb, 0.12, 0.68, { w: 0.44, d: 0.27 }, { w: 0.34, d: 0.21, z: -0.01 }, WHITE);
+  for (const s of [-1, 1]) frustum(pb, 0.02, 0.2, { x: s * 0.105, w: 0.19, d: 0.52, z: 0.3 }, { x: s * 0.1, w: 0.17, d: 0.48, z: 0.3 }, WHITE); // legs out in front
+});
+const sittingHead = () => shapeGeo((pb) => frustum(pb, 0.69, 0.97, { w: 0.17, d: 0.19, z: 0.02 }, { w: 0.22, d: 0.26 }, WHITE)); // narrower at the jaw
+const crowdHead = () => shapeGeo((pb) => {
+  frustum(pb, 1.48, 1.6, { w: 0.155, d: 0.18, z: 0.035 }, { w: 0.24, d: 0.27, z: 0.005 }, WHITE); // jaw
+  frustum(pb, 1.6, 1.76, { w: 0.24, d: 0.27, z: 0.005 }, { w: 0.21, d: 0.24, z: -0.005 }, WHITE); // cranium
+});
 
 /** A box turned about Y: centre (x, y, z), size (sx across local x, sy, sz along local z), `rot` as in a car. */
 function rotBox(pb, x, y, z, sx, sy, sz, rot, color) {
@@ -703,10 +728,7 @@ function finishInstanced(m, shadow) {
  * show(on) brings them out / sends them home.
  */
 export function standingCrowd(spots, rng, { bounce = 0.14, sway = 0.1, freq = 1, armsUp = 0.35 } = {}) {
-  const legs = [[-0.11, 0.42, 0, 0.17, 0.84, 0.2], [0.11, 0.42, 0, 0.17, 0.84, 0.2], [0, 1.15, 0, 0.44, 0.62, 0.26]];
-  const down = boxGeo([...legs, [-0.3, 1.12, 0, 0.13, 0.6, 0.16], [0.3, 1.12, 0, 0.13, 0.6, 0.16]]);
-  const up = boxGeo([...legs, [-0.3, 1.12, 0, 0.13, 0.6, 0.16], [0.3, 1.78, 0.04, 0.13, 0.64, 0.16]]);
-  const head = boxGeo([[0, 1.62, 0, 0.28, 0.3, 0.27], [0, 1.8, -0.02, 0.3, 0.08, 0.29]]);
+  const down = crowdBody(false), up = crowdBody(true), head = crowdHead();
   const cheering = spots.map(() => rng() < armsUp);
   const groups = [spots.filter((_, i) => !cheering[i]), spots.filter((_, i) => cheering[i])];
   const mat = dancerMaterial(), meshes = [], c = new THREE.Color();
@@ -773,7 +795,8 @@ function seatedCrowd(spots, rng) {
 /** A musician (facing +z) with their instrument, merged into `pb` at (x, z) — dancing in time. */
 function musician(pb, role, x, z, i, rng, jazz, { bounce = 0.12, freq = 0.95 } = {}) {
   const suit = jazz ? { coat: ['#24242c', '#3a2f55', '#6b2433'][i % 3], legs: '#1c1d25', shirt: '#f4f2ec', tie: '#16161c' } : { coat: OUTFITS[(i * 3) % OUTFITS.length], legs: '#2c2f3c' };
-  const p = person({ ...suit, skin: pickSkin(rng), hair: HAIR[Math.floor(rng() * HAIR.length)] });
+  const held = ['guitar', 'bass', 'sax', 'trumpet', 'keys'].includes(role); // hands out on the instrument
+  const p = person({ ...suit, skin: pickSkin(rng), hair: HAIR[Math.floor(rng() * HAIR.length)], arms: held ? 'carry' : 'down' });
   const step = { phase: i * 0.7, bounce: role === 'drums' ? 0.05 : bounce, sway: 0.12, freq };
   if (role === 'drums') { // sitting behind the kit
     const kit = new PartBuilder();
@@ -802,7 +825,7 @@ function musician(pb, role, x, z, i, rng, jazz, { bounce = 0.12, freq = 0.95 } =
     p.box(0.42, 1.38, 0.22, 0.55, 0.06, 0.05, '#6b4a32'); // neck
   }
   if (role === 'sax') p.box(0.08, 1.25, 0.25, 0.14, 0.5, 0.14, '#e6b84e');
-  if (role === 'trumpet') p.box(0, 1.62, 0.45, 0.1, 0.1, 0.55, '#e6b84e');
+  if (role === 'trumpet') p.box(0, p.fig.head.y0 + 0.04, 0.4, 0.1, 0.1, 0.55, '#e6b84e'); // at the lips
   dance(pb, p, x, 0, z, 0, step);
 }
 

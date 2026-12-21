@@ -183,22 +183,19 @@ function buildMovers() {
   const T = MOVING_TRUCK_TUNING;
   const step = { bounce: T.idleBounce, sway: T.idleSway, freq: T.idleFreq };
   const people = [
-    { x: -0.72, rot: Math.PI / 2, phase: 0.35 },
-    { x: 0.72, rot: -Math.PI / 2, phase: 2.25 },
+    { x: -0.66, rot: Math.PI / 2, phase: 0.35 },
+    { x: 0.66, rot: -Math.PI / 2, phase: 2.25 },
   ];
+  let handY = 1.3;
   for (const { x, rot, phase } of people) {
     const coat = OUTFITS[(Math.random() * OUTFITS.length) | 0] ?? '#2f6fd6';
     const skin = pickSkin();
-    const p = person({ coat, legs: '#2f3d5c', shoes: '#22222a', skin, hair: HAIR[(Math.random() * HAIR.length) | 0] });
-    // Forearms out to the shared box (person() arms hang at the sides by default).
-    for (const s of [-1, 1]) {
-      p.box(s * 0.3, 1.18, 0.32, 0.13, 0.13, 0.5, coat);
-      p.box(s * 0.26, 1.16, 0.58, 0.12, 0.12, 0.12, skin);
-    }
+    const p = person({ coat, legs: '#2f3d5c', shoes: '#22222a', skin, hair: HAIR[(Math.random() * HAIR.length) | 0], arms: 'carry' }); // forearms out to the shared box
+    handY = p.fig.hands[1][1];
     dance(pb, p, x, 0, 0.02, rot, { phase, ...step });
   }
-  // the single shared box held between them (static within the merged mesh)
-  const bx = 0.58, by = 0.62, bz = 0.74, bc = 1.14;
+  // the single shared box held between them (static within the merged mesh), the hands at its upper corners
+  const bx = 0.58, by = 0.62, bz = 0.74, bc = handY - 0.12;
   pb.box(0, bc, 0.06, bx, by, bz, '#b98a5a');
   pb.box(0, bc + by / 2 + 0.012, 0.06, bx + 0.02, 0.03, 0.15, PAINT.tape);
   pb.box(0, bc, 0.06 + bz / 2 + 0.012, 0.15, by, 0.025, PAINT.tape);

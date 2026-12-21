@@ -338,10 +338,9 @@ function iceRink(ctx, a, y) {
   const agents = [], meshes = [];
   kit.forEach((o, v) => {
     // the figure stands on its blades: boots lifted by the blade height, blades from the ice up to the boots
-    const pb = person({ ...o, scale: 0.95 });
+    const pb = person({ ...o, scale: 0.95, arms: 'out' }); // arms out for balance
     for (let i = 0; i < pb.pos.length; i += 3) pb.pos[i + 1] += BLADE;
-    for (const sx of [-1, 1]) pb.box(sx * 0.13, BLADE / 2, 0.04, 0.05, BLADE, 0.5, '#d9dce6'); // blades
-    for (const sx of [-1, 1]) pb.box(sx * 0.42, 1.25 + BLADE, 0, 0.5, 0.12, 0.12, o.coat); // arms out for balance
+    for (const sx of [-1, 1]) pb.box(sx * pb.fig.feet, BLADE / 2, 0.06, 0.05, BLADE, 0.4, '#d9dce6'); // blades
     const m = new THREE.InstancedMesh(pb.build().geometry, vehicleMaterial(), PER);
     m.castShadow = true;
     m.name = 'skaters';

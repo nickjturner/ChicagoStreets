@@ -23,8 +23,7 @@ import * as THREE from 'three';
 import { BOUNDARY_CLEAR } from '../traffic.js';
 import { lampLevels, vehicleMaterial } from '../materials.js';
 import { SLAB_H } from '../mapData.js';
-import { PartBuilder } from '../car.js';
-import { person, HAIR, OUTFITS, pickSkin } from '../easter-eggs.js';
+import { walkingPerson, HAIR, OUTFITS, pickSkin } from '../easter-eggs.js';
 import { groundAt } from '../terrain.js';
 import { hitTier, KNOCK } from './collisions.js';
 import { load, save } from '../save.js';
@@ -240,22 +239,13 @@ export class TaxiDriver {
   // --- the hailing fares ----------------------------------------------------------------------------------
   /** A person on a corner, one arm up and waving, a spinning diamond overhead. */
   makeFigure() {
-    const k = 1.12, skin = pickSkin(), coat = OUTFITS[Math.floor(Math.random() * OUTFITS.length)];
-    const g = new THREE.Group();
-    const body = new THREE.Mesh(person({ coat, legs: ['#2c2f3c', '#3a3f55', '#5a4632'][Math.floor(Math.random() * 3)], skin, hair: HAIR[Math.floor(Math.random() * HAIR.length)], wave: true }).build().geometry, vehicleMaterial());
-    body.castShadow = true;
-    const ap = new PartBuilder(), arm = 0.15 * k;
-    ap.box(0, -0.3 * k, 0, arm, 0.6 * k, 0.18 * k, coat);
-    ap.box(0, -0.66 * k, 0.01, 0.12 * k, 0.12 * k, 0.12 * k, skin);
-    const armMesh = new THREE.Mesh(ap.build().geometry, vehicleMaterial());
-    armMesh.castShadow = true;
-    const pivot = new THREE.Group(); // the right shoulder
-    pivot.position.set(0.5 * k / 2 + arm / 2 + 0.005, 1.6 * k, 0);
-    pivot.add(armMesh);
+    const skin = pickSkin(), coat = OUTFITS[Math.floor(Math.random() * OUTFITS.length)];
+    // legs and arms on pivots: the fare walks to the cab and away from it, and waves the right arm about its shoulder
+    const w = walkingPerson({ coat, legs: ['#2c2f3c', '#3a3f55', '#5a4632'][Math.floor(Math.random() * 3)], skin, hair: HAIR[Math.floor(Math.random() * HAIR.length)] }, vehicleMaterial());
     const diamond = new THREE.Mesh(this.diamondGeo, this.diamondMat);
     diamond.position.y = 4.6;
-    g.add(body, pivot, diamond);
-    return { group: g, arm: pivot, diamond };
+    w.group.add(diamond);
+    return { group: w.group, arm: w.arms[1], diamond, stride: w.stride, steps: w.steps };
   }
 
   spawnHailer([dMin, dMax] = [NEAR_MIN, 700]) {
@@ -430,7 +420,8 @@ export class TaxiDriver {
     const k = w.t * w.t * (3 - 2 * w.t), x = w.from[0] + (w.to[0] - w.from[0]) * k, z = w.from[1] + (w.to[1] - w.from[1]) * k;
     h.group.position.set(x, groundAt(x, z) + this.city.surface.heightAt(x, z), z);
     h.group.rotation.y = Math.atan2(w.to[0] - w.from[0], w.to[1] - w.from[1]);
-    h.group.position.y += Math.abs(Math.sin(w.t * Math.PI * 4)) * 0.06; // a little step bounce
+    const D = Math.hypot(w.to[0] - w.from[0], w.to[1] - w.from[1]);
+    h.stride(h.steps(k * D, D)); // the legs and arms swing with the ground covered, a whole number of steps
     if (w.t < 1) return;
     this.input.cutscene = false;
     if (this.state === 'boarding') {

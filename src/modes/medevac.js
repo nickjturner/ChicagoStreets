@@ -18,7 +18,7 @@ import { BOUNDARY_CLEAR } from '../traffic.js';
 import { lampLevels, vehicleMaterial, getGradientMap, tagTier1 } from '../materials.js';
 import { SLAB_H } from '../mapData.js';
 import { buildCarModel, PartBuilder, LAMP, starOfLife } from '../car.js';
-import { person, HAIR, OUTFITS, pickSkin } from '../easter-eggs.js';
+import { person, walkingPerson, HAIR, OUTFITS, pickSkin, torsoBand } from '../easter-eggs.js';
 import { groundAt } from '../terrain.js';
 import { hitTier, IMPACT_MAJOR } from './collisions.js';
 import { load, save } from '../save.js';
@@ -102,19 +102,21 @@ export class Medevac {
     const makeCrew = (coat, band) => {
       const g = new THREE.Group();
       const emt = () => {
-        const pb = person({ coat, legs: coat, shirt: '#f2f2ee', cap: coat, skin: pickSkin() });
-        pb.box(0, 1.25, 0.18, 0.62, 0.06, 0.02, band); // reflective band
-        pb.box(0, 1.25, -0.18, 0.62, 0.06, 0.02, band);
-        return mesh(pb);
+        const w = walkingPerson({ coat, legs: coat, shirt: '#f2f2ee', cap: coat, skin: pickSkin() }, vehicleMaterial());
+        const bb = new PartBuilder();
+        torsoBand(bb, w.fig, 1.3, 0.06, band); // reflective band
+        w.group.add(mesh(bb));
+        return w;
       };
       const a = emt(), b = emt();
-      a.position.set(0, 0, 1.25);
-      b.position.set(0, 0, -1.25); // both face the walking direction (+z)
+      a.group.position.set(0, 0, 1.25);
+      b.group.position.set(0, 0, -1.25); // both face the walking direction (+z)
+      g.userData.walk = (s, len) => { const d = a.steps(s, len); a.stride(d, 0.42, 0.06); b.stride(d + a.step, 0.42, 0.06); }; // (hands on the stretcher; out of step)
       const sb = new PartBuilder();
       sb.box(0, 0.62, 0, 0.62, 0.06, 1.9, '#9aa0ad'); // frame
       sb.box(0, 0.72, 0, 0.6, 0.14, 1.85, '#f4f4f0'); // mattress
       for (const sx of [-0.26, 0.26]) for (const sz of [-0.8, 0.8]) { sb.box(sx, 0.33, sz, 0.04, 0.58, 0.04, '#9aa0ad'); sb.box(sx, 0.08, sz, 0.08, 0.14, 0.14, '#2a2b32'); }
-      g.add(a, b, mesh(sb));
+      g.add(a.group, b.group, mesh(sb));
       g.visible = false;
       scene.add(g);
       return g;
@@ -338,8 +340,7 @@ export class Medevac {
   }
 
   addBystander(x, z, faceX, faceZ) {
-    const pb = person({ coat: OUTFITS[Math.floor(Math.random() * OUTFITS.length)], skin: pickSkin(), hair: HAIR[Math.floor(Math.random() * HAIR.length)] });
-    pb.box(0.38, 2.0, 0.05, 0.16, 0.62, 0.18, '#7b3fa0'); // an arm up, waving the ambulance over
+    const pb = person({ coat: OUTFITS[Math.floor(Math.random() * OUTFITS.length)], skin: pickSkin(), hair: HAIR[Math.floor(Math.random() * HAIR.length)], up: 1 }); // an arm up, waving the ambulance over
     const m = mesh(pb);
     m.position.set(x, groundAt(x, z) + SLAB_H, z);
     m.rotation.y = Math.atan2(faceX - x, faceZ - z);
@@ -641,14 +642,14 @@ export class Medevac {
     const t1 = T.open, t2 = t1 + T.out, t3 = t2 + T.lift, t4 = t3 + T.back;
     this.setDoors(ease(clamp01(t / T.open)) * (1 - ease(clamp01((t - t4) / T.shut))));
     const [qx, qz] = this.patientAt;
-    let cx, cz, face, walking = false;
+    let cx, cz, face, s = 0;
     if (t < t1) { const p = this.routeAt(0); cx = p.x; cz = p.z; face = p.face; }
-    else if (t < t2) { const p = this.routeAt(ease((t - t1) / T.out) * len); cx = p.x; cz = p.z; face = p.face; walking = true; }
+    else if (t < t2) { s = ease((t - t1) / T.out) * len; const p = this.routeAt(s); cx = p.x; cz = p.z; face = p.face; }
     else if (t < t3) { const p = this.routeAt(len); cx = p.x; cz = p.z; face = Math.atan2(qx - p.x, qz - p.z); }
-    else { const p = this.routeAt((1 - ease(clamp01((t - t3) / T.back))) * len); cx = p.x; cz = p.z; face = p.face + Math.PI; walking = t < t4; }
-    const bob = walking ? Math.abs(Math.sin(t * 14)) * 0.08 : 0;
+    else { s = (1 - ease(clamp01((t - t3) / T.back))) * len; const p = this.routeAt(s); cx = p.x; cz = p.z; face = p.face + Math.PI; }
+    this.crew.userData.walk(s, len); // the legs swing with the ground covered, a whole number of steps each way
     const surf = Math.max(0, this.city.surface.heightAt(cx, cz)); // up on the sidewalk where it is
-    this.crew.position.set(cx, groundAt(cx, cz) + surf + bob, cz);
+    this.crew.position.set(cx, groundAt(cx, cz) + surf, cz);
     this.crew.rotation.y = face;
     this.crew.visible = t > T.open * 0.5 && t < t4 + 0.05;
     // the patient: lifted onto the stretcher, then carried with it
@@ -725,13 +726,13 @@ export class Medevac {
     const t1 = T.out, t2 = t1 + T.slide, t3 = t2 + T.back;
     // the back doors open as the crew reaches them and shut once they've wheeled the patient away
     this.setDoors(ease(clamp01((t - (t1 - 0.6)) / 0.5)) * (1 - ease(clamp01((t - t2 - 0.4) / T.shut))));
-    let cx, cz, face, walking = false;
-    if (t < t1) { const p = this.routeAt(ease(t / T.out) * len); cx = p.x; cz = p.z; face = p.face; walking = true; }
+    let cx, cz, face, s = len;
+    if (t < t1) { s = ease(t / T.out) * len; const p = this.routeAt(s); cx = p.x; cz = p.z; face = p.face; }
     else if (t < t2) { const p = this.routeAt(len); cx = p.x; cz = p.z; face = Math.atan2(this.rear[0] - p.x, this.rear[1] - p.z); }
-    else { const p = this.routeAt((1 - ease(clamp01((t - t2) / T.back))) * len); cx = p.x; cz = p.z; face = p.face + Math.PI; walking = true; }
-    const bob = walking ? Math.abs(Math.sin(t * 14)) * 0.08 : 0;
+    else { s = (1 - ease(clamp01((t - t2) / T.back))) * len; const p = this.routeAt(s); cx = p.x; cz = p.z; face = p.face + Math.PI; }
+    this.hcrew.userData.walk(s, len);
     const surf = Math.max(0, this.city.surface.heightAt(cx, cz));
-    this.hcrew.position.set(cx, groundAt(cx, cz) + surf + bob, cz);
+    this.hcrew.position.set(cx, groundAt(cx, cz) + surf, cz);
     this.hcrew.rotation.y = face;
     this.hcrew.visible = t < t3 - 0.05; // in through the doors
     const pt = this.handPatient;
