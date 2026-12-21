@@ -28,9 +28,10 @@ import * as THREE from 'three';
 import { PartBuilder, LAMP, assembleVehicle } from './car.js';
 import { vehicleMaterial, dancerMaterial, crowdTime, PALETTE, getGradientMap } from './materials.js';
 import { groundAt } from './terrain.js';
-import { SLAB_H, WATER_Y, inRing, mulberry32 } from './mapData.js';
+import { SLAB_H, inRing, mulberry32 } from './mapData.js';
 import { MONTH } from './calendar.js';
 import { Polyline } from './path.js';
+import { DecalGeometry } from 'three/addons/geometries/DecalGeometry.js';
 
 // --- calendar --------------------------------------------------------------------------------------
 const params = new URLSearchParams(typeof location !== 'undefined' ? location.search : '');
@@ -872,15 +873,16 @@ function insetRing(ring, d) {
 // Once every several minutes, and only when an architecture tour boat is about to slide under the Orleans
 // Street bridge, a plain enclosed tour coach drives in along the street from the south, crosses the span
 // and drives on north — a normal vehicle, appearing and leaving out of shot. As the coach crosses the
-// middle, a comically large brown splash lets go of the underside and lands on the boat below. The coach
-// and the splash are one merged mesh each (two draw calls), with no colliders, no traffic entry and no
-// player physics: the egg only moves its own two meshes.
+// middle, a comically large brown splat lets go of the underside and lands on the boat below: it is painted
+// onto the boat (a decal projected onto its mesh, riding with it) and fades away a few seconds later. The
+// coach is one merged mesh and the stain one more draw call while it lasts, with no colliders, no traffic
+// entry and no player physics.
 const ORLEANS = /orleans/i;
-const COACH_SPEED = 8.4; // m/s along the street
+const COACH_SPEED = [8, 12]; // m/s along the street: each run picks its pace to meet the boat under the span
 const COACH_GAP = [420, 1080]; // s between crossings (7–18 minutes): rare
 const COACH_RUN = 140; // m of street it drives either side of the bridge, in and out of sight
 const COACH_LANE = 2.0; // m right of the centreline: the kerb lane, like the traffic
-const _run = { x: 0, z: 0, dx: 0, dz: 1 };
+const _run = { x: 0, z: 0, dx: 0, dz: 1 }, _ahead = { x: 0, z: 0, hx: 0, hz: 1 };
 
 /**
  * The street out from a junction, kept to the straightest continuation (`dir`) for about `reach` m:
@@ -949,28 +951,103 @@ function tourCoach() {
   return pb;
 }
 
-/** The comically large brown splash: a heavy cowpat of icosahedra, flung droplets and hanging drips. */
-function brownSplash() {
-  const pb = new PartBuilder();
-  const brown = ['#6b4423', '#7d5230', '#56351c', '#432a16'];
-  const lump = (x, y, z, sx, sy, sz, c) => geo(pb, ICO, mat(x, y, z, sx, sy, sz), c);
-  geo(pb, CYL8, mat(0, 0.02, 0, 2.7, 0.08, 2.4), brown[3]); // the splat ring it lands on
-  lump(0, 0.72, 0, 2.1, 1.15, 1.85, brown[0]); // the main cowpat
-  lump(-0.5, 1.5, 0.2, 1.1, 0.95, 1.0, brown[1]); // its crown
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2, r = 1.8 + (i % 2) * 0.5;
-    lump(Math.cos(a) * r, 0.5, Math.sin(a) * r, 0.95, 1.0, 0.9, brown[1 + (i % 3)]); // the spreading fringe
+let splatTex = null;
+/**
+ * The brown splat painted onto the boat: a lumpy cartoon cowpat with a dark rim, a glossy highlight, and
+ * streaks flung out to droplets, on a clear background (null where there is no canvas, e.g. headless).
+ */
+function splatTexture() {
+  if (splatTex !== null) return splatTex || null;
+  try {
+    const S = 256, c = document.createElement('canvas');
+    c.width = c.height = S;
+    const g = c.getContext('2d'), rng = mulberry32(4417), C = S / 2;
+    const blob = (x, y, r, wob, color) => { // a wobbly disc
+      const ph = [rng() * 6.3, rng() * 6.3, rng() * 6.3];
+      g.beginPath();
+      for (let i = 0; i <= 48; i++) {
+        const a = (i / 48) * Math.PI * 2;
+        const k = 1 + wob * (0.5 * Math.sin(3 * a + ph[0]) + 0.3 * Math.sin(5 * a + ph[1]) + 0.2 * Math.sin(8 * a + ph[2]));
+        g[i ? 'lineTo' : 'moveTo'](x + Math.cos(a) * r * k, y + Math.sin(a) * r * k);
+      }
+      g.fillStyle = color;
+      g.fill();
+    };
+    const streaks = [];
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * Math.PI * 2 + rng() * 0.5, r = 62 + rng() * 34; // (all inside the canvas)
+      streaks.push({ a, r, w: 7 + rng() * 6, d: 5 + rng() * 7 });
+    }
+    for (const [pad, color] of [[4, '#24140a'], [0, '#4f2e15']]) { // dark rim first, then the body over it
+      for (const k of streaks) {
+        g.beginPath(); // a tapering streak out to its droplet
+        g.moveTo(C + Math.cos(k.a - 0.16) * 40, C + Math.sin(k.a - 0.16) * 40);
+        g.lineTo(C + Math.cos(k.a) * k.r + Math.cos(k.a + Math.PI / 2) * (k.w / 3 + pad), C + Math.sin(k.a) * k.r + Math.sin(k.a + Math.PI / 2) * (k.w / 3 + pad));
+        g.lineTo(C + Math.cos(k.a) * k.r - Math.cos(k.a + Math.PI / 2) * (k.w / 3 + pad), C + Math.sin(k.a) * k.r - Math.sin(k.a + Math.PI / 2) * (k.w / 3 + pad));
+        g.lineTo(C + Math.cos(k.a + 0.16) * 40, C + Math.sin(k.a + 0.16) * 40);
+        g.fillStyle = color;
+        g.fill();
+        blob(C + Math.cos(k.a) * k.r, C + Math.sin(k.a) * k.r, k.w * 0.9 + pad, 0.15, color);
+        blob(C + Math.cos(k.a) * (k.r + k.d + 6), C + Math.sin(k.a) * (k.r + k.d + 6), k.w * 0.4 + pad, 0.1, color); // a flung drop past it
+      }
+      blob(C, C, 62 + pad, 0.22, color); // the main pat
+    }
+    blob(C - 10, C - 8, 38, 0.25, '#62391b'); // a lumpier crown
+    blob(C + 18, C + 14, 20, 0.3, '#3c2210');
+    blob(C - 22, C - 24, 11, 0.2, '#9a6a3c'); // the glossy shine
+    blob(C - 30, C - 12, 5, 0.1, '#c49a68');
+    splatTex = new THREE.CanvasTexture(c);
+    splatTex.colorSpace = THREE.SRGBColorSpace;
+    splatTex.wrapS = splatTex.wrapT = THREE.ClampToEdgeWrapping;
+    return splatTex;
+  } catch {
+    splatTex = false;
+    return null;
   }
-  for (let i = 0; i < 10; i++) { // droplets flung out of the mess
-    const a = (i / 10) * Math.PI * 2 + 0.25, r = 3.4 + (i % 3) * 0.6;
-    lump(Math.cos(a) * r, 0.9 + (i % 4) * 0.4, Math.sin(a) * r, 0.34, 0.42, 0.34, brown[i % 4]);
+}
+
+const SPLAT = 8.5; // m across, streaks and all: comically large, over the boat's sides
+const _local = new THREE.Vector3(), _at = new THREE.Vector3(), _spin = new THREE.Euler(), _box = new THREE.Vector3();
+const IDENTITY = new THREE.Matrix4();
+
+/**
+ * The stain's geometry, in the boat's own frame: the splat projected straight down onto the boat at (0, z)
+ * on its keel, so it wraps over whatever is there (canopy, deck, heads, rails) and runs down their sides.
+ * Only faces near the top are painted: nothing more than 1.3 m below where it lands, and no undersides.
+ */
+function stainGeometry(body, z, spin) {
+  const pos = body.getAttribute('position'), nor = body.getAttribute('normal'), idx = body.index;
+  const n = idx ? idx.count : pos.count, at = (i) => (idx ? idx.getX(i) : i);
+  const reach = SPLAT * 0.72; // (the projector turns about its axis)
+  const keep = [], keepN = [], a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), e = new THREE.Vector3(), f = new THREE.Vector3();
+  let top = -Infinity;
+  for (let i = 0; i + 2 < n; i += 3) {
+    a.fromBufferAttribute(pos, at(i)); b.fromBufferAttribute(pos, at(i + 1)); c.fromBufferAttribute(pos, at(i + 2));
+    if (Math.min(a.x, b.x, c.x) > reach || Math.max(a.x, b.x, c.x) < -reach) continue;
+    if (Math.min(a.z, b.z, c.z) > z + reach || Math.max(a.z, b.z, c.z) < z - reach) continue;
+    e.subVectors(b, a).cross(f.subVectors(c, a)).normalize(); // (the face normal, for meshes without one)
+    const ny = nor ? (nor.getY(at(i)) + nor.getY(at(i + 1)) + nor.getY(at(i + 2))) / 3 : e.y;
+    if (ny < -0.3) continue; // an underside: the splat comes from above
+    keep.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+    for (const v of [i, i + 1, i + 2]) {
+      if (nor) keepN.push(nor.getX(at(v)), nor.getY(at(v)), nor.getZ(at(v)));
+      else keepN.push(e.x, e.y, e.z);
+    }
+    if (ny > 0.5) { // the top it lands on: the highest upward face over the keel at z
+      const d = (b.x - a.x) * (c.z - a.z) - (c.x - a.x) * (b.z - a.z);
+      if (Math.abs(d) < 1e-9) continue;
+      const u = ((0 - a.x) * (c.z - a.z) - (c.x - a.x) * (z - a.z)) / d, w = ((b.x - a.x) * (z - a.z) - (0 - a.x) * (b.z - a.z)) / d;
+      if (u >= 0 && w >= 0 && u + w <= 1) top = Math.max(top, a.y + u * (b.y - a.y) + w * (c.y - a.y));
+    }
   }
-  for (let i = 0; i < 7; i++) { // long drips over the boat's edge
-    const a = (i / 7) * Math.PI * 2 + 0.4;
-    geo(pb, CYL8, mat(Math.cos(a) * 2.5, -0.8, Math.sin(a) * 2.4, 0.2, 1.8, 0.2), brown[2]);
-    lump(Math.cos(a) * 2.5, -1.75, Math.sin(a) * 2.4, 0.3, 0.34, 0.3, brown[0]);
-  }
-  return pb;
+  if (!keep.length || top === -Infinity) return null;
+  const src = new THREE.BufferGeometry();
+  src.setAttribute('position', new THREE.Float32BufferAttribute(keep, 3));
+  src.setAttribute('normal', new THREE.Float32BufferAttribute(keepN, 3));
+  // the projector: looking down (its z is the boat's up), from 2 m over the top it lands on to 1.3 m below it
+  const out = new DecalGeometry({ geometry: src, matrixWorld: IDENTITY }, _at.set(0, top + 0.35, z), _spin.set(-Math.PI / 2, 0, spin), _box.set(SPLAT, SPLAT, 3.3));
+  src.dispose();
+  return out.getAttribute('position').count ? out : (out.dispose(), null);
 }
 
 class OrleansBusEgg {
@@ -983,19 +1060,12 @@ class OrleansBusEgg {
     this.bus.name = 'egg-tour-coach';
     this.bus.visible = false;
     this.group.add(this.bus);
-    this.splashMat = new THREE.MeshToonMaterial({
-      color: '#ffffff', gradientMap: getGradientMap(), vertexColors: true, transparent: true, depthWrite: false,
-    });
-    this.splash = new THREE.Mesh(brownSplash().build().geometry, this.splashMat);
-    this.splash.name = 'egg-bridge-splash';
-    this.splash.visible = false;
-    this.splash.frustumCulled = false;
-    this.group.add(this.splash);
+    this.stain = null; // the brown splat painted onto the boat (made on the first drop)
     this.boats = null; // main.js hands over the Boats fleet
     this.bridge = null;
     this.state = 'idle';
     this.cool = 0;
-    this.splashAge = -1;
+    this.stainAge = -1;
   }
 
   /** Find the Orleans Street crossing; with none on the map the event stays off. */
@@ -1008,11 +1078,11 @@ class OrleansBusEgg {
     this.z = (z0 + z1) / 2;
     this.dx = (x1 - x0) / L; // the bridge's own direction: the coach drives on along the street
     this.dz = (z1 - z0) / L;
+    this.half = L / 2;
     this.rot = Math.atan2(this.dx, this.dz);
     this.path = this.makeRun(br);
     if (!this.path) return false;
     this.midS = this.spanS; // how far the coach drives from its start to the middle of the span
-    this.midTime = this.midS / COACH_SPEED;
     const force = params.get('eggs');
     this.cool = force === 'all' || force?.split(',').includes('orleans') ? 4 : 50 + this.rng() * 160;
     this.bridge = br;
@@ -1044,7 +1114,7 @@ class OrleansBusEgg {
   /** Every frame: wait for a rare slot, then time the run so the coach crosses over the boat. */
   update(dt, player) {
     if (!this.bridge) return;
-    this.splashStep(dt);
+    this.stainStep(dt);
     if (this.state === 'run') this.run(dt);
     else if ((this.cool -= dt) <= 0) this.start(player);
   }
@@ -1061,20 +1131,29 @@ class OrleansBusEgg {
     // never start it in shot: it comes in from up the street, out of sight
     this.path.sample(0, _run);
     if (this.ctx.sight?.sees(_run.x, _run.z, { h: 3.6, r: 2.8, far: 420 })) return;
-    let pick = null, best = Infinity;
+    // meet a boat under the span, not before or after: when its own course ahead (turns and all, from the
+    // river's fleet) takes it under the bridge in the time the coach needs to reach the middle at a coach's
+    // pace, the coach drives at the pace that gets it there as the boat does
+    const t0 = this.midS / COACH_SPEED[1], t1 = this.midS / COACH_SPEED[0], STEP = 0.2;
+    const across = () => (_ahead.x - this.x) * -this.dz + (_ahead.z - this.z) * this.dx; // + / − : either side of the span
+    let pick = null;
     for (const b of boats) {
-      if (b.taxi || b.hidden || b.speed < 2.5) continue;
+      if (b.taxi || b.hidden || b.speed < 2.5 || !b.ship?.at) continue;
       const g = b.group.position;
-      const d = Math.hypot(g.x - this.x, g.z - this.z);
-      if (d > 240 || d >= best) continue;
-      // the boat's heading: `along` > 0 means it has already passed the middle of the span
-      const fx = Math.sin(b.group.rotation.y), fz = Math.cos(b.group.rotation.y);
-      const along = (g.x - this.x) * fx + (g.z - this.z) * fz;
-      if (along > -10) continue;
-      const eta = -along / b.speed;
-      if (Math.abs(eta - this.midTime) > 0.8) continue; // meet it under the span, not before or after
-      best = d;
-      pick = b;
+      if (Math.hypot(g.x - this.x, g.z - this.z) > 240) continue;
+      b.ship.at(t0, _ahead);
+      let prev = across();
+      for (let t = t0 + STEP; t <= t1 && !pick; t += STEP) {
+        b.ship.at(t, _ahead);
+        const a = across();
+        const under = Math.abs((_ahead.x - this.x) * this.dx + (_ahead.z - this.z) * this.dz) < this.half;
+        if (under && Math.sign(a) !== Math.sign(prev)) {
+          pick = b;
+          this.speed = this.midS / (t - (STEP * Math.abs(a)) / (Math.abs(a) + Math.abs(prev))); // (where it crosses, between steps)
+        }
+        prev = a;
+      }
+      if (pick) break;
     }
     if (!pick) return;
     this.boat = pick;
@@ -1088,14 +1167,13 @@ class OrleansBusEgg {
   }
 
   run(dt) {
-    this.s = Math.min(this.path.length, this.s + COACH_SPEED * dt);
+    this.s = Math.min(this.path.length, this.s + this.speed * dt);
     const p = this.path.sample(this.s, _run);
     this.bus.position.set(p.x - p.dz * COACH_LANE, 0.02, p.z + p.dx * COACH_LANE); // the kerb lane, right of the way it drives
     this.bus.rotation.y = Math.atan2(p.dx, p.dz);
     if (!this.dropped && this.s >= this.midS) {
       this.dropped = true; // over the middle of the span: let it go
-      const b = this.boat?.group.position;
-      this.drop(b ? b.x : this.bus.position.x, b ? b.z : this.bus.position.z);
+      if (this.boat) this.drop(this.boat, this.bus.position.x, this.bus.position.z);
     }
     if (this.s >= this.path.length) {
       // the end of its run: only vanish once it is out of shot
@@ -1107,40 +1185,44 @@ class OrleansBusEgg {
     }
   }
 
-  /** Let the splash go: it falls from the coach's underside onto the boat's canopy below. */
-  drop(x, z) {
-    this.splash.position.set(x, 0.32, z);
-    this.splash.rotation.y = this.rot;
-    this.splash.scale.set(0.8, 1, 0.8);
-    this.splashFrom = 0.32;
-    this.splashFloor = WATER_Y + 4.72; // just above the boat's canopy roof
-    this.splashMat.opacity = 1;
-    this.splash.visible = true;
-    this.splashAge = 0;
+  /**
+   * Let it go: a brown splat lands on the boat straight below the coach — on its keel, at the point under
+   * the coach, kept on board — and is painted onto the boat itself, so it sails on with it.
+   */
+  drop(boat, x, z) {
+    const g = boat.group, body = g.children.find((c) => c.isMesh && c.name !== 'wake' && c !== this.stain);
+    const tex = splatTexture();
+    if (!body || !tex) return;
+    g.updateMatrixWorld();
+    g.worldToLocal(_local.set(x, g.position.y, z));
+    const reach = Math.max(1, (boat.ship?.hl ?? 10) - 3.5); // on deck, clear of the bow and stern tips
+    const shape = stainGeometry(body.geometry, Math.max(-reach, Math.min(reach, _local.z)), this.rng() * Math.PI * 2);
+    if (!shape) return;
+    if (!this.stain) {
+      this.stain = new THREE.Mesh(shape, new THREE.MeshToonMaterial({
+        map: tex, gradientMap: getGradientMap(), transparent: true, depthWrite: false,
+        polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
+      }));
+      this.stain.name = 'egg-boat-stain';
+      this.stain.renderOrder = 2;
+    } else {
+      this.stain.geometry.dispose();
+      this.stain.geometry = shape;
+    }
+    this.stain.material.opacity = 1;
+    g.add(this.stain); // (rides on the boat: off its old one, if any)
+    this.stainAge = 0;
   }
 
-  /** Fall, splat, hold and fade: the mess stays on the boat for about five seconds, then clears. */
-  splashStep(dt) {
-    if (this.splashAge < 0) return;
-    this.splashAge += dt;
-    const FALL = 0.32, HOLD = 4.2, FADE = 0.7;
-    if (this.splashAge < FALL) {
-      const k = this.splashAge / FALL;
-      this.splash.position.y = this.splashFrom + (this.splashFloor - this.splashFrom) * k * k;
-      const stretch = 0.8 + k * 0.3;
-      this.splash.scale.set(stretch, 1 + k * 0.6, stretch);
-      return;
-    }
-    const t = this.splashAge - FALL;
-    this.splash.position.y = this.splashFloor;
-    const spread = 1.1 + Math.min(1, t / 0.6) * 0.85; // it spreads out at once …
-    const flat = 0.66 * (1 - Math.min(1, t / 0.9) * 0.7); // … and settles into a flat splat
-    this.splash.scale.set(spread, Math.max(0.2, flat), spread);
-    this.splashMat.opacity = t < HOLD ? 1 : Math.max(0, 1 - (t - HOLD) / FADE); // ~5 s on the boat
-    if (t >= HOLD + FADE) {
-      this.splash.visible = false;
-      this.splashAge = -1;
-      this.splashMat.opacity = 1;
+  /** The stain stays on the boat for a few seconds, then fades away. */
+  stainStep(dt) {
+    if (this.stainAge < 0 || !this.stain) return;
+    this.stainAge += dt;
+    const HOLD = 5.5, FADE = 1.5; // (long enough to see it come out from under the bridge)
+    this.stain.material.opacity = Math.max(0, 1 - Math.max(0, this.stainAge - HOLD) / FADE);
+    if (this.stainAge >= HOLD + FADE) {
+      this.stain.removeFromParent();
+      this.stainAge = -1;
     }
   }
 }
