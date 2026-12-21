@@ -382,7 +382,7 @@ class BoxPile {
     }
     const v = this._v ?? (this._v = {});
     for (const car of this.traffic.cars) {
-      if ((car.pos.x - this.x) ** 2 + (car.pos.z - this.z) ** 2 > 3600) continue;
+      if ((car.pool && !car.path) || (car.pos.x - this.x) ** 2 + (car.pos.z - this.z) ** 2 > 3600) continue;
       this.traffic.velocityOf(car, v);
       if (v.x * v.x + v.z * v.z < 0.5) continue;
       const y = car.model.root.position.y;

@@ -649,7 +649,7 @@ export class PipeSpill {
     }
     const v = this._v ?? (this._v = {});
     for (const o of this.traffic?.cars ?? []) {
-      if (o === this.car || !o.circles?.length || (o.elev ?? 0) > 1.5 || (o.pos.x - cx) ** 2 + (o.pos.z - cz) ** 2 > R2) continue;
+      if (o === this.car || !o.circles?.length || (o.pool && !o.path) || (o.elev ?? 0) > 1.5 || (o.pos.x - cx) ** 2 + (o.pos.z - cz) ** 2 > R2) continue;
       const c = take();
       this.traffic.velocityOf(o, v);
       c.ref = o; c.player = false;

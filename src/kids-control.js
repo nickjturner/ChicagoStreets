@@ -397,7 +397,7 @@ export class KidsControl {
     const followDecel = this.followDecel, minGap = this.rush ? 0.3 : 0.8;
     const vel = this._vel ?? (this._vel = {});
     for (const o of this.traffic.cars) {
-      if (o === P || o.prop) continue;
+      if (o === P || o.prop || (o.pool && !o.path)) continue; // (the pool's stood-down cars: hidden, off the streets)
       if (o === this.passCar && Math.abs(this.passOff) > 0.4) continue; // being passed: keep the speed up
       if (Math.abs((o.elev ?? 0) - (P.elev ?? 0)) > 2) continue;
       const dx = o.pos.x - p.x, dz = o.pos.z - p.z;
@@ -492,7 +492,7 @@ export class KidsControl {
           let block = null, bAlong = Infinity, bLat = 0;
           const want = Math.min(vLim, this.cruise);
           for (const o of this.traffic.cars) {
-            if (o === P || o.prop) continue;
+            if (o === P || o.prop || (o.pool && !o.path)) continue;
             if (Math.abs((o.elev ?? 0) - (P.elev ?? 0)) > 2) continue;
             const dx = o.pos.x - P.pos.x, dz = o.pos.z - P.pos.z;
             const along = dx * fx + dz * fz;
@@ -508,7 +508,7 @@ export class KidsControl {
             const shift = clamp(bLat - PASS_OFF, -3.0, -1.2); // m left of the lane line to clear the car
             let clear = true;
             for (const o of this.traffic.cars) {
-              if (o === P || o === block || o.prop) continue;
+              if (o === P || o === block || o.prop || (o.pool && !o.path)) continue;
               if (Math.abs((o.elev ?? 0) - (P.elev ?? 0)) > 2) continue;
               const dx = o.pos.x - P.pos.x, dz = o.pos.z - P.pos.z;
               const along = dx * fx + dz * fz;

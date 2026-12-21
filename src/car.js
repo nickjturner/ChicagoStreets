@@ -1313,6 +1313,7 @@ export class PlayerCar {
     if (!traffic) return;
     for (const car of traffic.cars) {
       if (car.prop) continue; // street furniture loose in the traffic (a sanitation stop's dumpster): it handles the car itself
+      if (car.pool && !car.path) continue; // stood down: hidden, off the streets (it keeps its last spot: never placed, the origin)
       if (Math.abs((car.elev ?? 0) - this.elev) > 2) continue; // different level
       const dx0 = car.pos.x - this.pos.x, dz0 = car.pos.z - this.pos.z;
       if (dx0 * dx0 + dz0 * dz0 > 100) continue;

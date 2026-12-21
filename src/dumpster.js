@@ -345,7 +345,7 @@ export class DumpsterStop {
   pinned(x, z, r) {
     if (this.pile.world.hits(x, z, r)) return true;
     for (const o of this.traffic.cars) {
-      if (o === this.car || o.prop || (o.pos.x - x) ** 2 + (o.pos.z - z) ** 2 > 100) continue;
+      if (o === this.car || o.prop || (o.pool && !o.path) || (o.pos.x - x) ** 2 + (o.pos.z - z) ** 2 > 100) continue;
       for (const c of o.circles) if ((c.x - x) ** 2 + (c.z - z) ** 2 < (c.r + r) ** 2) return true;
     }
     return false;
@@ -399,7 +399,7 @@ export class DumpsterStop {
     }
     const v = this._v ?? (this._v = {});
     for (const o of this.traffic.cars) {
-      if (o === car || o === this.truck || (o.pos.x - cx) ** 2 + (o.pos.z - cz) ** 2 > 900) continue;
+      if (o === car || o === this.truck || (o.pool && !o.path) || (o.pos.x - cx) ** 2 + (o.pos.z - cz) ** 2 > 900) continue;
       this.traffic.velocityOf(o, v);
       if (v.x * v.x + v.z * v.z < 0.6) continue;
       const y = o.model.root.position.y;
