@@ -106,7 +106,7 @@ export function buildStreetParking(ctx) {
       const ox = -t.dz * st.sd, oz = t.dx * st.sd; // across the bay, out from the road
       const lat = D - 0.12 - wid / 2; // tucked in at the curb
       const x = t.x + ox * lat, z = t.z + oz * lat;
-      if (myStops.some((b) => Math.hypot(b.x - x, b.z - z) < 15) || dibs.some(([dx, dz]) => Math.hypot(dx - x, dz - z) < 4)) return null;
+      if (myStops.some((b) => Math.hypot(b.x - x, b.z - z) < 15) || dibs.some(([dx, dz]) => Math.hypot(dx - x, dz - z) < 5.8)) return null; // (a dibs spot is a car's worth of bay)
       for (const a of [-len / 2 + 0.35, 0, len / 2 - 0.35]) {
         const ax = x + t.dx * a, az = z + t.dz * a;
         if (world.hits(ax, az, wid / 2 - 0.1) || ctx.cleared?.(ax, az)) return null;

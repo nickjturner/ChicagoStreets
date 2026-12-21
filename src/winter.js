@@ -6,8 +6,9 @@
 //     live in one ring buffer (an InstancedMesh of 1800 marks; the oldest are overwritten), so driving all
 //     day never adds a draw call.
 //   • Two Streets & Sanitation salt / plow trucks work the main routes (traffic.js), amber beacons flashing.
-//   • "Dibs": folding chairs (and the odd bucket or cone) holding shovelled-out curb spots along the
-//     residential and side streets — a dark cleared patch of asphalt between two little snowbanks.
+//   • "Dibs": folding chairs (and the odd bucket or cone) holding shovelled-out curb spots in the street
+//     parking bays of the residential and side streets — a dark cleared patch of asphalt between two little
+//     snowbanks, taking the place where a parked car would usually stand.
 // No lights; the beacons glow through the vehicle lamp channels.
 import * as THREE from 'three';
 import { PALETTE, lampLevels, surfaceRemap } from './materials.js';
@@ -15,8 +16,7 @@ import { WINTER } from './calendar.js';
 import { InstanceKit } from './street-dining.js';
 import { PartBuilder } from './car.js';
 import { drapeY } from './terrain.js';
-import { mulberry32 } from './mapData.js';
-import { Polyline } from './path.js';
+import { mulberry32, SLAB_H } from './mapData.js';
 
 export { WINTER };
 export const SNOW = '#eef0f6';
@@ -153,37 +153,48 @@ function snowbank() {
 }
 
 /**
- * Dibs: on residential and side streets, now and then a curb spot shovelled clear with a chair (or a bucket,
- * or a cone) standing in it to hold it. Instanced: one draw call per kind per chunk.
+ * Dibs: in the street parking bays of the residential and side streets, now and then a car-sized spot shovelled
+ * clear with a chair (or a bucket, or a cone) standing in it to hold it. The spot sits where a parked car would
+ * stand (tucked against the curb, along the bay), and the parked cars leave it empty. Instanced: one draw call
+ * per kind per chunk.
  */
 export function buildDibs(ctx) {
   if (!WINTER) return null;
-  const { map, world } = ctx, rng = mulberry32(2011);
+  const { map, world, surface } = ctx, rng = mulberry32(2011);
   const kit = new InstanceKit('dibs', 420);
   kit.define('chair', foldingChair()).define('bucket', bucket()).define('cone', cone()).define('patch', clearedPatch(), { shadow: false }).define('bank', snowbank());
   const CHAIRS = ['#c8323c', '#2f6fd6', '#e0b33a', '#7a7f8c', '#2f7a4a', '#f4f2ec', '#7b4a32'];
-  const t = {}, spots = [];
-  for (const e of map.edges) {
-    if (e.minor || e.closed || e.br || !/^(residential|unclassified|tertiary)$/.test(e.cls ?? '') || ctx.decks?.byEdge?.get(e)) continue;
-    const A = map.nodes[e.a], N = map.nodes[e.b], odds = e.cls === 'tertiary' ? 0.06 : 0.2;
-    const pl = new Polyline(e.pts.flat());
-    for (let s = (A.clear ?? 8) + 10; s < e.len - (N.clear ?? 8) - 10; s += 26) {
-      pl.sample(s, t);
-      for (const side of [-1, 1]) {
-        if (rng() > odds) continue;
-        const off = side * ((map.curbAt?.(e, side, t.x, t.z) ?? e.w / 2) - 1.15), x = t.x - t.dz * off, z = t.z + t.dx * off; // (in a parking bay where there is one)
-        if (spots.some((p) => Math.hypot(p[0] - x, p[1] - z) < 18) || world.hits(x, z, 1.4)) continue;
-        spots.push([x, z]);
-        const rot = Math.atan2(t.dx, t.dz), y = drapeY(x, 0, z);
-        kit.add('patch', x, y, z, rot);
-        for (const a of [-3.5, 3.5]) { const bx = x + t.dx * a + -t.dz * side * 0.2, bz = z + t.dz * a + t.dx * side * 0.2; kit.add('bank', bx, drapeY(bx, 0, bz), bz, rot + Math.PI / 2 + (rng() - 0.5) * 0.3); }
-        // the chair faces the street (it's saying: mine)
-        const holder = rng(), face = Math.atan2(t.dz * side, -t.dx * side) + (rng() - 0.5) * 0.6, hx = x - t.dz * side * 0.35, hz = z + t.dx * side * 0.35;
-        if (holder < 0.72) kit.add('chair', hx, drapeY(hx, 0, hz), hz, face, { color: CHAIRS[Math.floor(rng() * CHAIRS.length)] });
-        else if (holder < 0.88) kit.add('bucket', hx, drapeY(hx, 0, hz), hz, face, { color: ['#ff8414', '#f4f2ec', '#2f6fd6'][Math.floor(rng() * 3)] });
-        else kit.add('cone', hx, drapeY(hx, 0, hz), hz, face);
-        world.addCircle(hx, hz, 0.35);
+  const stops = ctx.busStops ?? [], t = {}, spots = [];
+  for (const st of map.kerbStrips ?? []) {
+    const e = st.edge, sd = st.sd, L = st.line.length, T = st.t, D = st.d;
+    if (e.closed || e.br || !/^(residential|unclassified|tertiary)$/.test(e.cls ?? '') || ctx.decks?.byEdge?.get(e)) continue;
+    const odds = e.cls === 'tertiary' ? 0.06 : 0.2;
+    const myStops = stops.filter((b) => b.edge === e.id && (b.dir ?? 1) === sd);
+    for (let s = T + 4; s <= L - T - 4; s += 26) {
+      if (rng() > odds) continue;
+      st.line.sample(s, t);
+      const ox = -t.dz * sd, oz = t.dx * sd; // out from the road, toward the curb
+      const lat = D - 0.12 - 1.15, x = t.x + ox * lat, z = t.z + oz * lat; // where a parked car would sit
+      if (spots.some((p) => Math.hypot(p[0] - x, p[1] - z) < 18) || world.hits(x, z, 1.4)) continue;
+      // the whole spot must be on the bay's asphalt and clear of bus stops and solid things
+      let ok = true;
+      for (const a of [-2.6, 0, 2.6]) {
+        const ax = x + t.dx * a, az = z + t.dz * a;
+        if (world.hits(ax, az, 1.0) || ctx.cleared?.(ax, az) || myStops.some((b) => Math.hypot(b.x - ax, b.z - az) < 15)) { ok = false; break; }
+        for (const l of [-1.05, 1.05]) if (surface.heightAt(ax + ox * l, az + oz * l) > SLAB_H - 0.06) { ok = false; break; }
+        if (!ok) break;
       }
+      if (!ok) continue;
+      spots.push([x, z]);
+      const rot = Math.atan2(t.dx, t.dz), y = drapeY(x, 0, z);
+      kit.add('patch', x, y, z, rot);
+      for (const a of [-2.95, 2.95]) { const bx = x + t.dx * a + ox * 0.2, bz = z + t.dz * a + oz * 0.2; kit.add('bank', bx, drapeY(bx, 0, bz), bz, rot + Math.PI / 2 + (rng() - 0.5) * 0.3); }
+      // the chair faces the street (it's saying: mine)
+      const holder = rng(), face = Math.atan2(-ox, -oz) + (rng() - 0.5) * 0.6, hx = x + ox * 0.35, hz = z + oz * 0.35;
+      if (holder < 0.72) kit.add('chair', hx, drapeY(hx, 0, hz), hz, face, { color: CHAIRS[Math.floor(rng() * CHAIRS.length)] });
+      else if (holder < 0.88) kit.add('bucket', hx, drapeY(hx, 0, hz), hz, face, { color: ['#ff8414', '#f4f2ec', '#2f6fd6'][Math.floor(rng() * 3)] });
+      else kit.add('cone', hx, drapeY(hx, 0, hz), hz, face);
+      world.addCircle(hx, hz, 0.35);
     }
   }
   kit.build(ctx);
