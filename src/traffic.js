@@ -1,8 +1,9 @@
 // traffic.js — synchronized traffic signals + AI cars (cabs, sedans, delivery vans) driving the
 // real OSM street graph: lane-following on actual street polylines, one-way rules, stops at the
 // real signalised junctions, queueing behind each other / the player, and recycling around the
-// player so the streets always feel busy.
-import { WINTER } from './calendar.js';
+// player so the streets always feel busy: a pool whose size follows the road the player is on, the
+// passed cars brought back out ahead of them (never in shot), a lighter step for the far ones.
+import { SEE_FAR } from './sight.js';
 import { buildCarModel } from './car.js';
 import { mulberry32 } from './mapData.js';
 import { groundAt } from './terrain.js';
@@ -47,33 +48,86 @@ export class Signals {
 // missions start and end at least a block from the boundary freight track (user): chases steer clear of it
 export const BOUNDARY_CLEAR = 120; // m (a Chicago block is ~100 m)
 
+// --- the traffic pool -----------------------------------------------------------------------------
+// Ordinary traffic is one pool of vehicles, and how many of them are out on the streets follows the road the
+// player is on (TrafficSystem.zone): a quiet side street keeps ZONE_CARS.side about, the Loop / Michigan / Wacker
+// more, Lake Shore Drive and the big boulevards the most (× `density`: phones run fewer). The pool is listed in the
+// order it comes out — the side-street mix first, then the downtown extras, then the arteries' commuters — so
+// whatever the count, the mix holds (and the ambulance is always among the first out).
+// Saturated toy paints: they pop against the lavender asphalt and pastel blocks.
+export const ZONE_CARS = { side: 16, downtown: 30, artery: 45 };
+const ZONES = ['side', 'downtown', 'artery']; // by road tier (tierOf)
+const TAXI = { kind: 'taxi', color: '#ffcc12' }, BUS = { kind: 'bus', color: '#f4f6fa' };
+const SEDAN = ['#21b864', '#3a74ff', '#f7f4fb', '#9c4dff', '#ff3f7f', '#14c4e8'].map((color) => ({ kind: 'sedan', color }));
+const VAN = ['#ff8414', '#3a68ff', '#d0462f'].map((color) => ({ kind: 'van', color }));
+// a CFD ambulance going about the city between calls (no lights): ambulances are regulars on the streets
+const AMBULANCE = { kind: 'ambulance', color: '#f4f4f0' };
 const FLEET = [
-  // saturated toy paints: they pop against the lavender asphalt and pastel blocks
-  { kind: 'taxi', color: '#ffcc12' },
-  { kind: 'taxi', color: '#ffcc12' },
-  { kind: 'taxi', color: '#ffcc12' },
-  { kind: 'taxi', color: '#ffcc12' },
-  { kind: 'taxi', color: '#ffcc12' },
-  { kind: 'sedan', color: '#21b864' },
-  { kind: 'sedan', color: '#3a74ff' },
-  { kind: 'sedan', color: '#f7f4fb' },
-  { kind: 'sedan', color: '#9c4dff' },
-  { kind: 'sedan', color: '#ff3f7f' },
-  { kind: 'sedan', color: '#14c4e8' },
-  { kind: 'van', color: '#ff8414' },
-  { kind: 'van', color: '#3a68ff' },
-  { kind: 'van', color: '#d0462f' },
-  // a CFD ambulance going about the city between calls (no lights): ambulances are regulars on the streets
-  { kind: 'ambulance', color: '#f4f4f0' },
-  // CTA buses working the bus-stop avenues
-  { kind: 'bus', color: '#f4f6fa' },
-  { kind: 'bus', color: '#f4f6fa' },
-  { kind: 'bus', color: '#f4f6fa' },
-  { kind: 'bus', color: '#f4f6fa' },
+  // side streets (16): cabs, sedans, delivery vans, the ambulance and two CTA buses on the bus-stop avenues
+  TAXI, SEDAN[0], VAN[0], SEDAN[1], TAXI, BUS, SEDAN[2], AMBULANCE, TAXI, VAN[1], SEDAN[3], SEDAN[4], TAXI, BUS, VAN[2], SEDAN[5],
+  // downtown (+14): more cabs and buses
+  TAXI, SEDAN[0], BUS, SEDAN[1], VAN[0], TAXI, SEDAN[2], SEDAN[3], TAXI, BUS, SEDAN[4], VAN[1], TAXI, SEDAN[5],
+  // arteries (+18): the commuters
+  SEDAN[0], SEDAN[1], TAXI, SEDAN[2], VAN[2], SEDAN[3], BUS, TAXI, SEDAN[4], SEDAN[5], SEDAN[0], TAXI, VAN[0], SEDAN[1], BUS, SEDAN[2], TAXI, SEDAN[3],
 ];
-// December–February: two Streets & Sanitation salt / plow trucks work the main routes (in place of two sedans)
-if (WINTER) FLEET.splice(FLEET.findIndex((s) => s.kind === 'sedan'), 2, { kind: 'plow', color: '#f07a1a' }, { kind: 'plow', color: '#f07a1a' });
+// (the winter salt / plow truck is not in the pool: plow-patrol.js puts one out on the main routes, on the same
+// schedule as the flatbed pipe truck)
 const BUS_ROADS = new Set(['primary', 'secondary', 'tertiary', 'trunk']);
+
+// Road tiers: 2 = an artery (Lake Shore Drive and its ramps, the big boulevards), 1 = a downtown avenue (Michigan,
+// Wacker, the wide primary / secondary streets), 0 = a side street. The player's zone is the highest tier within
+// ZONE_REACH of them (anywhere in the Loop counts as downtown).
+const ARTERY_CLS = new Set(['trunk', 'trunk_link', 'motorway', 'motorway_link']);
+const ARTERY_NAME = /Lake Shore|Columbus Dr|Ida B\. Wells|Congress Pkwy|Roosevelt Rd/;
+const AVENUE_NAME = /Michigan Ave|Wacker/;
+const ZONE_REACH = 16; // m
+const ZONE_UP = 1, ZONE_DOWN = 3.5; // s a new zone has to hold before the count follows it (up quickly, down slowly)
+// Where recycled traffic comes back (m from the player): mostly out ahead in the direction of travel, the rest
+// anywhere round about. Where the view ahead is open (Lake Shore Drive, Michigan by Grant Park) the near band is
+// all in plain sight, so the cars come in at the far end of the road instead, just past where sight.js stops
+// counting anything as seen, and are kept while the road brings them in.
+const SPAWN = {
+  ahead: 0.8, near: [110, 190], cone: Math.cos((65 * Math.PI) / 180), ring: [110, 200],
+  far: [SEE_FAR + 15, SEE_FAR + 140], farCone: Math.cos((30 * Math.PI) / 180), keep: SEE_FAR + 160,
+  // the far band takes a car only where nothing going its way is within `space` m along that carriageway (`side`
+  // m across): passed cars come back one by one as the road brings the band in, so the open road ahead fills
+  // evenly to the horizon instead of in blocks with bare road between (user, 2026-12-21)
+  space: 45, side: 25,
+  behind: 175, gone: 230, // recycled once this far behind (out of sight), or this far off any other way
+  // the player's own road out ahead past the near band: out of frame until the open-road tilt brings the horizon in
+  // (slower, turning onto it), so cars put there are already on the road when it shows
+  mid: [190, 600], midCone: Math.cos((35 * Math.PI) / 180),
+  keepCone: Math.cos((35 * Math.PI) / 180), // kept out ahead (not recycled) inside this cone, to `keep` m
+  perTick: 4, // cars put out a pass at most (the rest wait, out of sight, for the next: no bursts)
+  margin: 0.03, // rad: the sight test's slack (the last frame's camera has moved since: plus twice its last swing,
+  //               sight.js): a spot this near the edge of the frame, or of a building, counts as seen
+};
+const SPOT_STEP = 12; // m between candidate spots along a street
+const CELL = 50; // m: the spatial index's squares
+const FAR = 110; // m: past this (or hidden behind the buildings) a car only looks out for its own street's traffic
+const TICK = 0.5; // s between the pool's bookkeeping passes
+// per player zone: how strongly each road tier draws the cars (× the lanes it has); the player's own road (by name,
+// whichever way it's signed) draws CORRIDOR × more, so its hidden stretches and far end fill first
+const TIER_PULL = [[1, 1.5, 1.5], [1, 4, 3], [0.4, 2, 10]];
+const CORRIDOR = 3;
+const roadKey = (name) => (name ?? '').replace(/^[NSEW] /, '').replace(/.*Lake Shore.*/, 'Lake Shore');
+const OUTRUN = 13; // m/s: the player going faster than this outruns the traffic: nothing comes back out behind them
+// the multi-lane arteries keep moving: a touch quicker, a brisker launch, and an amber is run if it can be
+const ARTERY_CRUISE = 1.1, ARTERY_LAUNCH = 1.25;
+// Following distance (user, 2026-12-21: "in real life cars give 2–5 m gap when stopped and this increases for moving
+// cars"): each car keeps its own bumper gap when stopped (m) plus its own time gap while moving (s), and brakes for
+// it at a comfortable rate (m/s²) — never the 1.4 m nose-to-tail of before.
+const FOLLOW = { gap: [2, 4.5], headway: [1.1, 1.6], brake: 6 };
+// Nobody ever squeezes through another car (user, 2026-12-21: "don't let cars ghost through. If the car at the front is
+// deadlocked, then the ones behind should wait and honk" — the pool clears it all away once the player has gone):
+// held up this long with a jam at the front of its queue (not the lights, a bus stop, a lifting bridge), a car honks
+// every so often — and leans on it more the longer it's been stuck (user, 2026-12-21: "honks get longer and more
+// frequent the longer a car is stuck, from polite toots to a 5-second blast", then "reduce the first toot to 2s, and
+// the longer starts at 10s"): a polite toot at `after` s, the gaps closing to `gapFurious` and the honks lengthening
+// to long blasts, then from `furious` s mostly `blast`-s blasts. Its temper (car.jamT) keeps counting while the queue
+// creeps forward and only cools once it's driving freely. No more than `blasts` long blasts sound at once. A car
+// held at the junction itself (giving way, no room past it) counts as a jam after `waitJam` s.
+const HONK = { after: 2, furious: 10, gap: [1.5, 3.5], gapFurious: [0.5, 1.6], blast: 5, blasts: 2, waitJam: 8, range: 110, spacing: 0.35 };
 
 /** Flat point list of a polyline between arc lengths s0..s1. */
 function subPolyline(pl, s0, s1) {
@@ -87,7 +141,8 @@ function subPolyline(pl, s0, s1) {
 }
 
 export class TrafficSystem {
-  constructor(scene, map, signals, seed = 4242) {
+  /** `density`: the share of ZONE_CARS to put out (phones run fewer: main.js). */
+  constructor(scene, map, signals, seed = 4242, { density = 1 } = {}) {
     this.scene = scene;
     this.map = map;
     this.nodes = map.nodes;
@@ -116,14 +171,21 @@ export class TrafficSystem {
     this.laneCache = new Map();
     this.obstacles = []; // { x, z, ux, uz, hw, hd, y?, ix?, iz? }: roadblocks (the crane's pipe drop, a lifting bridge's
     // gates: those only for cars heading in along ix / iz) that ordinary cars stop at — and emergency vehicles at a bridge
-    this.cars = FLEET.map((spec, i) => {
+    this.density = Math.max(0, Math.min(1.5, density));
+    const poolSize = Math.min(FLEET.length, Math.round(FLEET.length * this.density));
+    this.cars = FLEET.slice(0, poolSize).map((spec, i) => {
       const model = buildCarModel(spec.kind, spec.color);
       model.root.visible = false;
       scene.add(model.root);
       const van = spec.kind === 'van', bus = spec.kind === 'bus', plow = spec.kind === 'plow', amb = spec.kind === 'ambulance';
       const offsets = bus ? [4.5, 1.5, -1.5, -4.5] : plow ? [3.0, 1.0, -1.0, -3.0] : amb ? [2.0, 0.65, -0.65, -2.0] : van ? [1.6, -0.2, -1.9] : [1.45, 0, -1.45];
+      const meshes = [];
+      model.root.traverse((o) => { if (o.isMesh) meshes.push(o); });
       return {
         id: i,
+        pool: true, // ordinary traffic: the pool's to put out, recycle and stand down (the rest belong to their owners)
+        meshes, // (drawn / shadow only / not at all: cull)
+        tall: bus || plow || amb ? 3.6 : van ? 2.6 : 1.8,
         kind: spec.kind,
         bus,
         plow,
@@ -133,6 +195,8 @@ export class TrafficSystem {
         cruise: bus ? 8.5 + this.rng() * 1.5 : plow ? 9 + this.rng() : (spec.kind === 'taxi' ? 14 : van || amb ? 11.5 : 12.5) + this.rng() * 2.5,
         accel: bus || plow ? 3.2 : 6.5,
         mass: bus ? 5 : plow ? 4 : amb ? 2 : van ? 1.6 : 1,
+        gap0: FOLLOW.gap[0] + this.rng() * (FOLLOW.gap[1] - FOLLOW.gap[0]) + (bus || plow ? 1 : 0), // m: its gap when stopped
+        headway: FOLLOW.headway[0] + this.rng() * (FOLLOW.headway[1] - FOLLOW.headway[0]) + (bus || plow ? 0.3 : 0), // s: and when moving
         knock: null, // set while a hard hit has the car sliding free of its lane
         soft: 0,     // seconds of gentle spring while it eases back into its lane
         pull: 0,
@@ -147,12 +211,107 @@ export class TrafficSystem {
         path: null,
       };
     });
+    this.pool = this.cars.slice();
     this.respawnClock = 0;
+    this.clock = 0;
     this.sirenCars = []; // ambient emergency vehicles with their sirens going this frame
     this.kerbStops = []; // … and the ones standing at the kerb (kerbPass)
     this.recoveryZones = []; // crane-recovery scenes: blocked kerb lanes and the open lane to merge into
+    this.byEdge = new Map(); // this step: the cars on each street (the far cars' lighter look-out)
+    this.statics = []; // … and everything standing or sliding loose (parked, knocked)
+    this._near = [];
     this._a = {};
     this._b = {};
+    // the pool's bookkeeping: the player's road zone, how many cars it wants out, what the spawner has been doing
+    this.zone = 0;
+    this.zoneName = ZONES[0];
+    this.zoneHold = 0;
+    this.road = ''; // the player's street (roadKey): its stretches draw the cars (CORRIDOR)
+    this.activeTarget = 0;
+    this.openUntil = -1; // the view ahead is open (the near band all in sight) until then: the far band is in use
+    this.honks = []; // traffic horns this step, for main.js to sound: { x, z, y, pitch, notes: [[start, length] s…] }
+    this.lastHonk = -1;
+    this.stats = { honks: 0, ahead: 0, mid: 0, far: 0, ring: 0, pack: 0, failed: 0, inSight: 0, waiting: 0, recycled: 0, out: 0, back: 0 };
+    this.buildIndex();
+  }
+
+  // --- the spatial index: road tiers, candidate spots, street segments ------------------------------
+  /** A street's name as a road (roadKey): N / S Michigan Ave are one road, as is every stretch of Lake Shore Drive. */
+  roadOf(e) {
+    let k = this.roadKeys.get(e);
+    if (k == null) this.roadKeys.set(e, (k = roadKey(e.name)));
+    return k;
+  }
+
+  /** Tier of a street: 2 artery, 1 downtown avenue, 0 side street (see ARTERY_CLS / AVENUE_NAME). */
+  tierOf(e) {
+    let t = this.tiers.get(e);
+    if (t != null) return t;
+    const name = e.name ?? '', two = !e.one;
+    if (ARTERY_CLS.has(e.cls) || ARTERY_NAME.test(name)) t = 2;
+    else if (AVENUE_NAME.test(name) || ((e.cls === 'primary' || e.cls === 'secondary') && e.lanes >= (two ? 4 : 3))) t = 1;
+    else t = 0;
+    this.tiers.set(e, t);
+    return t;
+  }
+
+  /**
+   * File every directed street's candidate spawn spots (each SPOT_STEP m along its first 80 %, where a car may be
+   * put: clear of the queue at the far junction) and every street segment (the zone test) by CELL m square.
+   */
+  buildIndex() {
+    this.tiers = new Map();
+    this.roadKeys = new Map();
+    this.spots = new Map();
+    this.segs = new Map();
+    const key = (i, j) => (i + 2048) * 4096 + (j + 2048);
+    this.cellKey = key;
+    const file = (grid, i, j, v) => { const k = key(i, j); let a = grid.get(k); if (!a) grid.set(k, (a = [])); a.push(v); };
+    const centre = new Map(), c = {};
+    for (const d of this.directed) {
+      const e = d.edge;
+      if (d.trap || e.len < 12) continue;
+      let pl = centre.get(e);
+      if (!pl) centre.set(e, (pl = new Polyline(e.pts.flat())));
+      const tier = this.tierOf(e), lanes = this.lanesFor(e).length;
+      const n = Math.max(1, Math.round((e.len * 0.8) / SPOT_STEP));
+      for (let k = 0; k < n; k++) {
+        const f = ((k + 0.5) / n) * 0.8; // share of the lane's length, from its start (the way it's driven)
+        pl.sample((d.dir > 0 ? f : 1 - f) * pl.length, c);
+        file(this.spots, Math.floor(c.x / CELL), Math.floor(c.z / CELL), { d, f, x: c.x, z: c.z, tier, lanes, road: roadKey(e.name) });
+      }
+    }
+    for (const e of this.map.edges) {
+      if (!e.ai || e.len < 8) continue;
+      const tier = this.tierOf(e);
+      for (let k = 1; k < e.pts.length; k++) {
+        const [x0, z0] = e.pts[k - 1], [x1, z1] = e.pts[k], s = { x0, z0, x1, z1, tier, road: roadKey(e.name) };
+        const i0 = Math.floor((Math.min(x0, x1) - ZONE_REACH) / CELL), i1 = Math.floor((Math.max(x0, x1) + ZONE_REACH) / CELL);
+        const j0 = Math.floor((Math.min(z0, z1) - ZONE_REACH) / CELL), j1 = Math.floor((Math.max(z0, z1) + ZONE_REACH) / CELL);
+        for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) file(this.segs, i, j, s);
+      }
+    }
+    this._cand = [];
+    this._cum = [];
+  }
+
+  /**
+   * The tier of the busiest street within ZONE_REACH of (x, z) — and anywhere in the Loop is downtown at least.
+   * Also notes the nearest street's name (`this._road`).
+   */
+  zoneAt(x, z) {
+    let tier = 0, best = ZONE_REACH;
+    this._road = '';
+    for (const s of this.segs.get(this.cellKey(Math.floor(x / CELL), Math.floor(z / CELL))) ?? []) {
+      const dx = s.x1 - s.x0, dz = s.z1 - s.z0, L2 = dx * dx + dz * dz || 1;
+      const t = Math.max(0, Math.min(1, ((x - s.x0) * dx + (z - s.z0) * dz) / L2));
+      const d = Math.hypot(s.x0 + dx * t - x, s.z0 + dz * t - z);
+      if (d >= ZONE_REACH) continue;
+      if (s.tier > tier) tier = s.tier;
+      if (d < best) { best = d; this._road = s.road; }
+    }
+    if (tier < 1 && this.map.regionAt?.(x, z) === 'THE LOOP') tier = 1;
+    return tier;
   }
 
   // --- lanes ----------------------------------------------------------------------------------
@@ -375,7 +534,12 @@ export class TrafficSystem {
     const lanes = this.lanesFor(pick.edge);
     this.lanePath(pick.edge, pick.dir, 0).sample(0, b);
     const straight = a.dx * b.dx + a.dz * b.dz > 0.7;
-    let lane = car?.bus ? lanes.length - 1 : Math.floor(this.rng() * lanes.length);
+    // a turn keeps its place across the road (left lane into the left lane, kerb into kerb, in proportion), so cars
+    // turning side by side never cut across each other; from a one-lane street, any lane
+    const from = this.lanesFor(edge).length;
+    let lane = car?.bus ? lanes.length - 1
+      : curLane != null && from > 1 ? Math.round((Math.min(curLane, from - 1) / (from - 1)) * (lanes.length - 1))
+      : Math.floor(this.rng() * lanes.length);
     if (straight && curLane != null) {
       // where the car really is, measured from the next street's centreline (lanes of consecutive
       // segments don't always line up: widths change, carriageways jog) — the car carries on from
@@ -390,7 +554,10 @@ export class TrafficSystem {
       lane = car?.bus ? lanes.length - 1 : this.rng() < 0.8 ? same : Math.max(0, Math.min(lanes.length - 1, same + (this.rng() < 0.5 ? -1 : 1)));
       const lo = Math.min(...lanes), hi = Math.max(...lanes);
       const start = Math.max(lo - 0.5, Math.min(hi + 0.5, fromOff));
-      if (Math.abs(start - lanes[lane]) > 0.2) return { edge: pick.edge, dir: pick.dir, lane, path: this.veerPath(pick.edge, pick.dir, Math.round(start * 4) / 4, lane) };
+      // (`same` / `start`: the lane it's in and where it really is — if the drift's lane is taken when it gets there,
+      // it keeps to its own: updateCar)
+      const at = Math.round(start * 4) / 4;
+      if (Math.abs(start - lanes[lane]) > 0.2) return { edge: pick.edge, dir: pick.dir, lane, path: this.veerPath(pick.edge, pick.dir, at, lane), same, start: at };
     }
     return { edge: pick.edge, dir: pick.dir, lane };
   }
@@ -580,7 +747,7 @@ export class TrafficSystem {
 
   /**
    * A blocked road (the crane's pipe drop, a lifting bridge's gates) is a solid band across the carriageway: brake
-   * for it, then stop dead at it. `blocked` also keeps the "wedged" fallback from ghosting a car through. A bridge's
+   * for it, then stop dead at it. `blocked` also marks the wait as no jam (no honking at it: jammed). A bridge's
    * gates only stop cars heading onto it, never one driving off; `gatesOnly`: just those (emergency vehicles).
    */
   stopForObstacles(car, target, fx, fz, gatesOnly = false) {
@@ -592,7 +759,7 @@ export class TrafficSystem {
       const ahead = rx * fx + rz * fz; // is it in front of us at all
       if (ahead <= 0 || ahead > 30) continue;
       if (Math.abs(rx * -o.uz + rz * o.ux) > o.hw + 1.2) continue; // not in our part of the road
-      car.blocked = true; // queued at a blocked road: never ghost through it
+      car.blocked = true; // queued at a blocked road (a wait, not a jam)
       const gap = ahead - car.half - o.hd - 0.8; // our nose to the near face of the block
       target = Math.min(target, Math.sqrt(2 * 8 * Math.max(0, gap)));
       if (gap < 0.4) { target = 0; car.speed = 0; }
@@ -615,43 +782,226 @@ export class TrafficSystem {
   /**
    * Put `car` on a random lane dMin–dMax m from (px, pz), somewhere the camera can't see (main.js sets
    * `sight`), so it never pops into shot; `unseen` false to allow anywhere. No spot found: hidden for now.
+   * (Any direction, drawn to the busy streets of the player's zone: the pool's own respawns use `respawn`.)
    */
   spawnNear(car, px, pz, dMin, dMax, unseen = true) {
-    let looks = 0; // (the building test is the costly part: only a few per call)
-    for (let tries = 0; tries < 100; tries++) {
-      const d = this.directed[Math.floor(this.rng() * this.directed.length)];
-      if (!d) break;
-      if (d.edge.closed || d.trap || ((car.bus || car.plow) && !BUS_ROADS.has(d.edge.cls))) continue;
-      const nLanes = this.lanesFor(d.edge).length;
-      const lane = car.bus ? nLanes - 1 : Math.floor(this.rng() * nLanes); // buses keep to the curb lane
-      const path = this.lanePath(d.edge, d.dir, lane);
-      if (path.length < 8) continue;
-      const s = this.rng() * path.length * 0.8;
-      path.sample(s, this._a);
-      const dist = Math.hypot(this._a.x - px, this._a.z - pz);
-      if (dist < dMin || dist > dMax) continue;
-      if (this.cars.some((o) => o !== car && o.path && Math.hypot(o.pos.x - this._a.x, o.pos.z - this._a.z) < 16)) continue;
-      if (unseen && this.sight?.sees(this._a.x, this._a.z, { occlusion: false })) {
-        // in the view: still fine round a corner, behind a building
-        if (++looks > 12 || this.sight.sees(this._a.x, this._a.z)) continue;
-      }
-      this.enterEdge(car, d.edge, d.dir, lane, s);
-      car.path.sample(car.s, car.pos);
-      car.speed = car.cruise * 0.6;
-      car.stuck = 0;
-      car.dwell = 0;
-      car.pull = 0;
-      car.passOff = car.passV = 0;
-      car.knock = null;
-      car.soft = 0;
-      car.bump.x = car.bump.z = car.bump.vx = car.bump.vz = 0;
-      if (car.agile) car.weave = car.weaveV = car.weaveT = 0;
-      this.place(car);
-      return true;
-    }
+    const spot = this.findSpot(car, px, pz, dMin, dMax, { unseen });
+    if (spot) { this.placeOn(car, spot); return true; }
+    this.standDown(car);
+    return false;
+  }
+
+  /** Off the streets for now: hidden, out of the traffic (the pool puts it back out when it wants it). */
+  standDown(car) {
     car.path = null;
     car.model.root.visible = false;
-    return false;
+  }
+
+  /** Can nobody see (x, z) — out of shot, past sight's reach, or behind the buildings (the height-map test)? */
+  unseenAt(x, z, y = null, h = 2) {
+    const c = this.sight?.camera?.position, d = c ? Math.hypot(x - c.x, z - c.z) : 0;
+    const slack = SPAWN.margin + 2 * Math.min(0.1, this.sight?.swing ?? 0);
+    return !this.sight?.sees(x, z, { y, h, r: Math.max(4, d * slack), strict: true });
+  }
+
+  /** … and the car itself (at its body's height: up on a deck, down in a trench). */
+  unseenCar(car) {
+    const r = car.model.root.position;
+    return this.unseenAt(r.x, r.z, r.y, car.tall ?? 2);
+  }
+
+  /** A lane's height over the ground at (x, z) on street `e` (a deck's, else 0). */
+  laneElev(e, x, z) {
+    const dk = this.decks?.byEdge.get(e);
+    return dk ? this.decks.heightAt(dk, this.decks.nearest(dk, x, z, this._dn ?? (this._dn = {})).s) : 0;
+  }
+
+  /** Is the lane point (x, z) heading (dx, dz) clear of every other car: nobody in that lane close ahead or behind? */
+  roomAt(x, z, dx, dz, car, along = 20) {
+    for (const o of this.cars) {
+      if (o === car || !(o.path || o.parked)) continue;
+      const rx = o.pos.x - x, rz = o.pos.z - z;
+      if (Math.abs(rx) > 40 || Math.abs(rz) > 40) continue;
+      const a = rx * dx + rz * dz, l = rx * -dz + rz * dx;
+      if (Math.abs(a) < along && Math.abs(l) < 2.8) return false; // in our lane, too close
+      if (a * a + l * l < 36) return false;
+    }
+    return true;
+  }
+
+  /** Is nothing going the way (dx, dz) within `space` m along of (x, z), on the same carriageway (SPAWN.side)? */
+  spacedAt(x, z, dx, dz, car, space) {
+    for (const o of this.cars) {
+      if (o === car || !o.path || o.pos.dx * dx + o.pos.dz * dz < 0.3) continue;
+      const rx = o.pos.x - x, rz = o.pos.z - z, a = rx * dx + rz * dz;
+      if (Math.abs(a) < space && Math.abs(rx * -dz + rz * dx) < SPAWN.side) return false;
+    }
+    return true;
+  }
+
+  /**
+   * A spot for `car`: a lane point dMin–dMax m from (px, pz) — inside the cone round (fx, fz) whose half-angle has
+   * cosine `cos`, if given — drawn to the busier streets of the player's zone (TIER_PULL × lanes), clear of the
+   * other cars (and, `space`, spaced out from the traffic going its way: spacedAt) and (`unseen`) out of the
+   * camera's sight. Returns { d, lane, s } or null; `this._spotSeen` / `_spotCrowded` say whether spots were turned
+   * down for being in sight (the view is open there) / too close behind or ahead of other traffic.
+   */
+  findSpot(car, px, pz, dMin, dMax, { fx = 0, fz = 1, cos = -2, unseen = true, space = 0, road = null } = {}) {
+    this._spotSeen = false;
+    this._spotCrowded = false;
+    const pull = TIER_PULL[this.zone], cand = this._cand, cum = this._cum;
+    let n = 0, total = 0;
+    // the squares the annulus (or its sector) can reach
+    let x0 = px - dMax, x1 = px + dMax, z0 = pz - dMax, z1 = pz + dMax;
+    if (cos > -1) {
+      const half = Math.acos(cos), yaw = Math.atan2(fx, fz);
+      x0 = z0 = Infinity; x1 = z1 = -Infinity;
+      const take = (a, r) => { const x = px + Math.sin(a) * r, z = pz + Math.cos(a) * r; x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); };
+      for (const a of [yaw - half, yaw + half]) { take(a, dMin); take(a, dMax); }
+      for (let q = -4; q <= 4; q++) { // the arc's extremes (the four compass points inside it)
+        const a = (q * Math.PI) / 2;
+        if (Math.abs(Math.atan2(Math.sin(a - yaw), Math.cos(a - yaw))) < half) take(a, dMax);
+      }
+    }
+    const lo = Math.max(0, dMin - 15) ** 2, hi = (dMax + 15) ** 2; // (spots are on the centreline: a lane is off it)
+    for (let i = Math.floor((x0 - 15) / CELL), i1 = Math.floor((x1 + 15) / CELL); i <= i1; i++) {
+      for (let j = Math.floor((z0 - 15) / CELL), j1 = Math.floor((z1 + 15) / CELL); j <= j1; j++) {
+        const list = this.spots.get(this.cellKey(i, j));
+        if (!list) continue;
+        for (const sp of list) {
+          const dx = sp.x - px, dz = sp.z - pz, d2 = dx * dx + dz * dz;
+          if (d2 < lo || d2 > hi) continue;
+          if (cos > -1 && dx * fx + dz * fz < cos * Math.sqrt(d2)) continue;
+          const e = sp.d.edge;
+          if (e.closed || ((car.bus || car.plow) && !BUS_ROADS.has(e.cls)) || (road && sp.road !== road)) continue;
+          total += pull[sp.tier] * sp.lanes * (sp.road === this.road ? CORRIDOR : 1);
+          cand[n] = sp;
+          cum[n++] = total;
+        }
+      }
+    }
+    if (!n) return null;
+    let looks = 0; // (the sight test is the costly part: only so many a call)
+    const a = this._a;
+    for (let tries = 0; tries < 30; tries++) {
+      const r = this.rng() * total;
+      let l = 0, h = n - 1;
+      while (l < h) { const m = (l + h) >> 1; if (cum[m] < r) l = m + 1; else h = m; }
+      const sp = cand[l], { edge, dir } = sp.d;
+      const nLanes = this.lanesFor(edge).length;
+      const lane = car.bus ? nLanes - 1 : Math.floor(this.rng() * nLanes); // buses keep to the curb lane
+      const path = this.lanePath(edge, dir, lane);
+      if (path.length < 8) continue;
+      const s = Math.max(0, Math.min(path.length * 0.8, (sp.f + (this.rng() - 0.5) * (SPOT_STEP / Math.max(SPOT_STEP, edge.len))) * path.length));
+      path.sample(s, a);
+      const ddx = a.x - px, ddz = a.z - pz, dist = Math.hypot(ddx, ddz);
+      if (dist < dMin || dist > dMax || (cos > -1 && ddx * fx + ddz * fz < cos * dist)) continue;
+      if (!this.roomAt(a.x, a.z, a.dx, a.dz, car)) continue;
+      if (space && !this.spacedAt(a.x, a.z, a.dx, a.dz, car, space)) { this._spotCrowded = true; continue; }
+      if (unseen && this.sight) {
+        if (++looks > 16) break;
+        if (!this.unseenAt(a.x, a.z, groundAt(a.x, a.z) + this.laneElev(edge, a.x, a.z), car.tall ?? 2)) { this._spotSeen = true; continue; }
+      }
+      return { d: sp.d, lane, s };
+    }
+    return null;
+  }
+
+  /** Put `car` on `spot` ({ d, lane, s }) and set it going, fresh. */
+  placeOn(car, { d, lane, s }) {
+    this.enterEdge(car, d.edge, d.dir, lane, s);
+    car.path.sample(car.s, car.pos);
+    car.speed = car.cruise * 0.6;
+    car.stuck = 0;
+    car.dwell = 0;
+    car.pull = 0;
+    car.passOff = car.passV = 0;
+    car.knock = null;
+    car.soft = 0;
+    car.yaw = null; // (faces its lane straight away)
+    car.far = false; // (and takes the grade where it is now: place)
+    car.bump.x = car.bump.z = car.bump.vx = car.bump.vz = 0;
+    if (car.agile) car.weave = car.weaveV = car.weaveT = 0;
+    this.place(car);
+  }
+
+  /** Which way the player is going: the way they're moving at speed, else the way they face. */
+  heading(player) {
+    const vx = player.vel?.x ?? 0, vz = player.vel?.y ?? 0, v = Math.hypot(vx, vz);
+    if (v > 3) return { fx: vx / v, fz: vz / v };
+    return { fx: Math.sin(player.heading ?? 0), fz: Math.cos(player.heading ?? 0) };
+  }
+
+  /**
+   * A pool car back out (respawned, or newly out): SPAWN.ahead of them into the band out ahead of the player,
+   * the rest anywhere round about — never in shot. Where the near band ahead is all in plain sight, the far
+   * band past sight's reach instead. Returns the spot it went to, or null (stood down).
+   */
+  respawn(car, player, fwd = this.heading(player)) {
+    const px = player.pos.x, pz = player.pos.z;
+    let spot = null;
+    if (this.rng() < SPAWN.ahead) {
+      // the near band ahead, or (half the time first) further up the player's own road while that's out of frame
+      let seen = false;
+      for (const band of this.road && this.rng() < 0.5 ? ['mid', 'near'] : ['near', 'mid']) {
+        if (band === 'near') spot = this.findSpot(car, px, pz, SPAWN.near[0], SPAWN.near[1], { ...fwd, cos: SPAWN.cone });
+        else if (this.road) spot = this.findSpot(car, px, pz, SPAWN.mid[0], SPAWN.mid[1], { ...fwd, cos: SPAWN.midCone, space: SPAWN.space, road: this.road });
+        if (spot) { this.stats[band === 'near' ? 'ahead' : 'mid']++; break; }
+        if (band === 'near') seen = this._spotSeen;
+      }
+      if (!spot && seen) {
+        this.stats.inSight++;
+        this.openUntil = this.clock + 5; // an open view ahead: the far band, and keep what's out there
+        spot = this.findSpot(car, px, pz, SPAWN.far[0], SPAWN.far[1], { ...fwd, cos: SPAWN.farCone, space: SPAWN.space });
+        if (spot) { this.stats.far++; spot.far = true; }
+        // (the far band has no room yet: wait for the next pass rather than go anywhere else)
+        else if (this._spotCrowded) { this.stats.waiting++; this.standDown(car); return null; }
+      }
+    }
+    // (round about: but not behind a player outrunning the traffic — anything put there is only left behind)
+    const fast = Math.hypot(player.vel?.x ?? 0, player.vel?.y ?? 0) > OUTRUN;
+    if (!spot && (spot = this.findSpot(car, px, pz, SPAWN.ring[0], SPAWN.ring[1], fast ? { ...fwd, cos: -0.15 } : {}))) this.stats.ring++;
+    if (spot) this.placeOn(car, spot);
+    else { this.stats.failed++; this.standDown(car); }
+    return spot;
+  }
+
+  /**
+   * Put `list` (pool cars) back out ahead of the player, together: on a street with lanes to spare, the next one
+   * or two come out as a staggered pack alongside the one before (a few lengths up or back, in another lane), so
+   * a multi-lane avenue gets traffic to weave through rather than a single file.
+   */
+  placeBatch(list, player, leads = Infinity) {
+    const fwd = this.heading(player), packP = [0.15, 0.4, 0.7][this.zone];
+    while (list.length && leads-- > 0) {
+      const lead = list.shift(), out = !!lead.path;
+      if (out && (lead.knock || !this.unseenCar(lead))) continue; // (came into shot while it waited: it stays)
+      const spot = this.respawn(lead, player, fwd);
+      // nowhere for it: the others waiting to come out would find nowhere either — they wait for the next pass
+      if (!spot) { for (let i = list.length - 1; i >= 0; i--) if (!list[i].path) list.splice(i, 1); continue; }
+      if (spot.far) continue; // (out past the horizon they come one by one, spaced: no packs)
+      const lanes = this.lanesFor(spot.d.edge).length;
+      if (lanes < 2 || lead.bus) continue;
+      const path = this.lanePath(spot.d.edge, spot.d.dir, spot.lane);
+      let size = 0, used = [spot.lane];
+      while (list.length && size < Math.min(2, lanes - 1) && this.rng() < packP) {
+        const car = list[0];
+        if (car.bus) break;
+        const free = Array.from({ length: lanes }, (_, i) => i).filter((i) => !used.includes(i));
+        const lane = free[Math.floor(this.rng() * free.length)];
+        const p = this.lanePath(spot.d.edge, spot.d.dir, lane);
+        const s = Math.max(0, Math.min(p.length * 0.85, (spot.s / (path.length || 1)) * p.length + (this.rng() < 0.5 ? -1 : 1) * (8 + this.rng() * 14)));
+        p.sample(s, this._b);
+        const b = this._b;
+        if (!this.roomAt(b.x, b.z, b.dx, b.dz, car, 9) || !this.unseenAt(b.x, b.z, groundAt(b.x, b.z) + this.laneElev(spot.d.edge, b.x, b.z), car.tall)) break;
+        list.shift();
+        this.placeOn(car, { d: spot.d, lane, s });
+        car.speed = lead.speed * (0.9 + this.rng() * 0.2);
+        used.push(lane);
+        size++;
+        this.stats.pack++;
+      }
+    }
   }
 
   /** Bus stops (from the city build): key `${edgeId}|${dir}` → distance along the travel direction. */
@@ -661,8 +1011,318 @@ export class TrafficSystem {
   }
 
   init(player) {
-    for (const car of this.cars) car.path = null;
-    for (const car of this.cars) this.spawnNear(car, player.pos.x, player.pos.z, 22, 170);
+    this.zone = this.zoneAt(player.pos.x, player.pos.z);
+    this.road = this._road;
+    this.zoneName = ZONES[this.zone];
+    this.activeTarget = this.targetFor(this.zone);
+    for (const car of this.pool) this.standDown(car);
+    for (const car of this.pool.slice(0, this.activeTarget)) this.spawnNear(car, player.pos.x, player.pos.z, 22, 170);
+  }
+
+  /** How many pool cars a zone wants out. */
+  targetFor(zone) {
+    return Math.min(this.pool.length, Math.round(ZONE_CARS[ZONES[zone]] * this.density));
+  }
+
+  /**
+   * The pool's bookkeeping (every TICK s): follow the player's zone; bring the cars they've left behind back out
+   * ahead of them; stand cars down (out of shot) while there are more out than the zone wants, or put more out
+   * while there are fewer — a couple a pass, so the count eases up and down as the roads change.
+   */
+  tickPool(player) {
+    const px = player.pos.x, pz = player.pos.z;
+    const z = this.zoneAt(px, pz);
+    if (this._road) this.road = this._road; // (between streets, at a junction: the one they were on)
+    if (z !== this.zone) {
+      this.zoneHold += TICK;
+      if (this.zoneHold >= (z > this.zone ? ZONE_UP : ZONE_DOWN)) { this.zone = z; this.zoneName = ZONES[z]; this.zoneHold = 0; }
+    } else this.zoneHold = 0;
+    this.activeTarget = this.targetFor(this.zone);
+    const { fx, fz } = this.heading(player), open = this.clock < this.openUntil;
+    let active = 0;
+    const due = [];
+    for (const car of this.pool) {
+      if (!car.path) continue;
+      active++;
+      if (car.knock) continue; // (a knocked car sorts itself out: updateKnocked)
+      const dx = car.pos.x - px, dz = car.pos.z - pz, d = Math.hypot(dx, dz), along = dx * fx + dz * fz;
+      // passed: well behind; or well off anywhere else — unless it's out ahead down an open road or the player's
+      // own road, on its way in
+      const kept = d < SPAWN.keep && along > SPAWN.keepCone * d && (open || this.roadOf(car.edge) === this.road);
+      if ((d > SPAWN.behind && along < 0) || (d > SPAWN.gone && !kept)) {
+        if (this.unseenCar(car)) due.push(car);
+      }
+    }
+    // more out than wanted: stand the passed ones down first, then any other well out of shot (the latest out first)
+    let over = active - this.activeTarget;
+    due.sort((a, b) => b.id - a.id);
+    while (over > 0 && due.length) { this.standDown(due.shift()); over--; this.stats.out++; }
+    for (let i = this.pool.length - 1, n = 0; over > 0 && n < 2 && i >= 0; i--) {
+      const car = this.pool[i];
+      if (!car.path || car.knock || due.includes(car)) continue;
+      if (Math.hypot(car.pos.x - px, car.pos.z - pz) < 60 || !this.unseenCar(car)) continue;
+      this.standDown(car);
+      over--; n++;
+      this.stats.out++;
+    }
+    // fewer out than wanted: a couple more (the first in the pool's order first), with the passed ones — at most
+    // SPAWN.perTick a pass: the rest of the passed ones stay where they are (out of sight) until the next
+    due.length = Math.min(due.length, SPAWN.perTick);
+    const more = [];
+    for (let i = 0; over < 0 && more.length < 2 && due.length + more.length < SPAWN.perTick && i < this.pool.length; i++) if (!this.pool[i].path) { more.push(this.pool[i]); over++; }
+    this.stats.recycled += due.length;
+    this.stats.back += more.length;
+    // (put out one a step, not all at once: update — a pass's work is spread over its first few steps)
+    this.queue = [...due, ...more];
+  }
+
+  /**
+   * Is there no room for `car` on the far side of the junction it's coming up to: a car standing (or crawling) in
+   * its lane just past the junction, closer than its length and gap?
+   */
+  boxFull(car) {
+    const nx = car.next, list = this.byEdge.get(nx.edge);
+    if (!list?.length) return false;
+    const e = this._box2 ?? (this._box2 = {});
+    (nx.path ?? this.lanePath(nx.edge, nx.dir, nx.lane)).sample(0, e);
+    const need = car.half * 2 + (car.gap0 ?? 3);
+    for (const o of list) {
+      if (o === car || o.dir !== nx.dir || o.speed > 2.5 || o.mode !== 'edge') continue;
+      const rx = o.pos.x - e.x, rz = o.pos.z - e.z, a = rx * e.dx + rz * e.dz;
+      if (a > -o.half && a < o.half + need && Math.abs(rx * -e.dz + rz * e.dx) < 2) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Must `car` (`remain` m short of its junction) let another go first? Anyone already crossing the same junction
+   * whose way across meets its own (the two ways cross, or come out into the same lane or the lane beside it from
+   * another street), or anyone coming up to it, on the move, with a way across that meets its own and due there
+   * first (by time, at their speeds; a tie: the lower id). Cars held at a red light don't count: they aren't going yet.
+   */
+  giveWay(car, remain) {
+    const node = car.dir > 0 ? car.edge.b : car.edge.a, mine = car.turn, nx = car.next;
+    if (!mine) return false;
+    const eta = remain / Math.max(car.speed, 2); // s to the junction (so a fast car settles who's first early enough)
+    for (const o of this.cars) {
+      if (o === car || o.agile || !o.path || o.knock || !o.next?.edge || !o.edge) continue;
+      if ((o.dir > 0 ? o.edge.b : o.edge.a) !== node) continue; // (another junction)
+      const inBox = o.mode === 'turn';
+      if (!inBox) {
+        if (o.mode !== 'edge' || o.waiting || o.speed < 0.5) continue;
+        const oe = (o.path.length - o.s) / Math.max(o.speed, 2);
+        if (oe > 3 || !(oe < eta - 0.3 || (Math.abs(oe - eta) <= 0.3 && String(o.id) < String(car.id)))) continue;
+      } else if (Math.hypot(o.pos.x - car.pos.x, o.pos.z - car.pos.z) > 40) continue;
+      const sameWay = o.edge === car.edge && o.dir === car.dir;
+      if (sameWay && o.lane === car.lane) continue; // (the one ahead in its own lane: just following)
+      const on = o.next;
+      const merge = on.edge === nx.edge && on.dir === nx.dir && Math.abs(on.lane - nx.lane) <= (sameWay ? 0 : 1);
+      if (merge) return { o, way: null };
+      const way = inBox ? o.path : o.turn;
+      if (this.crosses(mine, way)) return { o, way };
+    }
+    return null;
+  }
+
+  /**
+   * How far along its lane `car` can pull up and still be clear of `way` (another car's way across the junction,
+   * with room for its body): at an awkward junction the end of the lane can reach into another street's way across.
+   */
+  clearOf(car, way) {
+    const L = car.path.length, a = this._co ?? (this._co = {}), p = way.p, reach = car.half + 1.4 + 1.3;
+    for (let s = L - 0.3; s > car.s; s -= 1) {
+      car.path.sample(s, a);
+      const nx = a.x + a.dx * car.half, nz = a.z + a.dz * car.half; // (its nose there)
+      let clear = true;
+      for (let i = 0; i < p.length && clear; i += 2) {
+        const dx = p[i] - (a.x + nx) / 2, dz = p[i + 1] - (a.z + nz) / 2;
+        if (dx * dx + dz * dz < reach * reach) clear = false;
+      }
+      if (clear) return s;
+    }
+    return car.s;
+  }
+
+  /** Where `car` will be `ds` m further on its way (on into its junction, or out of it), into `out`. */
+  aheadOnPath(car, ds, out) {
+    let s = car.s + ds, p = car.path;
+    if (s > p.length) {
+      if (car.mode === 'edge' && car.turn) { s -= p.length; p = car.turn; }
+      else if (car.mode === 'turn' && car.next?.edge) { s -= p.length; p = car.next.path ?? this.lanePath(car.next.edge, car.next.dir, car.next.lane); }
+    }
+    p.sample(Math.min(s, p.length), out);
+  }
+
+  /**
+   * Would `car`, `ds` m further on, be deeper into another car's body than it is now? (A pair already overlapping —
+   * lanes squeezed together on a narrow street — may carry on, but never push further in.)
+   */
+  wouldHit(car, ds) {
+    const r = car.model.root.position, ox = r.x - car.pos.x, oz = r.z - car.pos.z;
+    const q = this._q ?? (this._q = {});
+    this.aheadOnPath(car, ds, q);
+    const px = q.x + ox, pz = q.z + oz, elev = car.elev ?? 0;
+    for (const o of this.cars) { // (everyone close, far off or not: crossing traffic comes from other streets)
+      if (o === car || !(o.path || o.parked) || !o.circles || Math.abs((o.elev ?? 0) - elev) > 2) continue;
+      const dx = o.pos.x - r.x, dz = o.pos.z - r.z;
+      if (dx * dx + dz * dz > 196) continue;
+      let now = -Infinity, then = -Infinity;
+      for (let i = 0; i < car.offsets.length; i++) {
+        const c = car.circles[i], bx = px + q.dx * car.offsets[i], bz = pz + q.dz * car.offsets[i];
+        for (const oc of o.circles) {
+          const rs = c.r + oc.r;
+          now = Math.max(now, rs - Math.hypot(c.x - oc.x, c.z - oc.z));
+          then = Math.max(then, rs - Math.hypot(bx - oc.x, bz - oc.z));
+        }
+      }
+      if (then > 0.15 && then > now + 0.02) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Is the front of `car`'s queue a jam — not someone at a red light, at a bus stop, held at a lifting bridge or
+   * waiting a moment for a gap? Follows what each car's held behind (car.lead) to the front: a wreck or a car left
+   * in the lane, a ring of cars each waiting on the next (a deadlock), or the player sat in the way (not at the lights).
+   */
+  jammed(car, player) {
+    const seen = this._jam ?? (this._jam = new Set());
+    seen.clear();
+    let c = car;
+    for (let k = 0; k < 24; k++) {
+      seen.add(c);
+      const L = c.lead;
+      if (!L) return !(c.atRed || c.dwell > 0 || c.blocked || c.yieldT > 0 || (c.waiting && (c.waitT ?? 0) < HONK.waitJam));
+      if (L === player) { // (the player sat in the way — unless they're waiting at the lights themselves)
+        const toLine = c.mode === 'edge' ? c.path.length - c.s : Infinity;
+        return !(toLine < 35 && c.signalized && this.signals.state(c.axis) !== 'G');
+      }
+      if (L.parked) return true;
+      if (seen.has(L)) return true; // (round in a ring)
+      if (L.speed > 0.5) return false; // (it's moving: only slow)
+      c = L;
+    }
+    return true;
+  }
+
+  /** How fed up `car` is, 0 (just started honking) … 1 (stuck a minute: HONK.furious). */
+  temper(car) {
+    return Math.max(0, Math.min(1, ((car.jamT ?? 0) - HONK.after) / (HONK.furious - HONK.after)));
+  }
+
+  /**
+   * `car` sounds its horn, as fed up as it is (temper), if the player's near enough to hear it: main.js takes the
+   * honks (takeHonks) and plays them. Returns how long it lasts (s), 0 if it didn't.
+   */
+  honk(car, player) {
+    if (this.clock - this.lastHonk < HONK.spacing) return 0;
+    if (Math.hypot(car.pos.x - player.pos.x, car.pos.z - player.pos.z) > HONK.range) return 0;
+    const a = this.temper(car), r = this.rng(), q = () => this.rng();
+    // the pattern: [start s, length s] for each press of the horn
+    let notes;
+    if (car.jamT >= HONK.furious && r < 0.65) notes = [[0, HONK.blast]]; // leaning on it
+    else if (a > 0.6) notes = r < 0.5 ? [[0, 1.5 + q() * 1.5]] : [[0, 0.22], [0.34, 0.22], [0.68, 1.3 + q()]]; // toot-toot-blaaast
+    else if (a > 0.25) notes = r < 0.5 ? [[0, 0.6 + q() * 0.6]] : [[0, 0.18], [0.28, 0.18], [0.56, 0.18]];
+    else notes = r < 0.35 ? [[0, 0.15], [0.3, 0.15]] : [[0, 0.3 + q() * 0.25]]; // a polite toot (or two)
+    // only so many long blasts at once: the rest press shorter for now
+    this.blastEnds = (this.blastEnds ?? []).filter((t) => t > this.clock);
+    const long = notes.some(([, l]) => l >= 1.5);
+    if (long && this.blastEnds.length >= HONK.blasts) notes = [[0, 0.6 + q() * 0.4]];
+    const len = Math.max(...notes.map(([t, l]) => t + l));
+    if (notes.some(([, l]) => l >= 1.5)) this.blastEnds.push(this.clock + len);
+    this.lastHonk = this.clock;
+    car.hornPitch ??= car.bus || car.plow ? 0.78 : car.kind === 'van' ? 0.9 : 0.95 + this.rng() * 0.2;
+    this.honks.push({ x: car.pos.x, z: car.pos.z, y: car.model.root.position.y, pitch: car.hornPitch, notes });
+    this.stats.honks++;
+    if (len >= HONK.blast) this.stats.blasts = (this.stats.blasts ?? 0) + 1;
+    return len;
+  }
+
+  /** The horns since last asked (main.js, once a frame). */
+  takeHonks() {
+    if (!this.honks.length) return this.honks;
+    const out = this.honks;
+    this.honks = [];
+    return out;
+  }
+
+  /** Do two ways across a junction (polylines) cross — away from where they start together? */
+  crosses(A, B) {
+    if (!A || !B) return false;
+    const a = A.p, b = B.p;
+    let ax0 = Infinity, ax1 = -Infinity, az0 = Infinity, az1 = -Infinity;
+    for (let i = 0; i < a.length; i += 2) { ax0 = Math.min(ax0, a[i]); ax1 = Math.max(ax1, a[i]); az0 = Math.min(az0, a[i + 1]); az1 = Math.max(az1, a[i + 1]); }
+    let hit = false;
+    for (let j = 0; j < b.length && !hit; j += 2) hit = b[j] > ax0 - 2 && b[j] < ax1 + 2 && b[j + 1] > az0 - 2 && b[j + 1] < az1 + 2;
+    if (!hit) return false;
+    const near = (x, z, p) => Math.hypot(x - p[0], z - p[1]) < 1.5;
+    const a0 = [a[0], a[1]], b0 = [b[0], b[1]];
+    for (let i = 0; i + 3 < a.length; i += 2) {
+      const x1 = a[i], z1 = a[i + 1], x2 = a[i + 2], z2 = a[i + 3];
+      for (let j = 0; j + 3 < b.length; j += 2) {
+        const x3 = b[j], z3 = b[j + 1], x4 = b[j + 2], z4 = b[j + 3];
+        const d = (x2 - x1) * (z4 - z3) - (z2 - z1) * (x4 - x3);
+        if (Math.abs(d) < 1e-9) continue;
+        const t = ((x3 - x1) * (z4 - z3) - (z3 - z1) * (x4 - x3)) / d, u = ((x3 - x1) * (z2 - z1) - (z3 - z1) * (x2 - x1)) / d;
+        if (t < 0 || t > 1 || u < 0 || u > 1) continue;
+        const x = x1 + (x2 - x1) * t, z = z1 + (z2 - z1) * t;
+        if (near(x, z, a0) && near(x, z, b0)) continue; // (side by side off the same line)
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Is lane `lane` of (edge, dir) taken near its start — a car in it there, or one about to come out into it? */
+  laneTaken(car, edge, dir, lane) {
+    for (const o of this.byEdge.get(edge) ?? []) {
+      if (o !== car && o.dir === dir && o.lane === lane && o.mode === 'edge' && o.s < car.half + o.half + 12) return true;
+    }
+    for (const o of this.cars) {
+      if (o === car || !o.path || o.next?.edge !== edge || o.next.dir !== dir || o.next.lane !== lane) continue;
+      if (Math.hypot(o.pos.x - car.pos.x, o.pos.z - car.pos.z) < car.half + o.half + 10) return true;
+    }
+    return false;
+  }
+
+  /**
+   * The cars a far one looks out for (FAR): the traffic on its own street and the one it's turning into, and
+   * whatever stands or slides loose — not the whole city's.
+   */
+  nearList(car) {
+    const out = this._near;
+    out.length = 0;
+    for (const o of this.byEdge.get(car.edge) ?? []) out.push(o);
+    const nx = car.next?.edge;
+    if (nx && nx !== car.edge) for (const o of this.byEdge.get(nx) ?? []) out.push(o);
+    for (const o of this.statics) out.push(o);
+    return out;
+  }
+
+  /**
+   * Once a frame, after the camera has moved: a pool car the buildings hide (occlusion.js) keeps only its shadow,
+   * one under a pixel isn't drawn at all — like the static city (draw-distance.js), and by the same layers, so
+   * nothing that can be seen changes. `minAngle`: radians a pixel spans.
+   */
+  cull(camera, minAngle, occlusion) {
+    const c = camera.position, box = this._box ?? (this._box = {});
+    for (const car of this.pool) {
+      if (!car.path) continue;
+      const p = car.model.root.position, d = Math.hypot(p.x - c.x, p.y - c.y, p.z - c.z);
+      let mask = 1; // drawn
+      if (d > 40) {
+        if (car.tall / d < minAngle) mask = 0;
+        else if (occlusion?.ready) {
+          const r = car.half + 0.6;
+          box.x0 = p.x - r; box.x1 = p.x + r; box.z0 = p.z - r; box.z1 = p.z + r; box.y1 = p.y + car.tall;
+          if (occlusion.hidden(box)) mask = 2; // (layer 1: the sun's shadow camera still draws it)
+        }
+      }
+      car.culled = mask !== 1;
+      if (car.mask === mask) continue;
+      car.mask = mask;
+      for (const m of car.meshes) m.layers.mask = mask;
+    }
   }
 
   bump(car, ix, iz) {
@@ -845,7 +1505,9 @@ export class TrafficSystem {
     if (car.knock && k.still > 1.6) {
       const far = Math.hypot(k.x - player.pos.x, k.z - player.pos.z);
       if (car.parked) { /* a parked wreck: it stops where the hit left it (its own event clears it) */ }
-      else if ((far > 55 || k.t > 30) && !this.sight?.sees(k.x, k.z)) this.spawnNear(car, player.pos.x, player.pos.z, 110, 200); // (not in shot)
+      else if ((far > 55 || k.t > 30) && (car.pool ? this.unseenCar(car) : !this.sight?.sees(k.x, k.z))) { // (not in shot)
+        if (car.pool) { car.knock = null; this.placeBatch([car], player); } else this.spawnNear(car, player.pos.x, player.pos.z, 110, 200);
+      }
       else if (Math.floor(k.still) !== Math.floor(k.still - dt)) this.tryRejoin(car);
     }
   }
@@ -899,16 +1561,31 @@ export class TrafficSystem {
     // vehicles standing at the kerb (an ambient event's): the traffic eases out round them (kerbPass)
     this.kerbStops.length = 0;
     for (const car of this.cars) if (car.kerb && car.parked && !car.knock) this.kerbStops.push(car);
+    // who's on which street this step (a far car looks out only for its own street's traffic: nearList)
+    this.clock += dt;
+    for (const list of this.byEdge.values()) list.length = 0;
+    this.statics.length = 0;
+    const px = player.pos.x, pz = player.pos.z;
+    for (const car of this.cars) {
+      if (car.parked || car.knock) { this.statics.push(car); continue; }
+      if (!car.path) continue;
+      let list = this.byEdge.get(car.edge);
+      if (!list) this.byEdge.set(car.edge, (list = []));
+      list.push(car);
+      if (car.pool) car.far = car.culled || (car.pos.x - px) ** 2 + (car.pos.z - pz) ** 2 > FAR * FAR;
+    }
     for (const car of this.cars) if (car.path) this.updateCar(car, dt, player);
     for (const car of this.cars) if (car.parked && car.knock) this.updateKnocked(car, dt, player); // a wreck shoved by a hit
+    if (this.queue?.length) this.placeBatch(this.queue, player, 1); // the pool's cars due back out: one a step
     this.respawnClock -= dt;
     if (this.respawnClock <= 0) {
-      this.respawnClock = 0.5;
+      this.respawnClock = TICK;
+      this.tickPool(player);
       for (const car of this.cars) {
-        if (car.agile || car.parked) continue; // the pursuit / race / an ambient event owns these
+        if (car.pool || car.agile || car.parked) continue; // the pursuit / race / an ambient event owns these
         const d = car.path ? Math.hypot(car.pos.x - player.pos.x, car.pos.z - player.pos.z) : Infinity;
-        // a car left behind is moved on to a street near the player — but not while it's still in shot
-        // (down a long straight road the camera can see it a long way off)
+        // anyone else's car left behind on the lanes is moved on to a street near the player — but not while it's
+        // still in shot (down a long straight road the camera can see it a long way off)
         if (d > 230 && !(car.path && this.sight?.sees(car.pos.x, car.pos.z, { y: car.pos.y }))) this.spawnNear(car, player.pos.x, player.pos.z, 110, 200);
       }
     }
@@ -939,8 +1616,12 @@ export class TrafficSystem {
       car.pinned = car.speed < 0.8 ? (car.pinned ?? 0) + dt : 0;
       if (car.pinned > 3) { car.pinned = 0; this.recoverAgile(car, car.pos.x, car.pos.z); car.ram = 1.5; return; } // (and shove out)
     }
-    let target = car.cruise;
+    // ordinary traffic on a multi-lane artery keeps it moving (ARTERY_*): a touch quicker, runs an amber it can make
+    const artery = !car.agile && car.edge && this.tierOf(car.edge) === 2;
+    let target = car.cruise * (artery ? ARTERY_CRUISE : 1);
     car.waiting = false;
+    car.atRed = false;
+    car.lead = null;
     if (car.rollOn > 0) target = Math.min(target, Math.sqrt(2 * 9 * Math.max(0, car.rollOn - 0.3))); // over the line: on through the box, pulling up past it
     if (car.mode === 'finale') {
       target = Math.min(target, car.finished ? 9 : 22, Math.sqrt(2 * 6 * Math.max(0, car.path.length - car.s - 0.3))); // across the park, then pull up in the box
@@ -952,10 +1633,10 @@ export class TrafficSystem {
       else if (car.turnKind !== 'straight') target = Math.min(target, car.racer ? Math.sqrt(car.turnV * car.turnV + 2 * 17 * remain) : car.agile && car.chased ? Math.sqrt(225 + 2 * 11 * remain) : Math.sqrt(49 + 2 * 5 * remain)); // racers and chased suspects brake late and hard
       if (car.signalized && !car.agile) {
         const st = this.signals.state(car.axis);
-        const mustStop = st === 'R' || (st === 'Y' && remain > car.speed * 1.1 + 1.5);
+        const mustStop = st === 'R' || (st === 'Y' && (artery ? remain > car.speed * 1.8 + 4 : remain > car.speed * 1.1 + 1.5));
         if (mustStop) {
           target = Math.min(target, Math.sqrt(2 * 6.5 * Math.max(0, remain - 0.3)));
-          car.waiting = remain < 4;
+          car.waiting = car.atRed = remain < 4;
         }
       }
     }
@@ -1010,31 +1691,51 @@ export class TrafficSystem {
       target = this.stopForObstacles(car, target, car.pos.dx, car.pos.dz, true);
     } else if (car.ghost <= 0) {
       const fx = car.pos.dx, fz = car.pos.dz;
-      const look = car.mode === 'turn' ? 11 : 28;
+      // its own following distance: a bumper gap when stopped, a time gap while moving (FOLLOW)
+      const s0 = car.gap0 ?? 3, T = car.headway ?? 1.3;
+      const look = car.mode === 'turn' ? 14 : Math.max(28, 12 + car.speed * (T + 1));
       const selfOff = car.passOff ?? 0; // a car shifted into another lane sees obstacles from where it really is
       const sx = car.pos.x - fz * selfOff, sz = car.pos.z + fx * selfOff;
-      const consider = (ox, oz, half, oe = 0) => {
+      let lead = null; // what it's held behind
+      const consider = (ox, oz, half, oe = 0, who = null) => {
         if (Math.abs(oe - (car.elev ?? 0)) > 2.5) return; // over / under us
         const rx = ox - sx, rz = oz - sz;
         const ahead = rx * fx + rz * fz;
         if (ahead <= 0 || ahead > look) return;
         if (Math.abs(rx * -fz + rz * fx) > 2.3) return;
-        const gap = ahead - car.half - half - 1.4;
-        target = Math.min(target, Math.sqrt(2 * 8 * Math.max(0, gap)));
+        const room = Math.max(0, ahead - car.half - half - s0); // past the gap it keeps
+        const v = Math.min(Math.sqrt(2 * FOLLOW.brake * room), room / T);
+        if (v < target) { target = v; lead = who; }
       };
       // a vehicle standing at the kerb ahead: out round it when the way beside it is clear, else wait for a gap
       const gapWait = this.kerbPass(car, player);
-      for (const o of this.cars) {
+      // (a far pool car — FAR off, or hidden behind the buildings — looks out only for its own street's traffic)
+      for (const o of car.far ? this.nearList(car) : this.cars) {
         if (o === car || !(o.path || o.parked)) continue;
         if (o.kerb && this.goesBy(car, o)) continue; // eased out far enough to go by it
         if (o.recoveryZone && this.recoveryGoesBy(car, o)) continue; // merged into an open lane beside the crane scene
         const latOff = o.zoneMerge ? (o.passOff ?? 0) : 0; // a merging car is seen where it is actually shifting
-        consider(o.pos.x - o.pos.dz * latOff, o.pos.z + o.pos.dx * latOff, o.half, o.elev ?? 0);
+        consider(o.pos.x - o.pos.dz * latOff, o.pos.z + o.pos.dx * latOff, o.half, o.elev ?? 0, o);
       }
       // a pursuing cruiser on the lanes for a moment never counts the player as an obstacle: it is lining
       // them up to ram, not queueing behind them (ai-pilot.js does the same on its whiskers)
-      if (!(car.cop && car.hunting)) consider(player.pos.x, player.pos.z, player.half, player.elev ?? 0);
-      if (gapWait != null) { // held for a gap a few metres back (room to pull out), not stuck: it never ghosts through
+      if (!(car.cop && car.hunting)) consider(player.pos.x, player.pos.z, player.half, player.elev ?? 0, player);
+      car.lead = lead; // (what it's held behind: a jam's front is found by following these — jammed)
+      // don't block the box: no room on the far side of the junction for it, it waits at the line — and it waits
+      // its turn there for a car already crossing into its lane, or one level with it that would cut across it
+      if (car.pool && car.mode === 'edge' && car.next?.edge && car.turnKind !== 'end') {
+        const remain = car.path.length - car.s;
+        if (remain < Math.max(20, car.speed * 2.5)) {
+          const give = remain < Math.max(12, car.speed * 2.5) ? this.giveWay(car, remain) : null;
+          if (give || this.boxFull(car)) {
+            // (giving way to one crossing: it pulls up short of that one's way across, not on top of it)
+            const stop = give?.way ? this.clearOf(car, give.way) : car.path.length - 0.3;
+            target = Math.min(target, Math.sqrt(2 * 6.5 * Math.max(0, stop - car.s)));
+            if (stop - car.s < 4 || car.speed < 0.5) car.waiting = true;
+          }
+        }
+      }
+      if (gapWait != null) { // held for a gap a few metres back (room to pull out): a wait, not a jam
         target = Math.min(target, Math.sqrt(2 * 6 * Math.max(0, gapWait - 9)));
         if (car.speed < 0.5) car.waiting = true;
       }
@@ -1049,19 +1750,31 @@ export class TrafficSystem {
 
     const was = car.speed;
     // a pursuit launch (a cruiser off its stakeout, race-police.js) pulls harder for its first few seconds
-    const acc = (car.accel ?? 6.5) * (car.launch > 0 ? (car.launchMul ?? 1) : 1);
+    const acc = (car.accel ?? 6.5) * (car.launch > 0 ? (car.launchMul ?? 1) : 1) * (artery && car.speed < 6 ? ARTERY_LAUNCH : 1);
     if (car.speed < target) car.speed = Math.min(target, car.speed + acc * dt);
     else car.speed = Math.max(target, car.speed - (car.brakeRate ?? 18) * dt);
     // brake lights while slowing or held at a stop (queues at red lights glow red after dark)
     car.model.brake.visible = car.speed < was - 1e-3 || car.speed < 0.3;
 
-    if (car.speed < 0.2 && !car.waiting && car.turnKind !== 'end' && !car.agile && !car.blocked) {
-      car.stuck += dt;
-      if (car.stuck > 6) {
-        car.ghost = 2;
-        car.stuck = 0;
-      }
-    } else car.stuck = 0;
+    // never into another car: if the next bit of its way would push it into one, it stops there and waits
+    if (!car.agile && car.speed > 0 && car.mode !== 'finale' && this.wouldHit(car, car.speed * dt + 0.6)) {
+      car.speed = 0;
+      car.model.brake.visible = true;
+    }
+    // held up: it waits (it never squeezes through) — and with a jam at the front of its queue, it honks (HONK)
+    if (!car.agile && car.speed < 0.2) {
+      car.waitT = car.waiting ? (car.waitT ?? 0) + dt : 0;
+      car.held = !car.waiting && !car.blocked && car.turnKind !== 'end' ? (car.held ?? 0) + dt : 0;
+    } else car.held = car.waitT = 0;
+    if (!car.agile) { // its temper: stuck time, kept while the queue creeps, cooling once it's driving freely
+      if (car.held > 0) car.jamT = (car.jamT ?? 0) + dt;
+      else if (car.speed > 5 && car.jamT) car.jamT = Math.max(0, car.jamT - 10 * dt);
+    }
+    if ((car.held > HONK.after || (car.jamT > HONK.after && car.held > 1)) && (car.honkT = (car.honkT ?? this.rng()) - dt) <= 0) {
+      const len = this.jammed(car, player) ? this.honk(car, player) : 0, a = this.temper(car);
+      const [g0, g1] = [HONK.gap[0] + (HONK.gapFurious[0] - HONK.gap[0]) * a, HONK.gap[1] + (HONK.gapFurious[1] - HONK.gap[1]) * a];
+      car.honkT = len + g0 + this.rng() * (g1 - g0);
+    }
 
     car.s += car.speed * dt;
     if (car.rollOn > 0 && (car.rollOn -= car.speed * dt) < 0.5) car.rollOn = 0; // pulled up: parked from here on
@@ -1072,7 +1785,10 @@ export class TrafficSystem {
         if (!car.next) {
           // dead end (barricaded exit): recycle this car somewhere near the player (the suspect nearby)
           if (car.agile) { this.recoverAgile(car, car.pos.x, car.pos.z); return; }
-          if (!this.sight?.sees(car.pos.x, car.pos.z)) { this.spawnNear(car, player.pos.x, player.pos.z, 90, 200); return; }
+          if (car.pool ? this.unseenCar(car) : !this.sight?.sees(car.pos.x, car.pos.z)) {
+            if (car.pool) this.placeBatch([car], player); else this.spawnNear(car, player.pos.x, player.pos.z, 90, 200);
+            return;
+          }
           car.s = car.path.length; car.speed = 0; // in shot: it waits at the barricade until nobody's looking
           break;
         }
@@ -1087,7 +1803,14 @@ export class TrafficSystem {
         car.next = null;
       } else {
         car.s -= car.path.length;
-        this.enterEdge(car, car.next.edge, car.next.dir, car.next.lane, car.s, car.next.path);
+        const nx = car.next;
+        // drifting a lane over on the way through: only if that lane's free alongside, else it keeps its own
+        if (nx.same != null && nx.lane !== nx.same && this.laneTaken(car, nx.edge, nx.dir, nx.lane)) {
+          const off = this.lanesFor(nx.edge)[nx.same];
+          nx.path = Math.abs(nx.start - off) > 0.2 ? this.veerPath(nx.edge, nx.dir, nx.start, nx.same) : null;
+          nx.lane = nx.same;
+        }
+        this.enterEdge(car, nx.edge, nx.dir, nx.lane, car.s, nx.path);
       }
     }
     car.path.sample(car.s, car.pos);
@@ -1099,10 +1822,13 @@ export class TrafficSystem {
     const b = car.bump;
     const K = car.soft > 0 ? 5 : 36, C = car.soft > 0 ? 4.5 : 7; // after a knock: drift back in gently
     car.soft = Math.max(0, car.soft - dt);
-    b.vx += (-b.x * K - b.vx * C) * dt;
-    b.vz += (-b.z * K - b.vz * C) * dt;
-    b.x += b.vx * dt;
-    b.z += b.vz * dt;
+    if (b.x || b.z || b.vx || b.vz) { // (a body at rest on its springs stays put)
+      b.vx += (-b.x * K - b.vx * C) * dt;
+      b.vz += (-b.z * K - b.vz * C) * dt;
+      b.x += b.vx * dt;
+      b.z += b.vz * dt;
+      if (!car.soft && Math.abs(b.x) + Math.abs(b.z) + Math.abs(b.vx) + Math.abs(b.vz) < 1e-3) b.x = b.z = b.vx = b.vz = 0;
+    }
     this.place(car, dt);
     if (car.agile && !(car.phase > 0)) this.suspectContacts(car);
   }
@@ -1437,7 +2163,8 @@ export class TrafficSystem {
       car.yaw += Math.atan2(Math.sin(target - car.yaw), Math.cos(target - car.yaw)) * Math.min(1, dt * rate);
     }
     r.rotation.y = car.yaw + (car.bump.vx * dz - car.bump.vz * dx) * 0.02;
-    r.rotation.x = -Math.atan2(groundAt(px + dx * 1.6, pz + dz * 1.6) - groundAt(px - dx * 1.6, pz - dz * 1.6), 3.2); // follow the grade
+    // follow the grade (a far car keeps the pitch it had: a few degrees can't be made out from there)
+    if (!car.far) r.rotation.x = -Math.atan2(groundAt(px + dx * 1.6, pz + dz * 1.6) - groundAt(px - dx * 1.6, pz - dz * 1.6), 3.2);
     for (let i = 0; i < car.offsets.length; i++) {
       car.circles[i].x = r.position.x + dx * car.offsets[i];
       car.circles[i].z = r.position.z + dz * car.offsets[i];

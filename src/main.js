@@ -99,6 +99,8 @@ async function start() {
   // the home-screen app has no address bar.
   const debug = new URLSearchParams(location.search), perfTest = ACTIVE.perf;
   const noShadows = debug.get('shadows') === '0' || perfTest === 'shadows';
+  // ?traffic=0.5 runs that share of the traffic pool (traffic.js ZONE_CARS); phones run 70 % of it
+  const trafficDensity = debug.has('traffic') ? Number(debug.get('traffic')) || 0 : mobile ? 0.7 : 1;
   // Phones build the static city in 200 m squares, not 400: twice the draw calls, but each square's pieces are
   // culled (frustum, fog, the buildings in front) closer to what's really seen, and phones are bound by triangles.
   setChunkSize(Number(debug.get('chunk')) || (mobile ? 200 : 400));
@@ -227,7 +229,7 @@ void RE_IndirectDiffuse_Toon(`,
   // Start parked at the State St curb outside the Chicago Theatre's marquee, facing north.
   if (startKerb) player.reset(startKerb.x, startKerb.z, Math.PI);
 
-  const traffic = new TrafficSystem(scene, map, signals);
+  const traffic = new TrafficSystem(scene, map, signals, undefined, { density: trafficDensity });
   traffic.effects = effects; // knocked cars leave skid marks on the road
   traffic.decks = city.decks;
   traffic.city = city; // collisions + surface heights for cars knocked loose
@@ -257,6 +259,7 @@ void RE_IndirectDiffuse_Toon(`,
   rig.setMode(loadSettings().camera); // the camera view picked last visit (heli or low chase)
   // what the camera can see this frame: traffic, ambient events and pop-ups only come and go out of shot
   const sight = new Sight(camera, city.occluders);
+  sight.occlusion = drawDistance.occlusion ?? null; // (the buildings' height map: its `strict` test)
   traffic.sight = sight;
   city.eggs.sight = sight;
   city.props.prewarm(renderer, scene, camera);
@@ -294,7 +297,7 @@ void RE_IndirectDiffuse_Toon(`,
   input.on('KeyH', () => audio.hornOrSiren()); // horn in ordinary cars, siren mute in emergency vehicles
   // real Chicago time of day, with preview keys: T cycles, 1–4 = dawn / noon / dusk / night, 0 = live
   const tod = new TimeOfDay({ scene, hemi, sun, sky });
-  const winter = new Winter(scene); // (does nothing outside January–February)
+  const winter = new Winter(scene, traffic, city); // (does nothing outside January–February)
   input.on('KeyT', () => tod.cycle());
   input.on('KeyC', () => cycleCamera()); // camera view: helicopter chase ↔ low chase
   input.on('KeyV', () => comic.toggle()); // comic look on / off (moved off C for the camera toggle)
@@ -583,6 +586,7 @@ void RE_IndirectDiffuse_Toon(`,
     city.meshes?.step(mobile); // the far map squares, a few a frame, as the mesh worker sends them
     drawDistance.update(camera, renderer.domElement.height, scene.fog);
     city.parked.update(camera, drawDistance.minAngle); // parked cars: the full model close up, the six-box stand-in down the street, none under a pixel
+    traffic.cull(camera, drawDistance.minAngle, drawDistance.occlusion); // traffic the buildings hide: shadow only; under a pixel: not drawn
     city.props.cull(camera, drawDistance.minAngle); // street props: only the ones near enough to make out
     city.alleyBins.cull(camera, drawDistance.minAngle); // the alleys' sleeping dumpsters: likewise
     sight.update();
@@ -626,6 +630,13 @@ void RE_IndirectDiffuse_Toon(`,
       alarm: city.parked.alarmSound(camera), // the loudest parked car's alarm in earshot
       sirens: ambient.sirenSound(camera, dt), // ambient squad cars / ambulances / engines in earshot
     }, soundLevels(player.pos.x, player.pos.z));
+    // traffic horns (a jam: traffic.js HONK) — heard close by, or further off when it's in view, panned to the camera
+    for (const h of traffic.takeHonks()) {
+      const d = Math.hypot(h.x - player.pos.x, h.z - player.pos.z);
+      if (d > 55 && !sight.sees(h.x, h.z, { y: h.y })) continue;
+      const e = camera.matrixWorld.elements, dx = h.x - e[12], dz = h.z - e[14], dc = Math.hypot(dx, dz) || 1, rl = Math.hypot(e[0], e[2]) || 1;
+      audio.sfx.carHorn(d, Math.max(-1, Math.min(1, ((dx * e[0] + dz * e[2]) / (dc * rl)) * 0.85)), h.pitch, h.notes);
+    }
     const tDraw = performance.now();
     renderer.info.reset();
     perf.frameShadow = 0;

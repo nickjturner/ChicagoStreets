@@ -200,6 +200,44 @@ export class Sfx {
   }
 
   /**
+   * A traffic car's horn (traffic.js: held up in a jam, or behind the player sitting in its lane): two reeds a major
+   * third apart, like the player's own, pressed as `notes` says ([start s, length s] each — a polite toot up to a
+   * five-second blast), quieter and duller with `distance` (m) and panned (`pan` −1…1) to where it is. `pitch` sets
+   * the car's voice (a bus is lower). A long blast sags a touch and wavers, as a horn held down does.
+   */
+  carHorn(distance = 0, pan = 0, pitch = 1, notes = [[0, 0.35]]) {
+    const eng = this.eng;
+    if (!eng.ready) return;
+    const v = Math.max(0, Math.min(1, 1 - distance / 110));
+    if (v < 0.03) return;
+    const ctx = eng.ctx, lp = ctx.createBiquadFilter(), p = ctx.createStereoPanner();
+    lp.type = 'lowpass';
+    lp.frequency.value = 900 + 2600 * v; // (far off: duller)
+    p.pan.value = Math.max(-1, Math.min(1, pan));
+    lp.connect(p).connect(eng.sfx);
+    const t = eng.now + 0.01, low = 330 * pitch;
+    let end = t;
+    for (const [at, len] of notes) {
+      const t0 = t + at;
+      for (const f of [low, low * 1.26]) {
+        const o = eng.tone(lp, t0, f, len, { type: 'sawtooth', gain: 0.05 * v * v, attack: 0.012, release: 0.06 });
+        if (len >= 1.5) { // held down: a slight sag, and a slow waver
+          o.frequency.setValueAtTime(f, t0 + 0.2);
+          o.frequency.linearRampToValueAtTime(f * 0.985, t0 + len);
+          const lfo = ctx.createOscillator(), depth = ctx.createGain();
+          lfo.frequency.value = 4 + Math.random() * 2;
+          depth.gain.value = 6; // cents
+          lfo.connect(depth).connect(o.detune);
+          lfo.start(t0);
+          lfo.stop(t0 + len + 0.1);
+        }
+      }
+      end = Math.max(end, t0 + len + 0.1);
+    }
+    setTimeout(() => { lp.disconnect(); p.disconnect(); }, (end - eng.now + 0.4) * 1000);
+  }
+
+  /**
    * Per frame. `throttle` / `brake` are the pedals (0…1, analog on touch), `vmax` the car's top speed (m/s),
    * `rev` the throttle held on a race start line (the engine's in neutral until GO), `nos` the race's NOS shot.
    */

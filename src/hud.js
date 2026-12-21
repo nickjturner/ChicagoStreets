@@ -976,12 +976,7 @@ export class HUD {
       g.strokeStyle = 'rgba(75,225,255,0.85)';
       g.stroke();
     }
-    // traffic dots
-    for (const c of s.traffic) {
-      if (!c.path || c.racer) continue;
-      g.fillStyle = c.kind === 'taxi' ? '#ffd23f' : '#ffffff';
-      g.fillRect(c.pos.x - s.x - 2.5, c.pos.z - s.z - 2.5, 5, 5);
-    }
+    // (no dots for ordinary traffic: only what matters is marked — rivals, blips, the target, the city's events)
     g.fillStyle = '#f2a33a';
     for (const p of s.train) g.fillRect(p.x - s.x - 3.5, p.z - s.z - 3.5, 7, 7);
     g.fillStyle = '#ffffff';
