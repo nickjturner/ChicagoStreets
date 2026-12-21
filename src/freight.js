@@ -514,15 +514,6 @@ function mulberry(a) {
 }
 
 // --- 3. the freight train -----------------------------------------------------------------------------------
-/** A cylinder along z into a PartBuilder (tank cars). */
-function tube(pb, cy, r, len, color, seg = 8) {
-  const g = new THREE.CylinderGeometry(r, r, len, seg).rotateX(Math.PI / 2).toNonIndexed();
-  g.deleteAttribute('normal');
-  g.computeVertexNormals();
-  g.translate(0, cy, 0);
-  const p = g.getAttribute('position'), n = g.getAttribute('normal'), c = new THREE.Color(color);
-  for (let i = 0; i < p.count; i++) { pb.pos.push(p.getX(i), p.getY(i), p.getZ(i)); pb.nrm.push(n.getX(i), n.getY(i), n.getZ(i)); pb.col.push(c.r, c.g, c.b); pb.lamp.push(0); }
-}
 function trucks(pb, L) {
   for (const z of [-L / 2 + 2.6, L / 2 - 2.6]) {
     pb.box(0, 0.55, z, 2.5, 0.5, 3.0, '#2b2a33');
@@ -551,45 +542,20 @@ function engine(scheme) {
   pb.box(0, 0.95, 0, 2.4, 0.8, 5.5, '#26252e'); // fuel tank
   return { pb, L };
 }
-function boxcar(color) {
-  const pb = new PartBuilder(), L = 15.5, dark = new THREE.Color(color).multiplyScalar(0.72).getStyle();
+/** A plain, bulky red freight carriage: one tall box, a roof lip, doors and ribs. Same design on every train. */
+function redCarriage() {
+  const pb = new PartBuilder(), L = 17.5, color = '#9b2a20', dark = '#6f1d16';
   trucks(pb, L);
-  pb.box(0, 2.95, 0, 3.0, 3.4, L, color);
-  pb.box(0, 4.72, 0, 3.12, 0.16, L + 0.1, dark);
+  pb.box(0, 3.05, 0, 3.2, 3.8, L, color);
+  pb.box(0, 4.98, 0, 3.32, 0.18, L + 0.1, dark); // roof
   for (const s of [-1, 1]) {
-    pb.box(s * 1.51, 2.85, 0, 0.05, 3.0, 3.2, dark); // sliding door
-    for (let z = -L / 2 + 0.9; z < L / 2 - 0.5; z += 1.35) if (Math.abs(z) > 1.8) pb.box(s * 1.52, 2.95, z, 0.05, 3.3, 0.12, dark); // ribs
+    pb.box(s * 1.61, 2.95, 0, 0.05, 3.4, 3.4, dark); // sliding door
+    for (let z = -L / 2 + 0.9; z < L / 2 - 0.5; z += 1.35) if (Math.abs(z) > 2.0) pb.box(s * 1.62, 3.05, z, 0.05, 3.7, 0.12, dark); // ribs
   }
   return { pb, L };
 }
-function hopper(color) {
-  const pb = new PartBuilder(), L = 15, dark = new THREE.Color(color).multiplyScalar(0.75).getStyle();
-  trucks(pb, L);
-  pb.box(0, 3.4, 0, 3.0, 2.6, L - 0.6, color);
-  for (const z of [-4.2, 0, 4.2]) { // three funnel bays: wide at the top, narrow at the gate
-    const c = [];
-    for (let i = 0; i < 8; i++) c.push([i & 1 ? 1.45 : -1.45, i & 2 ? 2.15 : 1.25, z + (i & 4 ? 1 : -1) * (i & 2 ? 1.7 : 0.75)]);
-    pb.hexa(c, dark);
-  }
-  pb.box(0, 4.78, 0, 1.0, 0.16, L - 1.2, dark); // roof hatch walk
-  for (const s of [-1, 1]) for (let z = -L / 2 + 1; z < L / 2 - 0.5; z += 1.5) pb.box(s * 1.52, 3.4, z, 0.05, 2.5, 0.12, dark);
-  return { pb, L };
-}
-function tankcar(color) {
-  const pb = new PartBuilder(), L = 15;
-  trucks(pb, L);
-  tube(pb, 2.75, 1.45, L - 1, color, 10);
-  pb.box(0, 4.3, 0, 1.0, 0.35, 1.0, '#3a3946'); // dome
-  pb.box(0, 1.6, 0, 3.0, 0.15, L - 1, '#2b2a33'); // walkway
-  return { pb, L };
-}
-function gondola(color) {
-  const pb = new PartBuilder(), L = 14.5, dark = new THREE.Color(color).multiplyScalar(0.72).getStyle();
-  trucks(pb, L);
-  pb.box(0, 1.45, 0, 3.0, 0.35, L, dark);
-  for (const s of [-1, 1]) { pb.box(s * 1.42, 2.3, 0, 0.16, 1.4, L, color); pb.box(0, 2.3, s * (L / 2 - 0.08), 2.7, 1.4, 0.16, color); }
-  for (let k = 0; k < 7; k++) pb.box(Math.sin(k * 2.1) * 0.7, 2.5 + (k % 3) * 0.12, -L / 2 + 1.6 + k * 1.9, 1.6, 0.7, 1.6, '#3a3640'); // a load of scrap / coal
-  return { pb, L };
+function boxcar(color) {
+  return redCarriage();
 }
 
 class FreightTrain {
@@ -600,8 +566,8 @@ class FreightTrain {
     this.group = new THREE.Group();
     this.group.name = 'freight-train';
     const consist = [
-      engine(['#7a2232', '#e8d8a6']), engine(['#7a2232', '#e8d8a6']), boxcar('#8c3b2a'), hopper('#b9b6c6'), tankcar('#26252e'),
-      boxcar('#3b5a8c'), gondola('#3f6b4a'), hopper('#c4a77a'), boxcar('#c79a3a'), tankcar('#c9ccd6'), boxcar('#6e4a36'),
+      engine(['#7a2232', '#e8d8a6']), engine(['#7a2232', '#e8d8a6']),
+      ...Array.from({ length: 12 }, () => boxcar()),
     ];
     let off = 0;
     this.cars = consist.map(({ pb, L }, i) => {
