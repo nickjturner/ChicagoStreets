@@ -3,7 +3,7 @@
 //
 // They're built into the merged static city like everything else (no extra draw calls): while a pole is
 // being emitted the builder tags its vertices with the pole's id (a `pid` attribute, −1 for the rest of the
-// bucket), and the twin lamps are instances. Smashing one copies its vertices out into a small debris mesh
+// bucket), and the twin lamps, their light pools and the signal lenses are instances (props.js PropSet). Smashing one copies its vertices out into a small debris mesh
 // on the same materials, collapses the originals to a point (a partial buffer update), and switches its
 // collider off. The debris gets a forward / upward kick and a tumble, then is gone after ~2.5 s. Smashed
 // poles quietly come back once you're well away from them.
@@ -105,7 +105,7 @@ export class Poles {
       }
       collapse(r);
     }
-    // instanced parts (the twin-globe lamps): a copy of the instance flies, the instance hides
+    // instanced parts (the twin-globe lamps, a signal's lenses): a copy of the instance flies, the instance hides
     for (const it of p.inst) {
       it.mesh.getMatrixAt(it.i, _m);
       it.saved = _m.clone();
@@ -113,11 +113,11 @@ export class Poles {
         const m = new THREE.Mesh(it.mesh.geometry, it.mesh.material);
         _m.decompose(m.position, m.quaternion, m.scale);
         m.position.sub(body.position);
-        m.castShadow = true;
+        m.castShadow = it.mesh.cast !== false; // (a lens never casts)
         body.add(m);
       }
-      it.mesh.setMatrixAt(it.i, ZERO);
-      it.mesh.instanceMatrix.needsUpdate = true;
+      it.mesh.setMatrixAt(it.i, ZERO); // (a PropSet uploads its own; a plain instanced mesh needs telling)
+      if (it.mesh.instanceMatrix) it.mesh.instanceMatrix.needsUpdate = true;
     }
     // the kick: thrown on ahead of the truck and up, toppling away from it with a little wobble
     const sp = Math.hypot(vel.x, vel.z) || 1, ux = vel.x / sp, uz = vel.z / sp, fwd = sp * 1.08 + 3;
@@ -185,7 +185,7 @@ export class Poles {
     for (const it of p.inst) {
       if (!it.saved) continue;
       it.mesh.setMatrixAt(it.i, it.saved);
-      it.mesh.instanceMatrix.needsUpdate = true;
+      if (it.mesh.instanceMatrix) it.mesh.instanceMatrix.needsUpdate = true;
       it.saved = null;
     }
   }

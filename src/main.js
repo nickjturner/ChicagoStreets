@@ -230,6 +230,9 @@ void RE_IndirectDiffuse_Toon(`,
   if (startKerb) player.reset(startKerb.x, startKerb.z, Math.PI);
 
   const traffic = new TrafficSystem(scene, map, signals, undefined, { density: trafficDensity });
+  // everything else the buildings hide — trains, boats, bridge leaves, crane sites, the easter eggs, the events'
+  // vehicles — is drawn in the shadow pass only, mesh by mesh (draw-distance.js watch); never the player's car
+  drawDistance.watch(scene, (o) => o === player.model.root || o === city.meshes?.group); // (the static city: its pieces are drawDistance's own)
   traffic.effects = effects; // knocked cars leave skid marks on the road
   traffic.decks = city.decks;
   traffic.city = city; // collisions + surface heights for cars knocked loose
@@ -585,10 +588,11 @@ void RE_IndirectDiffuse_Toon(`,
     sky.position.copy(camera.position);
     city.meshes?.step(mobile); // the far map squares, a few a frame, as the mesh worker sends them
     drawDistance.update(camera, renderer.domElement.height, scene.fog);
-    city.parked.update(camera, drawDistance.minAngle); // parked cars: the full model close up, the six-box stand-in down the street, none under a pixel
+    city.parked.update(camera, drawDistance); // parked cars: the full model close up, the six-box stand-in down the street, none under a pixel or behind the buildings
     traffic.cull(camera, drawDistance.minAngle, drawDistance.occlusion); // traffic the buildings hide: shadow only; under a pixel: not drawn
     city.props.cull(camera, drawDistance); // street props: only the ones in sight (on screen, not behind the buildings) and over a pixel
     city.alleyBins.cull(camera, drawDistance); // the alleys' sleeping dumpsters: likewise
+    for (const set of city.propSets) set.cull(camera, drawDistance); // the twin lamps, their pools, the signal lenses: likewise (never cut for size)
     sight.update();
     updateSun();
     player.xray.visible = carHidden();

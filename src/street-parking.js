@@ -218,6 +218,8 @@ const _m4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vec
 const ALARM_S = 25, ALARM_SHARE = 0.85, ALARM_TAP = 0.6, BLINK = [0.42, 0.38], EARSHOT = 170;
 const BEAMS = 24; // most alarms flashing their headlights' beams on the road at once (per kind)
 const _v4 = new THREE.Vector4(), _col = new THREE.Color();
+const _fr = new THREE.Frustum(), _vp = new THREE.Matrix4(), _sph = new THREE.Sphere(), _box = { x0: 0, x1: 0, z0: 0, z1: 0, y1: 0 };
+const CAR_TOP = 2.7, CAR_HALF = 3.1; // m: the tallest parked car (a van) and half the longest, plus a little
 
 export class ParkedCars {
   constructor() {
@@ -262,6 +264,15 @@ export class ParkedCars {
     if (rotation) _q.setFromEuler(rotation);
     else _q.setFromAxisAngle(_Y, c.yaw);
     c.cell.bm.setMatrixAt(c.id, _m4.compose(_p.set(x, y, z), _q, _one));
+    c.y = y;
+  }
+
+  /** Draw a car only while it's over a pixel (c.vis) and the buildings don't hide it (c.occ). */
+  show(cell, c) {
+    const want = c.vis !== false && !c.occ;
+    if (c.shown === want) return;
+    c.shown = want;
+    cell.bm.setVisibleAt(c.id, want);
   }
 
   /** One BatchedMesh per CELL square (into ctx.dynamic), every car starting as the stand-in. */
@@ -280,7 +291,7 @@ export class ParkedCars {
     for (const cars of squares.values()) {
       const bm = new THREE.BatchedMesh(cars.length, verts, 0, mat);
       const ids = Object.fromEntries(kinds.map((k) => [k, { full: bm.addGeometry(geos[k].full), lod: bm.addGeometry(geos[k].lod) }]));
-      const cell = { bm, ids, cars, cx: 0, cz: 0, r: 0, far: true };
+      const cell = { bm, ids, cars, cx: 0, cy: 0, cz: 0, r: 0, far: true };
       for (const c of cars) {
         c.id = bm.addInstance(ids[c.kind].lod);
         c.cell = cell;
@@ -289,6 +300,7 @@ export class ParkedCars {
         bm.setColorAt(c.id, _v4.set(col.r, col.g, col.b, 0)); // (alpha: lamps off)
         cell.cx += c.x / cars.length;
         cell.cz += c.z / cars.length;
+        cell.cy += c.y / cars.length;
       }
       // (room in the bounds for a car shoved out of its square)
       cell.r = Math.max(...cars.map((c) => Math.hypot(c.x - cell.cx, c.z - cell.cz))) + 24;
@@ -322,9 +334,16 @@ export class ParkedCars {
 
   /**
    * Every frame: the full model for the cars near the camera, the stand-in for the rest, and none at all once a
-   * car is under a pixel tall (only when the camera has moved). `minAngle`: radians a pixel spans (draw-distance.js).
+   * car is under a pixel tall (only when the camera has moved); then none the buildings hide (occlude). `view`: the
+   * draw distance (draw-distance.js, updated this frame): minAngle (radians a pixel spans), occlusion, shadowNear.
    */
-  update(camera, minAngle = 0) {
+  update(camera, view = null) {
+    this.sizeUp(camera, view?.minAngle ?? 0);
+    this.occlude(camera, view);
+  }
+
+  /** Under a pixel tall: not drawn; near: the full model, else the stand-in (only once the camera has moved). */
+  sizeUp(camera, minAngle) {
     const e = camera.matrixWorld.elements, x = e[12], y = e[13], z = e[14];
     if (this._x != null && Math.abs(x - this._x) + Math.abs(y - this._y) + Math.abs(z - this._z) < 3 && minAngle === this._px) return;
     this._x = x; this._y = y; this._z = z; this._px = minAngle;
@@ -336,7 +355,7 @@ export class ParkedCars {
       cell.seen = want;
       for (const c of cell.cars) {
         const vis = want >= 0 ? want === 1 : Math.hypot(c.x - x, c.z - z) < seen;
-        if (c.vis !== vis) { cell.bm.setVisibleAt(c.id, vis); c.vis = vis; }
+        if (c.vis !== vis) { c.vis = vis; this.show(cell, c); }
       }
     }
     for (const cell of this.cells) {
@@ -351,6 +370,52 @@ export class ParkedCars {
         c.lod = lod;
       }
     }
+  }
+
+  /**
+   * Every frame: a car on screen that the buildings hide (occlusion.js) isn't drawn — only past the shadow reach,
+   * where its square no longer casts, so no shadow goes with it. Cars off screen keep what they had (the batch skips
+   * them itself) until they're back in view.
+   */
+  occlude(camera, view) {
+    const occ = view?.occlusion?.ready ? view.occlusion : null;
+    if (!occ) { // (under the decks, or switched off: every car back)
+      if (this.anyOcc) for (const cell of this.cells) for (const c of cell.cars) if (c.occ) { c.occ = false; this.show(cell, c); }
+      this.anyOcc = false;
+      this.occluded = 0;
+      return;
+    }
+    const e = camera.matrixWorld.elements, x = e[12], z = e[14], near = view.shadowNear ?? 140;
+    _fr.setFromProjectionMatrix(_vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    const P = _fr.planes;
+    let n = 0;
+    for (const cell of this.cells) {
+      if (cell.seen === 0) continue; // (all under a pixel: none drawn)
+      _sph.center.set(cell.cx, cell.cy + 1, cell.cz);
+      _sph.radius = cell.r;
+      if (!_fr.intersectsSphere(_sph)) continue;
+      const allNear = Math.hypot(cell.cx - x, cell.cz - z) + cell.r <= near;
+      for (const c of cell.cars) {
+        let hide = false;
+        if (!allNear && c.vis !== false && Math.hypot(c.x - x, c.z - z) > near) {
+          const cy = c.y + CAR_TOP / 2;
+          let inView = true;
+          for (let k = 0; k < 6 && inView; k++) {
+            const nv = P[k].normal;
+            inView = nv.x * c.x + nv.y * cy + nv.z * c.z + P[k].constant >= -(Math.abs(nv.x) * CAR_HALF + Math.abs(nv.y) * CAR_TOP / 2 + Math.abs(nv.z) * CAR_HALF);
+          }
+          if (!inView) continue; // (as it was, till it's back in view)
+          _box.x0 = c.x - CAR_HALF; _box.x1 = c.x + CAR_HALF; _box.z0 = c.z - CAR_HALF; _box.z1 = c.z + CAR_HALF; _box.y1 = c.y + CAR_TOP;
+          hide = occ.hidden(_box);
+        }
+        if (hide) n++;
+        if (hide === !!c.occ) continue;
+        c.occ = hide;
+        if (hide) this.anyOcc = true;
+        this.show(cell, c);
+      }
+    }
+    this.occluded = n; // (hidden in view this frame: for the dev console)
   }
 
   /** Hook up to the traffic (after traffic.init): the lanes a shoved car may come to rest in. */

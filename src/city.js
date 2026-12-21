@@ -22,7 +22,7 @@ import { prepPrintersRowPark, buildPrintersRowPark } from './printers-row-park.j
 import { prepChasePlaza } from './chase-plaza.js';
 import { MCC_ID, MCC_WALL, buildMCC } from './mcc.js';
 import { buildOcclusionGrid } from './occlusion.js';
-import { buildProps } from './props.js';
+import { buildProps, PropSet } from './props.js';
 import { PALETTE, signalMaterials, beaconMaterials, lightPool, thinLampMaterial, toonVC } from './materials.js';
 import { Poles } from './poles.js';
 import { PartBuilder, LAMP } from './car.js';
@@ -349,6 +349,7 @@ export async function buildCity(map, { focus = null } = {}) {
     wallDist: map.freight?.wallDist ?? null, // distance to the boundary wall (the camera looks down beside it)
     props,
     alleyBins,
+    propSets: ctx.propSets ?? [], // the twin lamps, their pools and the signal lenses (props.js PropSet: main.js culls them)
     roadWorks,
     craneSites,
     eggs,
@@ -1462,12 +1463,8 @@ function buildBarricades({ map, B, world }) {
 // --- traffic signals ---------------------------------------------------------------------------
 function buildSignals(ctx) {
   const { map, B, world } = ctx;
-  const lamps = { NS: [], EW: [] };
-  const lampBox = (list, x, y, z, id) => {
-    const g = new THREE.BoxGeometry(0.5, 0.36, 0.5).translate(x, y, z);
-    g.setAttribute('pid', new THREE.Float32BufferAttribute(new Float32Array(g.getAttribute('position').count).fill(id), 1)); // (its pole: poles.js)
-    list.push(g);
-  };
+  const lamps = { NS: [], EW: [] }; // the lit lenses: { x, y (over the ground), z, id (its pole) }
+  const lampBox = (list, x, y, z, id) => list.push({ x, y, z, id });
   for (const n of map.nodes) {
     if (!n.signal || n.major < 3) continue;
     let hwNS = 0, hwEW = 0;
@@ -1503,14 +1500,21 @@ function buildSignals(ctx) {
       B.pid = -1;
     }
   }
+  // the lenses as an instanced set per axis (props.js PropSet: only the ones in sight are drawn, lens by lens; never
+  // cut for size, as a lit lens still shows; no shadow), each one its pole's (a knocked-down pole's lens flies with it)
   const group = new THREE.Group();
   group.name = 'signal-lamps';
+  const lens = new THREE.BoxGeometry(0.5, 0.36, 0.5), M = new THREE.Matrix4();
   for (const axis of ['NS', 'EW']) {
-    if (!lamps[axis].length) continue;
-    const mesh = new THREE.Mesh(drapeGeometry(mergeGeometries(lamps[axis], false)), signalMaterials[axis]);
-    lamps[axis].forEach((g) => g.dispose());
-    mesh.matrixAutoUpdate = false;
-    group.add(mesh);
+    const list = lamps[axis];
+    if (!list.length) continue;
+    const set = new PropSet(lens, signalMaterials[axis], list, `signal-lamps-${axis}`, false, { cast: false, feat: Infinity });
+    list.forEach((l, i) => {
+      set.setMatrixAt(i, M.makeTranslation(l.x, groundAt(l.x, l.z) + l.y, l.z));
+      ctx.poles.list[l.id].inst.push({ mesh: set, i });
+    });
+    group.add(...set.meshes);
+    (ctx.propSets ??= []).push(set);
   }
   return group;
 }
@@ -1522,7 +1526,7 @@ const THIN = { thin: true };
 const POOL_DISC = new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2);
 // Michigan Ave, State St and Wacker Dr get Chicago's classic twin-globe iron lamps instead (every ~24 m)
 const TWIN_STREETS = /\b(Michigan|State|Wacker)\b/i;
-const TWIN_GAP = 24, TWIN_CHUNK = 260;
+const TWIN_GAP = 24;
 const IRON_GREEN = '#22382c', IRON_BLACK = '#16181d', GLOBE = '#f6efe2';
 /**
  * One twin-globe lamp (local +x along the crossbar; base on the sidewalk at y 0): the dark-green / black
@@ -1556,36 +1560,22 @@ function twinLamp() {
 const TWIN_POOL = mergeGeometries([POOL_DISC.clone().scale(3.4, 1, 3.4).translate(0, 0.03, 0), POOL_DISC.clone().scale(1.9, 1, 1.9).translate(0, 0.04, 0)], false);
 
 /**
- * The twin-globe lamps as instanced meshes, one pair per ~260 m chunk so the off-screen ones are culled:
- * the lamps themselves (iron + globes in one mesh) and the flat night-only pools of lamplight on the
- * sidewalk under them. No real lights.
+ * The twin-globe lamps as instanced sets (props.js PropSet: only the ones in sight are drawn, lamp by lamp): the
+ * lamps themselves (iron + globes in one mesh) and the flat night-only pools of lamplight on the sidewalk under
+ * them. Never cut for size (the globes glow after dark); the pools never cast. No real lights.
  */
 function buildTwinLamps(ctx, twins) {
   if (!twins.length) return;
-  const lamp = twinLamp(), lampMat = thinLampMaterial(), poolMat = lightPool('#211a0e');
-  const chunks = new Map();
-  for (const l of twins) {
-    const k = `${Math.floor(l.x / TWIN_CHUNK)},${Math.floor(l.z / TWIN_CHUNK)}`;
-    (chunks.get(k) ?? chunks.set(k, []).get(k)).push(l);
-  }
-  const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(), UPV = new THREE.Vector3(0, 1, 0);
-  for (const list of chunks.values()) {
-    const lampM = new THREE.InstancedMesh(lamp, lampMat, list.length), poolM = new THREE.InstancedMesh(TWIN_POOL, poolMat, list.length);
-    list.forEach((l, i) => {
-      const y = groundAt(l.x, l.z) + SLAB_H;
-      lampM.setMatrixAt(i, M.compose(P.set(l.x, y, l.z), Q.setFromAxisAngle(UPV, l.rot), S.set(1, 1, 1)));
-      poolM.setMatrixAt(i, M.compose(P.set(l.x, y, l.z), Q.identity(), S));
-      ctx.poles.list[l.id].inst.push({ mesh: lampM, i }, { mesh: poolM, i, pool: true }); // (smashable: poles.js)
-    });
-    lampM.castShadow = true;
-    lampM.receiveShadow = true;
-    lampM.name = 'twin-lamps';
-    poolM.name = 'twin-lamp-pools';
-    // past the fog, below the eye: not drawn (draw-distance.js). Never cut for size: the globes glow after dark
-    lampM.userData.far = { low: true };
-    poolM.userData.far = { low: true };
-    for (const m of [lampM, poolM]) { m.instanceMatrix.needsUpdate = true; m.computeBoundingSphere(); (ctx.dynamic ??= []).push(m); }
-  }
+  const lamps = new PropSet(twinLamp(), thinLampMaterial(), twins, 'twin-lamps', false, { feat: Infinity });
+  const pools = new PropSet(TWIN_POOL, lightPool('#211a0e'), twins, 'twin-lamp-pools', false, { cast: false, feat: Infinity });
+  const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(1, 1, 1), UPV = new THREE.Vector3(0, 1, 0);
+  twins.forEach((l, i) => {
+    const y = groundAt(l.x, l.z) + SLAB_H;
+    lamps.setMatrixAt(i, M.compose(P.set(l.x, y, l.z), Q.setFromAxisAngle(UPV, l.rot), S));
+    pools.setMatrixAt(i, M.compose(P.set(l.x, y, l.z), Q.identity(), S));
+    ctx.poles.list[l.id].inst.push({ mesh: lamps, i }, { mesh: pools, i, pool: true }); // (smashable: poles.js)
+  });
+  for (const set of [lamps, pools]) { (ctx.dynamic ??= []).push(...set.meshes); (ctx.propSets ??= []).push(set); }
 }
 
 function buildFurniture(ctx) {

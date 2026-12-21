@@ -176,6 +176,7 @@ export class TrafficSystem {
     this.cars = FLEET.slice(0, poolSize).map((spec, i) => {
       const model = buildCarModel(spec.kind, spec.color);
       model.root.visible = false;
+      model.root.userData.ownLayers = true; // (cull sets its meshes' layers: draw-distance.js's watch leaves them be)
       scene.add(model.root);
       const van = spec.kind === 'van', bus = spec.kind === 'bus', plow = spec.kind === 'plow', amb = spec.kind === 'ambulance';
       const offsets = bus ? [4.5, 1.5, -1.5, -4.5] : plow ? [3.0, 1.0, -1.0, -3.0] : amb ? [2.0, 0.65, -0.65, -2.0] : van ? [1.6, -0.2, -1.9] : [1.45, 0, -1.45];

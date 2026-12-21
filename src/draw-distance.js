@@ -18,9 +18,13 @@
 // box can still throw a long shadow into it at a low sun angle — cutting them off nearer would make that shadow pop
 // in as the car drives. The fog silhouettes never cast at all. Vehicles, bridges and L-pillars aren't handled here
 // and always keep their shadows.
-// Instanced / batched sets elsewhere (the twin lamps, the parked cars, road works, café furniture) opt in with
+// Instanced / batched sets elsewhere (the parked cars, road works, café furniture) opt in with
 // `userData.far` = { feat, low, detailMax, detailMin, pad }: the same pixel and fog rules, plus a detail swap
 // (detailMax: drawn only while that size (m) is a pixel or more; detailMin: its stand-in past that).
+// Everything else under the watched root (watch: the scene) — the trains, boats, bridge leaves, crane sites, the
+// easter eggs, the events' vehicles … — goes to the shadow pass only, mesh by mesh, while the buildings hide it.
+// (props.js PropSet and the traffic keep their own layers, with their own per-instance / per-car tests.)
+import * as THREE from 'three';
 import { fogSilhouetteMaterial } from './materials.js';
 import { cellCorner, CHUNK } from './mesh-work.js';
 
@@ -32,6 +36,9 @@ const SHADOW_NEAR = 140;
 const BUILDING_CLASS = /^(facade|toon)\|/;
 // layer masks: drawn / shadow pass only (layer 1, which only the sun's shadow camera has) / not at all
 const SHOWN = 1, SHADOW_ONLY = 2, HIDDEN = 0;
+const WATCH_PAD = 1; // m round a watched mesh's box (a shader may sway it a little)
+const REGATHER = 15; // frames between looks at what's under the watched root (trains, boats, events come and go)
+const _frustum = new THREE.Frustum(), _vp = new THREE.Matrix4(), _wb = new THREE.Box3(), _wbox = { x0: 0, x1: 0, y0: 0, y1: 0, z0: 0, z1: 0 };
 
 export class DrawDistance {
   /**
@@ -46,6 +53,11 @@ export class DrawDistance {
     this.items = [];
     this.extras = [];
     this.sil = new Map(); // map square → { mesh, box, active }
+    this.tracked = new Set(); // every mesh above (the watch leaves them be)
+    this.watchRoot = null;
+    this.watched = [];
+    this.watchHidden = 0;
+    this.fogFar = Infinity; // m: the fog's far end this frame (props.js PropSet goes by it too)
     root.updateMatrixWorld(true);
     root.traverse((o) => this.add(o));
     this.hidden = 0; // (counts, for the dev console)
@@ -63,6 +75,7 @@ export class DrawDistance {
     if (!o.isMesh || (o.userData.silhouette == null && o.userData.feat == null)) return;
     const b = bounds(o);
     if (!b) return;
+    this.tracked.add(o);
     if (o.userData.silhouette != null) {
       o.castShadow = false; // (a flat fog outline: never in the shadow pass)
       o.receiveShadow = false;
@@ -79,7 +92,60 @@ export class DrawDistance {
   track(o, { feat = Infinity, low = true, detailMax = null, detailMin = null, pad = 0 } = {}) {
     const b = bounds(o, pad);
     if (!b) return;
+    this.tracked.add(o);
     this.extras.push({ ...b, mesh: o, feat, low, detailMax, detailMin, cast: o.castShadow });
+  }
+
+  /**
+   * Watch everything else under `root` (the scene): each frame a mesh the buildings hide goes to the shadow pass only
+   * (layer 1), mesh by mesh. Left alone: the meshes above, anything whose owner keeps its layers (`userData.ownLayers`
+   * on it or a parent: props.js PropSet, the traffic), meshes with no bounds to go by (frustumCulled off), big
+   * instanced / batched sets, and what `skip(o)` says (the player's car and its x-ray outline).
+   */
+  watch(root, skip = () => false) {
+    this.watchRoot = root;
+    this.watchSkip = skip;
+    this._gatherIn = 0;
+  }
+
+  /** Who's under the watched root now (every REGATHER frames). One no longer watched is drawn again as it was. */
+  _gather() {
+    const next = [], skip = this.watchSkip, tracked = this.tracked;
+    const visit = (o) => {
+      if (!o.visible || o.userData.ownLayers || skip(o)) return;
+      if (o.isMesh && !tracked.has(o) && o.frustumCulled !== false && !o.isBatchedMesh && !(o.isInstancedMesh && o.count > 256)) next.push(o);
+      for (const c of o.children) visit(c);
+    };
+    visit(this.watchRoot);
+    const keep = new Set(next);
+    for (const m of this.watched) if (m.userData.occluded && !keep.has(m)) { m.layers.mask = SHOWN; m.userData.occluded = false; }
+    this.watched = next;
+  }
+
+  /** Each frame (from update): the watched meshes in view that the buildings hide → shadow pass only; the rest drawn. */
+  _watch(camera) {
+    if (!this.watchRoot) return;
+    if (--this._gatherIn <= 0) { this._gather(); this._gatherIn = REGATHER; }
+    const occ = this.occlusion?.ready ? this.occlusion : null;
+    _frustum.setFromProjectionMatrix(_vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    let n = 0;
+    for (const m of this.watched) {
+      if (m.layers.mask !== SHOWN && !m.userData.occluded) continue; // (layers someone else has set)
+      let hide = false;
+      if (occ) {
+        // in view? by last frame's world matrix (the renderer works this frame's out later), with room for a move
+        if (!watchBox(m, 4) || !_frustum.intersectsBox(_wb)) continue; // (off screen: as it was, till it's back in view)
+        m.updateWorldMatrix(true, false); // (where it is now)
+        const b = watchBox(m);
+        if (!b) continue;
+        hide = occ.hidden(b);
+      }
+      if (hide) n++;
+      if (hide === !!m.userData.occluded) continue;
+      m.userData.occluded = hide;
+      m.layers.mask = hide ? SHADOW_ONLY : SHOWN;
+    }
+    this.watchHidden = n;
   }
 
   /**
@@ -93,6 +159,7 @@ export class DrawDistance {
     const minAngle = (PX * (camera.fov * Math.PI) / 180) / Math.max(1, pxHigh); // radians a pixel spans
     this.minAngle = minAngle;
     const far = fog ? fog.far : Infinity;
+    this.fogFar = far;
     if (fog) fogSilhouetteMaterial().color.copy(fog.color);
     const occ = this.occlusion;
     occ?.update(camera, far);
@@ -149,6 +216,7 @@ export class DrawDistance {
     this.hidden = hidden;
     this.fogged = fogged;
     this.occluded = occluded;
+    this._watch(camera);
   }
 
   /**
@@ -179,6 +247,37 @@ function exit(cx, cz, ux, uz, x0, x1, z0, z1) {
   const tx = ux > 1e-9 ? (x1 - cx) / ux : ux < -1e-9 ? (x0 - cx) / ux : Infinity;
   const tz = uz > 1e-9 ? (z1 - cz) / uz : uz < -1e-9 ? (z0 - cz) / uz : Infinity;
   return Math.min(tx, tz);
+}
+
+/**
+ * A watched mesh's world box (padded, by `more` m on top) into _wbox ({x0…z1}, for occlusion.js) and _wb (a Box3, for the frustum); null
+ * if it's empty. Its local box is worked out again whenever its positions (or an instanced mesh's matrices) change.
+ */
+function watchBox(m, more = 0) {
+  const g = m.geometry, pos = g?.attributes?.position;
+  if (!pos) return null;
+  let src;
+  if (m.isInstancedMesh) {
+    const v = m.instanceMatrix.version;
+    if (m.boundingBox === null || m.userData.boxAt !== v) { m.computeBoundingBox(); m.userData.boxAt = v; }
+    src = m.boundingBox;
+  } else {
+    if (g.boundingBox === null || g.userData.boxAt !== pos.version) { g.computeBoundingBox(); g.userData.boxAt = pos.version; }
+    src = g.boundingBox;
+  }
+  if (src.isEmpty()) return null;
+  const e = m.matrixWorld.elements, lo = src.min, hi = src.max;
+  const lx = (lo.x + hi.x) / 2, ly = (lo.y + hi.y) / 2, lz = (lo.z + hi.z) / 2, hx = (hi.x - lo.x) / 2, hy = (hi.y - lo.y) / 2, hz = (hi.z - lo.z) / 2;
+  const x = e[0] * lx + e[4] * ly + e[8] * lz + e[12], y = e[1] * lx + e[5] * ly + e[9] * lz + e[13], z = e[2] * lx + e[6] * ly + e[10] * lz + e[14];
+  const pad = WATCH_PAD + more;
+  const ex = Math.abs(e[0]) * hx + Math.abs(e[4]) * hy + Math.abs(e[8]) * hz + pad;
+  const ey = Math.abs(e[1]) * hx + Math.abs(e[5]) * hy + Math.abs(e[9]) * hz + pad;
+  const ez = Math.abs(e[2]) * hx + Math.abs(e[6]) * hy + Math.abs(e[10]) * hz + pad;
+  if (!(Number.isFinite(x) && Number.isFinite(ey))) return null;
+  _wbox.x0 = x - ex; _wbox.x1 = x + ex; _wbox.y0 = y - ey; _wbox.y1 = y + ey; _wbox.z0 = z - ez; _wbox.z1 = z + ez;
+  _wb.min.set(_wbox.x0, _wbox.y0, _wbox.z0);
+  _wb.max.set(_wbox.x1, _wbox.y1, _wbox.z1);
+  return _wbox;
 }
 
 /** World bounds of a mesh / instanced set: the box (x0…z1) and its sphere (x, y, z, r); null if it's empty. */

@@ -496,21 +496,28 @@ export function buildProps(ctx) {
  *   • `shade`: out of sight (off screen, or behind the buildings: occlusion.js) but inside the shadow reach — the
  *     sun's shadow pass only (layer 1, as draw-distance.js does), so a prop just out of frame still throws its
  *     shadow into it.
- * The rest aren't drawn at all. In sight = its box is in the view frustum and the buildings don't hide it. The
- * picks are made afresh every frame (cull: ~2.9k props city-wide, ~0.1 ms a frame for them all on an M3) and
- * uploaded only when they change; setMatrixAt / setColorAt write the master copy and the drawn one. A collapsed (zero-size) instance
- * — a smashed prop, a bike knocked loose — isn't drawn.
+ * The rest aren't drawn at all. In sight = its box is in the view frustum, not past the fog's end against the ground
+ * (draw-distance.js groundBehind) and not hidden by the buildings. The picks are made afresh every frame (cull: ~5k
+ * instances city-wide, a tenth of a ms or so a frame for them all on an M3) and uploaded only when they change;
+ * setMatrixAt / setColorAt write the master copy and the drawn one. A collapsed (zero-size) instance — a smashed
+ * prop, a bike knocked loose, a pole's lamp knocked off (poles.js) — isn't drawn.
+ * Options: `cast` false — never in the shadow pass (only `far` is used); `feat` — the size (m) that must be over a
+ * pixel for it to be drawn (default: the model's; Infinity: never cut for size, as a lit lamp still shows as a speck).
  */
 const SHOWN = 1, SHADOW_ONLY = 2; // layer masks (draw-distance.js): drawn / the sun's shadow camera only
 const _frustum = new THREE.Frustum(), _vp = new THREE.Matrix4(), _box = { x0: 0, x1: 0, z0: 0, z1: 0, y1: 0 };
 export class PropSet {
-  constructor(geometry, material, homes, name, colors = false) {
+  constructor(geometry, material, homes, name, colors = false, { cast = true, feat = null } = {}) {
     const n = (this.n = homes.length);
+    this.geometry = geometry; // (a knocked-off pole's lamp flies as a copy: poles.js)
+    this.material = material;
+    this.cast = cast;
     this.m = new Float32Array(n * 16);
     this.c = colors ? new Float32Array(n * 3).fill(1) : null;
     if (!geometry.boundingSphere) geometry.computeBoundingSphere();
     if (!geometry.boundingBox) geometry.computeBoundingBox();
-    this.size = 2 * geometry.boundingSphere.radius; // m: under a pixel past size / (radians a pixel spans)
+    this.size = 2 * geometry.boundingSphere.radius;
+    this.feat = feat ?? this.size; // m: under a pixel past feat / (radians a pixel spans)
     const bb = geometry.boundingBox; // (an instance's world box: this box through its matrix)
     this.lc = bb.getCenter(new THREE.Vector3()).toArray();
     this.le = bb.getSize(new THREE.Vector3()).multiplyScalar(0.5).toArray();
@@ -518,9 +525,10 @@ export class PropSet {
       const m = new THREE.InstancedMesh(geometry, material, n);
       m.count = 0;
       m.frustumCulled = false; // (only the picked ones are in it)
-      m.castShadow = shadow;
+      m.castShadow = shadow && cast;
       m.receiveShadow = true;
       m.layers.mask = mask;
+      m.userData.ownLayers = true; // (its layers are its own: draw-distance.js leaves them be)
       m.name = name;
       if (colors) m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3).fill(1), 3);
       return m;
@@ -533,6 +541,10 @@ export class PropSet {
     this.at = new Int32Array(n); // its slot in that mesh
     this.picks = this.meshes.map(() => new Int32Array(n)); // what each mesh draws, slot by slot
     this._next = this.meshes.map(() => new Int32Array(n)); // (this frame's picks, until they're compared)
+  }
+
+  getMatrixAt(i, m) {
+    return m.fromArray(this.m, i * 16);
   }
 
   setMatrixAt(i, m) {
@@ -557,13 +569,16 @@ export class PropSet {
 
   /**
    * Re-pick the drawn instances for this frame's camera (world matrix, its inverse and the projection current).
-   * `view`: the draw distance (draw-distance.js) — its minAngle (radians a pixel spans), occlusion and shadowNear.
+   * `view`: the draw distance (draw-distance.js, updated this frame) — its minAngle (radians a pixel spans), fogFar,
+   * groundBehind, occlusion and shadowNear.
    */
   cull(camera, view) {
     const minAngle = view?.minAngle ?? 0, occ = view?.occlusion?.ready ? view.occlusion : null;
-    const reach = minAngle > 0 ? this.size / minAngle : Infinity, castReach = view?.shadowNear ?? 140;
+    const reach = minAngle > 0 ? this.feat / minAngle : Infinity, castReach = this.cast ? view?.shadowNear ?? 140 : -1;
+    const fogFar = view?.groundBehind ? view.fogFar ?? Infinity : Infinity;
     _frustum.setFromProjectionMatrix(_vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     const P = _frustum.planes, e = camera.matrixWorld.elements, cx = e[12], cy = e[13], cz = e[14];
+    const fx = -e[8], fy = -e[9], fz = -e[10]; // (the way it looks: view depth, which the fog goes by)
     const [lx, ly, lz] = this.lc, [hx, hy, hz] = this.le, M = this.m, next = this._next;
     let nn = 0, nf = 0, ns = 0;
     for (let i = 0; i < this.n; i++) {
@@ -582,9 +597,11 @@ export class PropSet {
         const nv = P[k].normal;
         if (nv.x * x + nv.y * y + nv.z * z + P[k].constant < -(Math.abs(nv.x) * ex + Math.abs(nv.y) * ey + Math.abs(nv.z) * ez)) { seen = false; break; }
       }
-      if (seen && occ) {
+      if (seen) {
         _box.x0 = x - ex; _box.x1 = x + ex; _box.z0 = z - ez; _box.z1 = z + ez; _box.y1 = y + ey;
-        if (occ.hidden(_box)) seen = false;
+        // wholly past the fog's end (nearest corner's depth) and seen against the ground there: fog colour on fog colour
+        if (fogFar < Infinity && fx * (x - cx) + fy * (y - cy) + fz * (z - cz) - (Math.abs(fx) * ex + Math.abs(fy) * ey + Math.abs(fz) * ez) > fogFar && view.groundBehind(_box, cx, cy, cz)) seen = false;
+        else if (occ && occ.hidden(_box)) seen = false;
       }
       const casts = d <= castReach;
       if (seen) { if (casts) next[0][nn++] = i; else next[1][nf++] = i; }
