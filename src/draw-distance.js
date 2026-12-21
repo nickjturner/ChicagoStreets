@@ -7,8 +7,10 @@
 //     drawn flat fog colour. A piece there whose top is below the eye is seen against the ground behind it, also
 //     fog colour — so it isn't drawn, as long as the sight line over it comes down on the model (or the table the
 //     model stands on) rather than on the empty space past it. A map square wholly past the fog draws its tall
-//     pieces as one fog-coloured silhouette: the same outline against the sky, in one draw call.
-// Fogged pieces stay in the shadow pass (layer 1, which the sun's shadow camera also renders: main.js), so a
+//     pieces as one fog-coloured silhouette: the same outline against the sky, in one draw call;
+//   • what the buildings hide (occlusion.js, when `occlusion` is set): a piece whose top stays under the skyline of
+//     the blocks in front of it, swept from the camera — the Loop behind the streetwall, a plaza three blocks over.
+// Fogged and hidden pieces stay in the shadow pass (layer 1, which the sun's shadow camera also renders: main.js), so a
 // far tower's long shadow at dusk still falls across the street. Nothing that can be seen changes, so nothing
 // pops: this only saves draw calls and vertices.
 // Instanced / batched sets elsewhere (the twin lamps, the parked cars, road works, café furniture) opt in with
@@ -38,6 +40,8 @@ export class DrawDistance {
     root.traverse((o) => this.add(o));
     this.hidden = 0; // (counts, for the dev console)
     this.fogged = 0;
+    this.occluded = 0;
+    this.occlusion = null; // occlusion.js: pieces the buildings hide from the camera aren't drawn (they still cast)
     this.minAngle = 0; // radians a pixel spans (props.js and street-parking.js size their reach with it)
   }
 
@@ -71,19 +75,22 @@ export class DrawDistance {
     this.minAngle = minAngle;
     const far = fog ? fog.far : Infinity;
     if (fog) fogSilhouetteMaterial().color.copy(fog.color);
+    const occ = this.occlusion;
+    occ?.update(camera, far);
     const past = (b) => // nearest view depth over the box (depth is linear, so the nearest corner is picked per axis)
       (fx > 0 ? fx * (b.x0 - cx) : fx * (b.x1 - cx)) + (fy > 0 ? fy * (b.y0 - cy) : fy * (b.y1 - cy)) + (fz > 0 ? fz * (b.z0 - cz) : fz * (b.z1 - cz)) > far;
     for (const s of this.sil.values()) {
       s.active = Math.hypot(s.x - cx, s.y - cy, s.z - cz) - s.r > far && past(s);
-      s.mesh.layers.mask = s.active ? SHOWN : HIDDEN;
+      s.mesh.layers.mask = s.active && !occ?.hidden(s) ? SHOWN : HIDDEN;
     }
-    let hidden = 0, fogged = 0;
+    let hidden = 0, fogged = 0, occluded = 0;
     for (const it of this.items) {
       const dist = Math.hypot(it.x - cx, it.y - cy, it.z - cz) - it.r; // the nearest it could be
       let mask = SHOWN;
       if (dist > 1 && it.feat <= dist * minAngle) { mask = HIDDEN; hidden++; }
       // (depth ≤ distance: only something farther than the fog's end can be past it)
       else if (it.part !== 'global' && dist > far && past(it) && ((it.part === 'high' && this.sil.get(it.cell)?.active) || this.groundBehind(it, cx, cy, cz))) { mask = SHADOW_ONLY; fogged++; }
+      else if (occ && it.part !== 'global' && occ.hidden(it)) { mask = SHADOW_ONLY; occluded++; } // (behind the buildings)
       it.mesh.layers.mask = mask;
     }
     for (const it of this.extras) {
@@ -93,10 +100,12 @@ export class DrawDistance {
       else if (it.detailMax != null && dist > it.detailMax / minAngle) mask = HIDDEN; // its detail is under a pixel: the stand-in draws
       else if (it.detailMin != null && dist <= it.detailMin / minAngle) mask = HIDDEN; // (the stand-in, while the detailed one draws)
       else if (it.low && dist > far && past(it) && this.groundBehind(it, cx, cy, cz)) mask = SHADOW_ONLY;
+      else if (occ?.hidden(it)) { mask = SHADOW_ONLY; occluded++; }
       it.mesh.layers.mask = mask;
     }
     this.hidden = hidden;
     this.fogged = fogged;
+    this.occluded = occluded;
   }
 
   /**

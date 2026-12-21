@@ -21,6 +21,7 @@ import { prepWashingtonSquare, buildWashingtonSquare } from './washington-square
 import { prepPrintersRowPark, buildPrintersRowPark } from './printers-row-park.js';
 import { prepChasePlaza } from './chase-plaza.js';
 import { MCC_ID, MCC_WALL, buildMCC } from './mcc.js';
+import { buildOcclusionGrid } from './occlusion.js';
 import { buildProps } from './props.js';
 import { PALETTE, signalMaterials, beaconMaterials, lightPool, thinLampMaterial, toonVC } from './materials.js';
 import { Poles } from './poles.js';
@@ -160,6 +161,7 @@ export async function buildCity(map, { focus = null } = {}) {
   const terrain = initTerrain(map); // must exist before anything is draped
   await breathe();
   const B = new StaticBuilder();
+  B.solids = []; // the solid blocks on the street, for the occlusion height map (occlusion.js)
   const ctx = {
     map,
     B,
@@ -312,6 +314,10 @@ export async function buildCity(map, { focus = null } = {}) {
   if (mural) group.add(mural);
   // camera occluders / overhead boxes were authored flat: lift them onto the ground relief
   ctx.occluders.forEach(liftBox);
+  const tOcc = performance.now();
+  const occlusion = focus ? buildOcclusionGrid(B.solids, map.bounds, groundAt) : null; // (the game only: what the blocks hide)
+  if (occlusion && import.meta.env?.DEV) console.info(`occlusion grid: ${B.solids.length} blocks, ${occlusion.solid} squares, ${(performance.now() - tOcc).toFixed(0)} ms`);
+  B.solids = null;
   ctx.overheads.forEach(liftBox);
   group.add(signalGroup, beacons);
   for (const g of ctx.dynamic ?? []) group.add(g); // moving landmark parts (the Centennial Wheel)
@@ -329,6 +335,7 @@ export async function buildCity(map, { focus = null } = {}) {
     surface: ctx.surface,
     occluders: ctx.occluders,
     overheads: ctx.overheads,
+    occlusion, // the solid blocks' height map (occlusion.js), or null in headless builds
     glints,
     terrain,
     busStops: ctx.busStops,

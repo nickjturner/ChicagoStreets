@@ -4,6 +4,7 @@ import './style.css';
 import * as THREE from 'three';
 import { loadChicagoMap } from './mapData.js';
 import { setChunkSize } from './mesh-work.js';
+import { Occlusion } from './occlusion.js';
 import { buildCity } from './city.js';
 import { clearBeefSite } from './easter-eggs.js';
 import { updateBeacons, SKY, skyDome, surfaceTime } from './materials.js';
@@ -92,13 +93,14 @@ async function start() {
   // --- renderer / scene --------------------------------------------------------------------
   const mobile = isTouchDevice();
   // Judder-hunting switches (2026-12-20), to compare on a phone: ?shadows=0 drops the sun's shadow pass,
-  // ?chunk=200 builds the static city in squares of that size (m) instead of 400. The pause menu's PERF TEST
-  // row picks NO SHADOWS, SMALL SQUARES (200 m) or SHORT SHADOWS (a 120 m shadow box) on the device (the
-  // home-screen app has no address bar).
+  // ?chunk=400 builds the static city in squares of that size (m), ?occlusion=0 draws what the buildings hide.
+  // The pause menu's PERF TEST row picks NO OCCLUSION, NO SHADOWS or SHORT SHADOWS (a 120 m shadow box) on the
+  // device (the home-screen app has no address bar).
   const debug = new URLSearchParams(location.search), perfTest = perfTestMode();
   const noShadows = debug.get('shadows') === '0' || perfTest === 'shadows';
-  if (debug.get('chunk')) setChunkSize(Number(debug.get('chunk')));
-  else if (perfTest === 'small') setChunkSize(200); // (fewer triangles in both passes, more draw calls)
+  // Phones build the static city in 200 m squares, not 400: twice the draw calls, but each square's pieces are
+  // culled (frustum, fog, the buildings in front) closer to what's really seen, and phones are bound by triangles.
+  setChunkSize(Number(debug.get('chunk')) || (mobile ? 200 : 400));
   document.documentElement.classList.toggle('touch-device', mobile); // HUD swaps in the thumb hint
   // Battery: cap the pixel ratio at 1.5. Antialiasing stays on everywhere: the capped ratio leaves hard
   // stair-steps on the skyline and the kerbs, and that costs more than the extra samples. (Phones at 1.25 ×
@@ -201,6 +203,10 @@ void RE_IndirectDiffuse_Toon(`,
   scene.add(city.group);
   const drawDistance = new DrawDistance(city.group, city.model); // what's under a pixel, or lost in the fog, isn't drawn
   city.meshes?.onMesh((m) => drawDistance.add(m)); // (and the meshes still to come, as they land)
+  // what the buildings hide isn't drawn (occlusion.js; ?occlusion=0 or the phone's PERF TEST row turns it off)
+  if (city.occlusion && debug.get('occlusion') !== '0' && perfTest !== 'noocc') drawDistance.occlusion = new Occlusion(city.occlusion);
+  // the heavy pop-ups that stand still come under it too (the Christkindlmarket is ~100k triangles)
+  city.eggs.group.traverse((o) => { if (o.isMesh && (o.name === 'egg-christkindlmarket' || o.name === 'egg-macys-holiday')) drawDistance.track(o, { feat: Infinity, low: false }); });
 
   const signals = new Signals();
   const effects = { skids: new SkidMarks(scene), smoke: new Smoke(scene), sparks: new Sparks(scene) };
@@ -602,6 +608,7 @@ void RE_IndirectDiffuse_Toon(`,
       perf.calls = Math.max(perf.calls, renderer.info.render.calls);
       perf.shadowCalls = Math.max(perf.shadowCalls, perf.frameShadow);
       perf.tris = Math.max(perf.tris, renderer.info.render.triangles);
+      perf.occluded = Math.max(perf.occluded ?? 0, drawDistance.occluded); // (pieces the buildings hid)
     }
   }
 

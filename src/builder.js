@@ -399,6 +399,8 @@ export class StaticBuilder {
 
   /** Building shell with facade-pattern attributes (window grid style + glass colour); roof cap in roofColor. */
   building(poly, y0, y1, color, facade, roofColor = color, opts = {}) {
+    // a solid block standing on the street: what the view can't see past (occlusion.js), when this.solids is a list
+    if (this.solids && y0 <= 0.5 && y1 >= 3) this.solids.push({ o: poly.outer, y1 });
     const fc = new THREE.Color(facade.color);
     const parts = this._extrudeParts(poly, y0, y1);
     parts.forEach((geo, i) => {

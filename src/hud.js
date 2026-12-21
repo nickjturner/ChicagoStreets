@@ -592,8 +592,8 @@ export class HUD {
       const p = this.perf; // (phones: main.js — the worst of the window, ms)
       if (p) {
         line += `\nSIM ${Math.round(p.sim)} ×${p.steps} · PREP ${Math.round(p.prep)} · DRAW ${Math.round(p.draw)}`;
-        line += `\n${p.calls} CALLS (SHADOW ${p.shadowCalls}) · ${(p.tris / 1e6).toFixed(2)}M TRIS${p.mode ? ` · ${p.mode}` : ''}`;
-        p.sim = p.prep = p.draw = p.calls = p.shadowCalls = p.tris = p.steps = 0;
+        line += `\n${p.calls} CALLS (SHADOW ${p.shadowCalls}) · ${(p.tris / 1e6).toFixed(2)}M TRIS · OCC ${p.occluded}${p.mode ? ` · ${p.mode}` : ''}`;
+        p.sim = p.prep = p.draw = p.calls = p.shadowCalls = p.tris = p.steps = p.occluded = 0;
       }
       this.text('fps', this.el.fps, line);
       this.fpsAcc = 0;

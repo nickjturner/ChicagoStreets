@@ -34,12 +34,13 @@ const FOCUSABLE = 'button, input, [href], [tabindex]:not([tabindex="-1"])';
 const pct = (v) => `${Math.round(v * 100)}%`;
 
 // Judder hunting on a phone (2026-12-20): a performance test mode, kept on the device and applied by reloading
-// (main.js reads it at start; works in the home-screen app, where there's no address bar for ?shadows=0 / ?chunk=800).
+// (main.js reads it at start; works in the home-screen app, where there's no address bar for ?shadows=0 / ?occlusion=0).
 const PERF_KEY = 'cs-perf-test';
-const PERF_MODES = ['', 'shadows', 'small', 'short'];
-const PERF_LABELS = { '': 'NORMAL', shadows: 'NO SHADOWS', small: 'SMALL SQUARES', short: 'SHORT SHADOWS' };
-/** The saved test mode: '' (normal), 'shadows' (sun shadows off), 'small' (200 m map squares) or 'short' (a
- *  120 m shadow box, not 190 m). (BIG SQUARES, 800 m, was tried on the iPhone and juddered at once.) */
+const PERF_MODES = ['', 'noocc', 'shadows', 'short'];
+const PERF_LABELS = { '': 'NORMAL', noocc: 'NO OCCLUSION', shadows: 'NO SHADOWS', short: 'SHORT SHADOWS' };
+/** The saved test mode: '' (normal), 'noocc' (everything behind the buildings drawn again: occlusion.js off),
+ *  'shadows' (sun shadows off) or 'short' (a 120 m shadow box, not 190 m). (BIG SQUARES, 800 m, juddered at once on
+ *  the iPhone; SMALL SQUARES, 200 m, helped and became the phone default.) */
 export function perfTestMode() {
   try {
     const m = localStorage.getItem(PERF_KEY) ?? '';
