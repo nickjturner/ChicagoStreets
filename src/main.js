@@ -587,8 +587,8 @@ void RE_IndirectDiffuse_Toon(`,
     drawDistance.update(camera, renderer.domElement.height, scene.fog);
     city.parked.update(camera, drawDistance.minAngle); // parked cars: the full model close up, the six-box stand-in down the street, none under a pixel
     traffic.cull(camera, drawDistance.minAngle, drawDistance.occlusion); // traffic the buildings hide: shadow only; under a pixel: not drawn
-    city.props.cull(camera, drawDistance.minAngle); // street props: only the ones near enough to make out
-    city.alleyBins.cull(camera, drawDistance.minAngle); // the alleys' sleeping dumpsters: likewise
+    city.props.cull(camera, drawDistance); // street props: only the ones in sight (on screen, not behind the buildings) and over a pixel
+    city.alleyBins.cull(camera, drawDistance); // the alleys' sleeping dumpsters: likewise
     sight.update();
     updateSun();
     player.xray.visible = carHidden();

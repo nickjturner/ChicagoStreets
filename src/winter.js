@@ -70,6 +70,8 @@ class TireTracks {
     this.mesh.name = 'tire-tracks';
     scene.add(this.mesh);
     this.next = 0;
+    this.mesh.count = 0; // (only the slots laid so far are drawn: `filled`)
+    this.filled = 0;
     this.last = new Map(); // wheel key → [x, y, z] of its previous mark
     this._m = new THREE.Matrix4();
     this._q = new THREE.Quaternion();
@@ -91,6 +93,7 @@ class TireTracks {
       this.mesh.setMatrixAt(i, this._m);
       this.mesh.instanceMatrix.addUpdateRange(i * 16, 16);
       this.dirty = true;
+      if (i >= this.filled) this.mesh.count = this.filled = i + 1;
     }
     this.last.set(key, [x, y, z]);
   }

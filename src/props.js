@@ -17,6 +17,7 @@ import { PALETTE, toon, toonThin, toonTier1 } from './materials.js';
 import { CTA, SLAB_H, inRing, mulberry32 } from './mapData.js';
 import { Polyline } from './path.js';
 import { groundAt } from './terrain.js';
+import { drawLive } from './effects.js';
 
 // --- models ---------------------------------------------------------------------------------------
 const DISC = new THREE.CylinderGeometry(1, 1, 1, 12); // manhole covers
@@ -217,7 +218,7 @@ class Particles {
   }
   update(dt) {
     const { _m, _q, _p, _s, _e } = this;
-    let any = false;
+    let any = false, top = 0;
     for (let i = 0; i < this.max; i++) {
       const p = this.items[i];
       if (p.age >= p.life) {
@@ -225,6 +226,7 @@ class Particles {
         continue;
       }
       any = true;
+      top = i + 1;
       p.age += dt;
       const damp = Math.exp(-this.drag * dt);
       p.vx *= damp; p.vz *= damp;
@@ -238,7 +240,7 @@ class Particles {
       _m.compose(_p.set(p.x, p.y, p.z), _q, _s.set(s, s, s));
       this.mesh.setMatrixAt(i, _m);
     }
-    if (any) this.mesh.instanceMatrix.needsUpdate = true;
+    drawLive(this, top, any); // (no geyser or burst glass: nothing drawn)
   }
 }
 
@@ -487,88 +489,128 @@ export function buildProps(ctx) {
 }
 
 /**
- * One type of street prop across the whole city, drawn as two InstancedMeshes holding only the instances near
- * enough to make out: `near` (inside the sun's shadow reach, casting) and `far` (out to where the prop is under a
- * pixel, not casting). The rest aren't drawn at all, in the view or the shadow pass. The instances are re-picked
- * as the camera moves (cull); setMatrixAt / setColorAt write the master copy and the drawn one.
+ * One type of street prop across the whole city, drawn as three InstancedMeshes holding only the instances that
+ * count from where the camera is this frame:
+ *   • `near`: in sight and inside the shadow reach (draw-distance.js shadowNear) — drawn, casting;
+ *   • `far`: in sight past that, out to where the prop is under a pixel — drawn, not casting;
+ *   • `shade`: out of sight (off screen, or behind the buildings: occlusion.js) but inside the shadow reach — the
+ *     sun's shadow pass only (layer 1, as draw-distance.js does), so a prop just out of frame still throws its
+ *     shadow into it.
+ * The rest aren't drawn at all. In sight = its box is in the view frustum and the buildings don't hide it. The
+ * picks are made afresh every frame (cull: ~2.9k props city-wide, ~0.1 ms a frame for them all on an M3) and
+ * uploaded only when they change; setMatrixAt / setColorAt write the master copy and the drawn one. A collapsed (zero-size) instance
+ * — a smashed prop, a bike knocked loose — isn't drawn.
  */
-const SHADOW_REACH = 480; // m from the camera: the farthest the sun's shadow box (main.js) reaches
+const SHOWN = 1, SHADOW_ONLY = 2; // layer masks (draw-distance.js): drawn / the sun's shadow camera only
+const _frustum = new THREE.Frustum(), _vp = new THREE.Matrix4(), _box = { x0: 0, x1: 0, z0: 0, z1: 0, y1: 0 };
 export class PropSet {
   constructor(geometry, material, homes, name, colors = false) {
-    this.n = homes.length;
-    this.x = Float32Array.from(homes, (h) => h.x);
-    this.z = Float32Array.from(homes, (h) => h.z);
-    this.m = new Float32Array(this.n * 16);
-    this.c = colors ? new Float32Array(this.n * 3).fill(1) : null;
-    this.slot = new Int32Array(this.n).fill(-1); // ≥ 0: in near; ≤ −2: in far at (−2 − slot); −1: not drawn
+    const n = (this.n = homes.length);
+    this.m = new Float32Array(n * 16);
+    this.c = colors ? new Float32Array(n * 3).fill(1) : null;
     if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+    if (!geometry.boundingBox) geometry.computeBoundingBox();
     this.size = 2 * geometry.boundingSphere.radius; // m: under a pixel past size / (radians a pixel spans)
-    const make = (shadow) => {
-      const m = new THREE.InstancedMesh(geometry, material, this.n);
+    const bb = geometry.boundingBox; // (an instance's world box: this box through its matrix)
+    this.lc = bb.getCenter(new THREE.Vector3()).toArray();
+    this.le = bb.getSize(new THREE.Vector3()).multiplyScalar(0.5).toArray();
+    const make = (shadow, mask) => {
+      const m = new THREE.InstancedMesh(geometry, material, n);
       m.count = 0;
-      m.frustumCulled = false; // (only the ones round the camera are in it)
+      m.frustumCulled = false; // (only the picked ones are in it)
       m.castShadow = shadow;
       m.receiveShadow = true;
+      m.layers.mask = mask;
       m.name = name;
-      if (colors) m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.n * 3).fill(1), 3);
+      if (colors) m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3).fill(1), 3);
       return m;
     };
-    this.near = make(true);
-    this.far = make(false);
-    this._x = NaN;
-    this._z = NaN;
-    this._reach = 0;
-  }
-
-  _drawn(i) {
-    const s = this.slot[i];
-    return s === -1 ? null : s >= 0 ? [this.near, s] : [this.far, -2 - s];
+    this.near = make(true, SHOWN);
+    this.far = make(false, SHOWN);
+    this.shade = make(true, SHADOW_ONLY);
+    this.meshes = [this.near, this.far, this.shade];
+    this.where = new Int8Array(n); // the mesh drawing it: 1 + its index in `meshes`, 0 none
+    this.at = new Int32Array(n); // its slot in that mesh
+    this.picks = this.meshes.map(() => new Int32Array(n)); // what each mesh draws, slot by slot
+    this._next = this.meshes.map(() => new Int32Array(n)); // (this frame's picks, until they're compared)
   }
 
   setMatrixAt(i, m) {
     m.toArray(this.m, i * 16);
-    const d = this._drawn(i);
-    if (!d) return;
-    d[0].instanceMatrix.array.set(this.m.subarray(i * 16, i * 16 + 16), d[1] * 16);
-    d[0].instanceMatrix.needsUpdate = true;
+    const w = this.where[i];
+    if (!w) return;
+    const a = this.meshes[w - 1].instanceMatrix, s = this.at[i];
+    a.array.set(this.m.subarray(i * 16, i * 16 + 16), s * 16);
+    a.addUpdateRange(s * 16, 16);
+    a.needsUpdate = true;
   }
 
   setColorAt(i, color) {
     color.toArray(this.c, i * 3);
-    const d = this._drawn(i);
-    if (!d) return;
-    d[0].instanceColor.array.set(this.c.subarray(i * 3, i * 3 + 3), d[1] * 3);
-    d[0].instanceColor.needsUpdate = true;
+    const w = this.where[i];
+    if (!w) return;
+    const a = this.meshes[w - 1].instanceColor, s = this.at[i];
+    a.array.set(this.c.subarray(i * 3, i * 3 + 3), s * 3);
+    a.addUpdateRange(s * 3, 3);
+    a.needsUpdate = true;
   }
 
-  /** Re-pick the drawn instances round the camera at (x, z) once it has moved a few metres. */
-  cull(x, z, minAngle) {
-    const reach = minAngle > 0 ? this.size / minAngle : Infinity;
-    if (Math.abs(x - this._x) + Math.abs(z - this._z) < 4 && reach === this._reach) return;
-    this._x = x;
-    this._z = z;
-    this._reach = reach;
-    const near = Math.min(reach, SHADOW_REACH);
-    let nn = 0, nf = 0;
-    const N = this.near.instanceMatrix.array, F = this.far.instanceMatrix.array;
-    const NC = this.near.instanceColor?.array, FC = this.far.instanceColor?.array;
+  /**
+   * Re-pick the drawn instances for this frame's camera (world matrix, its inverse and the projection current).
+   * `view`: the draw distance (draw-distance.js) — its minAngle (radians a pixel spans), occlusion and shadowNear.
+   */
+  cull(camera, view) {
+    const minAngle = view?.minAngle ?? 0, occ = view?.occlusion?.ready ? view.occlusion : null;
+    const reach = minAngle > 0 ? this.size / minAngle : Infinity, castReach = view?.shadowNear ?? 140;
+    _frustum.setFromProjectionMatrix(_vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    const P = _frustum.planes, e = camera.matrixWorld.elements, cx = e[12], cy = e[13], cz = e[14];
+    const [lx, ly, lz] = this.lc, [hx, hy, hz] = this.le, M = this.m, next = this._next;
+    let nn = 0, nf = 0, ns = 0;
     for (let i = 0; i < this.n; i++) {
-      const d = Math.hypot(this.x[i] - x, this.z[i] - z);
-      if (d > reach) { this.slot[i] = -1; continue; }
-      const inNear = d <= near, k = inNear ? nn++ : nf++;
-      (inNear ? N : F).set(this.m.subarray(i * 16, i * 16 + 16), k * 16);
-      if (this.c) (inNear ? NC : FC).set(this.c.subarray(i * 3, i * 3 + 3), k * 3);
-      this.slot[i] = inNear ? k : -2 - k;
+      const o = i * 16, m0 = M[o], m1 = M[o + 1], m2 = M[o + 2];
+      if (m0 === 0 && m1 === 0 && m2 === 0) continue; // (collapsed: smashed or knocked loose)
+      const m4 = M[o + 4], m5 = M[o + 5], m6 = M[o + 6], m8 = M[o + 8], m9 = M[o + 9], m10 = M[o + 10];
+      // its world box: the centre, and the half extents of the local box turned through the matrix
+      const x = m0 * lx + m4 * ly + m8 * lz + M[o + 12], y = m1 * lx + m5 * ly + m9 * lz + M[o + 13], z = m2 * lx + m6 * ly + m10 * lz + M[o + 14];
+      const ex = Math.abs(m0) * hx + Math.abs(m4) * hy + Math.abs(m8) * hz;
+      const ey = Math.abs(m1) * hx + Math.abs(m5) * hy + Math.abs(m9) * hz;
+      const ez = Math.abs(m2) * hx + Math.abs(m6) * hy + Math.abs(m10) * hz;
+      const d = Math.hypot(x - cx, y - cy, z - cz);
+      if (d > reach) continue; // (under a pixel)
+      let seen = true;
+      for (let k = 0; k < 6; k++) {
+        const nv = P[k].normal;
+        if (nv.x * x + nv.y * y + nv.z * z + P[k].constant < -(Math.abs(nv.x) * ex + Math.abs(nv.y) * ey + Math.abs(nv.z) * ez)) { seen = false; break; }
+      }
+      if (seen && occ) {
+        _box.x0 = x - ex; _box.x1 = x + ex; _box.z0 = z - ez; _box.z1 = z + ez; _box.y1 = y + ey;
+        if (occ.hidden(_box)) seen = false;
+      }
+      const casts = d <= castReach;
+      if (seen) { if (casts) next[0][nn++] = i; else next[1][nf++] = i; }
+      else if (casts) next[2][ns++] = i;
     }
-    for (const [mesh, n] of [[this.near, nn], [this.far, nf]]) {
+    const counts = [nn, nf, ns];
+    for (let k = 0; k < 3; k++) {
+      const mesh = this.meshes[k], old = this.picks[k], cur = next[k], n = counts[k];
+      for (let s = 0; s < mesh.count; s++) if (this.where[old[s]] === k + 1) this.where[old[s]] = 0;
+      for (let s = 0; s < n; s++) { this.where[cur[s]] = k + 1; this.at[cur[s]] = s; }
+      let same = n === mesh.count;
+      for (let s = 0; same && s < n; s++) same = cur[s] === old[s];
+      this.picks[k] = cur;
+      next[k] = old;
+      if (same) continue; // (setMatrixAt / setColorAt keep the drawn copies of unchanged picks current)
       mesh.count = n;
-      mesh.instanceMatrix.clearUpdateRanges();
-      mesh.instanceMatrix.addUpdateRange(0, n * 16);
-      mesh.instanceMatrix.needsUpdate = true;
-      if (mesh.instanceColor) {
-        mesh.instanceColor.clearUpdateRanges();
-        mesh.instanceColor.addUpdateRange(0, n * 3);
-        mesh.instanceColor.needsUpdate = true;
+      const A = mesh.instanceMatrix, C = mesh.instanceColor;
+      for (let s = 0; s < n; s++) A.array.set(M.subarray(cur[s] * 16, cur[s] * 16 + 16), s * 16);
+      A.clearUpdateRanges();
+      A.addUpdateRange(0, n * 16);
+      A.needsUpdate = true;
+      if (C) {
+        for (let s = 0; s < n; s++) C.array.set(this.c.subarray(cur[s] * 3, cur[s] * 3 + 3), s * 3);
+        C.clearUpdateRanges();
+        C.addUpdateRange(0, n * 3);
+        C.needsUpdate = true;
       }
     }
   }
@@ -605,7 +647,7 @@ class PropSystem {
         const key = this.key(it.x, it.z);
         (this.grid.get(key) ?? this.grid.set(key, []).get(key)).push(prop);
       });
-      this.group.add(mesh.near, mesh.far);
+      this.group.add(...mesh.meshes);
       // pooled tumbling bodies (geometry re-centred on its middle so it spins about its centre); tinted
       // kinds give each body its own material so it takes the smashed box's colour
       const centred = geo.clone().translate(0, -MODELS[kind].h / 2, 0);
@@ -664,7 +706,7 @@ class PropSystem {
         const inv = new THREE.Quaternion().setFromAxisAngle(up, r.rot).invert();
         for (const bk of r.slots) r.locals.push(new THREE.Vector3(bk.mx - r.x, 0, bk.mz - r.z).applyQuaternion(inv));
       }
-      this.group.add(mesh.near, mesh.far, rack.near, rack.far);
+      this.group.add(...mesh.meshes, ...rack.meshes);
       this.bikeMesh = mesh;
       const centred = geo.clone().translate(0, -0.55, 0);
       this.bikePool = Array.from({ length: 10 }, () => {
@@ -716,13 +758,12 @@ class PropSystem {
     for (const m of shown) m.visible = false;
   }
 
-  /** Per frame, once the camera is placed: draw only the props near enough to make out (PropSet). `minAngle`:
-   *  radians a pixel spans (draw-distance.js). */
-  cull(camera, minAngle) {
-    const x = camera.position.x, z = camera.position.z;
-    for (const T of this.typeList) T.mesh.cull(x, z, minAngle);
-    this.bikeMesh?.cull(x, z, minAngle);
-    this.rackMesh?.cull(x, z, minAngle);
+  /** Per frame, once the camera is placed: draw only the props in sight and big enough to make out, and cast only
+   *  near ones (PropSet). `view`: the draw distance (draw-distance.js, updated this frame). */
+  cull(camera, view) {
+    for (const T of this.typeList) T.mesh.cull(camera, view);
+    this.bikeMesh?.cull(camera, view);
+    this.rackMesh?.cull(camera, view);
   }
 
   /** Per frame: car hits, tumbling debris, geysers, quiet resets. Returns the number of new hits. */

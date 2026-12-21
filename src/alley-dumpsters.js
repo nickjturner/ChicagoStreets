@@ -1,7 +1,7 @@
 // alley-dumpsters.js — steel dumpsters down the alleys: the same bin the sanitation stop leaves on the sidewalk
 // (dumpster.js), standing back to a building wall in about half the alleys (where: alley-dumpster-spots.js, picked
-// offline by scripts/find-alley-dumpster-spots.js). Asleep, a bin is only an instance (props.js PropSet: drawn near
-// and far round the camera, dropped under a pixel) with no physics at all. The ones the player comes near wake as a
+// offline by scripts/find-alley-dumpster-spots.js). Asleep, a bin is only an instance (props.js PropSet: drawn while in
+// sight, dropped under a pixel) with no physics at all. The ones the player comes near wake as a
 // live DumpsterStop — a loose body in the traffic: hit it and it slides or goes over, its lids fly open and its
 // trash bursts out across the alley (a Bump and a clang, never a crash). Untouched, it goes back to sleep once the
 // player has moved on (it looks just the same). Knocked about, it stays where it ended up, trash and all, until the
@@ -45,7 +45,7 @@ export class AlleyDumpsters {
     if (this.bins.length) {
       this.set = new PropSet(dormantDumpsterGeometry(), vehicleMaterial(), this.bins, 'alley-dumpsters');
       for (const b of this.bins) this.set.setMatrixAt(b.i, this.pose(b));
-      this.group.add(this.set.near, this.set.far);
+      this.group.add(...this.set.meshes);
     }
     this.awake = [];
     this.piles = []; // trash piles put by, for the next bin to wake
@@ -66,11 +66,9 @@ export class AlleyDumpsters {
     Object.assign(this, { scene, traffic, sight });
   }
 
-  /** Only the instances near enough to make out are drawn (main.js, every frame). */
-  cull(camera, minAngle) {
-    if (!this.set) return;
-    const e = camera.matrixWorld.elements;
-    this.set.cull(e[12], e[14], minAngle);
+  /** Only the instances in sight and big enough to make out are drawn (main.js, every frame; `view`: draw-distance.js). */
+  cull(camera, view) {
+    this.set?.cull(camera, view);
   }
 
   /** Every frame: the awake bins (their lids, tipping, trash), then a few times a second who wakes and who sleeps. */

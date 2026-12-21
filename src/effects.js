@@ -3,6 +3,21 @@
 import * as THREE from 'three';
 import { PALETTE, tagTier1, getGradientMap } from './materials.js';
 
+/**
+ * A particle pool's draw: only its slots up to the last live one (`top` = that slot + 1), so an idle pool draws
+ * nothing, and only that range is uploaded — plus the slots that went out this frame (zeroed). Once all are gone
+ * the ring starts again at slot 0, which keeps the next burst's range short. `dirty`: a matrix was written.
+ */
+export function drawLive(pool, top, dirty = true) {
+  const mesh = pool.mesh, A = mesh.instanceMatrix, hi = Math.max(top, mesh.count);
+  if (!top) pool.next = 0;
+  mesh.count = top;
+  if (!dirty || !hi) return;
+  A.clearUpdateRanges();
+  A.addUpdateRange(0, hi * 16);
+  A.needsUpdate = true;
+}
+
 export class SkidMarks {
   constructor(scene, max = 4000) {
     this.max = max;
@@ -102,15 +117,19 @@ export class Sparks {
 
   update(dt) {
     const { _m, _q, _p, _s, _d, _fw } = this;
+    let top = 0, dirty = false;
     for (let i = 0; i < this.max; i++) {
       const p = this.items[i];
       if (p.age >= p.life) {
         if (p.life > 0) {
           this.mesh.setMatrixAt(i, this._zero);
           p.life = 0;
+          dirty = true;
         }
         continue;
       }
+      top = i + 1;
+      dirty = true;
       p.age += dt;
       p.vy -= 9.8 * dt;
       p.x += p.vx * dt;
@@ -124,7 +143,7 @@ export class Sparks {
       _m.compose(_p.set(p.x, p.y, p.z), _q, _s.set(fade, fade, 0.2 + sp * 0.035));
       this.mesh.setMatrixAt(i, _m);
     }
-    this.mesh.instanceMatrix.needsUpdate = true;
+    drawLive(this, top, dirty); // (none flying: nothing drawn)
   }
 }
 
@@ -155,15 +174,19 @@ export class Smoke {
 
   update(dt) {
     const { _m, _q, _p, _s, _e } = this;
+    let top = 0, dirty = false;
     for (let i = 0; i < this.max; i++) {
       const p = this.items[i];
       if (p.age >= p.life) {
         if (p.life > 0) {
           this.mesh.setMatrixAt(i, this._zero);
           p.life = 0;
+          dirty = true;
         }
         continue;
       }
+      top = i + 1;
+      dirty = true;
       p.age += dt;
       const damp = Math.exp(-2.2 * dt);
       p.vx *= damp;
@@ -181,6 +204,6 @@ export class Smoke {
       _m.compose(_p.set(p.x, p.y, p.z), _q, _s.set(s * 1.15, s * 0.72, s * 1.15));
       this.mesh.setMatrixAt(i, _m);
     }
-    this.mesh.instanceMatrix.needsUpdate = true;
+    drawLive(this, top, dirty); // (no drift: nothing drawn)
   }
 }
