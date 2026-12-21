@@ -58,13 +58,32 @@ const APPROACH = 42; // m: how far ahead of the player that is rolled for
 const APPROACH_PER_MS = 0.9; // m of extra look-ahead for each m/s the player is going (so it unfolds in front of them)
 const SKID_TIME = 1.2; // s: the skid before the load lets go
 const SKID_PUSH = 4.6; // m/s: the sideways shove of the skid (off its line, across the lane)
-const PRESENT = [60, 120]; // s: a loaded flatbed's stint in the traffic, shortest and longest
+export const PRESENT = [60, 120]; // s: a loaded flatbed's stint in the traffic, shortest and longest
 const AWAY = [240, 360]; // s: then it is off the road this long, so one is about one time in five
 const RETURN = 0.5; // chance that it comes back on each check once its away time is up
 const RETRY_GAP = 5; // s between those checks
 const BAND = [200, 400]; // m from the player that it rejoins in: too far to pop into shot, near enough to meet
 const CRANE_CLEAR = 60; // m: it never rejoins this close to a crane's drop zone
 const BLOCK_CLEAR = 25; // m: nor this close to an active roadblock band (a dropped block or a spill)
+
+/**
+ * Is (x, z) clear of the places a road is shut — an active roadblock band (a dropped crane block, a spill's own
+ * pile) or a crane's drop zone — so a special vehicle never rejoins the traffic into a jam or under a hanging
+ * block? (The flatbed and the winter plow truck both rejoin by this.)
+ */
+export function clearRoad(traffic, city, x, z) {
+  for (const o of traffic?.obstacles ?? []) {
+    const ax = x - o.x, az = z - o.z;
+    const u = ax * o.ux + az * o.uz, v = -ax * o.uz + az * o.ux; // along the band, and across it
+    if (Math.abs(u) < o.hd + BLOCK_CLEAR && Math.abs(v) < o.hw + BLOCK_CLEAR) return false;
+  }
+  for (const rt of city?.craneSites?.group?.userData?.runtime ?? []) {
+    const s = rt.site;
+    if (Math.hypot(s.blockX - x, s.blockZ - z) < CRANE_CLEAR) return false;
+  }
+  return true;
+}
+export { AWAY, RETURN, RETRY_GAP, BAND };
 
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E3 = new THREE.Euler(), P3 = new THREE.Vector3(), S3 = new THREE.Vector3();
 const mat = (x, y, z, sx = 1, sy = 1, sz = 1, ry = 0, rx = 0, rz = 0) => M.compose(P3.set(x, y, z), Q.setFromEuler(E3.set(rx, ry, rz, 'YXZ')), S3.set(sx, sy, sz));
@@ -317,16 +336,7 @@ export class PipeSpill {
    * pile) or a crane's drop zone — so the truck never rejoins the traffic into a jam or under a hanging block?
    */
   clearSpot(x, z) {
-    for (const o of this.traffic.obstacles ?? []) {
-      const ax = x - o.x, az = z - o.z;
-      const u = ax * o.ux + az * o.uz, v = -ax * o.uz + az * o.ux; // along the band, and across it
-      if (Math.abs(u) < o.hd + BLOCK_CLEAR && Math.abs(v) < o.hw + BLOCK_CLEAR) return false;
-    }
-    for (const rt of this.city?.craneSites?.group?.userData?.runtime ?? []) {
-      const s = rt.site;
-      if (Math.hypot(s.blockX - x, s.blockZ - z) < CRANE_CLEAR) return false;
-    }
-    return true;
+    return clearRoad(this.traffic, this.city, x, z);
   }
 
   /**

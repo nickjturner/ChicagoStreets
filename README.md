@@ -255,8 +255,9 @@ Park cafe's patio, and round the market stalls (Taste of Chicago, the Christkind
 
 **Winter** (December to February; preview with `?month=1`): snow covers the sidewalks, plazas, parks and flat roofs,
 the trees are frosted and the planters wear snow caps, and the streets turn to grey slush. Your rear wheels leave
-dark tire tracks, and so do the cars around you. Two orange Streets & Sanitation salt trucks with yellow plow blades
-work the main routes, amber beacons flashing. In the street parking bays of the residential and side streets, folding chairs (and the odd
+dark tire tracks, and so do the cars around you. One orange Streets & Sanitation salt truck with a yellow plow blade
+works the main routes, amber beacons flashing — about one time in five, on the same schedule as the flatbed pipe
+truck. In the street parking bays of the residential and side streets, folding chairs (and the odd
 bucket or cone) hold shovelled-out car-sized parking spots: Chicago "dibs".
 
 **The camera** has two views, cycled with `C`, the touch HUD camera icon or the Settings button (the choice is

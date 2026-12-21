@@ -5,7 +5,8 @@
 //   • Tire tracks: the player's rear wheels — and the cars near you — print darker tracks in the slush. They
 //     live in one ring buffer (an InstancedMesh of 1800 marks; the oldest are overwritten), so driving all
 //     day never adds a draw call.
-//   • Two Streets & Sanitation salt / plow trucks work the main routes (traffic.js), amber beacons flashing.
+//   • One Streets & Sanitation salt / plow truck works the main routes (plow-patrol.js), on the flatbed pipe
+//     truck's schedule: one at a time, out about one time in five. Amber beacons flashing.
 //   • "Dibs": folding chairs (and the odd bucket or cone) holding shovelled-out curb spots in the street
 //     parking bays of the residential and side streets — a dark cleared patch of asphalt between two little
 //     snowbanks, taking the place where a parked car would usually stand.
@@ -17,6 +18,7 @@ import { InstanceKit } from './street-dining.js';
 import { PartBuilder } from './car.js';
 import { drapeY } from './terrain.js';
 import { mulberry32, SLAB_H } from './mapData.js';
+import { PlowPatrol } from './plow-patrol.js';
 
 export { WINTER };
 export const SNOW = '#eef0f6';
@@ -38,9 +40,10 @@ export function applyWinterLook(families) {
 
 /** Per-frame winter: the tire tracks and the plows' flashing beacons. */
 export class Winter {
-  constructor(scene) {
+  constructor(scene, traffic, city) {
     this.clock = 0;
     this.tracks = WINTER ? new TireTracks(scene) : null;
+    this.patrol = WINTER ? new PlowPatrol({ traffic, city }) : null;
   }
 
   update(dt, player, traffic) {
@@ -49,6 +52,7 @@ export class Winter {
     const t = (this.clock * 2.6) % 1;
     lampLevels.amber.value = t < 0.18 || (t > 0.32 && t < 0.5) ? 1 : 0.12; // double-flash beacons
     this.tracks.update(player, traffic);
+    this.patrol.update(dt, player);
   }
 }
 
