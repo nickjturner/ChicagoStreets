@@ -34,7 +34,7 @@ import { groundAt } from './terrain.js';
 import { vehicleMaterial, getGradientMap } from './materials.js';
 import { Polyline } from './path.js';
 import { arcadeTrim } from './arcades.js';
-import { scaffold } from './easter-eggs.js';
+import { scaffold, dearbornScaffoldSpot } from './easter-eggs.js';
 import { BLOCK, SLING_TOP, blockHalfGeom, blockSlingGeom, blockRubbleGeom, blockDust } from './crane-block.js';
 import { craneTruck, craneBoom, boomSway, BOOM } from './crane-drop.js';
 import { IMPACT_MAJOR } from './modes/collisions.js';
@@ -352,12 +352,8 @@ function pickSites(pool, rng) {
   return best ?? pool.slice(0, SITES_PER_LAUNCH);
 }
 
-/**
- * Find the launch's construction sites. Runs after the road works are planned (so no site can clash with
- * one of their roadblocks) and after the props are built (so a lamp post or shelter already on the walk
- * rules a frontage out).
- */
-export function planCraneSites(map, ctx, rng = Math.random) {
+/** Every valid crane frontage this launch (before the pool cap), with road works kept clear. */
+function findCandidates(map, ctx) {
   const works = ctx.roadWorks?.sites ?? [];
   const shut = new Set(ctx.roadWorks?.edges ?? []);
   const wallOf = wallIndex(map);
@@ -384,8 +380,41 @@ export function planCraneSites(map, ctx, rng = Math.random) {
       }
     }
   }
+  return cands;
+}
+
+/** The old fixed scaffold-and-rat spot on Dearborn, as a drop location (kept out of crane picks). */
+function dearbornDropLocation(map, ctx) {
+  const s = dearbornScaffoldSpot(ctx);
+  if (!s) return null;
+  return {
+    edge: null, side: 0, s: 0, dx: s.dx, dz: s.dz, ux: s.ux, uz: s.uz,
+    curb: 0, walk: s.depth, width: s.width, depth: s.depth, height: s.height,
+    scafX: s.scafX, scafZ: s.scafZ, rot: s.rot, eggOnly: true, permanent: true,
+  };
+}
+
+/** The crane drop locations for this launch, with the old Dearborn scaffold spot added in. */
+export function planScaffoldLocations(map, ctx, rng = Math.random) {
+  const pool = spreadPool(findCandidates(map, ctx), rng);
+  const dear = dearbornDropLocation(map, ctx);
+  if (dear && !pool.some((p) => Math.hypot(p.scafX - dear.scafX, p.scafZ - dear.scafZ) < POOL_SPACING)) pool.push(dear);
+  return pool;
+}
+
+/**
+ * Find the launch's construction sites. Runs after the road works are planned (so no site can clash with
+ * one of their roadblocks) and after the props are built (so a lamp post or shelter already on the walk
+ * rules a frontage out). The scaffold egg's own location is in the drop lists but never gets a crane.
+ */
+export function planCraneSites(map, ctx, rng = Math.random) {
+  const cands = findCandidates(map, ctx);
   const pool = spreadPool(cands, rng);
-  const sites = pickSites(pool, rng);
+  const dear = dearbornDropLocation(map, ctx);
+  if (dear && !pool.some((p) => Math.hypot(p.scafX - dear.scafX, p.scafZ - dear.scafZ) < POOL_SPACING)) pool.push(dear);
+  const egg = ctx.eggScaffold;
+  const usable = pool.filter((p) => !p.eggOnly && !(egg && Math.hypot(p.scafX - egg.scafX, p.scafZ - egg.scafZ) < POOL_SPACING));
+  const sites = pickSites(usable, rng);
   return { pool, sites, candidates: cands.length };
 }
 

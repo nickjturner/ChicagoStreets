@@ -46,7 +46,7 @@ import { AlleyDumpsters } from './alley-dumpsters.js';
 import { prepBuckingham, buildBuckingham } from './buckingham.js';
 import { buildStreetDining } from './street-dining.js';
 import { planRoadWorks, buildRoadWorks } from './road-works.js';
-import { planCraneSites, buildCraneSites, updateCraneSites } from './crane-sites.js';
+import { planCraneSites, planScaffoldLocations, buildCraneSites, updateCraneSites } from './crane-sites.js';
 import { buildPopcornStands } from './popcorn.js';
 import { applyWinterLook, buildDibs } from './winter.js';
 import { WINTER } from './calendar.js';
@@ -270,12 +270,14 @@ export async function buildCity(map, { focus = null } = {}) {
   await breathe();
   buildStreetDetails(ctx);
   await breathe();
-  const eggs = new EasterEggs(ctx); // before the props, so street furniture keeps clear of them
+  // this session's road works: 8 blocks shut for the visit (before the scaffold egg's drop locations,
+  // so the egg never stands on a closed block, and before any mission picks a start or a stop)
+  ctx.roadWorks = planRoadWorks(map, ctx);
+  const scaffoldLocations = planScaffoldLocations(map, ctx); // this launch's crane drop locations, plus the old Dearborn spot
+  const eggs = new EasterEggs(ctx, scaffoldLocations); // before the props, so street furniture keeps clear of them
   await breathe();
   const dining = buildStreetDining(ctx); // sidewalk cafés (all year), Riverwalk patios + the Clark St dining block (summer)
   await breathe();
-  // this session's road works: 8 blocks shut for the visit (set before any mission picks a start or a stop)
-  ctx.roadWorks = planRoadWorks(map, ctx);
   const popcorn = buildPopcornStands(ctx); // two popcorn shops: striped awnings, signs and sidewalk queues (business hours)
   ctx.shops = emitShopfronts(ctx); // the planned shop and restaurant fronts (now the cafés and the popcorn shops have claimed theirs)
   const parkEvents = new ParkEvents(ctx); // Millennium Park's summer (Movies in the Park in August …)

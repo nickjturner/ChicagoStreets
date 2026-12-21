@@ -40,7 +40,8 @@ export const SEASON = { stPatricks: MONTH === 3, holidays: MONTH === 12 };
 export const KELLY_GREEN = '#33b24a';
 
 // The scaffolded building: a generic building fronting this street, as near the Chicago Theatre (the
-// start) as one comes — Dearborn St, a block west of State (State has enough going on).
+// start) as one comes — Dearborn St, a block west of State (State has enough going on). It is one of the
+// crane drop locations now, so the scaffold and rat move to a new frontage each launch.
 const SCAFFOLD = { street: /dearborn/i, near: 'theatre' };
 
 // --- low-poly kit ----------------------------------------------------------------------------------
@@ -1253,9 +1254,74 @@ function zoneSize(zones, x, z) {
   return size * (0.5 + 0.5 * best);
 }
 
+/**
+ * The old fixed scaffold spot: the nearest building wall to the Chicago Theatre on Dearborn St, with
+ * sidewalk in front. It stays in the crane drop location list, and is offered to the scaffold egg like
+ * any other location. Returns the scaffold's own frame: `ux, uz` points into the building (toward the
+ * wall), `dx, dz` runs along it, and `rot` turns local +z out to the street.
+ */
+export function dearbornScaffoldSpot(ctx) {
+  const { map } = ctx;
+  const th = map.landmarks.find((l) => l.kind === SCAFFOLD.near);
+  if (!th) return null;
+  // the street's centreline segments; the target = its nearest point to the theatre
+  const segs = [];
+  for (const e of map.edges) {
+    if (e.minor || !SCAFFOLD.street.test(e.name ?? '') || ctx.decks?.byEdge?.get(e) || e.br) continue;
+    for (let i = 1; i < e.pts.length; i++) segs.push({ a: e.pts[i - 1], b: e.pts[i], w: e.w });
+  }
+  const onStreet = (x, z) => {
+    let best = null;
+    for (const g of segs) {
+      const [ax, az] = g.a, [bx, bz] = g.b, dx = bx - ax, dz = bz - az;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+      const px = ax + dx * t, pz = az + dz * t, d = Math.hypot(x - px, z - pz);
+      if (!best || d < best.d) best = { d, px, pz, w: g.w };
+    }
+    return best;
+  };
+  const tgt = onStreet(th.x, th.z);
+  if (!tgt) return null;
+  const tx = tgt.px, tz = tgt.pz;
+  // the nearest generic building wall (≥ 18 m long, ≥ 12 m tall) fronting that street, sidewalk in front
+  const free = makeFree(ctx);
+  let best = null;
+  for (const b of map.buildings) {
+    if ((b.H ?? 0) < 12 || b.m) continue;
+    const ring = b.o;
+    for (let i = 0; i < ring.length; i++) {
+      const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length], L = Math.hypot(bx - ax, bz - az);
+      if (L < 18) continue;
+      const mx = (ax + bx) / 2, mz = (az + bz) / 2;
+      let nx = (bz - az) / L, nz = -(bx - ax) / L;
+      if (inRing(mx + nx * 0.5, mz + nz * 0.5, ring)) { nx = -nx; nz = -nz; }
+      const d = Math.hypot(mx - tx, mz - tz);
+      if (d > 260 || (best && d >= best.d)) continue;
+      const st = onStreet(mx, mz); // the street must be right in front of this wall, facing it
+      if (!st || st.d > st.w / 2 + 10 || ((st.px - mx) * nx + (st.pz - mz) * nz) < st.d * 0.9) continue;
+      if (!free(mx + nx * 2, mz + nz * 2, 0.3)) continue;
+      best = { d, ax, az, bx, bz, L, nx, nz, mx, mz, H: b.H };
+    }
+  }
+  if (!best) return null;
+  // sidewalk depth in front of the wall (stop at the curb), shed posts just inside it
+  let depth = 1.5;
+  while (depth < 7 && ctx.surface.heightAt(best.mx + best.nx * (depth + 0.6), best.mz + best.nz * (depth + 0.6)) >= SLAB_H - 0.01) depth += 0.25;
+  depth = Math.max(2.2, depth - 0.45);
+  const width = Math.min(best.L - 2, 26), height = Math.min(best.H - 1, 15);
+  return {
+    scafX: best.mx, scafZ: best.mz,
+    ux: -best.nx, uz: -best.nz, // into the wall; out to the street is (-ux, -uz)
+    dx: best.nz, dz: -best.nx, // along the wall
+    rot: Math.atan2(best.nx, best.nz), width, depth, height,
+    ax: best.ax, az: best.az, bx: best.bx, bz: best.bz,
+  };
+}
+
 export class EasterEggs {
-  constructor(ctx) {
+  constructor(ctx, scaffoldLocations = null) {
     this.ctx = ctx;
+    this.scaffoldLocations = scaffoldLocations; // crane drop locations (crane-sites.js), picked fresh each launch
     this.group = new THREE.Group();
     this.group.name = 'easter-eggs';
     this.free = makeFree(ctx);
@@ -1310,63 +1376,30 @@ export class EasterEggs {
   }
 
   placeScaffold() {
+    const spots = this.scaffoldLocations;
+    if (!spots?.length) return false;
+    // one of this launch's crane drop locations (including the old Dearborn spot), picked fresh each visit
+    const spot = spots[Math.floor(Math.random() * spots.length)];
+    const { scafX, scafZ, ux, uz, dx, dz, rot, width, depth, height } = spot;
     const { map } = this.ctx;
-    const th = map.landmarks.find((l) => l.kind === SCAFFOLD.near);
-    if (!th) return false;
-    // the street's centreline segments; the target = its nearest point to the theatre
-    const segs = [];
-    for (const e of map.edges) {
-      if (e.minor || !SCAFFOLD.street.test(e.name ?? '') || this.ctx.decks?.byEdge?.get(e) || e.br) continue;
-      for (let i = 1; i < e.pts.length; i++) segs.push({ a: e.pts[i - 1], b: e.pts[i], w: e.w });
+    this.ctx.eggScaffold = spot; // crane-sites.js keeps the cranes off this frontage
+    this.group.add(mesh(scaffold(width, height, depth), scafX - ux * 0.06, scafZ - uz * 0.06, rot, SLAB_H, 'egg-scaffold'));
+    // curb-side shed posts, wholly on the sidewalk
+    for (let a = -width / 2; a <= width / 2 + 0.01; a += 3) {
+      this.ctx.world.addCircle(scafX - ux * depth + dx * a, scafZ - uz * depth + dz * a, 0.14);
     }
-    const onStreet = (x, z) => {
-      let best = null;
-      for (const g of segs) {
-        const [ax, az] = g.a, [bx, bz] = g.b, dx = bx - ax, dz = bz - az;
-        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
-        const px = ax + dx * t, pz = az + dz * t, d = Math.hypot(x - px, z - pz);
-        if (!best || d < best.d) best = { d, px, pz, w: g.w };
-      }
-      return best;
-    };
-    const tgt = onStreet(th.x, th.z);
-    if (!tgt) return false;
-    const tx = tgt.px, tz = tgt.pz;
-    // the nearest generic building wall (≥ 18 m long, ≥ 12 m tall) fronting that street, sidewalk in front
-    let best = null;
-    for (const b of map.buildings) {
-      if ((b.H ?? 0) < 12 || b.m) continue;
-      const ring = b.o;
-      for (let i = 0; i < ring.length; i++) {
-        const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length], L = Math.hypot(bx - ax, bz - az);
-        if (L < 18) continue;
-        const mx = (ax + bx) / 2, mz = (az + bz) / 2;
-        let nx = (bz - az) / L, nz = -(bx - ax) / L;
-        if (inRing(mx + nx * 0.5, mz + nz * 0.5, ring)) { nx = -nx; nz = -nz; }
-        const d = Math.hypot(mx - tx, mz - tz);
-        if (d > 260 || (best && d >= best.d)) continue;
-        const st = onStreet(mx, mz); // the street must be right in front of this wall, facing it
-        if (!st || st.d > st.w / 2 + 10 || ((st.px - mx) * nx + (st.pz - mz) * nz) < st.d * 0.9) continue;
-        if (!this.free(mx + nx * 2, mz + nz * 2, 0.3)) continue;
-        best = { d, ax, az, bx, bz, L, nx, nz, mx, mz, H: b.H };
-      }
+    const hs = width / 2 + 0.4, across0 = -0.5, across1 = depth + 0.5;
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const a of [-hs, hs]) for (const b of [across0, across1]) {
+      const x = scafX + dx * a - ux * b, z = scafZ + dz * a - uz * b;
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z);
     }
-    if (!best) return false;
-    // sidewalk depth in front of the wall (stop at the curb), shed posts just inside it
-    let depth = 1.5;
-    while (depth < 7 && this.ctx.surface.heightAt(best.mx + best.nx * (depth + 0.6), best.mz + best.nz * (depth + 0.6)) >= SLAB_H - 0.01) depth += 0.25;
-    depth = Math.max(2.2, depth - 0.45);
-    const width = Math.min(best.L - 2, 26), rot = Math.atan2(best.nx, best.nz);
-    const ox = best.mx + best.nx * 0.05, oz = best.mz + best.nz * 0.05;
-    this.group.add(mesh(scaffold(width, Math.min(best.H - 1, 15), depth), ox, oz, rot, SLAB_H, 'egg-scaffold'));
-    const tx2 = best.nz, tz2 = -best.nx; // along the wall (the mesh's local +x)
-    for (let a = -width / 2; a <= width / 2 + 0.01; a += 3) this.ctx.world.addCircle(ox + tx2 * a + best.nx * depth, oz + tz2 * a + best.nz * depth, 0.14);
-    this.ctx.keepClear.push({ x0: Math.min(best.ax, best.bx) - 2, x1: Math.max(best.ax, best.bx) + 2, z0: Math.min(best.az, best.bz) - 2, z1: Math.max(best.az, best.bz) + 2 });
-    this.claims.push({ x: best.mx, z: best.mz, r: width / 2 + 25 }); // the shed, and the rat just past it
+    this.ctx.keepClear.push({ x0, x1, z0, z1 });
+    this.claims.push({ x: scafX - ux * (depth / 2), z: scafZ - uz * (depth / 2), r: width / 2 + 25 }); // the shed, and the rat just past it
     // the rat on the sidewalk just past one end of the shed, facing the street, picket signs beside it
     for (const [end, gap] of [[1, 3.4], [-1, 3.4], [1, 7], [-1, 7], [1, 11], [-1, 11]]) {
       const a = end * (width / 2 + gap), d = Math.max(1.7, depth / 2 + 0.3); // mid-sidewalk, clear of the shed
-      const x = ox + tx2 * a + best.nx * d, z = oz + tz2 * a + best.nz * d;
+      const x = scafX + dx * a - ux * d, z = scafZ + dz * a - uz * d;
       if (!this.free(x, z, 1.3) || (map.subway ?? []).some((e) => Math.hypot(e.x - x, e.z - z) < 9)) continue; // not jammed against subway stairs
       const pb = inflatableRat();
       picketSign(pb, 2.1 * -end, 1.2, -0.3 * end);
@@ -1374,9 +1407,9 @@ export class EasterEggs {
       this.group.add(mesh(pb, x, z, rot, SLAB_H, 'egg-rat'));
       this.ctx.world.addCircle(x, z, 1.5);
       this.ctx.keepClear.push({ x, z, r: 4 });
-      return { wall: [Math.round(best.mx), Math.round(best.mz)], rat: [Math.round(x), Math.round(z)] };
+      return { wall: [Math.round(scafX), Math.round(scafZ)], rat: [Math.round(x), Math.round(z)], location: { x: Math.round(scafX), z: Math.round(scafZ) } };
     }
-    return { wall: [Math.round(best.mx), Math.round(best.mz)], rat: false };
+    return { wall: [Math.round(scafX), Math.round(scafZ)], rat: false, location: { x: Math.round(scafX), z: Math.round(scafZ) } };
   }
 
   /**
