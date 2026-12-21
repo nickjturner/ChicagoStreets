@@ -5,7 +5,6 @@
 // ramp and movers clear of buildings, the alleys' dumpsters, sidewalks, lawns, crossing streets and side alleys, and at least
 // 3.0 m of clear gap beside it to the opposite wall. No runtime map scanning: pick from this list.
 // Loaded on demand by ambient.js (its own chunk); the matching spot tuning lives in moving-truck.js.
-
 // x, z: truck centre; yaw: heading (+z forward); wallSide: +1 wall on right of travel / -1 on left;
 // gap: clear width between the truck's far side and the opposite wall; w: total wall-to-wall clearance.
 export const TRUCK_SPOTS = [
@@ -2632,8 +2631,8 @@ export const TRUCK_SPOTS = [
     "z": -299.53,
     "yaw": -1.5638,
     "wallSide": -1,
-    "gap": 5.99,
-    "w": 9.56,
+    "gap": 5.9,
+    "w": 9.48,
     "len": 7.2,
     "wid": 2.45,
     "edge": "alley",

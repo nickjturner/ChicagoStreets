@@ -620,6 +620,10 @@ const DROP_WAYS = new Set([
   // the pit — so the slot lined up with neither. Without it the pit takes its one feeder's lane, in line with it.
   24953260,
 ]);
+// OPEN_WAYS: streets OSM has shut to traffic for a while (access=no) that the game keeps open as normal streets.
+// E Lake St from State to Wabash, closed under the 'L' for the State/Lake station rebuild (user, 2026-12-21): without
+// it the block was solid sidewalk between the buildings and Lake St ended at Wabash.
+const OPEN_WAYS = new Set([48785421]);
 // TRIM_WAYS: a way cut short at its vertex nearest `at`, as { id, at: [x, z] }, keeping the part from its first
 // point. (The 400 Lake Shore driveway that ran on under the Drive into DuSable Park used to be trimmed here; since
 // 2026-12-17 Water St ends at its turning circle and the whole driveway is in DROP_WAYS.)
@@ -720,7 +724,7 @@ for (const w of ways.values()) {
   }
   if (!DRIVE.has(t.highway)) continue;
   if (t.highway === 'service' && /parking_aisle|driveway|drive-through/.test(t.service ?? '')) continue;
-  if (t.access === 'private' || t.access === 'no') continue;
+  if ((t.access === 'private' || t.access === 'no') && !OPEN_WAYS.has(w.id)) continue;
   const lift = underground(t) && surfaced(t, w.nodes.map(P).filter(Boolean));
   if (underground(t) && !lift) {
     // only real streets diving below grade get barricaded (not garage ramps / alleys / driveways)
