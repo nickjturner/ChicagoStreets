@@ -166,7 +166,13 @@ async function start() {
   // layer 1: pieces the view leaves out because the fog hides them (draw-distance.js) — the shadow pass still
   // draws them within the near shadow tier, so a nearby tower's long shadow at dusk still falls across the street
   sun.shadow.camera.layers.enable(1);
-  sun.shadow.bias = -0.0004;
+  // The depth bias is a share of the shadow camera's depth range, and that range grows as the sun drops (updateSun):
+  // a fixed share came to over a metre along the light in winter, which cut the first metre off every person's
+  // and car's shadow (they looked to float). Instead it is held at SHADOW_BIAS_M metres whatever the range;
+  // the normal bias does most of the work against acne.
+  const SHADOW_BIAS_M = 0.08;
+  const setShadowBias = () => { const c = sun.shadow.camera; sun.shadow.bias = -SHADOW_BIAS_M / (c.far - c.near); };
+  setShadowBias();
   sun.shadow.normalBias = 0.4;
   scene.add(sun, sun.target);
   // Fade shadows out toward the shadow box's edge instead of stopping dead at it (the directional / spot
@@ -452,6 +458,7 @@ void RE_IndirectDiffuse_Toon(`,
     if (Math.abs(sun.shadow.camera.far - farPlane) > 1) {
       sun.shadow.camera.far = farPlane;
       sun.shadow.camera.updateProjectionMatrix();
+      setShadowBias();
     }
     sun.target.updateMatrixWorld();
   }
