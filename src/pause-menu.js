@@ -1,8 +1,10 @@
 // pause-menu.js — the pause overlay: resume, restart (mission modes only), change vehicle, and the
-// player's volume settings, with a controls reference that matches the platform. Opening it pauses the
+// player's volume settings, with a controls reference that matches the platform — or, in debug mode (five taps on
+// the HUD clock: debug-mode.js), a debug panel in its place: perf test modes, time of day, month and comic filter. Opening it pauses the
 // game loop and sound through main.js's onOpen callback (syncPause). P is the pause key; Esc is left to
 // the browser, which uses it to exit fullscreen.
 import { loadSettings, normalizeSettings, saveSettings } from './settings.js';
+import { PERF_MODES, PERF_LABELS, FILTER_LABELS, MONTH_LABELS } from './debug-mode.js';
 
 const RANGE_KEYS = ['master', 'radio', 'sfx'];
 const LABELS = { master: 'MASTER VOLUME', radio: 'RADIO', sfx: 'SOUND EFFECTS' };
@@ -30,26 +32,9 @@ const TOUCH_CONTROLS = [
 ];
 // keys a focused button or slider inside the panel may use natively (Tab is trapped by the menu)
 const NATIVE_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown', 'Enter', 'NumpadEnter', 'Space']);
-const FOCUSABLE = 'button, input, [href], [tabindex]:not([tabindex="-1"])';
+const FOCUSABLE = 'button, input, select, [href], [tabindex]:not([tabindex="-1"])';
+const TOD_MODES = ['live', 'dawn', 'noon', 'dusk', 'night']; // (time-of-day.js MODES)
 const pct = (v) => `${Math.round(v * 100)}%`;
-
-// Judder hunting on a phone (2026-12-20): a performance test mode, kept on the device and applied by reloading
-// (main.js reads it at start; works in the home-screen app, where there's no address bar for ?shadows=0 / ?occlusion=0).
-const PERF_KEY = 'cs-perf-test';
-const PERF_MODES = ['', 'noocc', 'shadows', 'short'];
-const PERF_LABELS = { '': 'NORMAL', noocc: 'NO OCCLUSION', shadows: 'NO SHADOWS', short: 'SHORT SHADOWS' };
-/** The saved test mode: '' (normal), 'noocc' (everything behind the buildings drawn again: occlusion.js off),
- *  'shadows' (sun shadows off) or 'short' (a 120 m shadow box, not 190 m). (BIG SQUARES, 800 m, juddered at once on
- *  the iPhone; SMALL SQUARES, 200 m, helped and became the phone default.) */
-export function perfTestMode() {
-  try {
-    const m = localStorage.getItem(PERF_KEY) ?? '';
-    return PERF_MODES.includes(m) ? m : '';
-  } catch {
-    return '';
-  }
-}
-export const perfTestLabel = (m = perfTestMode()) => PERF_LABELS[m];
 
 export class PauseMenu {
   /**
@@ -57,10 +42,15 @@ export class PauseMenu {
    *   canRestart?: () => boolean, onOpen?: (open: boolean) => void,
    *   onRestart?: () => void, onChangeVehicle?: () => void,
    *   getCameraMode?: () => string, onCameraToggle?: () => void,
-   *   getKidsControl?: () => boolean, onKidsToggle?: () => void }} deps
+   *   getKidsControl?: () => boolean, onKidsToggle?: () => void, debug?: DebugControls }} deps
+   *
+   * @typedef {{ isOn: () => boolean, realMonth: number, perf: () => string, setPerf: (m: string) => void,
+   *   tod: () => string, setTod: (m: string) => void, month: () => number, setMonth: (m: number) => void,
+   *   filter: () => number, setFilter: (n: number) => void, exit: () => void }} DebugControls
+   *   (main.js: the perf mode and the month are applied by reloading, the time of day and the filter live)
    */
-  constructor({ input, audio, canRestart, onOpen, onRestart, onChangeVehicle, getCameraMode, onCameraToggle, getKidsControl, onKidsToggle } = {}) {
-    Object.assign(this, { input, audio, canRestart, onOpen, onRestart, onChangeVehicle, getCameraMode, onCameraToggle, getKidsControl, onKidsToggle });
+  constructor({ input, audio, canRestart, onOpen, onRestart, onChangeVehicle, getCameraMode, onCameraToggle, getKidsControl, onKidsToggle, debug } = {}) {
+    Object.assign(this, { input, audio, canRestart, onOpen, onRestart, onChangeVehicle, getCameraMode, onCameraToggle, getKidsControl, onKidsToggle, debug });
     this.settings = loadSettings();
     this.open = false;
     this._saveT = null;
@@ -100,15 +90,34 @@ export class PauseMenu {
               <span class="pm-label">KIDS CONTROL</span>
               <button class="pm-btn pm-kids-btn" type="button" data-act="kids" title="Kids control (K)" aria-label="Kids control">OFF</button>
             </div>
-            ${touch ? `<div class="pm-row pm-camera-row">
-              <span class="pm-label">PERF TEST · RELOADS</span>
-              <button class="pm-btn pm-perf-btn" type="button" data-act="perf" aria-label="Performance test mode">${perfTestLabel()}</button>
-            </div>` : ''}
           </section>
-          <section class="pm-section">
+          <section class="pm-section pm-controls">
             <div class="pm-keys">
               ${controls.map(([keys, what]) => `<div class="pm-key-row"><kbd>${keys}</kbd><span>${what}</span></div>`).join('')}
             </div>
+          </section>
+          <section class="pm-section pm-debug" aria-label="Debug">
+            <div class="pm-debug-title">DEBUG</div>
+            <div class="pm-debug-group">
+              <span class="pm-label">PERF TEST · RELOADS</span>
+              <div class="pm-chips">${PERF_MODES.map((m) => `<button class="pm-chip" type="button" data-perf="${m}">${PERF_LABELS[m]}</button>`).join('')}</div>
+            </div>
+            <div class="pm-debug-group">
+              <span class="pm-label">TIME OF DAY</span>
+              <div class="pm-chips">${TOD_MODES.map((m) => `<button class="pm-chip" type="button" data-tod="${m}">${m.toUpperCase()}</button>`).join('')}</div>
+            </div>
+            <label class="pm-debug-group">
+              <span class="pm-label">MONTH · RELOADS</span>
+              <select class="pm-select" data-month aria-label="Month">
+                <option value="0">AUTO (${MONTH_LABELS[(debug?.realMonth ?? 1) - 1]})</option>
+                ${MONTH_LABELS.map((m, i) => `<option value="${i + 1}">${m}</option>`).join('')}
+              </select>
+            </label>
+            <div class="pm-debug-group">
+              <span class="pm-label">FILTER</span>
+              <div class="pm-chips">${[0, 1, 2, 3].map((n) => `<button class="pm-chip" type="button" data-filter="${n}">${FILTER_LABELS[n]}</button>`).join('')}</div>
+            </div>
+            <button class="pm-btn pm-debug-exit" type="button" data-act="debug-exit">EXIT DEBUG MODE</button>
           </section>
         </div>
         <div class="pm-hint outline-w">${hint}</div>
@@ -141,11 +150,25 @@ export class PauseMenu {
       this.sync();
       this.scheduleSave();
     });
-    el.querySelector('[data-act="perf"]')?.addEventListener('click', () => {
-      const next = PERF_MODES[(PERF_MODES.indexOf(perfTestMode()) + 1) % PERF_MODES.length];
-      try { localStorage.setItem(PERF_KEY, next); } catch { return; }
+    // the debug panel (main.js does the work: a perf mode or a month reloads the game)
+    const dbg = this.debug;
+    for (const b of el.querySelectorAll('[data-perf]')) b.addEventListener('click', () => {
+      if (b.dataset.perf === dbg?.perf()) return;
       this.flushSave();
-      location.reload(); // (the shadow pass and the map squares are set up at start)
+      dbg?.setPerf(b.dataset.perf);
+    });
+    for (const b of el.querySelectorAll('[data-tod]')) b.addEventListener('click', () => { dbg?.setTod(b.dataset.tod); this.sync(); });
+    for (const b of el.querySelectorAll('[data-filter]')) b.addEventListener('click', () => { dbg?.setFilter(Number(b.dataset.filter)); this.sync(); });
+    this.monthSelect = el.querySelector('[data-month]');
+    this.monthSelect.addEventListener('change', () => {
+      this.flushSave();
+      dbg?.setMonth(Number(this.monthSelect.value));
+    });
+    el.querySelector('[data-act="debug-exit"]').addEventListener('click', () => {
+      this.flushSave();
+      dbg?.exit();
+      this.sync();
+      this.resumeBtn.focus({ preventScroll: true });
     });
     for (const range of el.querySelectorAll('.pm-range')) {
       range.addEventListener('input', () => this.setValue(range.dataset.set, Number(range.value) / 100));
@@ -179,6 +202,16 @@ export class PauseMenu {
     if (kids !== this.settings.kids) this.settings = normalizeSettings({ ...this.settings, kids });
     const kidsLabel = kids ? 'ON' : 'OFF';
     if (this.kidsBtn && this.kidsBtn.textContent !== kidsLabel) this.kidsBtn.textContent = kidsLabel;
+    // debug mode: the debug panel in place of the controls list, showing what's in effect
+    const dbg = this.debug, on = !!dbg?.isOn();
+    this.panel.classList.toggle('pm-debug-on', on);
+    if (on) {
+      const press = (sel, key, value) => { for (const b of this.el.querySelectorAll(sel)) b.setAttribute('aria-pressed', String(b.dataset[key] === String(value))); };
+      press('[data-perf]', 'perf', dbg.perf());
+      press('[data-tod]', 'tod', dbg.tod());
+      press('[data-filter]', 'filter', dbg.filter());
+      this.monthSelect.value = String(dbg.month());
+    }
   }
 
   /** One setting changed: clamp, apply live, refresh the readouts and save (debounced while dragging). */

@@ -18,7 +18,7 @@ import { SLAB_H, inRing, mulberry32 } from './mapData.js';
 import { groundAt } from './terrain.js';
 import { person, SKIN, HAIR, OUTFITS } from './easter-eggs.js';
 import { chicagoDate } from './time-of-day.js';
-import { WINTER } from './calendar.js';
+import { WINTER, MONTH } from './calendar.js';
 
 export const DECK_Y = 1.6, TERRACE_Y = 3.6;
 const BASIN_Y = 1.5;
@@ -260,7 +260,7 @@ function lawns({ B, map, surface }) {
 const season = (() => {
   const q = new URLSearchParams(typeof location !== 'undefined' ? location.search : '');
   if (q.has('rink')) return q.get('rink') !== '0';
-  const d = chicagoDate(), month = Number(q.get('month')) || d.month, day = Number(q.get('day')) || d.day;
+  const d = chicagoDate(), month = MONTH, day = Number(q.get('day')) || d.day; // (MONTH: ?month= or the debug panel's)
   return (month === 11 && day >= 20) || month === 12 || month === 1; // McCormick Tribune Ice Rink: Nov 20 – Jan 31
 })();
 

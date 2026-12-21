@@ -311,6 +311,12 @@ down to the plaza and ramps down to the deck. You'll find:
 | Tab | View map: the whole city, north up, with you, the objective and a dashed line pointing the way (or click the minimap; Tab / Esc / click to close) |
 | P | Pause menu: resume, restart (mission modes only), change vehicle, camera view, volume (master, radio, sound effects) and controls |
 
+**Debug mode:** tap (or click) the clock five times in quick succession to turn it on or off. While it's on, a
+frame readout shows (on phones too): frame rate and the slowest frame, where the frame's time goes, draw calls,
+triangles and the pieces the buildings hid. The pause menu swaps the controls list for a debug panel: perf test
+modes (no occlusion, no shadows, short shadows; reloads), time of day, calendar month (reloads) and comic filter.
+Its settings are kept on the device, and turning debug mode off clears them.
+
 **Cars and modes:** the Red Sports Car plays **Free Drive**; the Police Cruiser plays **Police Pursuit**; the Fire
 Truck plays **Fire Dispatch**; the Ambulance plays **Medevac**; the Import Tuner plays **Street Race**; the Yellow
 Cab plays **Taxi Driver**; the maroon open-top double-decker plays **Open Top Bus — Hop On, Hop Off**.

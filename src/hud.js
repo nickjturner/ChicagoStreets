@@ -215,10 +215,21 @@ export class HUD {
     this.worldImage = this.renderWorld();
     this.fpsAcc = 0;
     this.fpsFrames = 0;
-    // touch devices also show the slowest drawn frame in the window (real ms): at the 30 fps lock one 50 ms
-    // frame among fifteen 33 ms ones barely moves the average, but it is the judder
-    this.fpsWorst = document.documentElement.classList.contains('touch-device') ? 0 : null;
+    // debug mode (debug-mode.js) adds the slowest drawn frame in the window (real ms) — at the 30 fps lock one 50 ms
+    // frame among fifteen 33 ms ones barely moves the average, but it is the judder — and where its time went
+    this.fpsWorst = 0;
     this.fpsLast = 0;
+    this.debug = false;
+    this.perf = null; // (main.js: the worst of the window)
+    // five quick taps on the clock: debug mode on / off (main.js)
+    this._taps = 0;
+    this._tapAt = 0;
+    this.el.clock.addEventListener('pointerdown', () => {
+      const now = performance.now();
+      this._taps = now - this._tapAt < 600 ? this._taps + 1 : 1;
+      this._tapAt = now;
+      if (this._taps >= 5) { this._taps = 0; this.onClockTaps?.(); }
+    });
     this.lastText = {};
     this.el.mode.addEventListener('click', () => this.onModeClick?.());
     this.el.radio.addEventListener('click', () => this.onRadioClick?.());
@@ -581,24 +592,24 @@ export class HUD {
     // FPS
     this.fpsAcc += dt;
     this.fpsFrames++;
-    if (this.fpsWorst != null) {
-      const now = performance.now(), gap = now - this.fpsLast;
-      this.fpsLast = now;
-      if (gap < 250) this.fpsWorst = Math.max(this.fpsWorst, gap); // (not the gap over a pause)
-    }
+    const now = performance.now(), gap = now - this.fpsLast;
+    this.fpsLast = now;
+    if (gap < 250) this.fpsWorst = Math.max(this.fpsWorst, gap); // (not the gap over a pause)
     if (this.fpsAcc >= 0.5) {
-      const fps = `${Math.round(this.fpsFrames / this.fpsAcc)} FPS`;
-      let line = this.fpsWorst != null ? `${fps} · ${Math.round(this.fpsWorst)} MS` : fps;
-      const p = this.perf; // (phones: main.js — the worst of the window, ms)
-      if (p) {
-        line += `\nSIM ${Math.round(p.sim)} ×${p.steps} · PREP ${Math.round(p.prep)} · DRAW ${Math.round(p.draw)}`;
-        line += `\n${p.calls} CALLS (SHADOW ${p.shadowCalls}) · ${(p.tris / 1e6).toFixed(2)}M TRIS · OCC ${p.occluded}${p.mode ? ` · ${p.mode}` : ''}`;
-        p.sim = p.prep = p.draw = p.calls = p.shadowCalls = p.tris = p.steps = p.occluded = 0;
+      let line = `${Math.round(this.fpsFrames / this.fpsAcc)} FPS`;
+      const p = this.perf;
+      if (this.debug) {
+        line += ` · ${Math.round(this.fpsWorst)} MS`;
+        if (p) {
+          line += `\nSIM ${Math.round(p.sim)} ×${p.steps} · PREP ${Math.round(p.prep)} · DRAW ${Math.round(p.draw)}`;
+          line += `\n${p.calls} CALLS (SHADOW ${p.shadowCalls}) · ${(p.tris / 1e6).toFixed(2)}M TRIS · OCC ${p.occluded}${p.mode ? ` · ${p.mode}` : ''}`;
+        }
       }
+      if (p) p.sim = p.prep = p.draw = p.calls = p.shadowCalls = p.tris = p.steps = p.occluded = 0;
       this.text('fps', this.el.fps, line);
       this.fpsAcc = 0;
       this.fpsFrames = 0;
-      if (this.fpsWorst != null) this.fpsWorst = 0;
+      this.fpsWorst = 0;
     }
     // The DOM readouts run at 10 Hz and the minimap at 15 Hz on every device, not once per animation
     // frame: the map is a per-pixel canvas redraw and the text costs a layout each time. The timers keep

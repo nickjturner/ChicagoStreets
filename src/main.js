@@ -8,7 +8,7 @@ import { Occlusion } from './occlusion.js';
 import { buildCity } from './city.js';
 import { clearBeefSite } from './easter-eggs.js';
 import { updateBeacons, SKY, skyDome, surfaceTime } from './materials.js';
-import { TimeOfDay } from './time-of-day.js';
+import { TimeOfDay, chicagoDate } from './time-of-day.js';
 import { PlayerCar } from './car.js';
 import { TrafficSystem, Signals } from './traffic.js';
 import { LTrains } from './train.js';
@@ -35,7 +35,8 @@ import { MODES } from './modes/mode-manager.js';
 import { TOW } from './tow-rope.js';
 import { loadApprovedRoutes, registerApprovedRoute, formatApprovedRouteEntry } from './data/approved-race-routes.js';
 import { ComicFilter } from './comic.js';
-import { PauseMenu, perfTestMode, perfTestLabel } from './pause-menu.js';
+import { PauseMenu } from './pause-menu.js';
+import { ACTIVE, PERF_LABELS, MONTH_LABELS, saveDebug, readSaved } from './debug-mode.js';
 import { FramePacer } from './frame-pacer.js';
 import { CAMERA_MODES, loadSettings, saveSettings } from './settings.js';
 import { KidsControl } from './kids-control.js';
@@ -92,11 +93,11 @@ async function start() {
 
   // --- renderer / scene --------------------------------------------------------------------
   const mobile = isTouchDevice();
-  // Judder-hunting switches (2026-12-20), to compare on a phone: ?shadows=0 drops the sun's shadow pass,
-  // ?chunk=400 builds the static city in squares of that size (m), ?occlusion=0 draws what the buildings hide.
-  // The pause menu's PERF TEST row picks NO OCCLUSION, NO SHADOWS or SHORT SHADOWS (a 120 m shadow box) on the
-  // device (the home-screen app has no address bar).
-  const debug = new URLSearchParams(location.search), perfTest = perfTestMode();
+  // Perf test switches: ?shadows=0 drops the sun's shadow pass, ?chunk=400 builds the static city in squares of
+  // that size (m), ?occlusion=0 draws what the buildings hide. In debug mode (five taps on the clock: debug-mode.js)
+  // the pause menu's debug panel picks NO OCCLUSION, NO SHADOWS or SHORT SHADOWS (a 120 m phone shadow box) too —
+  // the home-screen app has no address bar.
+  const debug = new URLSearchParams(location.search), perfTest = ACTIVE.perf;
   const noShadows = debug.get('shadows') === '0' || perfTest === 'shadows';
   // Phones build the static city in 200 m squares, not 400: twice the draw calls, but each square's pieces are
   // culled (frustum, fog, the buildings in front) closer to what's really seen, and phones are bound by triangles.
@@ -130,7 +131,8 @@ async function start() {
   // parameter is absent or unknown. V toggles a filter on and off, F cycles all four, and one extra
   // full-screen pass runs while it is on. Looks are tuned in comic.uniforms (see PROFILES).
   const filterParam = new URLSearchParams(location.search).get('filter');
-  const filterLevel = filterParam === null ? 3 : Number(filterParam);
+  const defaultFilter = filterParam === null ? 3 : Number(filterParam);
+  const filterLevel = ACTIVE.filter ?? defaultFilter; // (the debug panel's FILTER, while debug mode is on)
   const level = [0, 1, 2, 3].includes(filterLevel) ? filterLevel : 3;
   // (mobile: the ink is scaled to the small render height, so a pole or truss stays a clean line, not a smear)
   const profile = level === 1 ? 'ink' : level === 3 ? 'filter3' : 'semi';
@@ -455,13 +457,14 @@ void RE_IndirectDiffuse_Toon(`,
   const MAX_STEPS = 5; // fixed steps per rendered frame (83 ms of simulation)
   const RENDER_DT = 0.05; // s: clamp the dt given to camera / HUD / audio smoothing
   const pacer = new FramePacer({ maxFrame: MAX_FRAME, fps: mobile ? 30 : 0 });
-  // phones: where a drawn frame's time goes (ms, the worst of each HUD window): the fixed steps, the per-frame
-  // work before drawing (camera, culling, HUD, audio), and handing the draw calls to WebGL. Judder hunting.
-  const perf = mobile ? { sim: 0, prep: 0, draw: 0, calls: 0, shadowCalls: 0, tris: 0, steps: 0 } : null;
-  if (perf) {
+  // where a drawn frame's time goes (ms, the worst of each HUD window): the fixed steps, the per-frame work before
+  // drawing (camera, culling, HUD, audio), and handing the draw calls to WebGL — the readout shows it in debug mode
+  const perf = { sim: 0, prep: 0, draw: 0, calls: 0, shadowCalls: 0, tris: 0, steps: 0 };
+  {
     renderer.info.autoReset = false; // (calls and triangles counted over the whole frame: every pass)
     hud.perf = perf;
-    perf.mode = perfTest ? perfTestLabel(perfTest) : ''; // (the readout names a test mode, so a screenshot says which)
+    // (the readout names a test setup, so a screenshot says which)
+    perf.mode = [perfTest && PERF_LABELS[perfTest], ACTIVE.month && MONTH_LABELS[ACTIVE.month - 1]].filter(Boolean).join(' · ');
     // the shadow pass's own share (WebGLRenderer calls it on this same object, inside render)
     const sm = renderer.shadowMap, shadowPass = sm.render.bind(sm), info = renderer.info.render;
     sm.render = (...a) => {
@@ -600,16 +603,15 @@ void RE_IndirectDiffuse_Toon(`,
       sirens: ambient.sirenSound(camera, dt), // ambient squad cars / ambulances / engines in earshot
     }, soundLevels(player.pos.x, player.pos.z));
     const tDraw = performance.now();
-    if (perf) { renderer.info.reset(); perf.frameShadow = 0; }
+    renderer.info.reset();
+    perf.frameShadow = 0;
     comic.render(scene, camera); // (plain renderer.render when the comic filter is off)
-    if (perf) {
-      perf.prep = Math.max(perf.prep, tDraw - tPrep);
-      perf.draw = Math.max(perf.draw, performance.now() - tDraw);
-      perf.calls = Math.max(perf.calls, renderer.info.render.calls);
-      perf.shadowCalls = Math.max(perf.shadowCalls, perf.frameShadow);
-      perf.tris = Math.max(perf.tris, renderer.info.render.triangles);
-      perf.occluded = Math.max(perf.occluded ?? 0, drawDistance.occluded); // (pieces the buildings hid)
-    }
+    perf.prep = Math.max(perf.prep, tDraw - tPrep);
+    perf.draw = Math.max(perf.draw, performance.now() - tDraw);
+    perf.calls = Math.max(perf.calls, renderer.info.render.calls);
+    perf.shadowCalls = Math.max(perf.shadowCalls, perf.frameShadow);
+    perf.tris = Math.max(perf.tris, renderer.info.render.triangles);
+    perf.occluded = Math.max(perf.occluded ?? 0, drawDistance.occluded); // (pieces the buildings hid)
   }
 
   function frame(now) {
@@ -628,7 +630,7 @@ void RE_IndirectDiffuse_Toon(`,
       steps++;
     }
     if (steps === MAX_STEPS) acc = 0; // drop the leftover backlog after a very slow frame
-    if (perf && steps) { perf.sim = Math.max(perf.sim, performance.now() - tSim); perf.steps = Math.max(perf.steps, steps); }
+    if (steps) { perf.sim = Math.max(perf.sim, performance.now() - tSim); perf.steps = Math.max(perf.steps, steps); }
     // Draw only when the game moved, and move the camera by the same game time. Drawing between steps
     // (every other refresh on a 120 Hz screen) would show the camera gliding on round a car that hasn't
     // moved — a judder of the hero car. So a 120 Hz screen draws a steady 60 fps.
@@ -668,8 +670,43 @@ void RE_IndirectDiffuse_Toon(`,
   window.addEventListener('orientationchange', syncPause);
 
   // --- pause menu + settings -------------------------------------------------------------------------
+  // debug mode: five taps on the HUD clock turn it on or off (debug-mode.js); its panel sits in the pause menu
+  const debugOn = () => document.documentElement.classList.contains('debug-mode');
+  const setDebugMode = (on) => {
+    document.documentElement.classList.toggle('debug-mode', on);
+    hud.debug = on;
+    if (on) {
+      saveDebug({ on: true });
+      hud.toast('DEBUG MODE ON · PAUSE FOR THE PANEL', 2200);
+      return;
+    }
+    // off: everything it set goes back (the perf mode and the month were applied at start: reload for those)
+    const reload = !!(ACTIVE.perf || ACTIVE.month);
+    saveDebug({ on: false, perf: '', month: 0, filter: null });
+    comic.setFilter(defaultFilter);
+    if (tod.mode !== 'live') tod.set('live');
+    hud.toast('DEBUG MODE OFF', 1600);
+    if (reload) location.reload();
+  };
+  document.documentElement.classList.toggle('debug-mode', ACTIVE.on);
+  hud.debug = ACTIVE.on;
+  hud.onClockTaps = () => setDebugMode(!debugOn());
+  const debugControls = {
+    isOn: debugOn,
+    realMonth: chicagoDate().month,
+    perf: () => perfTest, // (in effect this session)
+    setPerf: (m) => { saveDebug({ on: true, perf: m }); location.reload(); },
+    tod: () => tod.mode,
+    setTod: (m) => tod.set(m),
+    month: () => readSaved().month,
+    setMonth: (m) => { saveDebug({ on: true, month: m }); location.reload(); },
+    filter: () => (comic.enabled ? ({ ink: 1, semi: 2, filter3: 3 }[comic.profile] ?? 3) : 0),
+    setFilter: (n) => { comic.setFilter(n); saveDebug({ on: true, filter: n }); },
+    exit: () => setDebugMode(false),
+  };
+
   pauseMenu = new PauseMenu({
-    input, audio,
+    input, audio, debug: debugControls,
     onOpen: syncPause,
     getCameraMode: () => camMode,
     onCameraToggle: () => cycleCamera(),
