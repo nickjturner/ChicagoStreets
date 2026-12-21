@@ -18,6 +18,15 @@ export function setChunkSize(size) {
 const TALL = 6; // m over the ground: taller pieces are 'high' (skyline: they get a fog silhouette)
 const SMALL = 2; // m: things smaller than this are filed apart (draw-distance.js drops them once under a pixel)
 const GLOBAL = 200; // m: triangles longer than this (the table, the plinth, the lake) aren't cut into squares
+// Fog silhouette (mesh-work.js: silhouetteTriangles): a whole map square past the fog, drawn as one flat outline
+// against the sky. Only the big upright walls of its tall buildings are kept — no flat roof caps (never seen from
+// the low chase camera), no window panes / signs / trim bands (cast:false classes are left out), no small roof
+// plant or masts (size and edge tests). Each building is left as its extruded footprint prism, so the skyline
+// outline is the same in far fewer triangles.
+const SIL_MIN_SIZE = 6; // m: the piece (the building or prop) a triangle belongs to
+const SIL_MIN_EDGE = 1.5; // m: shortest side of the triangle (drops masts, antennas, thin trim bands and braces)
+const SIL_MIN_HSPAN = 3; // m: horizontal reach of the triangle (drops skinny tall boxes)
+const SIL_MAX_NY = 0.9; // |normal.y| above this: a flat roof / underside cap, not a wall
 // flat face normals in four bytes, not twelve (it pays for the colours) — but not on the facades: their window grid
 // is laid out along the wall from its normal times its world position, where a byte's rounding shifts it a window
 const QUANT_NORMALS = true;
@@ -89,13 +98,19 @@ export function runPass(jobs, env, { ring = null, focus = null, radii = null } =
     const draped = drapeArrays(grid, waterY, job.attrs, job.sunk, keep);
     triangles += route(draped, job, out, ground, accept);
   }
-  const meshes = [], tall = new Map(); // map square → its tall pieces' positions (its fog silhouette)
+  const meshes = [], tall = new Map(); // map square → its tall pieces' simplified wall triangles (its fog silhouette)
   for (const [key, p] of out) {
     const attrs = join(p);
+    // each triangle's piece size (m), in the same order as the joined triangles (used by the silhouette filter)
+    const sizes = new Float32Array(p.n);
+    for (let o = 0, i = 0; i < p.chunks.length; i++) { const c = p.chunks[i]; sizes.set(c.pieceSizes, o); o += c.n; }
     p.chunks = null; // (let the pieces go as each mesh is made)
     const position = attrs[0].array;
     meshes.push({ key, cls: p.cls.key, part: p.part, cell: p.cell, feat: p.cls.keep ? Infinity : p.feat, attrs, ...extent(position) });
-    if (p.part === 'high' && p.cls.silhouette) (tall.get(p.cell) ?? tall.set(p.cell, []).get(p.cell)).push(position);
+    if (p.part === 'high' && p.cls.silhouette && p.cls.cast !== false) {
+      const walls = silhouetteTriangles(position, sizes);
+      if (walls.length) (tall.get(p.cell) ?? tall.set(p.cell, []).get(p.cell)).push(walls);
+    }
   }
   const silhouettes = [];
   for (const [cell, arrays] of tall) {
@@ -105,6 +120,32 @@ export function runPass(jobs, env, { ring = null, focus = null, radii = null } =
     silhouettes.push({ cell, position, ...extent(position) });
   }
   return { meshes, silhouettes, triangles };
+}
+
+/**
+ * The fog silhouette's triangles from one tall mesh's position array: only the plain upright walls of big pieces.
+ * Flat caps (roofs, box tops and undersides), thin trim / masts / braces and roof-top plant are dropped, so each
+ * tall building stands as a minimal extruded prism — the same outline against the sky, far fewer triangles.
+ */
+function silhouetteTriangles(pos, sizes) {
+  const tris = pos.length / 9, keep = [];
+  for (let t = 0; t < tris; t++) {
+    if (sizes[t] < SIL_MIN_SIZE) continue;
+    const o = t * 9;
+    const ax = pos[o], ay = pos[o + 1], az = pos[o + 2];
+    const bx = pos[o + 3], by = pos[o + 4], bz = pos[o + 5];
+    const cx = pos[o + 6], cy = pos[o + 7], cz = pos[o + 8];
+    const abx = bx - ax, aby = by - ay, abz = bz - az, acx = cx - ax, acy = cy - ay, acz = cz - az;
+    const nx = aby * acz - abz * acy, ny = abz * acx - abx * acz, nz = abx * acy - aby * acx;
+    const L = Math.hypot(nx, ny, nz);
+    if (L < 1e-6 || Math.abs(ny) > SIL_MAX_NY * L) continue; // horizontal cap (not seen from the street)
+    const e0 = Math.hypot(abx, aby, abz), e1 = Math.hypot(cx - bx, cy - by, cz - bz), e2 = Math.hypot(acx, acy, acz);
+    if (Math.min(e0, e1, e2) < SIL_MIN_EDGE) continue; // thin trim band, mast, antenna, brace
+    const hspan = Math.max(Math.hypot(abx, abz), Math.hypot(cx - bx, cz - bz), Math.hypot(acx, acz));
+    if (hspan < SIL_MIN_HSPAN) continue; // skinny tall box
+    keep.push(ax, ay, az, bx, by, bz, cx, cy, cz);
+  }
+  return new Float32Array(keep);
 }
 
 /** File a job's draped triangles under out's mesh keys (only the keys `accept` takes, if given): returns how many. */
@@ -135,7 +176,7 @@ function route(draped, job, out, ground, accept) {
     filed++;
     if (size[t * 3] > G.feat) G.feat = size[t * 3];
   }
-  for (const G of groups) G.arrays = attrs.map((a) => new a.array.constructor(G.n * 3 * a.itemSize));
+  for (const G of groups) { G.arrays = attrs.map((a) => new a.array.constructor(G.n * 3 * a.itemSize)); G.sizes = new Float32Array(G.n); }
   for (let t = 0; t < tris; t++) {
     if (slot[t] < 0) continue;
     const G = groups[slot[t]];
@@ -143,6 +184,7 @@ function route(draped, job, out, ground, accept) {
       const src = attrs[i].array, dst = G.arrays[i], s = attrs[i].itemSize * 3, so = t * s, d = G.w * s;
       for (let k = 0; k < s; k++) dst[d + k] = src[so + k];
     }
+    G.sizes[G.w] = size[t * 3];
     G.w++;
   }
   for (const G of groups) {
@@ -151,7 +193,7 @@ function route(draped, job, out, ground, accept) {
     const k = `${cls.key}#${G.key}`;
     let o = out.get(k);
     if (!o) out.set(k, (o = { cls, part, cell, chunks: [], n: 0, feat: 0 }));
-    o.chunks.push({ names, sizes: attrs.map((a) => a.itemSize), normalized: attrs.map((a) => a.normalized), arrays: G.arrays, n: G.n, color: rgb, glow: glowRgb });
+    o.chunks.push({ names, sizes: attrs.map((a) => a.itemSize), normalized: attrs.map((a) => a.normalized), arrays: G.arrays, pieceSizes: G.sizes, n: G.n, color: rgb, glow: glowRgb });
     o.n += G.n;
     o.feat = Math.max(o.feat, global ? Infinity : G.feat);
   }

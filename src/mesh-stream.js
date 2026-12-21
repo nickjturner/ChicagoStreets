@@ -43,6 +43,8 @@ export function silhouetteMesh(s) {
   const mesh = new THREE.Mesh(geometryOf({ attrs: [{ name: 'position', array: s.position, itemSize: 3, normalized: false }], box: s.box, sphere: s.sphere }), fogSilhouetteMaterial());
   mesh.name = 'fog-silhouette';
   mesh.userData.silhouette = s.cell;
+  mesh.castShadow = false; // (unlit flat outline: never in the shadow pass, never lit by shadows)
+  mesh.receiveShadow = false;
   mesh.matrixAutoUpdate = false;
   return mesh;
 }

@@ -149,16 +149,20 @@ async function start() {
   const sun = new THREE.DirectionalLight('#fffee6', 2.2);
   sun.castShadow = true;
   sun.shadow.mapSize.set(mobile ? 2048 : 4096, mobile ? 2048 : 4096);
-  // A wide orthographic frustum, 230 m (phones 190 m) each way, pushed out ahead of the car the way the camera
-  // looks (updateSun): the low chase view sees a long way down the road, so that's where the shadow goes —
-  // ~355 m ahead (phones ~295 m) against ~100 m behind, where only the foot of the frame is. The 4k map keeps
-  // 11 cm texels over that span on a desktop. Shadows fade out over the box's outer tenth (patched in below),
-  // so its edge never shows as a line where they pop in.
-  const SHADOW_HALF = mobile ? (perfTest === 'short' ? 120 : 190) : 230, SHADOW_AHEAD = SHADOW_HALF * 0.55;
-  Object.assign(sun.shadow.camera, { left: -SHADOW_HALF, right: SHADOW_HALF, top: SHADOW_HALF, bottom: -SHADOW_HALF, near: 10, far: 2600 });
+  // A wide orthographic frustum, 420 m (phones 190 m) each way, pushed a fixed 130 m ahead of the car along its
+  // heading (updateSun), so forward shadow reach is about 550 m and rear reach 290 m and neither depends on
+  // speed. The 4k map keeps 20 cm texels over that span on a desktop. Shadows fade out smoothly over the box's
+  // outer fifth (patched in below), so its edge never shows as a line where they pop in.
+  const SHADOW_HALF = mobile ? (perfTest === 'short' ? 120 : 190) : 420;
+  const SHADOW_AHEAD = mobile ? (perfTest === 'short' ? 40 : 60) : 130; // m: constant forward offset along the car's heading
+  const CASTER_MAX_H = 450; // m: tallest caster (Willis Tower); lets updateSun size the light distance to fit its long shadow
+  // The shadow camera sits back along the light far enough (updateSun) that its near plane never cuts off a tall
+  // building up-sun: at low sun such a tower throws a shadow across the whole view, and cutting it out makes that
+  // shadow pop in when the car drives past the near plane.
+  Object.assign(sun.shadow.camera, { left: -SHADOW_HALF, right: SHADOW_HALF, top: SHADOW_HALF, bottom: -SHADOW_HALF, near: 10, far: 6000 });
   sun.shadow.camera.updateProjectionMatrix();
   // layer 1: pieces the view leaves out because the fog hides them (draw-distance.js) — the shadow pass still
-  // draws them, so a far tower's long shadow at dusk still falls across the street
+  // draws them within the near shadow tier, so a nearby tower's long shadow at dusk still falls across the street
   sun.shadow.camera.layers.enable(1);
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.4;
@@ -169,7 +173,7 @@ async function start() {
     'bool frustumTest = inFrustum && shadowCoord.z <= 1.0;',
     `bool frustumTest = inFrustum && shadowCoord.z <= 1.0;
 			vec2 edgeRoom = min( shadowCoord.xy, 1.0 - shadowCoord.xy );
-			shadowIntensity *= smoothstep( 0.0, 0.1, min( edgeRoom.x, edgeRoom.y ) ); // (ChicagoStreets: soft edge)`,
+			shadowIntensity *= smoothstep( 0.0, 0.2, min( edgeRoom.x, edgeRoom.y ) ); // (ChicagoStreets: soft edge)`,
   );
   // Spot lights (only the player's twin headlights) skip the cel ramp's hard steps on toon surfaces: a lamp
   // about 1 m up puts the ramp's N·L = 1/3 step in a ring ~2.7 m ahead of the bumper, which read as a bright
@@ -204,6 +208,9 @@ void RE_IndirectDiffuse_Toon(`,
   const city = await buildCity(map, { focus: startKerb ?? { x: 0, z: 0 } });
   scene.add(city.group);
   const drawDistance = new DrawDistance(city.group, city.model); // what's under a pixel, or lost in the fog, isn't drawn
+  // shadow casters in tiers (draw-distance.js): everything near the car casts; past that only tall building chunks,
+  // at any distance (a far tower up to ~1.1 km up-sun can still throw a long shadow into the box at low sun angles)
+  drawDistance.shadowNear = 140;
   city.meshes?.onMesh((m) => drawDistance.add(m)); // (and the meshes still to come, as they land)
   // what the buildings hide isn't drawn (occlusion.js; ?occlusion=0 or the phone's PERF TEST row turns it off)
   if (city.occlusion && debug.get('occlusion') !== '0' && perfTest !== 'noocc') drawDistance.occlusion = new Occlusion(city.occlusion);
@@ -415,14 +422,31 @@ void RE_IndirectDiffuse_Toon(`,
       lightRight.crossVectors(lightFwd, UP).normalize();
       lightUp.crossVectors(lightRight, lightFwd).normalize();
     }
-    // the shadow box rides out ahead of the hero car the way the camera faces (which is where the screen is)
-    focus.set(player.pos.x + Math.sin(rig.yaw) * SHADOW_AHEAD, player.pos.y, player.pos.z + Math.cos(rig.yaw) * SHADOW_AHEAD);
+    // the shadow box keeps a fixed offset ahead of the car along its heading, whatever its speed: shadow
+    // coverage does not change when the car speeds up, brakes or stops
+    focus.set(
+      player.pos.x + Math.sin(player.heading) * SHADOW_AHEAD,
+      player.pos.y,
+      player.pos.z + Math.cos(player.heading) * SHADOW_AHEAD,
+    );
+    // world-space shadow-texel snapping in the light's own fixed basis: no shimmer or edge crawl as the car moves
     const r = Math.round(focus.dot(lightRight) / TEXEL) * TEXEL;
     const u = Math.round(focus.dot(lightUp) / TEXEL) * TEXEL;
     const f = focus.dot(lightFwd);
     focus.copy(lightRight).multiplyScalar(r).addScaledVector(lightUp, u).addScaledVector(lightFwd, f);
     sun.target.position.copy(focus);
-    sun.position.copy(focus).addScaledVector(tod.lightDir, 1100); // above even Willis' antennas
+    // Light distance and far plane grow as the sun drops, so every caster whose shadow can reach the box stays
+    // in front of the shadow camera's near plane: up-sun box reach (HALF / sin e) plus the longest shadow
+    // (tallest tower / tan e), measured along the light, plus a margin for receivers down-sun of the focus.
+    const sinE = Math.max(0.05, Math.abs(tod.lightDir.y));
+    const cosE = Math.sqrt(1 - sinE * sinE), tanE = sinE / Math.max(0.05, cosE);
+    const sunDist = SHADOW_HALF / tanE + CASTER_MAX_H / sinE + 20;
+    const farPlane = sunDist + SHADOW_HALF / tanE + 200;
+    sun.position.copy(focus).addScaledVector(tod.lightDir, sunDist);
+    if (Math.abs(sun.shadow.camera.far - farPlane) > 1) {
+      sun.shadow.camera.far = farPlane;
+      sun.shadow.camera.updateProjectionMatrix();
+    }
     sun.target.updateMatrixWorld();
   }
 

@@ -575,7 +575,7 @@ export class StaticBuilder {
       jobs.push({
         attrs: Object.entries(merged.attributes).map(([name, a]) => ({ name, array: a.array, itemSize: a.itemSize, normalized: a.normalized })),
         sunk: b.sunk, // (sunk = trench / ramp pieces ride the ground fully; water stays flat)
-        cls: { key: cls.key, keep: cls.keep, vc: cls.vc, glows: cls.glows, exactNormals: cls.exactNormals, silhouette: cls.silhouette },
+        cls: { key: cls.key, keep: cls.keep, vc: cls.vc, glows: cls.glows, exactNormals: cls.exactNormals, silhouette: cls.silhouette, cast: cls.cast },
         rgb: cls.vc ? srgbBytes(b.color) : null,
         glowRgb: cls.glows ? srgbBytes(b.lit) : null,
       });

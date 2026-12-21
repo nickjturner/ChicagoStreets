@@ -10,16 +10,26 @@
 //     pieces as one fog-coloured silhouette: the same outline against the sky, in one draw call;
 //   • what the buildings hide (occlusion.js, when `occlusion` is set): a piece whose top stays under the skyline of
 //     the blocks in front of it, swept from the camera — the Loop behind the streetwall, a plaza three blocks over.
-// Fogged and hidden pieces stay in the shadow pass (layer 1, which the sun's shadow camera also renders: main.js), so a
-// far tower's long shadow at dusk still falls across the street. Nothing that can be seen changes, so nothing
-// pops: this only saves draw calls and vertices.
+// Fogged and hidden pieces stay in the shadow pass (layer 1, which the sun's shadow camera also renders: main.js) while
+// their map square is inside the sun's shadow frustum, so a nearby tower's long shadow at dusk still falls across the
+// street. Shadow casters are tiered by distance from the camera: everything casts within `shadowNear` (140 m); past
+// that only the tall building chunks cast (no props, trees, lamps or impostors). Tall building chunks cast at every
+// distance: the sun's shadow camera frustum culls them itself, and a tall tower up to ~1.1 km up-sun of the shadow
+// box can still throw a long shadow into it at a low sun angle — cutting them off nearer would make that shadow pop
+// in as the car drives. The fog silhouettes never cast at all. Vehicles, bridges and L-pillars aren't handled here
+// and always keep their shadows.
 // Instanced / batched sets elsewhere (the twin lamps, the parked cars, road works, café furniture) opt in with
 // `userData.far` = { feat, low, detailMax, detailMin, pad }: the same pixel and fog rules, plus a detail swap
 // (detailMax: drawn only while that size (m) is a pixel or more; detailMin: its stand-in past that).
 import { fogSilhouetteMaterial } from './materials.js';
+import { cellCorner, CHUNK } from './mesh-work.js';
 
 const PX = 1; // pixels: smaller than this, a small-things mesh isn't drawn
 const MARGIN = 1.5; // m: a piece's top must be this far under the eye to count as seen against the ground
+// m: every caster casts within this reach (main.js sets it). Past it only tall building chunks cast, at any distance.
+const SHADOW_NEAR = 140;
+// shader class keys whose tall pieces are building shells / landmark walls (not props, foliage, signs or lamps)
+const BUILDING_CLASS = /^(facade|toon)\|/;
 // layer masks: drawn / shadow pass only (layer 1, which only the sun's shadow camera has) / not at all
 const SHOWN = 1, SHADOW_ONLY = 2, HIDDEN = 0;
 
@@ -42,6 +52,7 @@ export class DrawDistance {
     this.fogged = 0;
     this.occluded = 0;
     this.occlusion = null; // occlusion.js: pieces the buildings hide from the camera aren't drawn (they still cast)
+    this.shadowNear = SHADOW_NEAR; // m: everything with a casting class casts shadows inside this reach
     this.minAngle = 0; // radians a pixel spans (props.js and street-parking.js size their reach with it)
   }
 
@@ -52,15 +63,23 @@ export class DrawDistance {
     if (!o.isMesh || (o.userData.silhouette == null && o.userData.feat == null)) return;
     const b = bounds(o);
     if (!b) return;
-    if (o.userData.silhouette != null) this.sil.set(o.userData.silhouette, { ...b, mesh: o, active: false });
-    else this.items.push({ ...b, mesh: o, feat: o.userData.feat, part: o.userData.part ?? 'low', cell: o.userData.cell });
+    if (o.userData.silhouette != null) {
+      o.castShadow = false; // (a flat fog outline: never in the shadow pass)
+      o.receiveShadow = false;
+      this.sil.set(o.userData.silhouette, { ...b, mesh: o, active: false });
+    } else {
+      // a tall building chunk (facade or plain wall class, above TALL): the only mid-range shadow casters
+      const key = o.userData.key ?? '';
+      const canyon = o.userData.part === 'high' && BUILDING_CLASS.test(key);
+      this.items.push({ ...b, mesh: o, feat: o.userData.feat, part: o.userData.part ?? 'low', cell: o.userData.cell, cast: o.castShadow, canyon });
+    }
   }
 
   /** Put an instanced / batched set under the pixel and fog rules (see the top of the file). */
   track(o, { feat = Infinity, low = true, detailMax = null, detailMin = null, pad = 0 } = {}) {
     const b = bounds(o, pad);
     if (!b) return;
-    this.extras.push({ ...b, mesh: o, feat, low, detailMax, detailMin });
+    this.extras.push({ ...b, mesh: o, feat, low, detailMax, detailMin, cast: o.castShadow });
   }
 
   /**
@@ -84,6 +103,19 @@ export class DrawDistance {
       s.mesh.layers.mask = s.active && !occ?.hidden(s) ? SHOWN : HIDDEN;
     }
     let hidden = 0, fogged = 0, occluded = 0;
+    // shadow casting per map square (nearest point of the square to the camera): a tall building chunk always
+    // casts (the shadow camera frustum culls what cannot land in the shadow box); anything else casts only while
+    // its square is inside shadowNear
+    const cellDist = new Map();
+    const nearOf = (cell) => {
+      let d = cellDist.get(cell);
+      if (d === undefined) {
+        const [x0, z0] = cellCorner(cell);
+        const dx = Math.max(x0 - cx, 0, cx - x0 - CHUNK), dz = Math.max(z0 - cz, 0, cz - z0 - CHUNK);
+        cellDist.set(cell, (d = Math.hypot(dx, dz)));
+      }
+      return d;
+    };
     for (const it of this.items) {
       const dist = Math.hypot(it.x - cx, it.y - cy, it.z - cz) - it.r; // the nearest it could be
       let mask = SHOWN;
@@ -91,6 +123,11 @@ export class DrawDistance {
       // (depth ≤ distance: only something farther than the fog's end can be past it)
       else if (it.part !== 'global' && dist > far && past(it) && ((it.part === 'high' && this.sil.get(it.cell)?.active) || this.groundBehind(it, cx, cy, cz))) { mask = SHADOW_ONLY; fogged++; }
       else if (occ && it.part !== 'global' && occ.hidden(it)) { mask = SHADOW_ONLY; occluded++; } // (behind the buildings)
+      if (it.cast) {
+        const cast = it.canyon || it.cell == null || nearOf(it.cell) <= this.shadowNear;
+        if (it.mesh.castShadow !== cast) it.mesh.castShadow = cast;
+        if (!cast && mask === SHADOW_ONLY) mask = HIDDEN; // (nothing to cast: out of the shadow pass too)
+      }
       it.mesh.layers.mask = mask;
     }
     for (const it of this.extras) {
@@ -101,6 +138,12 @@ export class DrawDistance {
       else if (it.detailMin != null && dist <= it.detailMin / minAngle) mask = HIDDEN; // (the stand-in, while the detailed one draws)
       else if (it.low && dist > far && past(it) && this.groundBehind(it, cx, cy, cz)) mask = SHADOW_ONLY;
       else if (occ?.hidden(it)) { mask = SHADOW_ONLY; occluded++; }
+      // instanced / batched sets are props, lamps, parked cars and pop-ups: they cast only in the near tier
+      if (it.cast) {
+        const castNear = dist <= this.shadowNear;
+        if (it.mesh.castShadow !== castNear) it.mesh.castShadow = castNear;
+        if (!castNear && mask === SHADOW_ONLY) mask = HIDDEN;
+      }
       it.mesh.layers.mask = mask;
     }
     this.hidden = hidden;
