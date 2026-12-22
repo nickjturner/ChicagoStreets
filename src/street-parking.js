@@ -259,8 +259,9 @@ export class ParkedCars {
   /** A parked car at (x, z) facing yaw: drawn later (build), solid now. */
   add(ctx, kind, color, x, z, yaw) {
     const n = this.cars.length, armed = ((Math.imul(n + 1, 2654435761) >>> 0) % 1000) / 1000 < ALARM_SHARE;
-    const c = { kind, color, x, z, yaw, hx: x, hz: z, hyaw: yaw, id: -1, lod: true, cell: null, col: null, bay: null, live: null, gk: 0, armed, alarm: 0, away: false };
+    const c = { kind, color, x, z, yaw, hx: x, hz: z, hyaw: yaw, id: -1, lod: true, cell: null, col: null, bay: null, live: null, gk: 0, armed, alarm: 0, away: false, hidden: false };
     this.world = ctx.world;
+    this.surface = ctx.surface;
     c.bay = c.col = ctx.world.addPolygon(this.ring(c.kind, x, z, yaw)); // (its own, kept: back on when it's home)
     this.cars.push(c);
     this.bin(c);
@@ -287,9 +288,27 @@ export class ParkedCars {
     c.y = y;
   }
 
+  /** Ground height under a car (street grade plus any lot / slab surface under it). */
+  ground(x, z) {
+    return groundAt(x, z) + (this.surface?.heightAt?.(x, z) ?? 0);
+  }
+
+  /** Show or hide a whole set of parked cars (the tailgate's event-day cars): their colliders go with them. */
+  setHidden(cars, hidden) {
+    for (const c of cars) {
+      if (c.hidden === hidden) continue;
+      c.hidden = hidden;
+      if (c.col) c.col.off = hidden || !!c.live;
+      if (!c.cell) continue;
+      if (hidden) { _m4.makeScale(0, 0, 0); c.cell.bm.setMatrixAt(c.id, _m4); }
+      else this.place(c, c.x, this.ground(c.x, c.z), c.z);
+      this.show(c.cell, c);
+    }
+  }
+
   /** Draw a car only while it's over a pixel (c.vis) and the buildings don't hide it (c.occ). */
   show(cell, c) {
-    const want = c.vis !== false && !c.occ;
+    const want = !c.hidden && c.vis !== false && !c.occ;
     if (c.shown === want) return;
     c.shown = want;
     cell.bm.setVisibleAt(c.id, want);
@@ -315,7 +334,7 @@ export class ParkedCars {
       for (const c of cars) {
         c.id = bm.addInstance(ids[c.kind].lod);
         c.cell = cell;
-        this.place(c, c.x, groundAt(c.x, c.z), c.z);
+        this.place(c, c.x, this.ground(c.x, c.z), c.z);
         col.set(c.color);
         bm.setColorAt(c.id, _v4.set(col.r, col.g, col.b, 0)); // (alpha: lamps off)
         cell.cx += c.x / cars.length;
@@ -559,14 +578,14 @@ export class ParkedCars {
   wakeAround(x, z, r) {
     for (let gi = Math.floor((x - r) / GRID); gi <= Math.floor((x + r) / GRID); gi++)
       for (let gj = Math.floor((z - r) / GRID); gj <= Math.floor((z + r) / GRID); gj++)
-        for (const c of this.grid.get(gkey(gi, gj)) ?? []) if (!c.live && Math.hypot(c.x - x, c.z - z) < r + 3) this.wake(c);
+        for (const c of this.grid.get(gkey(gi, gj)) ?? []) if (!c.live && !c.hidden && Math.hypot(c.x - x, c.z - z) < r + 3) this.wake(c);
   }
 
   wake(c) {
     const W = WAKE[c.kind] ?? WAKE.sedan, { length, width } = DIMS[c.kind] ?? DIMS.sedan;
     c.col.off = true;
     const root = new THREE.Object3D(); // (never in the scene: the batch draws it, from this pose)
-    root.position.set(c.x, groundAt(c.x, c.z), c.z);
+    root.position.set(c.x, this.ground(c.x, c.z), c.z);
     root.rotation.order = 'YXZ';
     root.rotation.y = c.yaw;
     const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
@@ -601,7 +620,7 @@ export class ParkedCars {
       c.col = this.world.addPolygon(this.ring(c.kind, x, z, yaw));
     } else { // barely touched: back exactly where it was parked
       c.x = c.wx; c.z = c.wz;
-      this.place(c, c.x, groundAt(c.x, c.z), c.z);
+      this.place(c, c.x, this.ground(c.x, c.z), c.z);
       c.col.off = false;
     }
   }
@@ -653,7 +672,7 @@ export class ParkedCars {
     this.unbin(c);
     c.x = c.hx; c.z = c.hz; c.yaw = c.hyaw;
     this.bin(c);
-    this.place(c, c.x, groundAt(c.x, c.z), c.z);
+    this.place(c, c.x, this.ground(c.x, c.z), c.z);
     if (c.alarm > 0) {
       c.alarm = 0;
       this.lamps(c, false);

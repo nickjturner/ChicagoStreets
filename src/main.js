@@ -319,6 +319,7 @@ void RE_IndirectDiffuse_Toon(`,
   ['live', 'dawn', 'noon', 'dusk', 'night'].forEach((m, i) => input.on(`Digit${i}`, () => tod.set(m)));
   // roadside pedestrians who step out of the way of traffic (ambient figures, taxi hailers and fares)
   const pedestrians = new Pedestrians({ player, traffic, city });
+  city.tailgate?.attachPedestrians(pedestrians); // tailgate fans sidestep vehicles too
   // game modes: Free Drive ↔ Police Pursuit (M, or the corner button)
   const modes = new ModeManager({ player, traffic, hud, map, scene, camera, city, rig, input, pedestrians });
   // Kids Control: the car drives itself at about 50 mph, and follows a route to a mission target;
@@ -543,6 +544,7 @@ void RE_IndirectDiffuse_Toon(`,
     ambient.update(dt);
     player.update(dt, input, traffic);
     pedestrians.update(dt); // (after both the traffic and the player have moved this step)
+    city.tailgate.update(dt, { player, traffic, camera, effects }); // South Lot tailgates: prop scatter, fans, footballs, grill smoke
     bridgeLift.update(dt, player); // the flotilla wave: real-time roll, boats, leaves, the jump
     pipeSpill.update(dt, player); // the flatbed's spilled pipes (live pipes shove the car: before the hit shake below)
     // hit feedback: a Major hit (15 mph or more) shakes the camera hard, a Minor one under 15 mph lightly
@@ -602,6 +604,7 @@ void RE_IndirectDiffuse_Toon(`,
     city.parked.update(camera, drawDistance); // parked cars: the full model close up, the six-box stand-in down the street, none under a pixel or behind the buildings
     traffic.cull(camera, drawDistance.minAngle, drawDistance.occlusion); // traffic the buildings hide: shadow only; under a pixel: not drawn
     city.props.cull(camera, drawDistance); // street props: only the ones in sight (on screen, not behind the buildings) and over a pixel
+    city.tailgate.cull(camera, drawDistance); // tailgate grills, chairs, coolers: same per-instance culling
     city.alleyBins.cull(camera, drawDistance); // the alleys' sleeping dumpsters: likewise
     for (const set of city.propSets) set.cull(camera, drawDistance); // the twin lamps, their pools, the signal lenses: likewise (never cut for size)
     sight.update();

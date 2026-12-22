@@ -41,6 +41,7 @@ import { WINDOW_SEASON } from './shop-atlas.js';
 import { prepMillennium, buildMillennium } from './millennium.js';
 import { prepFreight, buildFreight, FRINGE } from './freight.js';
 import { buildParking } from './parking.js';
+import { buildTailgateLot } from './tailgate.js';
 import { buildGasStations } from './gas-stations.js';
 import { prepKerbs, buildStreetParking, ParkedCars } from './street-parking.js';
 import { AlleyDumpsters } from './alley-dumpsters.js';
@@ -233,6 +234,7 @@ export async function buildCity(map, { focus = null } = {}) {
   ctx.beachCount = buildBeaches(ctx); // Oak Street, Ohio Street and 12th Street Beaches: the sand, its wall (before the campus: Northerly Island's path bends round it)
   buildMillennium(ctx); // Millennium Park: the 1.6 m deck, its stairs and ramps, and what stands on it
   buildParking(ctx); // surface parking lots: stalls, lot lights, the booth, parked cars
+  const tailgate = buildTailgateLot(ctx); // South Stadium Lot by Soldier Field: oval lot + Sunday tailgates (tailgate.js)
   buildGasStations(ctx); // the five real gas stations: forecourt, canopy over the pumps, the store, the price sign
   buildBuckingham(ctx); // Buckingham Fountain: pink granite plaza, quatrefoil basin, the fountain and its gardens
   buildMarkings(ctx);
@@ -358,6 +360,7 @@ export async function buildCity(map, { focus = null } = {}) {
     dining,
     popcorn,
     parkEvents,
+    tailgate,
     dibs,
     parked: ctx.parked,
     streetParking,

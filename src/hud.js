@@ -499,6 +499,11 @@ export class HUD {
     for (const p of this.map.blocks) poly(p, '#a9a4d0');
     for (const p of this.map.parks) poly(p, '#8fbf4a');
     for (const p of this.map.plazas ?? []) poly(p, '#cdc6e2');
+    const tg = this.map.tailgate; // South Stadium tailgate lot and its access roads (road colour)
+    if (tg) {
+      poly({ outer: tg.lot }, '#6e6a9c');
+      for (const d of tg.roads ?? []) poly({ outer: [[d.x0, d.z0], [d.x1, d.z0], [d.x1, d.z1], [d.x0, d.z1]] }, '#6e6a9c');
+    }
     for (const me of [this.map.metra, this.map.unionCut]) { // the sunk rail cuts (Metra Electric, Union Station), the streets crossing them on their decks
       if (!me?.open?.length) continue;
       g.strokeStyle = '#8e869c';
