@@ -27,6 +27,7 @@ import { BridgeLift, inGate } from './bridge-lift.js';
 import { AmbientEvents } from './ambient.js';
 import { EventPanel } from './event-log.js';
 import { ModeManager } from './modes/mode-manager.js';
+import { Pedestrians } from './pedestrian.js';
 import { CarSelect } from './car-select.js';
 import { FreeDriveStats } from './modes/free-stats.js';
 import { segmentHitsBox } from './collision.js';
@@ -316,8 +317,10 @@ void RE_IndirectDiffuse_Toon(`,
     hud.toast({ 0: 'FILTER OFF', 1: 'FILTER 1 — INK', 2: 'FILTER 2 — SEMI-CEL', 3: 'FILTER 3 — OUTLINE TIERS' }[n]);
   });
   ['live', 'dawn', 'noon', 'dusk', 'night'].forEach((m, i) => input.on(`Digit${i}`, () => tod.set(m)));
+  // roadside pedestrians who step out of the way of traffic (ambient figures, taxi hailers and fares)
+  const pedestrians = new Pedestrians({ player, traffic, city });
   // game modes: Free Drive ↔ Police Pursuit (M, or the corner button)
-  const modes = new ModeManager({ player, traffic, hud, map, scene, camera, city, rig, input });
+  const modes = new ModeManager({ player, traffic, hud, map, scene, camera, city, rig, input, pedestrians });
   // Kids Control: the car drives itself at about 50 mph, and follows a route to a mission target;
   // the player's steering, throttle and brake still take over (K, or the pause menu; saved in settings)
   const kids = new KidsControl({ map, traffic, player, modes, input });
@@ -338,7 +341,7 @@ void RE_IndirectDiffuse_Toon(`,
   bridgeLift.avoidOf = () => modes.keepClear;
   // ambient emergency and traffic events: crashes, police chases, a building fire, an ambulance or fire engine on a run,
   // a traffic stop, a medical call, a breakdown, a garbage truck at a dumpster — all atmospheric, none of them scored or tied to a mission
-  const ambient = new AmbientEvents({ scene, map, city, traffic, player, effects, modes });
+  const ambient = new AmbientEvents({ scene, map, city, traffic, player, effects, modes, pedestrians });
   ambient.sight = sight; // (sites and pack-ups out of shot only: round a corner, never in plain view)
   city.alleyBins.attach(scene, traffic, sight); // the alleys' dumpsters wake into the traffic as the player nears them
   ambient.audio = audio; // the crane-recovery cable snap and metallic car-drop impact
@@ -539,6 +542,7 @@ void RE_IndirectDiffuse_Toon(`,
     kids.update(dt);
     ambient.update(dt);
     player.update(dt, input, traffic);
+    pedestrians.update(dt); // (after both the traffic and the player have moved this step)
     bridgeLift.update(dt, player); // the flotilla wave: real-time roll, boats, leaves, the jump
     pipeSpill.update(dt, player); // the flatbed's spilled pipes (live pipes shove the car: before the hit shake below)
     // hit feedback: a Major hit (15 mph or more) shakes the camera hard, a Minor one under 15 mph lightly
@@ -773,7 +777,7 @@ void RE_IndirectDiffuse_Toon(`,
 
   // Dev handle for debugging / automated checks.
   if (import.meta.env.DEV) window.__chicago = {
-    THREE, map, city, player, traffic, train, boats, rig, renderer, input, scene, groundAt, tod, modes, comic, carSelect, freeStats, audio, touch, syncPause, pauseMenu, craneSites: city.craneSites, pipeSpill, bridgeLift, ambient, roadWorks: city.roadWorks, drawDistance, sight, tow: TOW, cycleCamera, setCameraMode, // (tow: police-only pursuit leash — edit it live)
+    THREE, map, city, player, traffic, train, boats, rig, renderer, input, scene, groundAt, tod, modes, comic, carSelect, freeStats, audio, touch, syncPause, pauseMenu, pedestrians, craneSites: city.craneSites, pipeSpill, bridgeLift, ambient, roadWorks: city.roadWorks, drawDistance, sight, tow: TOW, cycleCamera, setCameraMode, // (tow: police-only pursuit leash — edit it live)
     // 400–500-iteration hazard-isolated dual-bake (legalGpsRoute + outlawDirectRoute) -> Approved Routes List
     bakeRoute: async (startId, turnaroundId, trials) => {
       const [{ bakeDualRoute, BAKER }] = await Promise.all([import('./route-baker.js'), loadApprovedRoutes()]); // (both load on demand)

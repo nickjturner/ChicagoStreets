@@ -366,6 +366,7 @@ export function person(o = {}) {
  */
 export function walkingPerson(o = {}, material = vehicleMaterial()) {
   const pb = person({ ...o, rig: true }), R = pb.rig, group = new THREE.Group(), root = new THREE.Group();
+  if (typeof o.decorate === 'function') o.decorate(pb); // (extra pieces in the body's own frame, e.g. a phone)
   const part = (b, at) => {
     const pivot = new THREE.Group(), m = new THREE.Mesh(b.build().geometry, material);
     m.castShadow = true;

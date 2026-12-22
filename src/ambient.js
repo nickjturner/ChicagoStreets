@@ -60,7 +60,7 @@ import { groundAt } from './terrain.js';
 import { lampLevels, vehicleMaterial, tagTier1 } from './materials.js';
 import { Polyline } from './path.js';
 import { SLAB_H } from './mapData.js';
-import { person, pickSkin, OUTFITS, HAIR, torsoBand } from './easter-eggs.js';
+import { person, walkingPerson, pickSkin, OUTFITS, HAIR, torsoBand } from './easter-eggs.js';
 import { logEvent } from './event-log.js';
 import { BIN, DumpsterStop, TrashPile } from './dumpster.js';
 import { MOVING_TRUCK_TUNING, TRUCK_COLLIDER_OFFSETS, TRUCK_COLLIDER_R, MovingTruckStop } from './moving-truck.js';
@@ -135,9 +135,16 @@ function figure(pb) {
   return m;
 }
 
+/** Every geometry under a walking figure, so its event can dispose them when it clears. */
+function geosOf(obj) {
+  const out = [];
+  obj.traverse((o) => { if (o.geometry) out.push(o.geometry); });
+  return out;
+}
+
 export class AmbientEvents {
-  constructor({ scene, map, city, traffic, player, effects, modes }) {
-    Object.assign(this, { scene, map, city, traffic, player, effects, modes });
+  constructor({ scene, map, city, traffic, player, effects, modes, pedestrians = null }) {
+    Object.assign(this, { scene, map, city, traffic, player, effects, modes, pedestrians });
     this.clock = 0;
     this.events = [];
     this.truckTuning = MOVING_TRUCK_TUNING; // live tuning for the moving-truck RTE (also on __chicago.ambient)
@@ -313,7 +320,7 @@ export class AmbientEvents {
       if (car.parked) this.removeParked(car);
       else this.traffic.removeSuspect(car);
     }
-    for (const obj of ev.props ?? []) obj.parent?.remove(obj);
+    for (const obj of ev.props ?? []) { this.pedestrians?.release(obj); obj.parent?.remove(obj); }
     for (const g of ev.geos ?? []) g.dispose();
     ev.bin?.dispose();
     ev.cluster?.dispose();
@@ -779,8 +786,8 @@ export class AmbientEvents {
     const cop = this.addParked('police', '#1b1c22', x, z, Math.atan2(fx * Math.cos(t) - rx * Math.sin(t), fz * Math.cos(t) - rz * Math.sin(t)), { kerb: 0.3 });
     this.lightbar(cop.model, 'police');
     // the officer: CPD navy, a peaked cap with the checkered band
-    const pb = person({ coat: '#1d2738', legs: '#1d2738', shirt: '#2a3550', cap: '#1a1f2c', capBand: '#f2f2ee', skin: pickSkin(), shoes: '#141418' });
-    const officer = figure(pb);
+    const ow = walkingPerson({ coat: '#1d2738', legs: '#1d2738', shirt: '#2a3550', cap: '#1a1f2c', capBand: '#f2f2ee', skin: pickSkin(), shoes: '#141418' }, vehicleMaterial());
+    const officer = ow.group;
     const half = DIMS[civ[0]][1] / 2;
     let ox = cx + fx * 0.7 + rx * (half + 0.55), oz = cz + fz * 0.7 + rz * (half + 0.55), face = Math.atan2(-rx, -rz);
     if (this.city.world.hits(ox, oz, 0.3)) { // the sidewalk's taken: the driver's window, on the street side
@@ -790,7 +797,8 @@ export class AmbientEvents {
     officer.position.set(ox, this.standY(ox, oz), oz);
     officer.rotation.y = face;
     this.scene.add(officer);
-    return { type: 'stop', x, z, age: 0, life: LIFE.stop, cars: [cop, car], props: [officer], geos: [officer.geometry], marks: [{ x: ox, z: oz }], edge: spot.edge };
+    this.pedestrians?.add({ obj: officer, rig: ow, x: ox, z: oz, yaw: face });
+    return { type: 'stop', x, z, age: 0, life: LIFE.stop, cars: [cop, car], props: [officer], geos: geosOf(officer), marks: [{ x: ox, z: oz }], edge: spot.edge };
   }
 
   /**
@@ -838,12 +846,14 @@ export class AmbientEvents {
       const along = -2.2 - i * 1.3 - Math.random() * 0.8, out = spot.walk - spot.lat + 0.9 + Math.random() * 0.6; // (on the walk, behind any bay)
       const px = x + fx * along + rx * out, pz = z + fz * along + rz * out;
       if (this.city.world.hits(px, pz, 0.35)) continue;
-      const by = figure(person({ coat: OUTFITS[(Math.random() * OUTFITS.length) | 0], hair: HAIR[(Math.random() * HAIR.length) | 0] }));
+      const bw = walkingPerson({ coat: OUTFITS[(Math.random() * OUTFITS.length) | 0], hair: HAIR[(Math.random() * HAIR.length) | 0] }, vehicleMaterial());
+      const by = bw.group;
       by.position.set(px, this.standY(px, pz), pz);
       by.rotation.y = Math.atan2(-rx + fx * -0.6, -rz + fz * -0.6); // toward the stretcher
       this.scene.add(by);
+      this.pedestrians?.add({ obj: by, rig: bw, x: px, z: pz, yaw: by.rotation.y });
       props.push(by);
-      geos.push(by.geometry);
+      geos.push(...geosOf(by));
       marks.push({ x: px, z: pz });
     }
     return { type: 'medical', x, z, age: 0, life: LIFE.medical, cars: [amb], props, geos, marks, edge: spot.edge };
@@ -888,15 +898,20 @@ export class AmbientEvents {
     if (at) { // (by the car, wherever the walk there is free of lamp posts and the like)
       const [dx, dz] = at;
       const coat = OUTFITS[(Math.random() * OUTFITS.length) | 0];
-      const pb = person({ coat, hair: HAIR[(Math.random() * HAIR.length) | 0], phone: 1 }); // forearm up …
-      const [hx, hy, hz] = pb.fig.hands[1];
-      pb.box(hx - 0.04, hy + 0.04, hz, 0.025, 0.15, 0.08, '#24242c'); // … the phone at the ear
-      const driver = figure(pb);
+      const dw = walkingPerson({
+        coat, hair: HAIR[(Math.random() * HAIR.length) | 0], phone: 1, // forearm up …
+        decorate(pb) { // … the phone at the ear
+          const [hx, hy, hz] = pb.fig.hands[1];
+          pb.box(hx - 0.04, hy + 0.04, hz, 0.025, 0.15, 0.08, '#24242c');
+        },
+      }, vehicleMaterial());
+      const driver = dw.group;
       driver.position.set(dx, this.standY(dx, dz), dz);
       driver.rotation.y = Math.atan2(-rx * 0.6 + fx, -rz * 0.6 + fz);
       this.scene.add(driver);
+      this.pedestrians?.add({ obj: driver, rig: dw, x: dx, z: dz, yaw: driver.rotation.y });
       props.push(driver);
-      geos.push(driver.geometry);
+      geos.push(...geosOf(driver));
       marks.push({ x: dx, z: dz });
     }
     return { type: 'breakdown', x, z, age: 0, life: LIFE.breakdown, cars: [car], props, geos, marks, smoke: car, smokeRate: 1.3, edge: spot.edge };

@@ -65,8 +65,8 @@ const clamp01 = (t) => Math.max(0, Math.min(1, t));
 const lerp = (a, b, t) => a + (b - a) * t;
 
 export class Medevac {
-  constructor({ traffic, hud, map, scene, player, camera, city, input }) {
-    Object.assign(this, { traffic, hud, map, scene, player, camera, city, input });
+  constructor({ traffic, hud, map, scene, player, camera, city, input, pedestrians = null }) {
+    Object.assign(this, { traffic, hud, map, scene, player, camera, city, input, pedestrians });
     this.active = false;
     this.siren = false;
     this.state = 'idle'; // idle · enroute (to the patient) · loading · transport (to hospital) · unloading · done
@@ -274,7 +274,7 @@ export class Medevac {
   }
 
   clearIncident() {
-    for (const m of this.scene3) { this.scene.remove(m); m.traverse?.((o) => o.geometry?.dispose()); }
+    for (const m of this.scene3) { this.pedestrians?.release(m); this.scene.remove(m); m.traverse?.((o) => o.geometry?.dispose()); }
     this.scene3 = [];
     if (this.crashCol) { this.crashCol.off = true; this.crashCol = null; }
     this.beacon.visible = false;
@@ -340,12 +340,13 @@ export class Medevac {
   }
 
   addBystander(x, z, faceX, faceZ) {
-    const pb = person({ coat: OUTFITS[Math.floor(Math.random() * OUTFITS.length)], skin: pickSkin(), hair: HAIR[Math.floor(Math.random() * HAIR.length)], up: 1 }); // an arm up, waving the ambulance over
-    const m = mesh(pb);
+    const w = walkingPerson({ coat: OUTFITS[Math.floor(Math.random() * OUTFITS.length)], skin: pickSkin(), hair: HAIR[Math.floor(Math.random() * HAIR.length)], up: 1 }, vehicleMaterial()); // an arm up, waving the ambulance over
+    const m = w.group;
     m.position.set(x, groundAt(x, z) + SLAB_H, z);
     m.rotation.y = Math.atan2(faceX - x, faceZ - z);
     this.scene.add(m);
     this.scene3.push(m);
+    this.pedestrians?.add({ obj: m, rig: w, x, z, yaw: m.rotation.y, armAmp: 0 }); // (the waving arm stays raised)
   }
 
   sidewalkScene(call) {

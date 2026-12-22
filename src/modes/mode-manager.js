@@ -30,10 +30,10 @@ export const MODES = {
 };
 
 export class ModeManager {
-  constructor({ player, traffic, hud, map, scene, camera, city, rig, input }) {
+  constructor({ player, traffic, hud, map, scene, camera, city, rig, input, pedestrians = null }) {
     Object.assign(this, { player, traffic, hud });
     this.pilot = null; // the free driver (a race's rivals and squad cars, the pursuit's suspect), built with the first mission
-    this.deps = { traffic, hud, map, scene, player, camera, city, rig, input, pilot: null };
+    this.deps = { traffic, hud, map, scene, player, camera, city, rig, input, pilot: null, pedestrians };
     this.missions = {}; // mission key → instance, built on first use (getMission)
     this.gps = new GpsRoute({ map, traffic }); // the route line on the maps (each mode says whether, and where)
     this.id = 'free';

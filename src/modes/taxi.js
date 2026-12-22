@@ -115,8 +115,8 @@ const money = (v) => `$${v.toFixed(2)}`;
 const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
 export class TaxiDriver {
-  constructor({ traffic, hud, map, scene, player, camera, city, input }) {
-    Object.assign(this, { traffic, hud, map, scene, player, camera, city, input });
+  constructor({ traffic, hud, map, scene, player, camera, city, input, pedestrians = null }) {
+    Object.assign(this, { traffic, hud, map, scene, player, camera, city, input, pedestrians });
     this.active = false;
     this.siren = false;
     this.state = 'idle'; // free (for hire) · boarding · riding · alighting
@@ -234,6 +234,7 @@ export class TaxiDriver {
   }
 
   dispose(h) {
+    this.pedestrians?.release(h.group);
     this.scene.remove(h.group);
     h.group.traverse((o) => { if (o.geometry && o.geometry !== this.diamondGeo) o.geometry.dispose(); });
   }
@@ -263,6 +264,7 @@ export class TaxiDriver {
     fig.group.rotation.y = spot.face;
     fig.group.name = 'taxi-hailer';
     this.scene.add(fig.group);
+    this.pedestrians?.add({ obj: fig.group, rig: fig, x: spot.x, z: spot.z, yaw: spot.face, armAmp: 0 }); // (the waving arm stays raised)
     this.hailers.push({ ...fig, spot, phase: Math.random() * 6.28, whistled: false, far: 0 });
     return true;
   }
@@ -349,6 +351,7 @@ export class TaxiDriver {
     for (const o of this.hailers) this.dispose(o); // every other waiting fare clears off
     this.hailers = [];
     this.rider = h;
+    this.pedestrians?.release(h.group); // (now walked to the cab by updateWalk)
     h.diamond.visible = false;
     h.arm.rotation.z = 0;
     const P = this.player, fx = Math.sin(P.heading), fz = Math.cos(P.heading);
@@ -443,6 +446,7 @@ export class TaxiDriver {
       this.hud.toast(`TAKE ME TO ${d.label.toUpperCase()}`, 3600, 'fare');
     } else {
       this.leavers.push({ h, t: 2.5 }); // they stand on the kerb a moment, then they're gone
+      this.pedestrians?.add({ obj: h.group, rig: h, x: h.group.position.x, z: h.group.position.z, yaw: h.group.rotation.y });
       this.rider = null;
       const T = this.trip, missed = this.missed, bailed = this.bailed;
       this.trip = null;
