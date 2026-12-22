@@ -5,12 +5,11 @@
 // dark; they are drawn with the streets' parked cars (street-parking.js ParkedCars).
 import { PALETTE } from './materials.js';
 import { mulberry32, inRing } from './mapData.js';
-import { PARKED } from './street-parking.js';
+import { PARKED, parkedLength } from './street-parking.js';
 
 const STALL_W = 2.7, STALL_D = 5.4, AISLE = 6.8; // m
 const FILL = 0.25; // share of stalls with a car in them
 const UP = [0, 1, 0];
-const LEN = { sedan: 4.8, van: 5.6 };
 
 export function buildParking(ctx) {
   const { map, B, world, keepClear } = ctx;
@@ -130,7 +129,9 @@ export function buildParking(ctx) {
       const [kind, color] = PARKED[Math.floor(rng() * PARKED.length)];
       const fwd = s.r.head; // nose toward the stall's head
       const jitterU = (rng() - 0.5) * 0.3, jitterV = (rng() - 0.5) * 0.4;
-      const [cx, cz] = toW(s.u + STALL_W / 2 + jitterU, s.r.v + STALL_D / 2 + jitterV + fwd * Math.max(0, (STALL_D - LEN[kind]) / 2 - 0.3));
+      // nose 0.3 m short of the stall's head (± the jitter): a long one (a pickup, a van) sticks out into the aisle
+      // behind it, never into the stall nose to nose with it (a sedan sits just where it always did)
+      const [cx, cz] = toW(s.u + STALL_W / 2 + jitterU, s.r.v + STALL_D / 2 + jitterV + fwd * ((STALL_D - parkedLength(kind)) / 2 - 0.3));
       const yaw = Math.atan2(vx * fwd, vz * fwd) + (rng() - 0.5) * 0.06;
       ctx.parked.add(ctx, kind, color, cx, cz, yaw);
       cars++;

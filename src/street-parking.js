@@ -14,15 +14,25 @@ import { groundAt } from './terrain.js';
 import { mulberry32, SLAB_H } from './mapData.js';
 import { Polyline } from './path.js';
 
-/** Parked paints: the street fleet's toy colours plus the everyday ones (charcoal, silver, white, black). */
+/** Parked paints (the lots' and the gas stations' cars): the street fleet's toy colours plus the everyday ones
+ * (charcoal, silver, white, black) — about 45 % sedans, 30 % SUVs, 15 % vans and 15 % pickups. */
 export const PARKED = [
   ['sedan', '#21b864'], ['sedan', '#3a74ff'], ['sedan', '#f7f4fb'], ['sedan', '#9c4dff'], ['sedan', '#ff3f7f'],
   ['sedan', '#14c4e8'], ['sedan', '#3b3f52'], ['sedan', '#c9ccd8'], ['sedan', '#b8323f'], ['van', '#ff8414'],
   ['van', '#f4f1f6'], ['van', '#3a68ff'],
+  ['suv', '#3b3f52'], ['suv', '#c9ccd8'], ['suv', '#f7f4fb'], ['suv', '#1fae9c'], ['suv', '#e5483d'], ['suv', '#2b2d38'],
+  ['pickup', '#c8323c'], ['pickup', '#2d6fd6'], ['pickup', '#f7f4fb'],
 ];
 const STREET_SEDANS = ['#3b3f52', '#c9ccd8', '#f7f4fb', '#2b2d38', '#3a74ff', '#b8323f', '#21b864', '#14c4e8', '#9c4dff', '#ff3f7f', '#7d8496', '#c9ccd8', '#3b3f52'];
 const STREET_VANS = ['#f4f1f6', '#ff8414', '#3a68ff'];
-const DIMS = { sedan: { length: 4.8, width: 2.3 }, van: { length: 5.6, width: 2.4 } };
+const STREET_SUVS = ['#3b3f52', '#c9ccd8', '#f7f4fb', '#2b2d38', '#7d8496', '#1fae9c', '#e5483d', '#5b6cff'];
+const STREET_PICKUPS = ['#c8323c', '#2d6fd6', '#f7f4fb', '#3b3f52', '#1f9e5a', '#c9ccd8'];
+const STREET_PAINT = { sedan: STREET_SEDANS, van: STREET_VANS, suv: STREET_SUVS, pickup: STREET_PICKUPS };
+// the kerb's mix, by share: vans, SUVs, pickups, and sedans for the rest
+const STREET_MIX = [['van', 0.1], ['suv', 0.28], ['pickup', 0.1]];
+const DIMS = { sedan: { length: 4.8, width: 2.3 }, van: { length: 5.6, width: 2.4 }, suv: { length: 5.0, width: 2.35 }, pickup: { length: 5.5, width: 2.35 } };
+/** A parked kind's length, bumpers included (m): for fitting it into a stall. */
+export const parkedLength = (kind) => (DIMS[kind] ?? DIMS.sedan).length;
 const CELL = 400; // m: one BatchedMesh per square
 const LOD_NEAR = 115, LOD_FAR = 135; // m: back to the full model inside NEAR, the stand-in past FAR
 const SEEN = 1.5; // m, about a car's height: once that's under a pixel the car isn't drawn (update)
@@ -115,14 +125,16 @@ export function buildStreetParking(ctx) {
       return { x, z, ox, oz, dx: t.dx, dz: t.dz };
     };
     for (let s = T + 0.3 + rng() * 2.5; ;) {
-      const kind = rng() < 0.1 ? 'van' : 'sedan', { length: len, width: wid } = DIMS[kind];
+      let u = rng(), kind = 'sedan';
+      for (const [k, share] of STREET_MIX) { if (u < share) { kind = k; break; } u -= share; }
+      const { length: len, width: wid } = DIMS[kind];
       if (s + len > L - T - 0.3) break;
       if (rng() > busy) { s += len + 0.8 + rng() * 1.5; continue; } // a free space
       // nudge forward (up to 4 m) to fit between whatever stands in the way: under the L, between its columns
       let at = null;
       for (let k = 0; k <= 8 && s + len <= L - T - 0.3 && !(at = fits(s, len, wid)); k++) s += 0.5;
       if (at) {
-        const j = (rng() - 0.5) * 0.08, pick = kind === 'van' ? STREET_VANS : STREET_SEDANS;
+        const j = (rng() - 0.5) * 0.08, pick = STREET_PAINT[kind];
         ctx.parked.add(ctx, kind, pick[Math.floor(rng() * pick.length)], at.x + at.ox * j, at.z + at.oz * j, Math.atan2(at.dx * face, at.dz * face) + (rng() - 0.5) * 0.03);
         cars++;
       }
@@ -184,6 +196,14 @@ function withHazards(geo, kind, standIn = false) {
       pb.box(s * 1.15, 1.25, -2.84, 0.18, 0.26, 0.06, AMBER, LAMP.amber);
       if (standIn) pb.box(s * 0.75, 1.0, 2.79, 0.5, 0.26, 0.06, HEAD, LAMP.head);
     }
+  } else if (kind === 'suv' || kind === 'pickup') {
+    const { length: L, width: W } = DIMS[kind], suv = kind === 'suv';
+    for (const s of [-1, 1]) {
+      pb.box(s * (W / 2 - 0.08), suv ? 1.14 : 1.1, L / 2 + (suv ? 0.05 : 0.02), 0.18, 0.2, 0.1, AMBER, LAMP.amber); // over the indicators
+      // across the foot of the tall tail lamps (the SUV's up its rear corners, the pickup's on the bed's)
+      pb.box(s * (W / 2 - (suv ? 0.14 : 0.08)), suv ? 1.05 : 0.96, -L / 2 - (suv ? 0.08 : 0.04), suv ? 0.24 : 0.18, 0.16, 0.04, AMBER, LAMP.amber);
+      if (standIn) pb.box(s * (W / 2 - (suv ? 0.38 : 0.3)), suv ? 1.14 : 1.1, L / 2 + 0.02, 0.46, 0.26, 0.1, HEAD, LAMP.head);
+    }
   } else {
     const { length: L, width: W } = DIMS.sedan;
     for (const s of [-1, 1]) {
@@ -207,7 +227,7 @@ function withHazards(geo, kind, standIn = false) {
 // list as a still obstacle, so the traffic brakes and swerves round it rather than driving through it.
 // Only the player's neighbourhood remembers the knocks: a shoved car goes back to its own bay (its own collider
 // on again, the rest pose's one gone) once the player is HOME_R m from both spots and neither is in shot.
-const WAKE = { sedan: { offsets: [1.45, 0, -1.45], r: 1.12, mass: 1 }, van: { offsets: [1.6, -0.2, -1.9], r: 1.2, mass: 1.6 } };
+const WAKE = { sedan: { offsets: [1.45, 0, -1.45], r: 1.12, mass: 1 }, van: { offsets: [1.6, -0.2, -1.9], r: 1.2, mass: 1.6 }, suv: { offsets: [1.55, 0, -1.55], r: 1.16, mass: 1.5 }, pickup: { offsets: [1.65, -0.1, -1.75], r: 1.18, mass: 1.6 } };
 const WAKE_R = 8, WAKE_LEAD = 0.35; // m, + s of travel at the mover's speed
 const HOME_R = 150, HOME_EVERY = 0.5; // m, s
 const GRID = 20, gkey = (i, j) => (i + 2048) * 4096 + (j + 2048);
@@ -280,8 +300,7 @@ export class ParkedCars {
     if (!this.cars.length) return this;
     const kinds = [...new Set(this.cars.map((c) => c.kind))];
     const geos = Object.fromEntries(kinds.map((k) => [k, { full: paintable(withHazards(withPatch(fullGeometry(k), k), k)), lod: paintable(withHazards(withPatch(buildParkedLod(k, '#ffffff'), k), k, true)) }]));
-    let verts = 0;
-    for (const k of kinds) verts += geos[k].full.getAttribute('position').count + geos[k].lod.getAttribute('position').count;
+    const vertsOf = (ks) => ks.reduce((n, k) => n + geos[k].full.getAttribute('position').count + geos[k].lod.getAttribute('position').count, 0);
     const squares = new Map();
     for (const c of this.cars) {
       const k = `${Math.floor(c.x / CELL)},${Math.floor(c.z / CELL)}`;
@@ -289,8 +308,9 @@ export class ParkedCars {
     }
     const mat = parkedCarMaterial(), col = new THREE.Color();
     for (const cars of squares.values()) {
-      const bm = new THREE.BatchedMesh(cars.length, verts, 0, mat);
-      const ids = Object.fromEntries(kinds.map((k) => [k, { full: bm.addGeometry(geos[k].full), lod: bm.addGeometry(geos[k].lod) }]));
+      const here = [...new Set(cars.map((c) => c.kind))]; // (only the kinds parked in this square: a car never changes kind or square)
+      const bm = new THREE.BatchedMesh(cars.length, vertsOf(here), 0, mat);
+      const ids = Object.fromEntries(here.map((k) => [k, { full: bm.addGeometry(geos[k].full), lod: bm.addGeometry(geos[k].lod) }]));
       const cell = { bm, ids, cars, cx: 0, cy: 0, cz: 0, r: 0, far: true };
       for (const c of cars) {
         c.id = bm.addInstance(ids[c.kind].lod);

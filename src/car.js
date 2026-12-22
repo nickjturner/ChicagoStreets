@@ -80,6 +80,25 @@ export class PartBuilder {
     }
   }
 
+  /**
+   * A flat round plate on a wheel's face (axis along X) at (cx, cy, cz), facing out along `sx` (±1): a rim or a hub
+   * cap. One-sided, `segs` triangles; at 10 sides its corners line up with wheel()'s.
+   */
+  rim(cx, cy, cz, r, sx, color, segs = 10) {
+    _c.set(color);
+    const step = (2 * Math.PI) / segs;
+    for (let i = 0; i < segs; i++) {
+      const a = i * step, b = a + step;
+      const p = [cx, cy + r * Math.sin(a), cz + r * Math.cos(a)], q = [cx, cy + r * Math.sin(b), cz + r * Math.cos(b)];
+      for (const v of sx > 0 ? [[cx, cy, cz], q, p] : [[cx, cy, cz], p, q]) {
+        this.pos.push(v[0], v[1], v[2]);
+        this.nrm.push(sx, 0, 0);
+        this.col.push(_c.r, _c.g, _c.b);
+        this.lamp.push(0);
+      }
+    }
+  }
+
   build() {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
@@ -344,6 +363,107 @@ function pushGeoBox(pb, geo, x, y, z, color) {
   for (let i = 0; i < p.count; i++) { pb.pos.push(p.getX(i), p.getY(i), p.getZ(i)); pb.nrm.push(n.getX(i), n.getY(i), n.getZ(i)); pb.col.push(c.r, c.g, c.b); pb.lamp.push(0); }
 }
 
+/**
+ * A street tuner's body: a low wedge with a sloped nose, cut round its wheels under rounded arches. Its big wheels
+ * stand taller than its beltline, so the fenders bulge up over them (front fenders and rear haunches above the hood
+ * and deck, as on a '90s import), thick enough that a tyre lifting as the body leans (roll ±0.07, pitch ±0.035 rad)
+ * stays inside them; the front arches are long enough for full lock (±0.45 rad). The middle (|x| < CORE) is a plain
+ * box and nose wedge; each side is built in columns along z, from the arch (or the floor) up to the beltline, nose
+ * slope or fender bulge, whichever is highest. A darker flare follows each arch, inside the tyre's outer face.
+ * Returns the tail's z.
+ */
+function tunerBody(pb, { L, W, bodyTop, wheelZ, wheelR, color, flareColor }) {
+  const FLOOR = 0.46, CORE = 0.54, side = W / 2, zRear = -L / 2 + 0.15, zNose = L / 2 - 0.45, H = 0.57, T = 0.08, FLARE = 0.045;
+  const P = 2.6, f = (v) => Math.sign(v) * Math.abs(v) ** (2 / P);
+  const arc = (k, zc, a, h) => { const t = (k / 5) * Math.PI; return [zc + a * f(Math.cos(t)), wheelR + h * f(Math.sin(t))]; }; // [z, y], k 0…5 from the front
+  const arches = [{ zc: wheelZ, A: 0.62 }, { zc: -wheelZ, A: 0.55 }].map((ar) => ({
+    ...ar,
+    inner: [0, 1, 2, 3, 4, 5].map((k) => arc(k, ar.zc, ar.A, H)).reverse(), // (ascending z)
+    outer: [0, 1, 2, 3, 4, 5].map((k) => arc(k, ar.zc, ar.A + T, H + T)).reverse(),
+  }));
+  const along = (pts, z) => { // a polyline's y at z (null off its ends)
+    if (z < pts[0][0] - 1e-9 || z > pts[pts.length - 1][0] + 1e-9) return null;
+    for (let i = 0; i + 1 < pts.length; i++) if (z <= pts[i + 1][0]) { const [za, ya] = pts[i], [zb, yb] = pts[i + 1]; return ya + ((yb - ya) * (z - za)) / (zb - za || 1); }
+    return pts[pts.length - 1][1];
+  };
+  const belt = (z) => (z <= zNose ? bodyTop : bodyTop - ((z - zNose) / (L / 2 - zNose)) * (bodyTop - FLOOR));
+  const top = (z) => arches.reduce((t, ar) => Math.max(t, along(ar.outer, z) ?? -1), belt(z));
+  const bot = (z, zm) => { const ar = arches.find((a) => Math.abs(zm - a.zc) < a.A); return ar ? along(ar.inner, z) : FLOOR; };
+  // column stations: the ends, the nose's break, every arch corner, and where a fender bulge rises out of the beltline
+  let zs = [zRear, zNose, L / 2, ...arches.flatMap((ar) => [...ar.inner, ...ar.outer].map((q) => q[0]))].filter((z) => z >= zRear && z <= L / 2).sort((a, b) => a - b);
+  const cross = [];
+  for (let i = 0; i + 1 < zs.length; i++) for (const ar of arches) {
+    const za = zs[i], zb = zs[i + 1], ya = along(ar.outer, za), yb = along(ar.outer, zb);
+    if (ya == null || yb == null) continue;
+    const fa = ya - belt(za), fb = yb - belt(zb);
+    if (fa * fb < 0) cross.push(za + ((zb - za) * fa) / (fa - fb));
+  }
+  zs = [...zs, ...cross].sort((a, b) => a - b);
+  // the middle: a box and the nose wedge
+  pb.box(0, (FLOOR + bodyTop) / 2, (zRear + L / 2 - 0.66) / 2, 2 * CORE, bodyTop - FLOOR, L / 2 - 0.66 - zRear, color);
+  pb.taper(FLOOR, bodyTop, { x: CORE, z0: L / 2 - 0.66, z1: L / 2 }, { x: CORE, z0: L / 2 - 0.66, z1: zNose }, color);
+  for (const sx of [-1, 1]) {
+    const [x0, x1] = sx > 0 ? [CORE, side] : [-side, -CORE];
+    for (let i = 0; i + 1 < zs.length; i++) {
+      const za = zs[i], zb = zs[i + 1];
+      if (zb - za < 1e-3) continue;
+      const zm = (za + zb) / 2, ba = bot(za, zm), bb = bot(zb, zm);
+      let ta = top(za), tb = top(zb);
+      if (ta < ba + 0.01 && tb < bb + 0.01) continue;
+      ta = Math.max(ta, ba + 0.01);
+      tb = Math.max(tb, bb + 0.01);
+      const c = [];
+      for (let k = 0; k < 8; k++) { const back = !(k & 4); c.push([k & 1 ? x1 : x0, k & 2 ? (back ? ta : tb) : back ? ba : bb, back ? za : zb]); }
+      pb.hexa(c, color);
+    }
+    for (const ar of arches) {
+      pb.box(sx * (CORE + 0.006), FLOOR + (wheelR + H - FLOOR) / 2, ar.zc, 0.012, wheelR + H - FLOOR, 2 * ar.A, TYRE); // the arch's dark inner wall
+      const [f0, f1] = sx > 0 ? [side - 0.01, side + 0.06] : [-side - 0.06, -side + 0.01];
+      for (let k = 0; k < 5; k++) { // the flare: inner edge on the arch, outer FLARE beyond
+        const Ai = arc(k, ar.zc, ar.A, H), Bi = arc(k + 1, ar.zc, ar.A, H), Ao = arc(k, ar.zc, ar.A + FLARE, H + FLARE), Bo = arc(k + 1, ar.zc, ar.A + FLARE, H + FLARE);
+        const ring = [];
+        for (let i = 0; i < 8; i++) { const O = i & 4 ? (i & 2 ? Ao : Ai) : (i & 2 ? Bo : Bi); ring.push([i & 1 ? f1 : f0, O[1], O[0]]); }
+        pb.hexa(ring, flareColor);
+      }
+    }
+  }
+  // sills under the doors and on under the middle
+  const d0 = -wheelZ + arches[1].A, d1 = wheelZ - arches[0].A;
+  pb.box(0, 0.4, (d0 + d1) / 2, W - 0.14, 0.2, d1 - d0 - 0.04, darker(color, 0.6));
+  pb.box(0, 0.4, (zRear + L / 2) / 2 - 0.2, 2 * CORE - 0.1, 0.2, L / 2 - zRear - 0.6, darker(color, 0.6));
+  return zRear;
+}
+/**
+ * The hero coupe's body round its wheels (both axles, both sides): over each wheel the side of the body (x from
+ * coreX to sideX) is cut away under a rounded arch, A long either side of the axle and H high above it, in five
+ * slices up to the body's top (a squared-off half-ellipse, |cos|^(2/P), |sin|^(2/P): fuller at the shoulders than a
+ * circle, where a steered tyre's corners swing), and a darker flare FLARE wide follows the arch, standing out to
+ * sideX + 0.06. A core coreX each side of the middle fills the body between the arches, its wall in the arch dark.
+ */
+function sportArches(pb, { wheelZ, wheelR, A, H, flare, coreX, sideX, top, color, flareColor }) {
+  const P = 2.6, f = (v) => Math.sign(v) * Math.abs(v) ** (2 / P);
+  const arc = (k, a, h, zc) => { const t = (k / 5) * Math.PI; return [zc + a * f(Math.cos(t)), wheelR + h * f(Math.sin(t))]; }; // [z, y], k 0…5 from the front
+  for (const sz of [-1, 1]) {
+    const zc = sz * wheelZ;
+    pb.box(0, (0.5 + top) / 2, zc, 2 * coreX, top - 0.5, 2 * A, color); // the core between the arches
+    for (const sx of [-1, 1]) {
+      pb.box(sx * (coreX + 0.006), 0.5 + H / 2, zc, 0.012, H, 2 * A, TYRE); // the arch's dark inner wall
+      const [x0, x1] = sx > 0 ? [coreX, sideX] : [-sideX, -coreX], [f0, f1] = sx > 0 ? [sideX - 0.01, sideX + 0.06] : [-sideX - 0.06, -sideX + 0.01];
+      for (let k = 0; k < 5; k++) {
+        const Ai = arc(k, A, H, zc), Bi = arc(k + 1, A, H, zc), Ao = arc(k, A + flare, H + flare, zc), Bo = arc(k + 1, A + flare, H + flare, zc); // (A is the front end: larger z)
+        const slice = [], ring = [];
+        for (let i = 0; i < 8; i++) {
+          const Q = i & 4 ? Ai : Bi;
+          slice.push([i & 1 ? x1 : x0, i & 2 ? top : Q[1], Q[0]]); // over the arch, up to the top
+          const O = i & 4 ? (i & 2 ? Ao : Ai) : (i & 2 ? Bo : Bi);
+          ring.push([i & 1 ? f1 : f0, O[1], O[0]]); // the flare: inner edge on the arch, outer FLARE beyond
+        }
+        pb.hexa(slice, color);
+        pb.hexa(ring, flareColor);
+      }
+    }
+  }
+}
 /**
  * A body-colour pillar on side `sx` of a tapered glasshouse (half-width xb at y0, xt at y1), from z0 to z1 at its
  * foot (z0t to z1t at its top, where it leans): it follows the glass's slant, standing just proud of it, so the
@@ -685,52 +805,49 @@ export function buildCarModel(kind, color, { steerable = false, variant = 0 } = 
     const v = kind === 'import' ? 'hero' : ['boxy', 'fastback', 'winged'][variant % 3];
     length = v === 'boxy' ? 4.7 : 4.55;
     width = 2.3;
-    wheelR = 0.52;
+    wheelR = 0.5;
     wheelZ = 1.5;
     wheelX = 1.04;
     const bodyTop = v === 'boxy' ? 1.12 : 1.02, cabTop = v === 'boxy' ? 1.66 : 1.56, TINT = '#262c3a';
-    const graphic = v === 'winged' ? '#6a2fb0' : '#1d1d24';
-    pb.box(0, (0.46 + bodyTop) / 2, -0.15, width, bodyTop - 0.46, length - 0.6, color); // body
-    pb.taper(0.46, bodyTop, { x: width / 2, z0: length / 2 - 0.66, z1: length / 2 }, { x: width / 2 - 0.12, z0: length / 2 - 0.66, z1: length / 2 - 0.45 }, color); // rounded nose
-    pb.box(0, 0.4, 0, width - 0.14, 0.2, length - 0.8, darker(color, 0.6)); // sill / underbody
+    const graphic = v === 'hero' ? '#8fe23a' : v === 'winged' ? '#6a2fb0' : '#1d1d24'; // (the hero's lime green flames)
+    const zRear = tunerBody(pb, { L: length, W: width, bodyTop, wheelZ, wheelR, color, flareColor: darker(color, 0.78) });
     pb.taper(bodyTop, cabTop,
       { x: width / 2 - 0.12, z0: v === 'boxy' ? -1.5 : -1.35, z1: 0.75 },
       { x: width / 2 - 0.32, z0: v === 'boxy' ? -1.05 : -0.75, z1: 0.05 }, TINT); // cabin glass
     pb.box(0, cabTop + 0.04, v === 'boxy' ? -0.5 : -0.35, width - 0.66, 0.09, v === 'boxy' ? 1.05 : 0.78, color); // roof
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) pb.box(sx * (width / 2 + 0.04), wheelR + 0.18, sz * wheelZ, 0.12, 0.3, wheelR * 2 + 0.4, darker(color, 0.78)); // flared arches
     // liveries
     if (v === 'boxy') for (const s2 of [-1, 1]) {
       pb.box(s2 * 0.3, bodyTop + 0.012, 1.3, 0.24, 0.03, 1.8, '#f4f4f0'); // racing stripes over hood, roof and deck
       pb.box(s2 * 0.3, cabTop + 0.09, -0.5, 0.24, 0.03, 1.0, '#f4f4f0');
       pb.box(s2 * 0.3, bodyTop + 0.012, -1.85, 0.24, 0.03, 0.75, '#f4f4f0');
-    } else for (const sx of [-1, 1]) { // angular side graphics (tribal-ish shards) along the doors
+    } else for (const sx of [-1, 1]) { // angular side graphics (tribal-ish shards) along the doors, between the arches
       const x = sx * (width / 2 + 0.012);
-      for (const [z0, z1, y0, y1] of [[1.2, 0.2, 0.62, 0.92], [0.4, -0.7, 0.58, 0.82], [-0.5, -1.6, 0.62, 0.95]]) {
+      for (const [z0, z1, y0, y1] of [[0.85, 0.3, 0.62, 0.8], [0.45, -0.2, 0.58, 0.86], [0.05, -0.68, 0.6, 0.89]]) {
         const c = [];
         for (let i = 0; i < 8; i++) { // a slanted shard: thin box whose top edge leans back
           const t = i & 4 ? 1 : 0, up = i & 2 ? 1 : 0, out = i & 1 ? 0.03 : 0;
           c.push([x + sx * out, (up ? y1 : y0) + (t ? -0.1 : 0.1) * up, (t ? z1 : z0) + (up ? -0.25 : 0)]);
         }
-        pb.hexa(c, graphic);
+        pb.hexa(sx < 0 ? c.map((_, k) => c[k ^ 1]) : c, graphic); // (mirrored: keep bit 0 on +x, or the left side's faces turn inward and cull)
       }
     }
-    // wings: the hero's tall hoop, the fastback's ducktail, tall plates on the boxy and winged coupes
+    // wings: the hero's tall silver one on silver posts, the fastback's ducktail, tall plates on the boxy and winged coupes
     if (v === 'fastback') pb.box(0, bodyTop + 0.08, -length / 2 + 0.25, width - 0.3, 0.1, 0.4, darker(color, 0.85));
     else {
-      const wy = v === 'hero' ? 1.58 : v === 'winged' ? 1.5 : 1.42, wz = -length / 2 + 0.32;
-      for (const sx of [-1, 1]) pb.box(sx * (width / 2 - 0.3), (bodyTop + wy) / 2, wz + 0.05, 0.12, wy - bodyTop, 0.22, v === 'hero' ? color : '#1d1d24');
-      pb.box(0, wy, wz, width - 0.1, 0.07, 0.5, v === 'hero' ? color : '#1d1d24');
+      const wy = v === 'hero' ? 1.58 : v === 'winged' ? 1.5 : 1.42, wz = -length / 2 + 0.32, wing = v === 'hero' ? '#d3d6de' : '#1d1d24';
+      for (const sx of [-1, 1]) pb.box(sx * (width / 2 - 0.3), (bodyTop + wy) / 2, wz + 0.05, 0.12, wy - bodyTop, 0.22, wing);
+      pb.box(0, wy, wz, width - 0.1, 0.07, 0.5, wing);
       for (const sx of [-1, 1]) pb.box(sx * (width / 2 - 0.05), wy - 0.06, wz, 0.04, 0.22, 0.56, '#1d1d24'); // end plates
     }
-    // lights, bumpers, mirrors
+    // lights (the headlights on the fenders' noses, the tail lights on the tail), bumper, mirrors
     for (const s2 of [-1, 1]) {
-      pb.box(s2 * (width / 2 - 0.42), bodyTop - 0.18, length / 2 - 0.36, 0.5, 0.12, 0.3, '#fffbe6', LAMP.head);
-      pb.box(s2 * (width / 2 - 0.42), bodyTop - 0.2, -length / 2 + 0.28, 0.58, 0.2, 0.08, '#ff3046', LAMP.tail);
+      pb.box(s2 * 0.85, 0.84, length / 2 - 0.155, 0.46, 0.12, 0.06, '#fffbe6', LAMP.head);
+      pb.box(s2 * (width / 2 - 0.42), bodyTop - 0.2, zRear - 0.02, 0.58, 0.2, 0.06, '#ff3046', LAMP.tail);
       pb.box(s2 * (width / 2 + 0.09), bodyTop + 0.1, 0.55, 0.14, 0.12, 0.22, darker(color, 0.85));
     }
     pb.box(0, 0.5, length / 2 - 0.05, width - 0.2, 0.18, 0.12, '#1d1d24'); // front lip
-    pb.box(0, 0.62, -length / 2 + 0.22, width - 0.1, 0.22, 0.12, darker(color, 0.7)); // rear bumper
-    for (const s2 of [-0.3, 0.3]) pb.box(s2, 0.5, -length / 2 + 0.2, 0.16, 0.12, 0.12, '#9aa0ad'); // twin exhausts
+    pb.box(0, 0.58, zRear - 0.05, width - 0.06, 0.24, 0.14, darker(color, 0.85)); // rear bumper
+    for (const s2 of [-0.3, 0.3]) pb.box(s2, 0.52, zRear - 0.14, 0.16, 0.12, 0.12, '#9aa0ad'); // twin exhausts
   } else if (kind === 'suv') {
     // a family SUV in the sedan's toy proportions, taller and boxier: big wheels in dark plastic arches over a dark
     // cladding band, a high flat hood, a long glasshouse to a tailgate raked forward a touch (not a wagon's upright
@@ -833,17 +950,24 @@ export function buildCarModel(kind, color, { steerable = false, variant = 0 } = 
     wheelZ = 1.6;
     wheelX = 1.04;
     const bodyTop = 1.16, cabTop = 1.68, TINT = '#20242f', CHROME = '#d4d6de';
-    pb.box(0, (0.5 + bodyTop) / 2, 0, width, bodyTop - 0.5, length - 0.1, color);
-    pb.box(0, 0.42, 0, width - 0.12, 0.24, length - 0.9, darker(color, 0.62)); // sill / underbody shadow band
-    pb.box(0, 0.84, 0, width + 0.02, 0.05, length - 0.6, darker(color, 0.74)); // side crease
+    // Rounded wheel arches cut into the body's sides, a thin darker flare round each. Standing still or at full lock
+    // (the fronts steer ±0.45 rad) no tyre touches the body: each arch is wide enough at the shoulders for a steered
+    // tyre's corners and cut back to a core inside its inner corner, its wall dark. The body leans on the un-leaned
+    // wheels (updateVisual: roll ±0.07, pitch ±0.035 rad: up to 15 cm at a corner, nearly all the body there is over
+    // a tyre), so leaning hard the tyre tucks up behind the arch's edge like a compressed spring, never out through
+    // the hood. Body side and flare both stand well inside the tyre's outer face: nothing flickers against it.
+    const zEnd = length / 2 - 0.05, A = 0.62, H = 0.62, FLARE = 0.045, coreX = 0.54, sideX = width / 2;
+    sportArches(pb, { wheelZ, wheelR, A, H, flare: FLARE, coreX, sideX, top: bodyTop, color, flareColor: darker(color, 0.8) });
+    pb.box(0, (0.5 + bodyTop) / 2, 0, width, bodyTop - 0.5, 2 * (wheelZ - A), color); // the doors, between the arches
+    for (const sz of [-1, 1]) pb.box(0, (0.5 + bodyTop) / 2, sz * (wheelZ + A + zEnd) / 2, width, bodyTop - 0.5, zEnd - wheelZ - A, color); // nose, tail
+    pb.box(0, 0.42, 0, width - 0.12, 0.24, 2 * (wheelZ - A) - 0.04, darker(color, 0.62)); // sill / underbody shadow band, under the doors
+    pb.box(0, 0.4, 0, 2 * coreX - 0.1, 0.2, length - 0.9, darker(color, 0.62)); // … and on under the core
+    pb.box(0, 0.84, 0, width + 0.02, 0.05, 2 * (wheelZ - A) - 0.06, darker(color, 0.74)); // side crease along the doors
     pb.box(0, bodyTop + 0.05, 1.5, 0.95, 0.1, 1.6, darker(color, 1.1)); // hood power bulge
     pb.box(0, bodyTop + 0.01, 0.66, width - 0.3, 0.05, 0.08, TRIM); // shut line at the glass
     pb.taper(bodyTop, cabTop, { x: width / 2 - 0.1, z0: -1.95, z1: 0.62 }, { x: width / 2 - 0.3, z0: -0.92, z1: -0.04 }, TINT); // fastback
     pb.box(0, cabTop + 0.04, -0.48, width - 0.64, 0.1, 0.86, color); // roof
     pb.box(0, bodyTop + 0.07, -length / 2 + 0.16, width - 0.16, 0.08, 0.26, darker(color, 0.86)); // ducktail lip
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-      pb.box(sx * (width / 2 + 0.05), wheelR + 0.22, sz * wheelZ, 0.14, 0.34, wheelR * 2 + 0.44, darker(color, 0.8)); // arches
-    }
     // front: chrome bumper, dark grille, quad headlights
     pb.box(0, 0.62, length / 2 + 0.08, width + 0.06, 0.2, 0.22, CHROME);
     pb.box(0, bodyTop - 0.22, length / 2 + 0.02, width - 0.5, 0.3, 0.06, '#15151b');
@@ -923,7 +1047,12 @@ export function buildCarModel(kind, color, { steerable = false, variant = 0 } = 
   body.add(shell);
   root.add(body);
   const wp = new PartBuilder();
-  const hubs = (pbb, x, y, z, s) => pbb.box(x + s * 0.29, y, z, 0.04, wheelR * 0.95, wheelR * 0.95, hubColor);
+  // round rims: a light disc on the tyre's outer face and a darker six-sided cap on it (16 triangles a wheel)
+  const capColor = darker(hubColor, 0.66);
+  const hubs = (pbb, x, y, z, s) => {
+    pbb.rim(x + s * 0.292, y, z, wheelR * 0.62, s, hubColor);
+    pbb.rim(x + s * 0.304, y, z, wheelR * 0.2, s, capColor, 6);
+  };
   for (const s of [-1, 1]) { wp.wheel(s * wheelX, wheelR, -wheelZ, wheelR, 0.56, TYRE); hubs(wp, s * wheelX, wheelR, -wheelZ, s); }
   if (!steerable) for (const s of [-1, 1]) { wp.wheel(s * wheelX, wheelR, wheelZ, wheelR, 0.56, TYRE); hubs(wp, s * wheelX, wheelR, wheelZ, s); }
   if (extraAxle != null) for (const s of [-1, 1]) { wp.wheel(s * wheelX, wheelR, extraAxle, wheelR, 0.56, TYRE); hubs(wp, s * wheelX, wheelR, extraAxle, s); }
@@ -933,7 +1062,7 @@ export function buildCarModel(kind, color, { steerable = false, variant = 0 } = 
     for (const s of [-1, 1]) {
       const wb = new PartBuilder();
       wb.wheel(0, 0, 0, wheelR, 0.56, TYRE);
-      wb.box(s * 0.29, 0, 0, 0.04, wheelR * 0.95, wheelR * 0.95, HUB);
+      hubs(wb, 0, 0, 0, s);
       const w = assembleVehicle(wb.build());
       w.position.set(s * wheelX, wheelR, wheelZ);
       root.add(w);
@@ -951,7 +1080,7 @@ export function buildCarModel(kind, color, { steerable = false, variant = 0 } = 
   else if (kind === 'garbage') for (const s of [-1, 1]) bp.box(s * (width / 2 - 0.17), 1.25, -length / 2 - 0.02, 0.22, 0.3, 0.04, '#ffffff');
   else if (kind === 'suv') for (const s of [-1, 1]) bp.box(s * (width / 2 - 0.14), 1.16, -length / 2 - 0.08, 0.26, 0.46, 0.03, '#ffffff');
   else if (kind === 'pickup') for (const s of [-1, 1]) bp.box(s * (width / 2 - 0.08), 1.1, -length / 2 - 0.04, 0.2, 0.46, 0.03, '#ffffff');
-  else if (kind === 'import' || kind === 'tuner') { const bt = kind === 'tuner' && variant % 3 === 0 ? 1.12 : 1.02; for (const s of [-1, 1]) bp.box(s * (width / 2 - 0.42), bt - 0.2, -length / 2 + 0.23, 0.62, 0.24, 0.03, '#ffffff'); }
+  else if (kind === 'import' || kind === 'tuner') { const bt = kind === 'tuner' && variant % 3 === 0 ? 1.12 : 1.02; for (const s of [-1, 1]) bp.box(s * (width / 2 - 0.42), bt - 0.2, -length / 2 + 0.085, 0.62, 0.24, 0.03, '#ffffff'); }
   else for (const s of [-1, 1]) bp.box(s * (width / 2 - 0.4), 0.98, -length / 2 - 0.08, 0.6, 0.3, 0.04, '#ffffff');
   const brake = new THREE.Mesh(bp.build().geometry, brakeMaterial);
   brake.visible = false;

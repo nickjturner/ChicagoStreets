@@ -188,7 +188,8 @@ function flatbedBody(S) {
   // wheels: the steer axle and a tandem rear, mudguards over the rear pair
   for (const z of [4.0, -2.75, -4.05]) for (const s of [-1, 1]) {
     pb.wheel(s * 1.0, 0.55, z, 0.55, 0.5, tyre);
-    pb.box(s * 1.26, 0.55, z, 0.04, 0.5, 0.5, '#b9bdc6');
+    pb.rim(s * 1.262, 0.55, z, 0.34, s, '#b9bdc6'); // round rim and a darker hub cap
+    pb.rim(s * 1.274, 0.55, z, 0.11, s, '#7c808c', 6);
   }
   for (const s of [-1, 1]) pb.box(s * 1.05, 1.16, -3.4, 0.55, 0.06, 2.6, dark);
   // the back: under-ride bar in chevrons, tail lamps

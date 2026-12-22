@@ -17,7 +17,7 @@ import * as THREE from 'three';
 import { place } from './builder.js';
 import { PALETTE } from './materials.js';
 import { SLAB_H, inRing, mulberry32 } from './mapData.js';
-import { PARKED } from './street-parking.js';
+import { PARKED, parkedLength } from './street-parking.js';
 import { frame, outerEdges, word, wordWidth, halo } from './river-north.js';
 
 const CLEAR = 4.7; // canopy soffit height (m)
@@ -250,7 +250,7 @@ export function buildGasStations(ctx) {
           B.obox(cx, 0.07, cz, 1.7, 0.14, 0.22, rot, PALETTE.curb, { cast: false }); // wheel stop
           if (srng() < 0.3) {
             const [kind, color] = PARKED[Math.floor(srng() * PARKED.length)];
-            if (kind === 'sedan') { ctx.parked.add(ctx, kind, color, ...at(t + SW / 2, 2.9), Math.atan2(-nx, -nz) + (srng() - 0.5) * 0.06); cars++; }
+            if (parkedLength(kind) <= SD - 0.4) { ctx.parked.add(ctx, kind, color, ...at(t + SW / 2, 2.9), Math.atan2(-nx, -nz) + (srng() - 0.5) * 0.06); cars++; }
           }
         });
       }
@@ -260,9 +260,9 @@ export function buildGasStations(ctx) {
     for (const a of islands) for (const s of [-1, 1]) {
       if (rng() > 0.42) continue;
       const [kind, color] = PARKED[Math.floor(rng() * PARKED.length)];
-      if (kind === 'van' && IL < 5.6) continue;
+      const len = parkedLength(kind);
+      if (len > IL && len > 4.8) continue; // (as before: nothing longer than a sedan where the island's shorter than it)
       const aa = a + s * CAR_OFF, bb = (rng() - 0.5) * 0.6, fwd = rng() < 0.5 ? 1 : -1;
-      const len = kind === 'van' ? 5.6 : 4.8;
       const ends = [[aa - 1.2, bb - len / 2], [aa + 1.2, bb - len / 2], [aa + 1.2, bb + len / 2], [aa - 1.2, bb + len / 2]];
       if (!ends.every(([p, q]) => onCourt(...F.at(p, q)))) continue;
       const [x, z] = F.at(aa, bb);
