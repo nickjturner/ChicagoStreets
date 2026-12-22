@@ -9,21 +9,35 @@
 //   • six cut-outs (alpha) standing nearer the glass: mannequins and display tables in the clothes shops, a window
 //     table for two, café tables, and — on the glass itself — the kraft paper over an empty shop's windows;
 //   • six blade-sign words, 64 × 256 px strips, letters stacked top to bottom: CAFE, DINER, GRILL, BAR, EAT, OPEN,
-//     painted as a mask (black panel, grey frame, white letters) that the shader colours.
+//     painted as a mask (black panel, grey frame, white letters) that the shader colours;
+//   • a row under the rest (the canvas is 1024 × 1280): a grocery store's back wall and its cut-out (produce stands by
+//     the glass), and four wide sign words, 512 × 64 px strips read left to right — GROCERY, MARKET, SUPERMARKET,
+//     PHARMACY — for the big signs over the grocery stores (shopfronts.js), the same kind of mask.
 // Each room's side walls, floor and ceiling are flat colours (ROOMS); places to eat get a dark lower panel across the
 // glass (wainscot / café curtain), painted by the shader. Quads say which picture by their facade style
 // (builder.js shopQuad): 4 + 2 × tile + lit. Generic, unbranded: no names, no logos.
 import * as THREE from 'three';
 import { mulberry32 } from './mapData.js';
 
-export const ATLAS = 1024;
-/** Rooms (tile ids): 0–2 clothes shops (the shader varies them pane by pane), then the rest. 0–5 have a cut-out. */
-export const TILE = { APPAREL: 0, BOUTIQUE: 1, DENIM: 2, BOOTHS: 3, CAFE: 4, CLOSED: 5, GOODS: 6, BAR: 7 };
+export const ATLAS_W = 1024, ATLAS_H = 1280;
+/**
+ * Rooms (tile ids): 0–2 clothes shops (the shader varies them pane by pane), then the rest; 0–5 and the grocery (15,
+ * in the bottom row: room 8 of ROOMS) have a cut-out.
+ */
+export const TILE = { APPAREL: 0, BOUTIQUE: 1, DENIM: 2, BOOTHS: 3, CAFE: 4, CLOSED: 5, GOODS: 6, BAR: 7, GROCERY: 15 };
 /** Blade-sign words (tile ids: 8 + the word's strip). */
 export const WORDS = ['CAFE', 'DINER', 'GRILL', 'BAR', 'EAT', 'OPEN'];
 export const SIGN = Object.fromEntries(WORDS.map((w, i) => [w, 8 + i]));
 /** Not a picture: a shop's name board, flat lettering in its vertex colour that glows after dark (materials.js). */
 export const NAME_BOARD = 14;
+/**
+ * Wide sign words (tile ids: 16 + the word's strip), each painted in the middle `frac` of its strip: a sign quad
+ * shows just that part (its facadeColor z), so it's frac × 8.7 times as wide as it's tall to keep the letters true.
+ */
+const BANNER_WORDS = ['GROCERY', 'MARKET', 'SUPERMARKET', 'PHARMACY'];
+const BANNER_FONT = 38, BANNER_PAD = 24; // px
+export const BANNER = Object.fromEntries(BANNER_WORDS.map((w, i) => [w, { tile: 16 + i, frac: Math.min(1, (w.length * 0.8 * BANNER_FONT + 2 * BANNER_PAD) / 506) }]));
+export const BANNER_ASPECT = 506 / 58; // (a whole strip's width over its height)
 /** How deep the rooms are (m), and how far behind the glass the cut-outs stand (the empty shop's paper is on it). */
 export const ROOM_DEPTH = 2.8, CUTOUT_DEPTH = 0.7;
 /**
@@ -39,10 +53,16 @@ export const ROOMS = [
   { wall: '#46454b', floor: '#2c2b30', ceil: '#38373d', boards: 0 }, // empty
   { wall: '#e2dccf', floor: '#9a958c', ceil: '#e8e6e0', boards: 0 }, // goods
   { wall: '#8a5530', floor: '#3a241a', ceil: '#2a1c16', boards: 1, panel: '#2a1712' }, // bar
+  { wall: '#ece8df', floor: '#cdc8bc', ceil: '#f4f2ec', boards: 0 }, // grocery (tile 15)
 ];
 
-/** A tile's cell on the canvas (px): back walls in rows 0–1, cut-outs in rows 2–3 under them, words at row 3's right. */
+/**
+ * A tile's cell on the canvas (px): back walls in rows 0–1, cut-outs in rows 2–3 under them, words at row 3's right;
+ * row 4: the grocery's back wall and cut-out side by side, then the wide words stacked at its right.
+ */
 export function tileRect(tile, cutout = false) {
+  if (tile === TILE.GROCERY) return { x: cutout ? 256 : 0, y: 1024, w: 256, h: 256 };
+  if (tile >= 16) return { x: 512, y: 1024 + (tile - 16) * 64, w: 512, h: 64 };
   if (tile >= 8) return { x: 512 + (tile - 8) * 64, y: 768, w: 64, h: 256 };
   return { x: (tile % 4) * 256, y: Math.floor(tile / 4) * 256 + (cutout ? 512 : 0), w: 256, h: 256 };
 }
@@ -58,11 +78,12 @@ export function shopAtlas() {
   if (atlas) return atlas;
   if (typeof document === 'undefined' || typeof document.createElement !== 'function') return (atlas = standIn());
   const cv = document.createElement('canvas');
-  cv.width = cv.height = ATLAS;
+  cv.width = ATLAS_W;
+  cv.height = ATLAS_H;
   const g = cv.getContext('2d');
   if (!g || typeof g.fillRect !== 'function') return (atlas = standIn());
   try {
-    g.clearRect(0, 0, ATLAS, ATLAS); // (the cut-outs stay transparent round their shapes)
+    g.clearRect(0, 0, ATLAS_W, ATLAS_H); // (the cut-outs stay transparent round their shapes)
     const cell = (r, paint, seed) => {
       g.save();
       g.beginPath();
@@ -75,6 +96,9 @@ export function shopAtlas() {
     [apparel, boutique, denim, booths, cafe, empty, goods, bar].forEach((paint, i) => cell(tileRect(i), paint, 4401 + i * 97));
     [apparelFront, boutiqueFront, denimFront, boothsFront, cafeFront, paper].forEach((paint, i) => cell(tileRect(i, true), paint, 7301 + i * 89));
     WORDS.forEach((w, i) => signWord(g, tileRect(8 + i), w));
+    cell(tileRect(TILE.GROCERY), grocery, 5101);
+    cell(tileRect(TILE.GROCERY, true), groceryFront, 5303);
+    for (const [w, { tile, frac }] of Object.entries(BANNER)) bannerWord(g, tileRect(tile), w, frac);
   } catch {
     return (atlas = standIn()); // (a canvas stub that can't paint)
   }
@@ -487,4 +511,145 @@ function signWord(g, r, word) {
   g.textBaseline = 'middle';
   const y0 = r.y + r.h / 2 - (slot * (n - 1)) / 2;
   for (let i = 0; i < n; i++) g.fillText(word[i], r.x + r.w / 2, y0 + i * slot + size * 0.04);
+}
+
+// --- the grocery store (tile 15): aisles of shelves at the back, produce stands by the glass ----------------------
+const FRUIT = ['#c8323a', '#ef8a22', '#f2d23a', '#5aa040', '#2f7a3a', '#d8402a', '#7a2f62', '#e8c84a', '#9cc23a'];
+/** A heap of fruit `w` px wide on `base`: rows of round fruit in one colour, each row narrower, with a glint. */
+function mound(g, rng, cx, w, base, color, r = 4.2) {
+  for (let row = 0, half = w / 2; half > r; row++, half -= r * 1.15) {
+    const y = base - r - row * r * 1.45;
+    for (let x = cx - half + r; x <= cx + half - r + 0.1; x += r * 1.9) {
+      g.fillStyle = color;
+      circle(g, x + (rng() - 0.5) * 1.2, y + (rng() - 0.5) * 1.2, r);
+      g.fillStyle = 'rgba(255,255,255,0.28)';
+      circle(g, x - r * 0.35, y - r * 0.35, r * 0.32);
+    }
+  }
+}
+/** A produce stand from x0 to x1, its front at `front` px up from the floor: slatted crates, heaps tilted to the aisle. */
+function produceStand(g, rng, x0, x1, front = 0.72 * M) {
+  const top = S - front;
+  g.fillStyle = '#5a3e28';
+  g.fillRect(x0, top, x1 - x0, front); // the stand
+  g.fillStyle = '#7a563a';
+  for (let y = top + 4; y < S - 4; y += 9) g.fillRect(x0 + 2, y, x1 - x0 - 4, 5); // its slats
+  const n = Math.max(1, Math.round((x1 - x0) / 38)), cw = (x1 - x0) / n;
+  for (let k = 0; k < n; k++) {
+    const cx = x0 + cw * (k + 0.5);
+    mound(g, rng, cx, cw - 6, top + 2, pick(rng, FRUIT));
+    if (rng() < 0.6) { // a price card on a pick
+      g.fillStyle = '#20201f';
+      g.fillRect(cx - 1, top - 30, 2, 14);
+      g.fillStyle = '#f4f0e2';
+      g.fillRect(cx - 9, top - 40, 18, 12);
+      g.fillStyle = '#3a3a3a';
+      g.fillRect(cx - 6, top - 36, 12, 2);
+      g.fillRect(cx - 4, top - 32, 8, 2);
+    }
+  }
+}
+/** A shopping cart in side view, its handle at x, the basket reaching out `dir` (±1), wheels on the floor. */
+function cartSide(g, rng, x, dir) {
+  g.strokeStyle = '#8f949e';
+  g.lineWidth = 2;
+  const hx = x, bx0 = x + dir * 6, bx1 = x + dir * 62, top = S - 0.98 * M, bot = S - 0.52 * M;
+  g.beginPath(); // the basket: wider at the top, raked at the front
+  g.moveTo(bx0, top); g.lineTo(bx1, top); g.lineTo(bx1 - dir * 8, bot); g.lineTo(bx0 + dir * 4, bot); g.closePath();
+  g.stroke();
+  g.lineWidth = 1;
+  for (let k = 1; k < 6; k++) { const xx = bx0 + ((bx1 - bx0) * k) / 6; g.beginPath(); g.moveTo(xx, top); g.lineTo(xx - dir * 2, bot); g.stroke(); }
+  g.beginPath(); g.moveTo(bx0, (top + bot) / 2); g.lineTo(bx1 - dir * 4, (top + bot) / 2); g.stroke();
+  g.lineWidth = 2; // the frame down to the castors, the handle
+  g.beginPath(); g.moveTo(bx0 + dir * 4, bot); g.lineTo(bx0 + dir * 8, S - 10); g.lineTo(bx1 - dir * 10, S - 10); g.lineTo(bx1 - dir * 8, bot); g.stroke();
+  g.beginPath(); g.moveTo(bx0, top); g.lineTo(hx, top - 8); g.stroke();
+  g.fillStyle = '#c23a32';
+  g.fillRect(hx - 3, top - 11, 6, 6);
+  g.fillStyle = '#2a2c32';
+  for (const xx of [bx0 + dir * 8, bx1 - dir * 10]) circle(g, xx, S - 5, 4);
+  for (let k = 0; k < 4; k++) { // a few things in it
+    g.fillStyle = pick(rng, FRUIT.concat(['#e8e2d2', '#3a78b8', '#c2453a']));
+    g.fillRect(bx0 + dir * (10 + k * 12) - (dir < 0 ? 10 : 0), top - 6 + (k % 2) * 3, 10, 10);
+  }
+}
+function grocery(g, rng) {
+  backWall(g, '#f4f1ea', '#e2ddd2');
+  pools(g, [32, 96, 160, 224], 14, '235,244,255', 0.25, 48); // (cool white strip lights)
+  // a department band along the top of the wall: a coloured fascia with a blank lettering bar (no words)
+  g.fillStyle = '#3f7a4a';
+  g.fillRect(0, 6, S, 22);
+  g.fillStyle = '#efe6cf';
+  for (let x = 70, k = 0; k < 9; k++) { const w = 6 + rng() * 7; g.fillRect(x, 12, w, 10); x += w + 3; }
+  // aisles of shelving running back: gondola ends piled with stock, an aisle marker hanging over each
+  const stock = ['#c2453a', '#e0a63a', '#3a78b8', '#4f9a5a', '#e8e2d2', '#8a4f8f', '#d66a3a', '#2f4f6f', '#f0d04a', '#7a3a2a', '#d8d2c0'];
+  for (const x0 of [6, 90, 174]) {
+    g.fillStyle = '#6a6e76';
+    g.fillRect(x0, 62, 76, 194);
+    g.fillStyle = '#e9e6de';
+    g.fillRect(x0 + 2, 64, 72, 6); // the gondola's header strip
+    for (let k = 0; k < 5; k++) {
+      const y = 96 + k * 30;
+      g.fillStyle = '#b9bcc2';
+      g.fillRect(x0 + 2, y, 72, 3);
+      for (let x = x0 + 4; x < x0 + 70; ) {
+        const can = rng() < 0.35, w = can ? 6 : 5 + rng() * 8, h = can ? 9 + rng() * 3 : 13 + rng() * 12;
+        g.fillStyle = pick(rng, stock);
+        if (can) rrect(g, x, y - h, w - 1, h, 2);
+        else g.fillRect(x, y - h, w - 1, h);
+        x += w;
+      }
+    }
+    g.fillStyle = '#20324f'; // the aisle marker, hung on two wires
+    g.fillRect(x0 + 20, 36, 36, 18);
+    g.fillStyle = '#f2f2ee';
+    g.fillRect(x0 + 26, 41, 24, 3);
+    g.fillRect(x0 + 30, 47, 16, 2);
+    g.fillStyle = '#5a5a60';
+    g.fillRect(x0 + 24, 0, 1, 36);
+    g.fillRect(x0 + 51, 0, 1, 36);
+  }
+  // a shopper with a cart in front of the shelves, then the produce stands across the front
+  const px = 40 + rng() * 170, dir = px > 128 ? -1 : 1;
+  cartSide(g, rng, px - dir * 6, dir);
+  person(g, rng, px - dir * 14, 250, 1.7 * M);
+  produceStand(g, rng, 0, 112, 0.62 * M);
+  produceStand(g, rng, 146, 256, 0.62 * M);
+}
+/** The cut-out by the glass: two produce stands with a gap between, or flower buckets in place of one. */
+function groceryFront(g, rng) {
+  produceStand(g, rng, 8, 112, 0.82 * M);
+  if (rng() < 0.5) produceStand(g, rng, 148, 248, 0.82 * M);
+  else { // buckets of cut flowers on a stepped stand
+    g.fillStyle = '#4a4a50';
+    g.fillRect(148, S - 0.5 * M, 100, 0.5 * M);
+    g.fillRect(160, S - 0.85 * M, 76, 0.35 * M);
+    for (const [y, xs] of [[S - 0.85 * M, [170, 196, 222]], [S - 0.5 * M, [158, 184, 210, 236]]]) for (const x of xs) {
+      g.fillStyle = '#2f3a44';
+      g.fillRect(x - 8, y - 16, 16, 16); // the bucket
+      g.strokeStyle = '#3f7a3a';
+      g.lineWidth = 1.5;
+      const bloom = pick(rng, ['#e8426a', '#f2c230', '#f07a2a', '#f6f0f4', '#b04ad0', '#e83a3a']);
+      for (let k = -2; k <= 2; k++) {
+        const tx = x + k * 3.5 + (rng() - 0.5) * 2, ty = y - 34 - rng() * 10;
+        g.beginPath(); g.moveTo(x + k, y - 14); g.lineTo(tx, ty); g.stroke();
+        g.fillStyle = bloom;
+        circle(g, tx, ty, 3.4);
+      }
+    }
+  }
+}
+
+/** A wide sign word: its letters in the middle `frac` of the strip, a frame just inside that part (the shader shows only it). */
+function bannerWord(g, r, word, frac) {
+  g.fillStyle = '#000';
+  g.fillRect(r.x, r.y, r.w, r.h);
+  const w = 506 * frac, x0 = r.x + 3 + (506 - w) / 2;
+  g.strokeStyle = 'rgb(150,150,150)';
+  g.lineWidth = 3;
+  g.strokeRect(x0 + 5, r.y + 6, w - 10, r.h - 12);
+  g.fillStyle = '#fff';
+  g.font = `900 ${BANNER_FONT}px "Arial Black", "Helvetica Neue", Arial, sans-serif`;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText(word, x0 + w / 2, r.y + r.h / 2 + BANNER_FONT * 0.04, w - 2 * BANNER_PAD + 6);
 }

@@ -426,9 +426,9 @@ export class StaticBuilder {
    * It merges with the building shells (no draw call of its own); its vertex colour is `color` (a sign's panel, a
    * name board take it).
    */
-  shopQuad(p, q, y0, y1, n, tile, lit, color, repeat = 0, size = 0) {
+  shopQuad(p, q, y0, y1, n, tile, lit, color, repeat = 0, size = 0, z = 0) {
     const W = Math.hypot(q[0] - p[0], q[1] - p[1]), panes = repeat > 0 ? Math.max(1, Math.round(W / repeat)) : 1;
-    this.facadeQuad(p, q, y0, y1, n, 4 + 2 * tile + (lit ? 1 : 0), color, { panes, size });
+    this.facadeQuad(p, q, y0, y1, n, 4 + 2 * tile + (lit ? 1 : 0), color, { panes, size, z }); // (z: a wide sign word's share of its strip)
   }
 
   /**

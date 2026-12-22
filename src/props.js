@@ -6,6 +6,8 @@
 //     setColorAt; tight clusters of 3–4 on the signalised corners of the Loop and River North). A spatial grid answers "what is the car touching?"; a hit hides the
 //     instance and hands the prop to a pooled physics body that tumbles under gravity and settles.
 //     Hydrants burst into a water geyser. Smashed props quietly reset once you're far away.
+//   • Shopping carts stand in nested rows by the grocery stores' doors (shopfronts.js): light, they scatter in a heap,
+//     and a whole row knocked flying counts as one Bump.
 //   • CTA bus shelters are smashable too, but heavy: below ~20 km/h they stop you like a wall; faster,
 //     the frame lurches off its feet and the glass bursts into shards.
 //   • Static pieces (subway stairwells, manhole covers) go into the merged city geometry and register
@@ -71,6 +73,16 @@ const MODELS = {
         for (const s of [-1, 1]) pb.box(along === 'x' ? a : s * 0.035, y, along === 'z' ? a : s * 0.035, along === 'x' ? 0.19 : 0.02, 0.1, along === 'z' ? 0.19 : 0.02, PALETTE.signText);
       }
     }
+  } },
+  cart: { r: 0.3, h: 1.08, circles: [-0.2, 0.22], build(pb) { // a shopping cart, basket forward (+z), handle at the back
+    const WIRE = '#b9bec8', FRAME = '#6e737d', CASTOR = '#2a2c32';
+    for (const x of [-0.2, 0.2]) for (const z of [-0.3, 0.36]) pb.box(x, 0.055, z, 0.05, 0.11, 0.09, CASTOR); // castors
+    pb.box(0, 0.16, 0.03, 0.4, 0.04, 0.78, FRAME); // the bottom rack
+    for (const x of [-0.19, 0.19]) pb.box(x, 0.33, -0.33, 0.035, 0.36, 0.035, FRAME); // the back legs up to the basket
+    pb.taper(0.5, 0.95, { x: 0.22, z0: -0.3, z1: 0.36 }, { x: 0.27, z0: -0.42, z1: 0.5 }, WIRE); // the basket
+    pb.box(0, 0.955, 0.04, 0.46, 0.012, 0.84, FRAME); // its open top (dark: you look down into the wire)
+    for (const x of [-0.25, 0.25]) pb.box(x, 1.0, -0.46, 0.03, 0.13, 0.07, FRAME); // the handle's brackets
+    pb.box(0, 1.06, -0.49, 0.56, 0.05, 0.05, '#c23a32'); // the handle
   } },
 };
 // CTA bus shelter: steel frame, tinted glass back + ends, lit ad panel, bench. Long axis = local z.
@@ -485,7 +497,19 @@ export function buildProps(ctx) {
       newsCluster(x, z, rot, 2, st.dx, st.dz);
     }
   }
-  return new PropSystem(ctx, placed, manholes, { shelters: shelterSpots.length }, bikeSlots, bikeRows);
+  // the grocery stores' carts (shopfronts.js): nested rows along the wall beside the doors (last: they keep clear of
+  // the rest, and nothing else draws from the rng after them)
+  for (const [row, c] of (ctx.shopfronts?.carts ?? []).entries()) {
+    const rot = Math.atan2(c.ux, c.uz);
+    const line = Array.from({ length: c.n }, (_, i) => [c.x + c.ux * i * 0.34, c.z + c.uz * i * 0.34]);
+    if (!line.every(([x, z]) => ctx.onSidewalk(x, z, 0.3) && !near(x, z, 1.1) && !decks?.query(x, z).length)) continue;
+    for (const [x, z] of line) {
+      placed.cart.push({ x, z, rot, row });
+      const k = `${Math.floor(x / 4)},${Math.floor(z / 4)}`;
+      (spots.get(k) ?? spots.set(k, []).get(k)).push([x, z]);
+    }
+  }
+  return new PropSystem(ctx, placed, manholes, { shelters: shelterSpots.length, carts: placed.cart.length }, bikeSlots, bikeRows);
 }
 
 /**
@@ -659,7 +683,7 @@ class PropSystem {
         const M = MODELS[kind];
         const sn = Math.sin(it.rot), cs = Math.cos(it.rot);
         const circles = (M.circles ?? [0]).map((o) => ({ x: it.x + sn * o, z: it.z + cs * o }));
-        const prop = { kind, i, x: it.x, z: it.z, y, rot: it.rot, r: M.r, circles, heavy: !!M.heavy, smashed: false, t: 0, tint: it.tint };
+        const prop = { kind, i, x: it.x, z: it.z, y, rot: it.rot, r: M.r, circles, heavy: !!M.heavy, smashed: false, t: 0, tint: it.tint, row: it.row };
         this.props.push(prop);
         const key = this.key(it.x, it.z);
         (this.grid.get(key) ?? this.grid.set(key, []).get(key)).push(prop);
@@ -739,6 +763,7 @@ class PropSystem {
     this.water = new Particles(this.group, 420, { colors: ['#7fd3f5', '#e9f7ff', '#4fb5e8'], gravity: 17, drag: 0.4, grow: (t) => 1 - t * 0.5 });
     this.glass = new Particles(this.group, 160, { colors: ['#cfe8f4', '#9cc7dd', '#ffffff'], gravity: 18, drag: 0.6, grow: (t) => 1 - t * 0.6 });
     this.geysers = [];
+    this.rowHit = new Map(); // cart row → when it was last hit
     this.columns = Array.from({ length: 4 }, () => {
       const c = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.34, 1, 8).translate(0, 0.5, 0), toon('#bfeaff'));
       c.visible = false;
@@ -807,7 +832,12 @@ class PropSystem {
             }
             if (!hit) continue;
             const dx = hit.x - cx, dz = hit.z - cz;
-            if (speed > (pr.heavy ? 5.5 : 1.5)) { this.smash(pr, player, speed); hits++; }
+            if (speed > (pr.heavy ? 5.5 : 1.5)) {
+              this.smash(pr, player, speed);
+              // (a row of carts scattered is one Bump, not one a cart)
+              if (pr.row == null || !(this.time - (this.rowHit.get(pr.row) ?? -Infinity) < 3)) hits++;
+              if (pr.row != null) this.rowHit.set(pr.row, this.time);
+            }
             else { // creeping: the prop holds — push the car back out and stop it going further in
               const d = Math.hypot(dx, dz) || 1, nx = dx / d, nz = dz / d;
               player.pos.x -= nx * (rr - d);
@@ -1030,10 +1060,10 @@ class PropSystem {
     m.quaternion.setFromAxisAngle(this._up, pr.rot);
     // the car's momentum goes into a forward + upward kick with a lively spin; the car barely slows
     // (a whole bus shelter is heavier: it lurches off its feet, sheds its glass and costs real speed)
-    const k = pr.heavy ? 0.6 : pr.kind === 'signpost' ? 0.8 : 1.15;
+    const k = pr.heavy ? 0.6 : pr.kind === 'signpost' ? 0.8 : pr.kind === 'cart' ? 1.25 : 1.15;
     b.vel.set(player.vel.x * k + (Math.random() - 0.5) * 2, (pr.heavy ? 2.2 : 3.5) + speed * (pr.heavy ? 0.1 : 0.22), player.vel.y * k + (Math.random() - 0.5) * 2);
     b.w.set(Math.random() - 0.5, (Math.random() - 0.5) * 0.6, Math.random() - 0.5).normalize().multiplyScalar((pr.heavy ? 1.6 : 4) + speed * (pr.heavy ? 0.12 : 0.35));
-    player.vel.multiplyScalar(pr.heavy ? 0.8 : pr.kind === 'signpost' ? 0.97 : 0.93);
+    player.vel.multiplyScalar(pr.heavy ? 0.8 : pr.kind === 'signpost' ? 0.97 : pr.kind === 'cart' ? 0.985 : 0.93); // (a cart hardly slows you)
     if (pr.heavy) {
       for (let n = 0; n < 70; n++) {
         const a = (Math.random() - 0.5) * SHELTER.L, h = 0.5 + Math.random() * 1.9;

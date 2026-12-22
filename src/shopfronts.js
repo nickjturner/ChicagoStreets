@@ -6,7 +6,9 @@
 //     (`shop`); a point dresses the stretch of its building's street front nearest it, a shop building all of them;
 //   • Printer's Row's Dearborn fronts (the old printing-house lofts with restaurants at street level);
 //   • the Financial District's sidewalk cafés (street-dining.js): the front behind each becomes the café, under the
-//     café's own awning.
+//     café's own awning;
+//   • the downtown grocery stores, where the real ones are (groceries.js): a long glass front onto aisles and produce,
+//     sliding doors under a canopy, a big sign over the cornice and a row of shopping carts by the door (props.js).
 // Everything else keeps the facade shader's street level: lobbies, recessed glass entries and a muted trim band.
 //
 // A dressed front: the ground floor parted from the floors above by a stone cornice (~4.5 m), piers between the
@@ -24,7 +26,8 @@ import * as THREE from 'three';
 import { SLAB_H, mulberry32, inRing, distToL } from './mapData.js';
 import { isPostOffice } from './post-office.js';
 import { arcadeTrim } from './arcades.js';
-import { TILE, SIGN, NAME_BOARD } from './shop-atlas.js';
+import { TILE, SIGN, NAME_BOARD, BANNER, BANNER_ASPECT } from './shop-atlas.js';
+import { GROCERS, GROCERY_LOOKS } from './groceries.js';
 
 const CORRIDORS = [
   { name: /^(n|s)\.? state st/i, zMin: -170, zMax: 1130 }, // State St: Wacker → Congress
@@ -198,9 +201,32 @@ export function planShopfronts(ctx) {
     }
   }
 
+  // the grocery stores (groceries.js): each given stretch of wall on the front it lies along (any piece of the building)
+  const grocers = [];
+  for (const site of GROCERS) {
+    const pieces = map.buildings.filter((b) => b.id === site.id);
+    let got = 0;
+    for (const spec of site.fronts) {
+      let hit = null;
+      for (const b of pieces) for (const f of frontsOf(b)) {
+        const P = onFront(f, ...spec.p), Q = onFront(f, ...spec.q);
+        if (P.d < 2.5 && Q.d < 2.5 && (!hit || P.d + Q.d < hit.d)) hit = { f, P, Q, d: P.d + Q.d };
+      }
+      if (!hit) continue;
+      const { f, P, Q } = hit, flip = Q.a < P.a; // (the fractions run from p to q, whichever way the front runs)
+      const r = addRun(f, Math.min(P.a, Q.a), Math.max(P.a, Q.a), 'grocery');
+      if (!r) continue;
+      const at = (t) => (t == null ? null : flip ? r.a1 - t * (r.a1 - r.a0) : r.a0 + t * (r.a1 - r.a0));
+      r.groc = { look: GROCERY_LOOKS[site.look], door: at(spec.door), sign: at(spec.sign), second: at(spec.second), name: site.name };
+      got++;
+    }
+    grocers.push({ name: site.name, real: site.real, fronts: got, of: site.fronts.length });
+  }
+
   return {
-    active, pois,
-    overhangs: [], // what stands out over the sidewalk once built: awnings and blade signs ({ x, z, r }: centre and reach)
+    active, pois, grocers,
+    carts: [], // the grocery stores' cart rows, once built: { x, z, ux, uz, n } — first cart, along the wall, how many (props.js)
+    overhangs: [], // what stands out over the sidewalk once built: awnings, blade signs, the grocery stores ({ x, z, r }: centre and reach)
     /** Does an awning or a blade sign stand out over the walk within r m of (x, z)? (crane-sites.js keeps clear) */
     overhangNear(x, z, r) {
       if (!this._ohGrid) {
@@ -264,7 +290,7 @@ function subtract(list, cut) {
 export function emitShopfronts(ctx) {
   const { B, map, surface } = ctx;
   const plan = ctx.shopfronts;
-  const stats = { fronts: 0, units: 0, dining: 0, shops: 0, closed: 0, signs: 0, awnings: 0, cafes: 0, pois: plan?.pois ?? 0 };
+  const stats = { fronts: 0, units: 0, dining: 0, shops: 0, closed: 0, signs: 0, awnings: 0, cafes: 0, pois: plan?.pois ?? 0, grocers: 0 };
   for (const b of map.buildings) if (b.sullivan) sullivanIronFront(B, b);
   if (!plan) return stats;
   const onWalk = (x, z) => surface.heightAt(x, z) >= SLAB_H - 0.01;
@@ -272,15 +298,18 @@ export function emitShopfronts(ctx) {
   const PRI = { corridor: 4, row: 3, shop: 2, cafe: 1, poi: 0 };
   for (const f of plan.active) {
     const b = f.b;
+    // a grocery store's stretch is its own (the rest of the front's units stop a pier short of it)
+    const grocs = f.runs.filter((r) => r.mode === 'grocery' && !f.taken.some(([s, e]) => s < r.a1 && e > r.a0));
+    const cut = [...f.taken, ...grocs.map((r) => [r.a0 - PIER_W, r.a1 + PIER_W])];
     // the runs merged where they meet (the stronger mode wins), less what others have built
-    const sorted = f.runs.slice().sort((p, q) => p.a0 - q.a0), runs = [];
+    const sorted = f.runs.filter((r) => r.mode !== 'grocery').sort((p, q) => p.a0 - q.a0), runs = [];
     for (const r of sorted) {
       const last = runs[runs.length - 1];
       if (last && r.a0 < last.a1 + 1.2) { last.a1 = Math.max(last.a1, r.a1); if (PRI[r.mode] > PRI[last.mode]) last.mode = r.mode; }
       else runs.push({ ...r });
     }
-    const pieces = runs.flatMap((r) => subtract([[r.a0, r.a1]], f.taken).map(([a0, a1]) => ({ ...r, a0, a1 }))).filter((r) => r.a1 - r.a0 >= 2.4);
-    if (!pieces.length) continue;
+    const pieces = runs.flatMap((r) => subtract([[r.a0, r.a1]], cut).map(([a0, a1]) => ({ ...r, a0, a1 }))).filter((r) => r.a1 - r.a0 >= 2.4);
+    if (!pieces.length && !grocs.length) continue;
     stats.fronts++;
     const rng = mulberry32((((b.id % 2147483646) * 7 + f.i * 131 + 3) >>> 0) || 1);
     const trim = TRIM[(b.id >>> 3) % TRIM.length];
@@ -300,6 +329,7 @@ export function emitShopfronts(ctx) {
       }
       if (start != null) cornice(start, prev);
     }
+    for (const r of grocs) groceryFront(B, box3, at, r, { f, b, trim, onWalk, solidAt, stats, plan });
     const signs = [];
     for (const run of pieces) {
       // the run's units: big stores on the corridors; elsewhere one per mapped place (split half way between them)
@@ -411,6 +441,88 @@ function shopUnit(B, box3f, at, U, { f, b, rng, trim, onWalk, nearL, signs, stat
   }
   box3(sa, (SIGN_OUT[1] + 0.12) / 2, Y0 + SIGN_HI + 0.08, 0.07, 0.08, SIGN_OUT[1] + 0.12, FRAME); // its bracket
   stats.signs++;
+}
+
+// --- the grocery stores (groceries.js) -----------------------------------------------------------------------------
+const DOOR_W = 2.6, CART_LEN = 0.95, CART_PITCH = 0.34, CARTS = 6;
+/**
+ * A grocery store's stretch of front, r.a0 → r.a1: glass bays between piers onto its aisles and produce (lit after
+ * dark), sliding doors under a canopy with a nested row of carts beside them (placed by props.js), a fascia in the
+ * store's colour and its big sign — on the wall over the cornice, or standing up off the roof's edge on a low
+ * building — and a smaller second sign where it has one. All of it in the static city, like the other fronts.
+ */
+function groceryFront(B, box3f, at, r, { f, b, trim, onWalk, solidAt, stats, plan }) {
+  const { look, door, sign, second } = r.groc, size = r.a1 - r.a0, n2 = [f.nx, f.nz];
+  const box3 = (a, out, y, sa, sy, sn, color, opts) => box3f(a, out, y, sa, sy, sn, color, { ...opts, size });
+  const walkTo = (a) => { let w = 0.4; while (w < 8 && onWalk(...at(a, w))) w += 0.2; return w; }; // (sidewalk out from the wall, m)
+  // the doorway, kept clear of the ends
+  let dr = null;
+  if (door != null && size > DOOR_W + 3) {
+    const c = Math.max(r.a0 + DOOR_W / 2 + 0.9, Math.min(r.a1 - DOOR_W / 2 - 0.9, door));
+    dr = [c - DOOR_W / 2 - PIER_W / 2, c + DOOR_W / 2 + PIER_W / 2];
+  }
+  // glass bays about 4.8 m wide between piers, either side of the doorway
+  for (const [s, e] of dr ? subtract([[r.a0, r.a1]], [dr]) : [[r.a0, r.a1]]) {
+    const nb = Math.max(1, Math.round((e - s) / 4.8)), bw = (e - s) / nb;
+    for (let k = 0; k <= nb; k++) box3(s + k * bw, 0.1, Y0 + CORNICE[0] / 2, PIER_W, CORNICE[0], 0.24, trim);
+    for (let k = 0; k < nb; k++) {
+      const g0 = s + k * bw + PIER_W / 2, g1 = s + (k + 1) * bw - PIER_W / 2;
+      if (g1 - g0 < 0.6 || !solidAt((g0 + g1) / 2)) continue;
+      box3((g0 + g1) / 2, 0.06, Y0 + GLASS_LO / 2, g1 - g0, GLASS_LO, 0.12, RISER); // the stall riser
+      B.shopQuad(at(g0, 0.05), at(g1, 0.05), Y0 + GLASS_LO, Y0 + GLASS_HI, n2, TILE.GROCERY, true, GLASS, 0, size);
+    }
+  }
+  box3((r.a0 + r.a1) / 2, 0.08, Y0 + (GLASS_HI + FASCIA_HI) / 2, size + 0.1, FASCIA_HI - GLASS_HI, 0.16, look.fascia);
+  if (dr) {
+    // sliding doors in a dark frame (the store seen through them), a flat canopy on two tie rods over them
+    const dc = (dr[0] + dr[1]) / 2;
+    for (const s of [-1, 1]) box3(dc + s * (DOOR_W / 2 - 0.04), 0.12, Y0 + 1.55, 0.08, 3.1, 0.18, FRAME);
+    box3(dc, 0.12, Y0 + (3.05 + GLASS_HI) / 2, DOOR_W, GLASS_HI - 3.05, 0.18, FRAME);
+    B.shopQuad(at(dc - DOOR_W / 2 + 0.08, 0.04), at(dc + DOOR_W / 2 - 0.08, 0.04), Y0 + 0.02, Y0 + 3.05, n2, TILE.GROCERY, true, GLASS, 0, size);
+    box3(dc, 0.07, Y0 + 1.53, 0.07, 3.02, 0.06, FRAME); // where the two leaves meet
+    const walk = walkTo(dc), depth = Math.min(2.0, walk - 1.2), cw = DOOR_W + 2.4;
+    if (depth >= 0.9) {
+      box3(dc, depth / 2, Y0 + 3.62, cw, 0.24, depth, look.canopy);
+      box3(dc, depth / 2, Y0 + 3.49, cw - 0.2, 0.02, depth - 0.12, '#efe9da', { cast: false }); // its pale soffit
+      for (const s of [-1, 1]) {
+        const [x0, z0] = at(dc + s * (cw / 2 - 0.3), 0.05), [x1, z1] = at(dc + s * (cw / 2 - 0.3), depth - 0.1);
+        B.beam(x0, Y0 + 4.5, z0, x1, Y0 + 3.74, z1, 0.05, FRAME, { size });
+      }
+      const [x, z] = at(dc, depth / 2);
+      plan.overhangs.push({ x, z, r: cw / 2 });
+    }
+    // the carts: a nested row along the wall beside the doors, on the side with more room
+    const left = dr[0] - r.a0, right = r.a1 - dr[1], dir = right >= left ? 1 : -1;
+    const n = Math.min(CARTS, Math.floor((Math.max(left, right) - 0.6 - CART_LEN - 0.4) / CART_PITCH) + 1);
+    if (n >= 3 && walk >= 2.8) {
+      const [x, z] = at(dir > 0 ? dr[1] + 0.6 + CART_LEN / 2 : dr[0] - 0.6 - CART_LEN / 2, 0.85);
+      plan.carts.push({ x, z, ux: f.tx * dir, uz: f.tz * dir, n });
+    }
+  }
+  // the big sign (and the second): a panel in the store's colour with the word on it, lit after dark
+  const signs = [];
+  const bigSign = (word, t, panel, hMax) => {
+    if (t == null) return;
+    const { tile, frac } = BANNER[word];
+    let h = hMax, w = h * BANNER_ASPECT * frac;
+    if (w > size - 0.8) { w = size - 0.8; h = w / (BANNER_ASPECT * frac); }
+    if (h < 0.55) return;
+    const c = Math.max(r.a0 + w / 2 + 0.4, Math.min(r.a1 - w / 2 - 0.4, t));
+    if (signs.some(([s, e]) => c - w / 2 < e + 0.8 && c + w / 2 > s - 0.8) || !solidAt(c - w / 2) || !solidAt(c + w / 2)) return;
+    const H = b.H ?? 0, high = H >= Y0 + CORNICE[1] + 0.35 + h + 0.5;
+    const y0 = high ? Y0 + CORNICE[1] + 0.35 : Math.max(Y0 + FASCIA_HI + 0.05, H - h * 0.4);
+    const out = high ? 0.1 : 0.45; // (a low building's stands proud of the cornice, braced back to the roof)
+    box3(c, out, y0 + h / 2, w + 0.3, h + 0.3, 0.2, panel);
+    B.shopQuad(at(c - w / 2, out + 0.105), at(c + w / 2, out + 0.105), y0, y0 + h, n2, tile, true, panel, 0, size, frac);
+    if (!high) for (const s of [-1, 1]) box3(c + s * w * 0.32, out / 2, H + 0.35, 0.12, 0.7, out, FRAME);
+    signs.push([c - w / 2, c + w / 2]);
+    stats.signs++;
+  };
+  bigSign(look.word, sign, look.panel, 1.5);
+  if (look.second) bigSign(look.second, second, look.secondPanel, 0.95);
+  const [x, z] = at((r.a0 + r.a1) / 2, 1);
+  plan.overhangs.push({ x, z, r: size / 2 }); // (no crane site's scaffold over it)
+  stats.grocers++;
 }
 
 // --- the Sullivan Center (State & Madison) -----------------------------------------------------------
