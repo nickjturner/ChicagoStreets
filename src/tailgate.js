@@ -1,9 +1,9 @@
 // tailgate.js — the South Stadium Lot, directly south of Soldier Field (Museum Campus / Lake Shore Drive):
 //   • a long oval surface parking lot (its long axis north-south): painted bays in north-south rows between
-//     clear drivable aisles, a perimeter kerb, planted islands outside the oval, and two driveways joining the
-//     street grid (Lake Shore Drive on the west, the stadium apron on the north). All static geometry goes through StaticBuilder (merged into
+//     clear drivable aisles, a perimeter kerb, planted islands outside the oval, and a driveway joining the
+//     street grid (Lake Shore Drive, on the west). All static geometry goes through StaticBuilder (merged into
 //     the city's meshes, culled with them by draw-distance.js / occlusion.js).
-//     A path runs north from the lot and loops tightly round Soldier Field in a full circle.
+//     A path runs north from the lot and loops tightly round Soldier Field.
 //   • Sunday football tailgates from September 1 through New Year's Day (calendar.js isTailgateTime): parked
 //     SUVs / sedans / pickups fill the bays, tailgate clusters of charcoal grills, folding camp chairs and
 //     coolers sit behind them with seated and standing fans, and pairs toss a football back and forth in
@@ -32,7 +32,9 @@ export const LOT = {
 };
 const STALL_W = 2.8, STALL_D = 5.4;
 const ROW_OUTER = 31.2; // outer edge of the outermost car row from the lot centre line
-const SF = { x: 792, z: 1806, r: 98 }; // Soldier Field and the radius of the path loop round it
+// Soldier Field and the half-axes of the path loop round it: a rounded box (superellipse, exponent 8) just clear of
+// its walls (the stone bases' street fronts 90 m out east and west, their corners 80 m north and south)
+const SF = { x: 792, z: 1806, rx: 96, rz: 110 };
 const NAVY = ['#14264a', '#1b3160', '#0f1e3d'];
 const ORANGE = ['#e86a1c', '#f07f2a', '#d95d12'];
 const FAN_TOP = [...NAVY, ...ORANGE];
@@ -101,24 +103,25 @@ export function buildTailgateLot(ctx) {
   // heavy tailgate chatter: the city's crowd babble cue plays loud across the lot
   const chatter = (ctx.chatter ??= []);
   for (const [x, z] of [[cx, cz], [cx, cz - 34], [cx, cz + 34]]) chatter.push({ x, z, r0: 26, r1: 100, size: 1 });
-  // driveways: west to Lake Shore Drive, north to the stadium apron (just proud of the ground)
+  // the driveway west to Lake Shore Drive (just proud of the ground), with painted centre dashes
   const west = { x0: 618, x1: cx - rx + 3, z0: cz - 5, z1: cz + 5 };
-  const north = { x0: cx - 5, x1: cx + 5, z0: 1970, z1: cz - rz + 3 };
-  for (const d of [west, north]) {
-    B.box(d.x0, SLAB_H, d.z0, d.x1, y - 0.012, d.z1, asphalt, { cast: false, surface: 'asphalt' });
-    surface.addRect(d.x0, d.z0, d.x1, d.z1, LOT.y - 0.012);
-  }
-  // painted centre dashes down the driveways
+  B.box(west.x0, SLAB_H, west.z0, west.x1, y - 0.012, west.z1, asphalt, { cast: false, surface: 'asphalt' });
+  surface.addRect(west.x0, west.z0, west.x1, west.z1, LOT.y - 0.012);
   for (let x = west.x0 + 3; x < west.x1 - 2; x += 6) B.quad(x, cz - 0.09, x + 2.6, cz + 0.09, y - 0.004, PALETTE.laneYellow, { cast: false });
-  for (let z = north.z0 + 3; z < north.z1 - 2; z += 6) B.quad(cx - 0.09, z, cx + 0.09, z + 2.6, y - 0.004, PALETTE.laneYellow, { cast: false });
-  // put the lot and its two access roads on the city map (minimap, big map and route map)
-  if (ctx.map) ctx.map.tailgate = { lot: ring, roads: [west, north] };
-  // a path north from the lot that loops tightly round Soldier Field in a full circle
+  // put the lot and its access road on the city map (minimap, big map and route map)
+  if (ctx.map) ctx.map.tailgate = { lot: ring, roads: [west] };
+  // a path straight out of the lot's north end that loops tightly round Soldier Field
   const py0 = y - 0.01, py1 = y + 0.035;
   const ringPts = [];
-  for (let i = 0; i < 72; i++) { const a = (i / 72) * Math.PI * 2; ringPts.push(SF.x + Math.cos(a) * SF.r, SF.z + Math.sin(a) * SF.r); }
+  for (let i = 0; i < 72; i++) {
+    const a = (i / 72) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
+    ringPts.push(SF.x + Math.sign(c) * Math.abs(c) ** 0.25 * SF.rx, SF.z + Math.sign(s) * Math.abs(s) ** 0.25 * SF.rz);
+  }
   B.sweep(ringPts, true, -3, 3, py0, py1, asphalt, { cast: false, surface: 'asphalt' });
-  B.box(cx - 3, py0, SF.z + SF.r - 2, cx + 3, py1, north.z0 + 4, asphalt, { cast: false, surface: 'asphalt' });
+  const pz0 = SF.z + SF.rz - 2, pz1 = cz - rz + 2; // (from the loop's south side to just inside the lot)
+  B.box(cx - 3, py0, pz0, cx + 3, py1, pz1, asphalt, { cast: false, surface: 'asphalt' });
+  surface.addRect(cx - 3, pz0, cx + 3, pz1, LOT.y - 0.012);
+  keepClear.push({ x0: cx - 4.5, x1: cx + 4.5, z0: pz0, z1: pz1 }); // (no tree from the stadium's ring of them on it)
   // painted bays: divider line either side of each stall, a short T at the nose; merged, no shadows
   const stalls = makeStalls();
   const Y = y + 0.014;

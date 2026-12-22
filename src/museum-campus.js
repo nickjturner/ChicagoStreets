@@ -9,9 +9,10 @@
 //     glass Sky Pavilion wrapped round its lake side
 //   • Northerly Island: lakefront path loop, a sandy beach on the open-lake side, and the summer amphitheater
 //     (white tent-peak roof over the stage, a fan of seating and a lawn)
-//   • Soldier Field, south of the Field Museum: the Doric colonnades east and west, the seating bowl inside
-//     them with the tall glass-and-steel east stand cantilevered out over its colonnade, the field with its
-//     yard lines and goalposts, a paved apron round it — and the grounds tying the campus together: the shared
+//   • Soldier Field, south of the Field Museum: the neoclassical stone base east and west with the Doric
+//     colonnade on top and the glass-and-steel stands rising behind it (the taller west one cantilevered out
+//     over its colonnade), the seating bowl, the field with its yard lines and goalposts, a paved apron round
+//     it — and the grounds tying the campus together: the shared
 //     forecourt (terraces, parterres, a round garden, allées), the tree-lined lakefront trail from Grant Park
 //     round the Shedd and out to the Adler with its branch down the harbour past the stadium, the promenade
 //     from the Field Museum's south steps, and the walks between
@@ -340,11 +341,12 @@ export const CAMPUS_BUILDERS = {
     keepClear.push({ x: sx + 30, z: sz, r: 62 });
   },
 
-  // Soldier Field (x 692–892, z 1638–1974): the field runs north–south between the colonnades.
+  // Soldier Field (x 701–883, z 1638–1974): the field runs north–south between the colonnades.
   soldierfield(ctx, lm) {
     const { B, world, occluders, keepClear, surface } = ctx;
     const cx = lm.x, cz = lm.z, Y = 0.42; // the apron's top: just proud of the lawn
     const SEAT = '#46578a', CONC = '#cfc9d9', CONC_DK = '#b5aec4', STEEL = '#8f97a6', GLASSW = '#93a9c2', TURF = '#5f9a34', TURF2 = '#57902f';
+    const STONE = '#ddd5c6', TILE = '#b4573e', SOFFIT = '#aab3c1';
     // the paved apron round the whole stadium
     const apron = squircle(cx, cz, 100, 168, 40);
     B.extrude({ outer: apron, holes: [] }, SLAB_H, Y, PALETTE.plaza, CONC_DK, { cast: false, surface: 'paving' }, { cast: false });
@@ -364,38 +366,88 @@ export const CAMPUS_BUILDERS = {
       B.box(cx - 2.85, Y + 2.95, gz - 0.1, cx + 2.85, Y + 3.15, gz + 0.1, '#f2c43c');
       for (const u of [-1, 1]) B.box(cx + u * 2.85 - 0.1, Y + 3.05, gz - 0.1, cx + u * 2.85 + 0.1, Y + 12, gz + 0.1, '#f2c43c', { cast: false });
     }
-    // the bowl: a front wall round the field, the lower rake up to the concourse, the outer wall down to the apron
+    // the bowl: a front wall round the field, the lower rake up to the concourse, the stone outer wall down to the
+    // apron (it shows at the north and south ends; along the sides the base stands in front of it)
     const R0 = squircle(cx, cz, 31, 64), R1 = squircle(cx, cz, 55, 90), R2 = squircle(cx, cz, 58, 93);
     band(B, R0, R0, Y, 2.4, '#3d3a4c', 'in', cx, cz);
     band(B, R0, R1, 2.4, 14, SEAT, 'up', cx, cz);
     band(B, R1, R2, 14, 14.2, CONC, 'up', cx, cz, { cast: false });
-    band(B, R2, R2, 14.2, Y, CONC_DK, 'out', cx, cz);
+    band(B, R2, R2, 14.2, Y, STONE, 'out', cx, cz);
     world.addPolygon(R2);
-    // the upper stands along the sides: raked decks backed by a glass curtain wall; the east one taller, its
-    // canopy cantilevered out over the colonnade (the "spaceship" set into the old stadium)
-    for (const [sd, top, over] of [[1, 36, 10], [-1, 28, 4]]) {
-      const xi = cx + sd * 58, xo = cx + sd * 76, z0 = cz - 72, z1 = cz + 72, n = [-sd, 0, 0];
-      const P = (x, y, z) => [x, y, z];
-      B.face(P(xi, 16, z0), P(xi, 16, z1), P(xo, top, z1), P(xo, top, z0), [-sd * 0.75, 0.66, 0], SEAT); // the rake
-      B.face(P(xi, 14, z0), P(xi, 14, z1), P(xi, 16, z1), P(xi, 16, z0), n, CONC); // its front
-      B.face(P(xo, Y, z0), P(xo, Y, z1), P(xo, top, z1), P(xo, top, z0), [sd, 0, 0], GLASSW); // the curtain wall
-      for (const [z, nz] of [[z0, -1], [z1, 1]]) B.face(P(xi, 14, z), P(xi, 16, z), P(xo, top, z), P(xo, Y, z), [0, 0, nz], STEEL);
-      for (let z = z0 + 6; z < z1 - 1; z += 9) B.box(Math.min(xo, xo + sd * 0.5), Y, z - 0.25, Math.max(xo, xo + sd * 0.5), top, z + 0.25, STEEL, { cast: false }); // its fins
-      const c0 = cx + sd * 64, c1 = cx + sd * (76 + over);
-      B.box(Math.min(c0, c1), top, z0 + 4, Math.max(c0, c1), top + 1.8, z1 - 4, '#aeb8c8'); // the canopy
-      B.box(Math.min(c1, c1 - sd * 0.6), top - 0.3, z0 + 4, Math.max(c1, c1 - sd * 0.6), top + 0.1, z1 - 4, '#e9eef6', { lit: '#fff6d8', cast: false }); // its lit lip
-      world.addBox(Math.min(xi, xo), z0, Math.max(xi, xo), z1);
-      occluders.push({ minX: Math.min(cx + sd * 58, c1), maxX: Math.max(cx + sd * 58, c1), minY: 0, maxY: top + 1.8, minZ: z0, maxZ: z1 });
-    }
-    // the colonnades: paired rows of Doric columns on a stylobate under the entablature, east and west
+    occluders.push({ minX: cx - 58, maxX: cx + 58, minY: 0, maxY: 14.2, minZ: cz - 93, maxZ: cz + 93 });
+    // East and west, one building each, as the stadium reads from the street: the 1924 neoclassical base (a long
+    // stone block, a row of windows over its gates); the Doric colonnade standing on it (paired columns in front of a
+    // shaded loggia wall under the entablature, a pavilion at either end with two columns between corner piers, a
+    // pediment facing out and a red tile hip roof); and the 2003 stand set into it behind the colonnade, rising off
+    // the base: a glass wall, the seating raked up to it from the bowl's concourse. The east stand stops at a rim;
+    // the taller west one cantilevers out over its colonnade on a sloping steel soffit (the "spaceship" over Lake
+    // Shore Drive). What collides is the base, solid to the ground, and nothing reaches past its street front.
+    // (u: metres out from the centre line, east or west; dz: metres south of the centre)
+    const HB = 10, UO = 90, ZB = 80; // the base: its top, its street front, its half-length
+    const ZP = 68, UG = 74, UB = 80, ZS = 62; // the pavilions from ZP out; the stand's glass from UG to UB, out to ZS
+    const edge = (hx, dz) => hx * Math.max(0, 1 - (dz / 93) ** 4) ** 0.25; // the bowl's outline (R2's shape) at dz
+    const footprint = [R2];
     for (const sd of [-1, 1]) {
-      const xc = cx + sd * 88, z0 = cz - 78, z1 = cz + 78;
-      B.box(xc - 3, Y, z0 - 1, xc + 3, Y + 1, z1 + 1, CONC_DK);
-      for (const dx of [-1.6, 1.6]) colonnade(B, xc + dx, z0, xc + dx, z1, 25, Y + 1, Y + 16, 0.85, MARBLE);
-      B.box(xc - 3, Y + 16, z0 - 1, xc + 3, Y + 18, z1 + 1, MARBLE);
-      B.box(xc - 3.4, Y + 18, z0 - 1.4, xc + 3.4, Y + 18.6, z1 + 1.4, MARBLE_SH, { cast: false });
-      world.addBox(xc - 3, z0 - 1, xc + 3, z1 + 1);
-      occluders.push({ minX: xc - 3.4, maxX: xc + 3.4, minY: 0, maxY: Y + 18.6, minZ: z0 - 1.4, maxZ: z1 + 1.4 });
+      const X = (u) => cx + sd * u, P = (u, y, dz) => [X(u), y, cz + dz];
+      const occlude = (u0, u1, y1, zh) => occluders.push({ minX: Math.min(X(u0), X(u1)), maxX: Math.max(X(u0), X(u1)), minY: 0, maxY: y1, minZ: cz - zh, maxZ: cz + zh });
+      // the base: from just inside the bowl's outer wall (under its concourse) out to the street front
+      const base = [[X(UO), cz - ZB], [X(UO), cz + ZB]];
+      for (let k = 0; k <= 12; k++) { const dz = ZB - (2 * ZB * k) / 12; base.push([X(edge(56, dz)), cz + dz]); }
+      B.building({ outer: base, holes: [] }, 0, HB, STONE, { style: 1, color: '#55627a' }, CONC);
+      world.addPolygon(base);
+      footprint.push(base);
+      // the colonnade: the loggia's back wall (lit warm after dark), a low stylobate, the paired columns, the
+      // entablature and its cornice — its roof runs back to the stand's glass
+      B.box(X(78), HB, cz - ZP, X(84), 22, cz + ZP, MARBLE_SH, { lit: '#f2d6a2' });
+      B.box(X(84), HB, cz - ZP, X(UO + 0.6), HB + 0.6, cz + ZP, MARBLE_DK, { cast: false });
+      for (const u of [85.9, 88.9]) colonnade(B, X(u), cz - ZP + 3.4, X(u), cz + ZP - 3.4, 22, HB + 0.6, 22, 0.95, MARBLE);
+      B.box(X(78), 22, cz - ZP, X(UO + 0.6), 24.4, cz + ZP, MARBLE);
+      B.box(X(78), 24.4, cz - ZP - 0.4, X(UO + 1.1), 25, cz + ZP + 0.4, MARBLE_SH, { cast: false });
+      // the pavilions at its ends: a porch on the street front and another on the end, each two columns between
+      // corner piers, under one entablature
+      for (const s of [-1, 1]) {
+        const Z = (dz) => cz + s * dz, UP = UO + 0.6; // (dz here: out from the centre, toward the stadium's end)
+        B.box(X(78), HB, Z(ZP), X(87.6), 26, Z(ZB - 3), MARBLE); // its body
+        B.box(X(87.6), HB, Z(ZP), X(UP), 23, Z(ZP + 2.4), MARBLE); // the piers: one by the colonnade,
+        B.box(X(87.6), HB, Z(ZB - 3), X(UP), 23, Z(ZB), MARBLE); // one on the outer corner (both porches share it),
+        B.box(X(78), HB, Z(ZB - 3), X(80.4), 23, Z(ZB), MARBLE); // one at the inner end of the end porch
+        colonnade(B, X(89.1), Z(ZP + 4.4), X(89.1), Z(ZB - 5.6), 2, HB + 0.6, 23, 0.8, MARBLE);
+        colonnade(B, X(82.6), Z(ZB - 1.5), X(85.4), Z(ZB - 1.5), 2, HB + 0.6, 23, 0.8, MARBLE);
+        const lo = Math.min(s * ZP, s * ZB), hi = Math.max(s * ZP, s * ZB);
+        B.box(X(78), 23, cz + lo, X(UP), 26, cz + hi, MARBLE); // the entablature
+        B.box(X(77.6), 26, cz + lo - 0.4, X(UO + 1.1), 26.6, cz + hi + 0.4, MARBLE_SH, { cast: false }); // the cornice
+        pediment(B, X(89.6), 26.6, cz + (lo + hi) / 2, hi - lo + 0.8, 3.2, 3, Math.PI / 2, MARBLE);
+        B.roof([[X(77.6), cz + lo - 0.4], [X(UO + 1.1), cz + lo - 0.4], [X(UO + 1.1), cz + hi + 0.4], [X(77.6), cz + hi + 0.4]], 26.6, 3.4, TILE);
+      }
+      occlude(46, UO + 1.1, 26.6, ZB + 0.4);
+      // the stand: the glass wall off the base, the seating raked up to its top from a lip on the bowl's concourse
+      const west = sd < 0, top = west ? 46 : 36, UT = west ? 89 : UG, glassTop = west ? 30 : top + 0.4;
+      B.building({ outer: rect(X(UG), cz - ZS, X(UB), cz + ZS), holes: [] }, HB, glassTop, STEEL, { style: 3, color: '#7b9aba' }, '#dfe3ea');
+      const uF = (dz) => edge(57.5, dz), yR = (u, dz) => 16 + ((u - uF(dz)) / (UT - uF(dz))) * (top - 16);
+      const run = UT - uF(0), rise = top - 16, L = Math.hypot(run, rise);
+      for (let k = 0; k < 8; k++) {
+        const a = -ZS + (2 * ZS * k) / 8, b = -ZS + (2 * ZS * (k + 1)) / 8;
+        B.face(P(uF(a), 16, a), P(uF(b), 16, b), P(UT, top, b), P(UT, top, a), [(-sd * rise) / L, run / L, 0], SEAT); // the rake
+        B.face(P(uF(a), HB, a), P(uF(b), HB, b), P(uF(b), 16, b), P(uF(a), 16, a), [-sd, 0, 0], CONC); // its front lip
+      }
+      for (const e of [-ZS, ZS]) { // its ends
+        const n = [0, 0, Math.sign(e)];
+        B.face(P(uF(e), HB, e), P(uF(e), 16, e), P(UG, yR(UG, e), e), P(UG, HB, e), n, GLASSW);
+        if (west) {
+          B.face(P(UG, glassTop, e), P(UG, yR(UG, e), e), P(UB, yR(UB, e), e), P(UB, glassTop, e), n, GLASSW);
+          B.face(P(UB, glassTop, e), P(UB, yR(UB, e), e), P(UT, top, e), P(UT, top - 2.6, e), n, STEEL);
+        }
+      }
+      if (west) {
+        // the soffit sloping out over the colonnade from the top of the glass, its lit fascia, the struts under it
+        const yS = top - 2.6, su = UT - UB, sy = yS - glassTop, sl = Math.hypot(su, sy);
+        B.face(P(UB, glassTop, -ZS), P(UB, glassTop, ZS), P(UT, yS, ZS), P(UT, yS, -ZS), [(sd * sy) / sl, -su / sl, 0], SOFFIT);
+        B.face(P(UT, yS, -ZS), P(UT, yS, ZS), P(UT, top, ZS), P(UT, top, -ZS), [sd, 0, 0], '#e9eef6', { lit: '#fff6d8' });
+        for (let dz = -ZS + 7; dz <= ZS - 7; dz += 16) B.beam(X(83.4), 25, cz + dz, X(86.8), glassTop + ((86.8 - UB) / su) * sy, cz + dz, 0.7, STEEL);
+      } else {
+        B.box(X(UG - 0.6), top, cz - ZS, X(UG + 0.2), top + 1.1, cz + ZS, '#dfe3ea', { cast: false }); // the rim's parapet
+      }
+      occlude(54, UT, top, ZS);
     }
     // the scoreboards over the end stands
     for (const [s, w] of [[-1, 20], [1, 13]]) {
@@ -404,10 +456,9 @@ export const CAMPUS_BUILDERS = {
       B.box(cx - w, 18, z - 0.8, cx + w, 27, z + 0.8, '#26252e');
       B.box(cx - w + 0.8, 18.8, z - s * 0.85, cx + w - 0.8, 26.2, z - s * 0.8, '#3a5f9a', { lit: '#7fb2ff', cast: false });
     }
-    occluders.push({ minX: cx - 58, maxX: cx + 58, minY: 0, maxY: 14.2, minZ: cz - 93, maxZ: cz + 93 });
     keepClear.push({ poly: apron });
-    lm.footprint = [R2]; // (its outer wall: a 5-alarm fire, should a mode ever send one here)
-    lm.footH = 14;
+    lm.footprint = footprint; // (its walls: a 5-alarm fire, should a mode ever send one here)
+    lm.footH = HB;
     campusGrounds(ctx, lm);
   },
 };
