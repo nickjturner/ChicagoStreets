@@ -619,6 +619,13 @@ const DROP_WAYS = new Set([
   // links, one from the Wacker split and this one, a 220 m trunk link up beside Wacker from Harrison that only led into
   // the pit — so the slot lined up with neither. Without it the pit takes its one feeder's lane, in line with it.
   24953260,
+  // Roosevelt Rd at the Drive (user, 2026-12-22: "clean these roads up to make the area look more natural"): the link
+  // that U-turned from the eastbound lanes back into the westbound ones across the median, just short of the junction
+  902555113,
+  // …the 21 m stub of the old ramp down to the Drive's southbound lanes, dead-ending in Roosevelt's south sidewalk, and the
+  // last 5 m of the real Drive's link up to Roosevelt from the south (the south-edge cut kept it: its round end bit a
+  // half-moon out of Roosevelt's south sidewalk)
+  56731056, 626135475,
 ]);
 // OPEN_WAYS: streets OSM has shut to traffic for a while (access=no) that the game keeps open as normal streets.
 // E Lake St from State to Wabash, closed under the 'L' for the State/Lake station rebuild (user, 2026-12-21): without
@@ -661,6 +668,10 @@ const UNIFORM = [
   // westbound lanes and left no median; kept at the bridge's 11.2 m / 3 lanes all the way to Wells St, so the median
   // barrier has its own strip down the middle
   { name: /^Eisenhower Expressway$/, cls: 'motorway', box: [-840, -610, 1124, 1142], w: 11.2, lanes: 3 },
+  // Roosevelt's eastbound lanes keep their 3 lanes on to the Drive (user, 2026-12-22): OSM drops them to 2 (7.8 m) for the
+  // last 80 m, where the U-turn link (DROP_WAYS) peeled off
+  { way: 145826646, w: 11.2, lanes: 3 },
+  { way: 1287253577, w: 11.2, lanes: 3 },
 ];
 // LINKS: hand-laid at-grade streets. A plain [x, z] point is a new vertex; { at: [x, z] } joins the street there —
 // an existing vertex within 1.5 m, or else spliced into the nearest street line within 2.5 m — and `signal` lights
@@ -672,6 +683,11 @@ const LINKS = [
   // Drive climbs from the junction onto the raised bridge at ~5.5 % (the real-viaduct grade)
   { name: 'E Wacker Dr', cls: 'tertiary', w: 14, pts: [{ at: [731, -202] }, [800, -203.5], [900, -202.5], [935, -200], [960, -193.5], [983, -181], { at: [1004.7, -172], signal: true }, { at: [1024.1, -172], signal: true }] },
   { name: 'N Breakwater Access', cls: 'service', w: 6, pts: [{ at: [1024.1, -172] }, { at: [1042.7, -192.4] }] },
+  // the road in to the South Stadium Lot (user, 2026-12-22): Roosevelt Rd carries on east across the Drive as a two-lane
+  // drive (signalised where the northbound lanes leave Roosevelt), then eases south into the lot's centre aisle
+  // (tailgate.js: the lot sits 0.42 m up on the lawn — its ramp lies over this road's last stretch, which runs on under
+  // the lot's slab so the lawn is cut clear for it)
+  { name: 'S Special Olympics Dr', cls: 'tertiary', w: 10, lanes: 2, pts: [{ at: [634, 2029.6], signal: true }, [668, 2029.6], [678, 2030.3], [688, 2032.2], [698, 2034.8], [708, 2037.4], [718, 2039.3], [728, 2040], [764, 2040]] },
 ];
 const droppedIds = new Set(); // node ids of DROP_WAYS (a turning circle keeps them as junction points)
 const surfaced = (t, pts) => SURFACE.some((c) => shortName(t.name) === c.name && pts.every(([x, z]) => x >= c.box[0] && x <= c.box[1] && z >= c.box[2] && z <= c.box[3]));
@@ -811,6 +827,15 @@ if (CAMPUS) {
   const sbEnd = roosNode(612, 2014), nbStart = roosNode(623, 2030);
   if (!cutAt.sb || !cutAt.nb || !sbEnd || !nbStart || sbEnd.d > 6 || nbStart.d > 6) console.warn(`  ! campus: Lake Shore Drive reroute skipped (cuts ${Object.keys(cutAt)}, Roosevelt ends ${sbEnd?.d}/${nbStart?.d})`);
   else {
+    // 1b) the northbound lanes leave Roosevelt square, on their own line (user, 2026-12-22): OSM's node sits 10.6 m short
+    //     of it, so the carriageway fanned out on a 53 m diagonal — Roosevelt's eastbound lanes run on to NB_X instead
+    //     (and on east from there as the road in to the stadium lot: LINKS)
+    {
+      const r = roos.find((q) => q.ids.includes(nbStart.id)), j = r.ids.indexOf(nbStart.id), prev = r.pts[j === 0 ? 1 : j - 1];
+      const t = (NB_X - prev[0]) / (nbStart.p[0] - prev[0]), p = [NB_X, r1(prev[1] + (nbStart.p[1] - prev[1]) * t)];
+      for (const q of roads) q.ids.forEach((id, k) => { if (id === nbStart.id) q.pts[k] = p; });
+      nbStart.p = p;
+    }
     // 2) the new line: ease west over BEND m (across Balbo), then straight down past the museums to Roosevelt
     const line = (side) => {
       const x0 = cutAt[side].p[0], x1 = side === 'sb' ? SB_X : NB_X, zs = new Set([Z_BALBO, Z_SOL]);
@@ -824,7 +849,8 @@ if (CAMPUS) {
     const nbLine = line('nb'), nbPts = [nbStart.p, ...nbLine.slice().reverse(), cutAt.nb.p];
     const nbIds = [nbStart.id, ...named('nb', nbLine).reverse(), 'lsd-cut-nb'];
     const base = (r) => ({ name: r.name, cls: r.cls, w: r.w, lanes: r.lanes, one: 1, bridge: 0, layer: 0, ai: 1 });
-    const sb = { id: -9101, ids: sbIds, pts: sbPts, ...base(cutAt.sb.road) }, nb = { id: -9102, ids: nbIds, pts: nbPts, ...base(cutAt.nb.road) };
+    // (`butt`: the northbound lanes start square off Roosevelt — a round end bulged 3.6 m past its far kerb)
+    const sb = { id: -9101, ids: sbIds, pts: sbPts, ...base(cutAt.sb.road) }, nb = { id: -9102, ids: nbIds, pts: nbPts, ...base(cutAt.nb.road), butt: 1 };
     roads.push(sb, nb);
     customRoads.add(sb).add(nb);
     const xAt = (side, z) => ease(z, cutAt[side].p[0], side === 'sb' ? SB_X : NB_X);
@@ -1083,7 +1109,7 @@ LINKS.forEach((lk, k) => {
     ids.push(hit.id); pts.push(hit.p);
     if (q.signal) crossSignals.push(hit.id);
   });
-  roads.push({ id: -9300 - k, ids, pts, name: lk.name, cls: lk.cls, w: lk.w, lanes: Math.max(2, Math.round(lk.w / 3.6)), one: 0, bridge: 0, layer: 0, ai: AI_CLASSES.has(lk.cls) ? 1 : 0 });
+  roads.push({ id: -9300 - k, ids, pts, name: lk.name, cls: lk.cls, w: lk.w, lanes: lk.lanes ?? Math.max(2, Math.round(lk.w / 3.6)), one: 0, bridge: 0, layer: 0, ai: AI_CLASSES.has(lk.cls) ? 1 : 0 });
   console.log(`• link: ${lk.name} laid at grade ${pts[0]} → ${pts[pts.length - 1]} (${r1(plLength(pts))} m, ${joined} junction(s))`);
 });
 for (const c of CROSS) {
@@ -1892,8 +1918,11 @@ const deepZone = (() => {
 })();
 
 // --- blocks (raised sidewalks) = land − road buffers, curb corners rounded --------------------
-const roadBuf = bufferLines(roads.filter((r) => !r.uturn).map((r) => ({ pts: r.pts, half: r.w / 2 })));
+const roadBuf = bufferLines(roads.filter((r) => !r.uturn && !r.butt).map((r) => ({ pts: r.pts, half: r.w / 2 })));
 let blocks = boolOp(ClipType.ctDifference, pathsOf(land), pathsOf(roadBuf));
+// (a carriageway flagged `butt` starts square off the street it leaves: no round end poking past that street's far kerb)
+const buttBuf = bufferLines(roads.filter((r) => r.butt).map((r) => ({ pts: r.pts, half: r.w / 2 })), EndType.etOpenButt);
+if (buttBuf.length) blocks = boolOp(ClipType.ctDifference, pathsOf(blocks), pathsOf(buttBuf));
 // (a U-turn crossover is wider than the carriageways it joins: square ends, so it opens the median and no more)
 const uturnBuf = bufferLines(roads.filter((r) => r.uturn).map((r) => ({ pts: r.pts, half: r.w / 2 })), EndType.etOpenButt);
 if (uturnBuf.length) blocks = boolOp(ClipType.ctDifference, pathsOf(blocks), pathsOf(uturnBuf));
@@ -1996,6 +2025,11 @@ const DUSABLE_AT = [1085, -420];
 const dusableBlock = blocks.find((b) => inPoly(DUSABLE_AT[0], DUSABLE_AT[1], b));
 if (dusableBlock) for (const p of offsetPolys([dusableBlock], -5).filter(bigEnough(400))) greenFeatures.push({ outer: p.outer, holes: p.holes, tags: { leisure: 'park', name: 'DuSable Park' }, id: 'dusable-park', lawnOnly: true });
 else console.warn('  ! DuSable Park: no sidewalk block on the peninsula');
+// Roosevelt Rd at the Drive (user, 2026-12-22: "make the area look more natural"): south of Roosevelt, where the real Drive
+// carries on south, OSM's Grant Park stops at the old kerb and left a wedge of bare paving down to the freight wall. The
+// campus lawn runs on over it in one sweep, either side of the road in to the stadium lot (no edging line across the
+// turf where it met Grant Park's), out to a footpath beside the lawn and beds at the corner. Lawn only (as DuSable).
+if (CAMPUS) greenFeatures.push({ outer: [[583, 2030], [700, 2030], [700, 2100], [561, 2100], [564, 2085], [570, 2072], [577, 2064], [583, 2052]], holes: [], tags: { leisure: 'park', name: 'Museum Campus' }, id: 'roosevelt-lawn', lawnOnly: true });
 const byName = new Map();
 for (const f of greenFeatures) {
   const k = f.tags.leisure === 'park' && f.tags.name ? f.tags.name : '';
@@ -3512,7 +3546,12 @@ const branchX = branch.length ? Math.max(...branch.map((p) => p[0])) : minX;
 const main = scanCentreline(true, (x) => x > branchX + 25);
 
 // --- designed parks: garden beds, fountains / basins, framed lawn blocks -------------------------
-const gardenBeds = boolOp(ClipType.ctIntersection, normPaths(greenFeatures.filter((f) => f.tags.leisure === 'garden')), pathsOf(blocks)).filter(bigEnough(20));
+// BEDS_GONE: boxes [x0, x1, z0, z1]; an OSM bed whose centre falls in one is dropped. By Roosevelt and the Drive (user,
+// 2026-12-22): slanting strips left over from the real Drive's line south of Roosevelt — across the sidewalk on the
+// northbound lanes' east side, its end in the median's nose, and on the lawn by the freight wall.
+const BEDS_GONE = [[636, 664, 1960, 2000], [618, 628, 2000, 2024], [570, 595, 2064, 2100]];
+const bedGone = (p) => { const [x, z] = centroid(p.outer); return BEDS_GONE.some(([x0, x1, z0, z1]) => x >= x0 && x <= x1 && z >= z0 && z <= z1); };
+const gardenBeds = boolOp(ClipType.ctIntersection, normPaths(greenFeatures.filter((f) => f.tags.leisure === 'garden')), pathsOf(blocks)).filter(bigEnough(20)).filter((p) => !bedGone(p));
 const basinFeatures = featurePolys((t) => t.natural === 'water' || t.amenity === 'fountain' || /^(basin|reflecting_pool|fountain|pond)$/.test(t.water ?? ''))
   .filter((f) => !riverFeatures.some((r) => r.id === f.id) && Math.abs(area(f.outer)) < 3000 && !/buckingham|confluence|slip|harbour/i.test(`${f.tags.name ?? ''} ${f.tags.water ?? ''}`));
 // keep the named fountains + the bigger pools inside parks; drop rooftop / podium / courtyard water

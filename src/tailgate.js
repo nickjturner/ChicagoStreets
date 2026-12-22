@@ -1,7 +1,8 @@
 // tailgate.js — the South Stadium Lot, directly south of Soldier Field (Museum Campus / Lake Shore Drive):
 //   • a long oval surface parking lot (its long axis north-south): painted bays in north-south rows between
-//     clear drivable aisles, a perimeter kerb, planted islands outside the oval, and a driveway joining the
-//     street grid (Lake Shore Drive, on the west). All static geometry goes through StaticBuilder (merged into
+//     clear drivable aisles, a perimeter kerb, planted islands outside the oval, and a ramp up from the road in
+//     (S Special Olympics Dr: a baked street, Roosevelt Rd carried on east across the Drive) on the west. All static
+//     geometry goes through StaticBuilder (merged into
 //     the city's meshes, culled with them by draw-distance.js / occlusion.js).
 //     A path runs north from the lot and loops tightly round Soldier Field.
 //   • Sunday football tailgates from September 1 through New Year's Day (calendar.js isTailgateTime): parked
@@ -30,6 +31,8 @@ export const LOT = {
   y: 0.42, // lot surface height (just over the campus grass slab)
   power: 2.6, // superellipse exponent: a long rounded loop
 };
+// the ramp up from S Special Olympics Dr (the baked road in, 10 m wide, on the lot's centre line from x 728) onto the lot
+const RAMP = { x0: 734, hw: 5 };
 const STALL_W = 2.8, STALL_D = 5.4;
 const ROW_OUTER = 31.2; // outer edge of the outermost car row from the lot centre line
 // Soldier Field and the half-axes of the path loop round it: a rounded box (superellipse, exponent 8) just clear of
@@ -79,7 +82,7 @@ function makeStalls() {
   rows.forEach((r, ri) => {
     const xc = r.x0 + STALL_D / 2;
     for (let z = cz - rz + 8 + STALL_W / 2; z < cz + rz - 8; z += STALL_W) {
-      // central east-west aisle (wider west half for the west driveway)
+      // central east-west aisle (wider west half for the way in from the west)
       if (Math.abs(z - cz) < (r.x0 < cx ? 6.4 : 3.4)) continue;
       const corners = [[r.x0 + 0.15, z - STALL_W / 2], [r.x0 + STALL_D - 0.15, z - STALL_W / 2], [r.x0 + STALL_D - 0.15, z + STALL_W / 2], [r.x0 + 0.15, z + STALL_W / 2]];
       if (!corners.every(([px, pz]) => inOval(px, pz, 0.93))) continue;
@@ -103,13 +106,17 @@ export function buildTailgateLot(ctx) {
   // heavy tailgate chatter: the city's crowd babble cue plays loud across the lot
   const chatter = (ctx.chatter ??= []);
   for (const [x, z] of [[cx, cz], [cx, cz - 34], [cx, cz + 34]]) chatter.push({ x, z, r0: 26, r1: 100, size: 1 });
-  // the driveway west to Lake Shore Drive (just proud of the ground), with painted centre dashes
-  const west = { x0: 618, x1: cx - rx + 3, z0: cz - 5, z1: cz + 5 };
-  B.box(west.x0, SLAB_H, west.z0, west.x1, y - 0.012, west.z1, asphalt, { cast: false, surface: 'asphalt' });
-  surface.addRect(west.x0, west.z0, west.x1, west.z1, LOT.y - 0.012);
-  for (let x = west.x0 + 3; x < west.x1 - 2; x += 6) B.quad(x, cz - 0.09, x + 2.6, cz + 0.09, y - 0.004, PALETTE.laneYellow, { cast: false });
-  // put the lot and its access road on the city map (minimap, big map and route map)
-  if (ctx.map) ctx.map.tailgate = { lot: ring, roads: [west] };
+  // the way in: S Special Olympics Dr (a baked street, on from Roosevelt Rd across the Drive) runs at street level into
+  // the lot's centre aisle; its last stretch rises up a gentle ramp onto the lot (which sits on the lawn), and runs on
+  // hidden under the slab so the lawn is cut clear of the ramp's foot
+  const ramp = { x0: RAMP.x0, x1: cx - rx + 0.4, hw: RAMP.hw };
+  const rampY0 = 0.025, rampY1 = y - 0.006; // (just over the road's paint at its foot, just under the lot's top at its head)
+  const rp = (x, l, h) => [x, h, cz + l];
+  B.face(rp(ramp.x0, -ramp.hw, rampY0), rp(ramp.x0, ramp.hw, rampY0), rp(ramp.x1, ramp.hw, rampY1), rp(ramp.x1, -ramp.hw, rampY1), [0, 1, 0], asphalt, { cast: false, surface: 'asphalt' });
+  for (const s of [-1, 1]) B.face(rp(ramp.x0, s * ramp.hw, 0), rp(ramp.x1, s * ramp.hw, 0), rp(ramp.x1, s * ramp.hw, rampY1), rp(ramp.x0, s * ramp.hw, rampY0), [0, 0, s], PALETTE.curb, { cast: false });
+  surface.addSlope(ramp.x0, cz, ramp.x1, cz, ramp.hw, rampY0, rampY1);
+  // put the lot on the city map (minimap, big map and route map; the road in is one of the city's streets)
+  if (ctx.map) ctx.map.tailgate = { lot: ring };
   // a path straight out of the lot's north end that loops tightly round Soldier Field
   const py0 = y - 0.01, py1 = y + 0.035;
   const ringPts = [];
