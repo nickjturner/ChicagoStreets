@@ -215,7 +215,7 @@ export function assembleVehicle(built, { castShadow = true } = {}) {
 
 /**
  * Yellow silhouette outline drawn only where the car is hidden behind something
- * (stencil mask of the hidden body + inflated hull ring). Built from the body shell only.
+ * (stencil mask of the whole body + inflated hull ring). Built from the body shell only.
  */
 export function makeXray(built, thickness = 0.16) {
   const pos = built.geometry.getAttribute('position');

@@ -658,14 +658,17 @@ export function fogSilhouetteMaterial() {
 
 // ---------------------------------------------------------------------------
 // X-ray silhouette for the player car when something blocks the view: pass 1 stamps the
-// hidden part of the body into the stencil buffer, pass 2 draws an inflated hull only where
-// it is hidden AND outside that stamp — leaving just a yellow outline ring.
+// car's whole silhouette into the stencil buffer (hidden or not, so no depth test), pass 2 draws
+// an inflated hull only where it is hidden AND outside that stamp — leaving just a yellow outline
+// ring round the car. (Stamping only the hidden part let the hulls of the lamps, bumpers and roof
+// panel, which sit behind the car's own surface, draw yellow lines over the body wherever it showed
+// through, e.g. between the 'L' ties.)
 export const XRAY_COLOR = '#ffd84a';
 export function xrayMaterials() {
   const mask = new THREE.MeshBasicMaterial({
     colorWrite: false,
     depthWrite: false,
-    depthFunc: THREE.GreaterDepth,
+    depthTest: false,
     transparent: true,
     stencilWrite: true,
     stencilRef: 1,
