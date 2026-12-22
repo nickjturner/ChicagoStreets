@@ -1690,8 +1690,8 @@ export class EasterEggs {
     const rng = mulberry32(1986);
     const floatAt = (fl.x - m.x) * sn + (fl.z - m.z) * c; // opposite the open plaza by the Flamingo
     const parade = streetParade(L, w, onWalk, rng, floatAt);
-    // the column marches south (the block's local +z) and on through the sawhorses at the south end
-    const drift = { speed: 0.4, limit: Math.max(6, L / 2 - parade.front + 9), dir: [Math.sin(rot), Math.cos(rot)] };
+    // the column marches south (the block's local +z) and stops short of the sawhorses at the south end
+    const drift = { speed: 0.4, limit: Math.max(0, L / 2 - parade.front - 2), dir: [Math.sin(rot), Math.cos(rot)] };
     const spot = { x: m.x, z: m.z, rot, y: 0, colliders: cols, edges: [e], extras: [{ name: 'column', build: () => parade.column, drift }] };
     this.addPop('parade', () => parade.still, [spot]);
     // the Federal Plaza block and the closed street: mission targets keep out of it while the parade is out

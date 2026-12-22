@@ -361,16 +361,19 @@ export class TaxiDriver {
     const band = [Math.min(TRIP_MAX, TRIP_MIN + this.shift.fares * TRIP_FLOOR_RAMP), Math.min(TRIP_MAX, TRIP_MIN + this.shift.fares * TRIP_RAMP)];
     const pick = (list) => list[Math.floor(Math.random() * list.length)];
     const fits = (d) => { const r = Math.hypot(d.x - h.spot.x, d.z - h.spot.z); return r > band[0] * 0.6 && r < band[1] * 1.25; };
+    const open = (s) => !this.city?.eggs?.spawnBlocked?.(s.x, s.z); // no drop-off inside the parade's block
     let dest = null, road = 0;
     for (let i = 0; i < 24 && !dest; i++) {
-      const places = this.places.filter(fits), corners = this.corners.filter(fits);
+      const places = this.places.filter((s) => fits(s) && open(s)), corners = this.corners.filter((s) => fits(s) && open(s));
       if (!places.length && !corners.length) break;
       const cand = (places.length && (Math.random() < 0.6 || !corners.length)) ? pick(places) : pick(corners);
       const r = this.roadDistance(h.spot.node, cand);
       if (r >= band[0] && r <= band[1] + 60) { dest = cand; road = r; }
     }
-    if (!dest) { // (nowhere in the band: the crumbiest corner will do)
-      const all = this.corners.length ? this.corners : this.places;
+    if (!dest) { // (nowhere in the band: the crumbiest open corner will do)
+      let all = this.corners.filter(open);
+      if (!all.length) all = this.places.filter(open);
+      if (!all.length) all = this.corners.length ? this.corners : this.places;
       dest = all.reduce((a, b) => (Math.hypot(b.x - h.spot.x, b.z - h.spot.z) < Math.hypot(a.x - h.spot.x, a.z - h.spot.z) ? b : a), all[0]);
       road = this.roadDistance(h.spot.node, dest);
     }
