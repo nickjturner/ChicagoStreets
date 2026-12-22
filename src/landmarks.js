@@ -199,6 +199,8 @@ function insetRing(ring, d) {
   return inside(cx, cz, ring) ? out : insetRing.flip(ring, d);
 }
 insetRing.flip = (ring, d) => insetRing(ring.slice().reverse(), d);
+/** Footprint grown outward by d: insetRing's mitred corners mirrored through the originals. */
+const outsetRing = (ring, d) => insetRing(ring, d).map(([x, z], i) => [2 * ring[i][0] - x, 2 * ring[i][1] - z]);
 
 let petalGeo = null, petalOpenGeo = null;
 /**
@@ -291,6 +293,68 @@ function glyphHalo(B, ch, cx, cy, cz, nx, nz, cell, pad) {
       c = e;
     }
   });
+}
+
+/**
+ * The Chicago Stock Exchange Arch (Adler & Sullivan, 1893): the Exchange's LaSalle St entrance, saved when the building
+ * came down in 1972 and standing since 1977 in the Art Institute's garden at Monroe & Columbus, now beside the Modern
+ * Wing. It stands on OSM way 283892909 (the hole the bake cut in the garden bed, x 414.6–427.8, z 562.4–565.1). Sullivan's
+ * carved face looks south into the garden: a round-headed opening in a ring of rusticated voussoirs, a roundel in each
+ * spandrel, the inscribed frieze under a deep cornice. The back on Monroe is plain limestone with a raised arch ring,
+ * and a plain pier stands at the east end. The jambs are solid; the opening (6.4 m) is open to drive through.
+ */
+function stockExchangeArch(B, world) {
+  const y0 = SLAB_H, cx = 420.7, W = 12.2, zF = 565.05; // opening centre, carved frame width, carved face
+  const RI = 3.2, SPRING = 1.9, N = 8; // the opening: radius, springing height, segments of its half-circle
+  const sand = '#c4a37a', carved = '#9c7b56', vouss = '#d9c29c', lime = '#d0c9b9';
+  const arc = (r, a0, a1) => Array.from({ length: N - 1 }, (_, i) => { const a = a0 + ((a1 - a0) * (i + 1)) / N; return [r * Math.cos(a), SPRING + r * Math.sin(a)]; });
+  const extrudeXY = (pts, z0, z1, color) => {
+    const s = new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y)));
+    B.geometry(new THREE.ExtrudeGeometry(s, { depth: z1 - z0, bevelEnabled: false }), new THREE.Matrix4().makeTranslation(cx, y0, z0), color);
+  };
+  // a wall w wide and h tall with the opening through it
+  const slab = (w, h, z0, z1, color) =>
+    extrudeXY([[-w / 2, 0], [-RI, 0], [-RI, SPRING], ...arc(RI, Math.PI, 0), [RI, SPRING], [RI, 0], [w / 2, 0], [w / 2, h], [-w / 2, h]], z0, z1, color);
+  // the ring between radii r0 and r1 round the opening, its legs running down to the ground
+  const band = (r0, r1, z0, z1, color) =>
+    extrudeXY([[-r1, 0], [-r1, SPRING], ...arc(r1, Math.PI, 0), [r1, SPRING], [r1, 0], [r0, 0], [r0, SPRING], ...arc(r0, 0, Math.PI), [-r0, SPRING], [-r0, 0]], z0, z1, color);
+  // the same ring as flat carving laid on the south face
+  const S = [0, 0, 1];
+  const ringFace = (r0, r1, z, color) => {
+    const P = (r, a) => [cx + r * Math.cos(a), y0 + SPRING + r * Math.sin(a), z];
+    for (let i = 0; i < N; i++) B.face(P(r0, (Math.PI * i) / N), P(r1, (Math.PI * i) / N), P(r1, (Math.PI * (i + 1)) / N), P(r0, (Math.PI * (i + 1)) / N), S, color);
+    for (const sd of [-1, 1]) B.face([cx + sd * r0, y0, z], [cx + sd * r1, y0, z], [cx + sd * r1, y0 + SPRING, z], [cx + sd * r0, y0 + SPRING, z], S, color);
+  };
+  // a stone threshold over the garden bed's hole (the bed stands 0.42 m): the path through the arch
+  B.box(414.5, y0, 562.35, 427.9, y0 + 0.45, 565.2, '#cbc4b4');
+  slab(W, 9.3, 564.55, zF, sand); // the carved sandstone face
+  slab(W, 10.4, 563.6, 564.55, lime); // its limestone backing, plain up to the top (the back on Monroe)
+  slab(10.8, 8.2, 563.05, 563.6, '#d6d0c2'); // the raised panel on the back
+  band(RI, 4.4, 562.45, 563.05, '#c9c2b2'); // and the arch ring on it
+  B.box(426.8, y0, 563.45, 427.8, y0 + 10.45, 564.9, lime); // the plain pier at the east end
+  B.box(cx - W / 2 - 0.2, y0 + 9.3, 564.55, cx + W / 2 + 0.25, y0 + 10.4, zF + 0.4, '#b8966b'); // the cornice, on the carved face only
+  B.face([cx - W / 2 - 0.2, y0 + 9.5, zF + 0.42], [cx + W / 2 + 0.25, y0 + 9.5, zF + 0.42], [cx + W / 2 + 0.25, y0 + 9.8, zF + 0.42], [cx - W / 2 - 0.2, y0 + 9.8, zF + 0.42], S, '#86694a'); // its egg-and-dart
+  // the opening's carved archivolt, the rusticated voussoirs (in relief) and the carved border round them
+  ringFace(RI, 3.8, zF + 0.03, carved);
+  band(3.8, 5.3, zF, zF + 0.12, vouss);
+  ringFace(5.3, 5.65, zF + 0.03, carved);
+  // a carved roundel in each spandrel
+  for (const sd of [-1, 1]) {
+    const rx = cx + sd * 4.5, ry = y0 + 7.3;
+    B.geometry(GEO.cyl8, place(rx, ry, zF + 0.06, 1.0, 0.12, 1.0, 0, Math.PI / 2), carved);
+    const o = Array.from({ length: 8 }, (_, i) => [rx + 0.7 * Math.cos((i * Math.PI) / 4), ry + 0.7 * Math.sin((i * Math.PI) / 4), zF + 0.125]);
+    for (let i = 0; i < 8; i += 2) B.face([rx, ry, zF + 0.125], o[i], o[i + 1], o[(i + 2) % 8], S, '#d4bc96');
+  }
+  // the frieze under the cornice and its inscription: the building's name in carved capitals (one block a letter)
+  B.face([cx - 5.9, y0 + 8.55, zF + 0.03], [cx + 5.9, y0 + 8.55, zF + 0.03], [cx + 5.9, y0 + 9.25, zF + 0.03], [cx - 5.9, y0 + 9.25, zF + 0.03], S, '#b1906a');
+  const words = [7, 5, 8, 8], L = 0.24, GAP = 0.34, span = words.reduce((a, n) => a + n * L, 0) + GAP * (words.length - 1);
+  let lx = cx - span / 2;
+  for (const n of words) {
+    for (let k = 0; k < n; k++, lx += L) B.face([lx + 0.04, y0 + 8.74, zF + 0.05], [lx + L - 0.04, y0 + 8.74, zF + 0.05], [lx + L - 0.04, y0 + 9.06, zF + 0.05], [lx + 0.04, y0 + 9.06, zF + 0.05], S, '#5c4834');
+    lx += GAP;
+  }
+  // solid jambs either side of the opening
+  for (const [x0, x1] of [[414.5, cx - RI], [cx + RI, 427.9]]) world.addPolygon([[x0, 562.4], [x1, 562.4], [x1, 565.5], [x0, 565.5]]);
 }
 
 function arch(B, ax, az, bx, bz, y0, h, w, color) {
@@ -1269,13 +1333,15 @@ const BUILDERS = {
     // Modern Wing: white glass pavilions under a thin floating sunshade roof on slender columns
     const wing = lm.parts?.find((q) => /modern wing/i.test(q.name));
     if (wing) {
-      B.building({ outer: wing.o, holes: [] }, 0, 15, '#eef1f4', { style: 3, color: '#9fb4c6' }, '#f4f6f8');
+      // its north and east walls are the complex's outline too: stood 0.2 m proud, so the glass never fights the stone
+      B.building({ outer: outsetRing(wing.o, 0.2), holes: [] }, 0, 15, '#eef1f4', { style: 3, color: '#9fb4c6' }, '#f4f6f8');
       const xs = wing.o.map((p) => p[0]), zs = wing.o.map((p) => p[1]);
       const x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
       B.box(x0 - 3, 19.2, z0 - 3, x1 + 3, 19.6, z1 + 3, '#f7f8fa');
       for (let x = x0 - 2.5; x <= x1 + 2.6; x += 3) B.box(x - 0.05, 19.0, z0 - 3, x + 0.05, 19.2, z1 + 3, '#dfe3e8', { cast: false }); // louvres
       for (const [cx, cz] of [[x0 + 2, z0 + 2], [x1 - 2, z0 + 2], [x0 + 2, z1 - 2], [x1 - 2, z1 - 2]]) B.box(cx - 0.15, 15, cz - 0.15, cx + 0.15, 19.2, cz + 0.15, '#e9ecf0');
     }
+    stockExchangeArch(B, world); // in the garden off the Modern Wing's north-east corner
     occlude(occluders, lm.outlines, 26);
   },
 
