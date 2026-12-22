@@ -91,7 +91,7 @@ const HEAR_NEAR = 70; // m: this close a siren is heard wherever it is (round th
 const HEAR_OPEN = 170; // m: off screen but with nothing between, it's heard out to here
 const HEAR_MUFFLED = 120; // m: behind the blocks, a faint wail out to here; past it, nothing
 const STOLEN = ['#c8433a', '#f2f0ea', '#2f9a4a', '#f07a2a', '#e8c34a', '#3a74ff']; // stand out in traffic
-const CIVIL = [['sedan', '#c8433a'], ['sedan', '#3a74ff'], ['taxi', '#ffcc12'], ['sedan', '#3f9a55'], ['van', '#e8e4dc'], ['sedan', '#8892a6'], ['sedan', '#f2f0ea']];
+const CIVIL = [['sedan', '#c8433a'], ['sedan', '#3a74ff'], ['taxi', '#ffcc12'], ['sedan', '#3f9a55'], ['van', '#e8e4dc'], ['sedan', '#8892a6'], ['sedan', '#f2f0ea'], ['suv', '#1fae9c'], ['pickup', '#c8323c']];
 
 const N_FLAME = 48, N_WATER = 18;
 const FLAME_COLS = ['#fff1a6', '#ffd23f', '#ff9a2a', '#ff6a1a', '#e8361e'].map((c) => new THREE.Color(c));
@@ -99,10 +99,10 @@ const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vect
 const _v = new THREE.Vector3(), _c = new THREE.Color(), _up = new THREE.Vector3(0, 1, 0), _d = new THREE.Vector3();
 
 // each kind's footprint [length, width] (car.js), for placing it before it's built
-const DIMS = { sedan: [4.8, 2.3], taxi: [4.8, 2.3], police: [4.8, 2.3], van: [5.6, 2.4], ambulance: [6.4, 2.45], fire: [8.4, 2.5], garbage: [9.6, 2.5] };
-const PARKED_OFFSETS = { sedan: [1.45, 0, -1.45], taxi: [1.45, 0, -1.45], police: [1.45, 0, -1.45], van: [1.6, -0.2, -1.9], ambulance: [2.0, 0.65, -0.65, -2.0], fire: [3.0, 1.0, -1.0, -3.0], garbage: [3.6, 1.2, -1.2, -3.6] };
-const PARKED_MASS = { sedan: 1, taxi: 1, police: 1.4, van: 1.6, ambulance: 2, fire: 3.2, garbage: 1e4 }; // (the garbage truck: solid, it never moves)
-const PARKED_R = { sedan: 1.12, taxi: 1.12, police: 1.12, van: 1.2, ambulance: 1.2, fire: 1.25, garbage: 1.3 };
+const DIMS = { sedan: [4.8, 2.3], taxi: [4.8, 2.3], police: [4.8, 2.3], van: [5.6, 2.4], suv: [5.0, 2.35], pickup: [5.5, 2.35], ambulance: [6.4, 2.45], fire: [8.4, 2.5], garbage: [9.6, 2.5] };
+const PARKED_OFFSETS = { sedan: [1.45, 0, -1.45], taxi: [1.45, 0, -1.45], police: [1.45, 0, -1.45], van: [1.6, -0.2, -1.9], suv: [1.55, 0, -1.55], pickup: [1.65, -0.1, -1.75], ambulance: [2.0, 0.65, -0.65, -2.0], fire: [3.0, 1.0, -1.0, -3.0], garbage: [3.6, 1.2, -1.2, -3.6] };
+const PARKED_MASS = { sedan: 1, taxi: 1, police: 1.4, van: 1.6, suv: 1.5, pickup: 1.6, ambulance: 2, fire: 3.2, garbage: 1e4 }; // (the garbage truck: solid, it never moves)
+const PARKED_R = { sedan: 1.12, taxi: 1.12, police: 1.12, van: 1.2, suv: 1.16, pickup: 1.18, ambulance: 1.2, fire: 1.25, garbage: 1.3 };
 // the garbage truck: its paint, its amber strobes (local [x, y, z, sx, sy, sz], matching car.js) that the stop
 // flashes, where it may stand, and where its dumpster goes
 const GARBAGE = {

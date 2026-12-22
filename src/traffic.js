@@ -60,15 +60,17 @@ const ZONES = ['side', 'downtown', 'artery']; // by road tier (tierOf)
 const TAXI = { kind: 'taxi', color: '#ffcc12' }, BUS = { kind: 'bus', color: '#f4f6fa' };
 const SEDAN = ['#21b864', '#3a74ff', '#f7f4fb', '#9c4dff', '#ff3f7f', '#14c4e8'].map((color) => ({ kind: 'sedan', color }));
 const VAN = ['#ff8414', '#3a68ff', '#d0462f'].map((color) => ({ kind: 'van', color }));
+const SUV = ['#e5483d', '#1fae9c', '#f2f0f6', '#5b6cff'].map((color) => ({ kind: 'suv', color }));
+const PICKUP = ['#c8323c', '#1f9e5a', '#2d6fd6'].map((color) => ({ kind: 'pickup', color }));
 // a CFD ambulance going about the city between calls (no lights): ambulances are regulars on the streets
 const AMBULANCE = { kind: 'ambulance', color: '#f4f4f0' };
 const FLEET = [
-  // side streets (16): cabs, sedans, delivery vans, the ambulance and two CTA buses on the bus-stop avenues
-  TAXI, SEDAN[0], VAN[0], SEDAN[1], TAXI, BUS, SEDAN[2], AMBULANCE, TAXI, VAN[1], SEDAN[3], SEDAN[4], TAXI, BUS, VAN[2], SEDAN[5],
+  // side streets (16): cabs, sedans, SUVs, a pickup, delivery vans, the ambulance and two CTA buses on the bus-stop avenues
+  TAXI, SUV[0], VAN[0], SEDAN[1], TAXI, BUS, PICKUP[0], AMBULANCE, TAXI, VAN[1], SEDAN[3], SUV[1], TAXI, BUS, VAN[2], SEDAN[5],
   // downtown (+14): more cabs and buses
-  TAXI, SEDAN[0], BUS, SEDAN[1], VAN[0], TAXI, SEDAN[2], SEDAN[3], TAXI, BUS, SEDAN[4], VAN[1], TAXI, SEDAN[5],
+  TAXI, SEDAN[0], BUS, SUV[2], VAN[0], TAXI, SEDAN[2], PICKUP[1], TAXI, BUS, SEDAN[4], VAN[1], TAXI, SUV[3],
   // arteries (+18): the commuters
-  SEDAN[0], SEDAN[1], TAXI, SEDAN[2], VAN[2], SEDAN[3], BUS, TAXI, SEDAN[4], SEDAN[5], SEDAN[0], TAXI, VAN[0], SEDAN[1], BUS, SEDAN[2], TAXI, SEDAN[3],
+  SEDAN[0], SUV[1], TAXI, SEDAN[2], VAN[2], PICKUP[2], BUS, TAXI, SUV[0], SEDAN[5], SEDAN[1], TAXI, VAN[0], SUV[2], BUS, PICKUP[0], TAXI, SEDAN[3],
 ];
 // (the winter salt / plow truck is not in the pool: plow-patrol.js puts one out on the main routes, on the same
 // schedule as the flatbed pipe truck)
@@ -179,14 +181,16 @@ export class TrafficSystem {
       model.root.userData.ownLayers = true; // (cull sets its meshes' layers: draw-distance.js's watch leaves them be)
       scene.add(model.root);
       const van = spec.kind === 'van', bus = spec.kind === 'bus', plow = spec.kind === 'plow', amb = spec.kind === 'ambulance';
-      const offsets = bus ? [4.5, 1.5, -1.5, -4.5] : plow ? [3.0, 1.0, -1.0, -3.0] : amb ? [2.0, 0.65, -0.65, -2.0] : van ? [1.6, -0.2, -1.9] : [1.45, 0, -1.45];
+      const suv = spec.kind === 'suv', pickup = spec.kind === 'pickup';
+      const offsets = bus ? [4.5, 1.5, -1.5, -4.5] : plow ? [3.0, 1.0, -1.0, -3.0] : amb ? [2.0, 0.65, -0.65, -2.0] : van ? [1.6, -0.2, -1.9]
+        : suv ? [1.55, 0, -1.55] : pickup ? [1.65, -0.1, -1.75] : [1.45, 0, -1.45];
       const meshes = [];
       model.root.traverse((o) => { if (o.isMesh) meshes.push(o); });
       return {
         id: i,
         pool: true, // ordinary traffic: the pool's to put out, recycle and stand down (the rest belong to their owners)
         meshes, // (drawn / shadow only / not at all: cull)
-        tall: bus || plow || amb ? 3.6 : van ? 2.6 : 1.8,
+        tall: bus || plow || amb ? 3.6 : van ? 2.6 : suv ? 2.3 : pickup ? 2.1 : 1.8,
         kind: spec.kind,
         bus,
         plow,
@@ -195,7 +199,7 @@ export class TrafficSystem {
         offsets,
         cruise: bus ? 8.5 + this.rng() * 1.5 : plow ? 9 + this.rng() : (spec.kind === 'taxi' ? 14 : van || amb ? 11.5 : 12.5) + this.rng() * 2.5,
         accel: bus || plow ? 3.2 : 6.5,
-        mass: bus ? 5 : plow ? 4 : amb ? 2 : van ? 1.6 : 1,
+        mass: bus ? 5 : plow ? 4 : amb ? 2 : van || pickup ? 1.6 : suv ? 1.5 : 1,
         gap0: FOLLOW.gap[0] + this.rng() * (FOLLOW.gap[1] - FOLLOW.gap[0]) + (bus || plow ? 1 : 0), // m: its gap when stopped
         headway: FOLLOW.headway[0] + this.rng() * (FOLLOW.headway[1] - FOLLOW.headway[0]) + (bus || plow ? 0.3 : 0), // s: and when moving
         knock: null, // set while a hard hit has the car sliding free of its lane
@@ -205,7 +209,7 @@ export class TrafficSystem {
         served: null,
         pos: { x: 0, z: 0, dx: 0, dz: 1 },
         bump: { x: 0, z: 0, vx: 0, vz: 0 },
-        circles: offsets.map(() => ({ x: 0, z: 0, r: bus ? 1.38 : plow ? 1.3 : van || amb ? 1.2 : 1.12 })),
+        circles: offsets.map(() => ({ x: 0, z: 0, r: bus ? 1.38 : plow ? 1.3 : van || amb ? 1.2 : pickup ? 1.18 : suv ? 1.16 : 1.12 })),
         speed: 0,
         stuck: 0,
         ghost: 0,
@@ -1232,7 +1236,7 @@ export class TrafficSystem {
     const len = Math.max(...notes.map(([t, l]) => t + l));
     if (notes.some(([, l]) => l >= 1.5)) this.blastEnds.push(this.clock + len);
     this.lastHonk = this.clock;
-    car.hornPitch ??= car.bus || car.plow ? 0.78 : car.kind === 'van' ? 0.9 : 0.95 + this.rng() * 0.2;
+    car.hornPitch ??= car.bus || car.plow ? 0.78 : car.kind === 'van' ? 0.9 : car.kind === 'suv' || car.kind === 'pickup' ? 0.86 + this.rng() * 0.12 : 0.95 + this.rng() * 0.2;
     this.honks.push({ x: car.pos.x, z: car.pos.z, y: car.model.root.position.y, pitch: car.hornPitch, notes });
     this.stats.honks++;
     if (len >= HONK.blast) this.stats.blasts = (this.stats.blasts ?? 0) + 1;

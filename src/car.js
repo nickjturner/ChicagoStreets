@@ -215,6 +215,7 @@ export function makeXray(built, thickness = 0.16) {
 }
 
 const GLASS = '#bfe2ff'; // light sky-blue toy glass (CJS2)
+const SUV_RAKE = 0.38; // m: how far forward the top of the SUV's tailgate glass leans from its foot (~24°)
 const TRIM = '#3d385e';
 const TYRE = '#26233a';
 const BUMPER = '#e1dfea';
@@ -289,9 +290,9 @@ function frontLenses(built, length, width) {
 }
 
 /**
- * A parked car as seen from down the street (street-parking.js swaps it in past ~120 m): the sedan's or van's
- * silhouette in six boxes — body, glass, roof, bumpers and a dark band for the wheels — about 70 triangles
- * against the full model's ~470. Lights off. Same car space as buildCarModel (+z forward, y = 0 the road).
+ * A parked car as seen from down the street (street-parking.js swaps it in past ~120 m): the sedan's, SUV's,
+ * pickup's or van's silhouette in six or seven boxes — body, glass, roof, bumpers and a dark band for the wheels —
+ * about 70–85 triangles against the full model's ~470–750. Lights off. Same car space as buildCarModel (+z forward, y = 0 the road).
  */
 export function buildParkedLod(kind, color) {
   const pb = new PartBuilder();
@@ -302,6 +303,24 @@ export function buildParkedLod(kind, color) {
     pb.box(0, 1.65, -0.85, 2.46, 2.5, 3.9, '#f4f1f6'); // cargo box
     pb.box(0, 1.35, -0.85, 2.5, 0.5, 3.92, color); // livery stripe
     pb.box(0, 0.62, 0, 2.4, 0.3, 5.86, TRIM); // bumpers
+  } else if (kind === 'suv') {
+    const W = 2.35, L = 5.0;
+    pb.box(0, 0.33, 0, W - 0.1, 0.66, L - 1.0, TYRE); // wheels + sill
+    pb.box(0, 0.96, 0, W, 0.8, L - 0.1, color);
+    const zr = -L / 2 + 0.06, zt = zr + SUV_RAKE;
+    pb.taper(1.36, 2.2, { x: W / 2 - 0.07, z0: zr, z1: 1.04 }, { x: W / 2 - 0.2, z0: zt, z1: 0.38 }, GLASS);
+    pb.box(0, 2.25, (zt + 0.38) / 2, W - 0.36, 0.12, 0.42 - zt, color); // roof
+    rearPanel(pb, zr, zt, 1.36, 2.2, W / 2 - 0.07, W / 2 - 0.2, color); // the tailgate, over the back of the glass
+    pb.box(0, 0.7, 0, W + 0.12, 0.38, L + 0.42, BUMPER); // bumpers
+  } else if (kind === 'pickup') {
+    const W = 2.35, L = 5.5;
+    pb.box(0, 0.33, 0, W - 0.1, 0.66, L - 1.0, TYRE); // wheels + sill
+    pb.box(0, 0.95, 1.04, W, 0.78, 3.32, color); // nose + cab
+    pb.taper(1.34, 2.1, { x: W / 2 - 0.07, z0: -0.6, z1: 0.96 }, { x: W / 2 - 0.2, z0: -0.6, z1: 0.32 }, GLASS);
+    pb.box(0, 2.15, -0.12, W - 0.36, 0.12, 0.98, color); // roof
+    pb.box(0, 0.95, -1.66, W, 0.78, 2.1, color); // the bed: a box, its dark floor on top
+    pb.box(0, 1.345, -1.66, W - 0.2, 0.02, 1.9, TRIM);
+    pb.box(0, 0.7, 0, W + 0.1, 0.36, L + 0.3, BUMPER); // bumpers
   } else {
     const width = 2.3, length = 4.8;
     pb.box(0, 0.3, 0, width - 0.1, 0.6, length - 0.9, TYRE); // wheels + sill
@@ -315,7 +334,7 @@ export function buildParkedLod(kind, color) {
 
 /**
  * Vehicle factory. Local +Z is forward, y = 0 is the road.
- * kinds: 'sport' (player), 'police' (player, pursuit mode), 'sedan', 'taxi', 'van', 'bus'
+ * kinds: 'sport' (player), 'police' (player, pursuit mode), 'sedan', 'suv', 'pickup', 'taxi', 'van', 'bus'
  */
 /** A three.js geometry pushed into a PartBuilder at (x, y, z), flat facets, one colour. */
 function pushGeoBox(pb, geo, x, y, z, color) {
@@ -323,6 +342,34 @@ function pushGeoBox(pb, geo, x, y, z, color) {
   g.computeVertexNormals();
   const p = g.getAttribute('position'), n = g.getAttribute('normal'), c = new THREE.Color(color);
   for (let i = 0; i < p.count; i++) { pb.pos.push(p.getX(i), p.getY(i), p.getZ(i)); pb.nrm.push(n.getX(i), n.getY(i), n.getZ(i)); pb.col.push(c.r, c.g, c.b); pb.lamp.push(0); }
+}
+
+/**
+ * A body-colour pillar on side `sx` of a tapered glasshouse (half-width xb at y0, xt at y1), from z0 to z1 at its
+ * foot (z0t to z1t at its top, where it leans): it follows the glass's slant, standing just proud of it, so the
+ * glass reads as separate windows.
+ */
+function slantPillar(pb, sx, z0, z1, y0, y1, xb, xt, color, z0t = z0, z1t = z1) {
+  const c = [];
+  for (let i = 0; i < 8; i++) {
+    const top = !!(i & 2), base = top ? xt : xb, mag = !!(i & 1) === sx > 0 ? base + 0.025 : base - 0.01; // (bit 0 is +x)
+    c.push([sx * mag, top ? y1 : y0, i & 4 ? (top ? z1t : z1) : (top ? z0t : z0)]);
+  }
+  pb.hexa(c, color);
+}
+/**
+ * The back of a tapered glasshouse, from z = zb at its foot to zt at its top (equal: upright; zt > zb: raked
+ * forward): a body-colour panel over the glass's trapezoid (half-width xb at y0, xt at y1), with a darker window
+ * in it `inset` m in from the top corners (none without `glass`).
+ */
+function rearPanel(pb, zb, zt, y0, y1, xb, xt, color, glass = null, inset = 0) {
+  const zAt = (y) => zb + ((y - y0) / (y1 - y0)) * (zt - zb), c = [];
+  for (let i = 0; i < 8; i++) { const y = i & 2 ? y1 : y0; c.push([(i & 1 ? 1 : -1) * ((i & 2 ? xt : xb) + 0.01), y, zAt(y) + (i & 4 ? 0.005 : -0.03)]); }
+  pb.hexa(c, color);
+  if (!glass) return;
+  const mid = (y0 + y1) / 2 + 0.06, h = (y1 - y0) * 0.3, w = [];
+  for (let i = 0; i < 8; i++) { const y = i & 2 ? mid + h : mid - h; w.push([(i & 1 ? 1 : -1) * (xt - inset), y, zAt(y) + (i & 4 ? -0.025 : -0.055)]); }
+  pb.hexa(w, glass);
 }
 
 /** "TAXI" in a chunky 3×5 pixel font on both faces of a roof topper (centre y, z; faces at z ± half). */
@@ -684,6 +731,95 @@ export function buildCarModel(kind, color, { steerable = false, variant = 0 } = 
     pb.box(0, 0.5, length / 2 - 0.05, width - 0.2, 0.18, 0.12, '#1d1d24'); // front lip
     pb.box(0, 0.62, -length / 2 + 0.22, width - 0.1, 0.22, 0.12, darker(color, 0.7)); // rear bumper
     for (const s2 of [-0.3, 0.3]) pb.box(s2, 0.5, -length / 2 + 0.2, 0.16, 0.12, 0.12, '#9aa0ad'); // twin exhausts
+  } else if (kind === 'suv') {
+    // a family SUV in the sedan's toy proportions, taller and boxier: big wheels in dark plastic arches over a dark
+    // cladding band, a high flat hood, a long glasshouse to a tailgate raked forward a touch (not a wagon's upright
+    // back), body-colour pillars splitting it into three windows a side, roof rails, a roof spoiler, tall tail lamps
+    // in the rear corners
+    length = 5.0; width = 2.35; wheelZ = 1.62; wheelX = 1.07; wheelR = 0.58;
+    const L = length, W = width, bodyTop = 1.36, cabTop = 2.2, CLAD = TRIM, zr = -L / 2 + 0.06, zt = zr + SUV_RAKE;
+    pb.box(0, (0.56 + bodyTop) / 2, 0, W, bodyTop - 0.56, L - 0.1, color); // body y 0.56 … 1.36
+    pb.box(0, 0.47, 0, W - 0.1, 0.26, L - 0.9, darker(color, 0.62)); // sill / underbody shadow band
+    for (const sx of [-1, 1]) pb.box(sx * (W / 2 + 0.012), 0.66, 0, 0.03, 0.2, L - 0.5, CLAD); // cladding along the doors' foot
+    pb.box(0, bodyTop + 0.03, 1.72, W - 0.4, 0.06, 1.2, darker(color, 1.08)); // flat hood panel
+    pb.box(0, bodyTop + 0.01, 1.08, W - 0.26, 0.05, 0.08, TRIM); // shut line at the glass
+    // the glasshouse: a raked windscreen up front, the back flush with the tailgate at its foot and leaning forward
+    const xb = W / 2 - 0.07, xt = W / 2 - 0.2;
+    pb.taper(bodyTop, cabTop, { x: xb, z0: zr, z1: 1.04 }, { x: xt, z0: zt, z1: 0.38 }, GLASS);
+    for (const sx of [-1, 1]) {
+      for (const [z0, z1] of [[-0.28, -0.1], [-1.46, -1.3]]) slantPillar(pb, sx, z0, z1, bodyTop, cabTop, xb, xt, color); // B, C
+      slantPillar(pb, sx, zr - 0.01, -1.85, bodyTop, cabTop, xb, xt, color, zt - 0.01, -1.85); // the wide D, leaning with the back
+    }
+    rearPanel(pb, zr, zt, bodyTop, cabTop, xb, xt, color, '#2c3442', 0.15); // the tailgate round its darker glass
+    pb.box(0, cabTop + 0.05, (zt + 0.38) / 2, W - 0.36, 0.12, 0.42 - zt, color); // roof panel
+    for (const sx of [-1, 1]) pb.box(sx * (W / 2 - 0.32), cabTop + 0.14, -0.85, 0.07, 0.07, 2.1, TRIM); // roof rails
+    pb.box(0, cabTop + 0.08, zt - 0.08, W - 0.5, 0.08, 0.22, darker(color, 0.86)); // roof spoiler over the tailgate glass
+    // fender flares over every wheel, in the dark cladding
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      pb.box(sx * (W / 2 + 0.06), wheelR + 0.24, sz * wheelZ, 0.16, 0.36, wheelR * 2 + 0.48, CLAD);
+    }
+    // front: an upright grille between the lamps; fat two-tone bumpers both ends, a skid plate under the front one
+    pb.box(0, bodyTop - 0.24, L / 2 - 0.02, W - 1.2, 0.34, 0.06, TYRE);
+    for (const sz of [-1, 1]) {
+      pb.box(0, 0.7, sz * (L / 2 + 0.06), W + 0.12, 0.38, 0.3, BUMPER);
+      pb.box(0, 0.46, sz * (L / 2 + 0.04), W - 0.1, 0.14, 0.26, CLAD);
+    }
+    pb.box(0, 0.5, L / 2 + 0.2, W - 1.0, 0.1, 0.06, HUB); // skid plate
+    for (const s of [-1, 1]) {
+      pb.box(s * (W / 2 - 0.38), bodyTop - 0.22, L / 2 + 0.03, 0.5, 0.26, 0.08, '#fffbe6', LAMP.head); // headlights
+      pb.box(s * (W / 2 - 0.08), bodyTop - 0.22, L / 2 + 0.03, 0.14, 0.18, 0.08, '#ffb21a'); // indicators
+      pb.box(s * (W / 2 - 0.14), bodyTop - 0.2, -L / 2 - 0.03, 0.22, 0.42, 0.08, '#ff3046', LAMP.tail); // tall tail lamps, up to the glass
+      pb.box(s * (W / 2 + 0.1), bodyTop + 0.14, 0.86, 0.16, 0.16, 0.26, darker(color, 0.85)); // mirrors
+    }
+  } else if (kind === 'pickup') {
+    // a full-size pickup in the same toy style: a tall square nose with a big grille, a crew cab, and an open bed
+    // behind it — dark liner floor, the rear wheel wells showing, a tailgate with its handle; chunky arches,
+    // running boards, amber marker lamps over the windscreen, big tow mirrors
+    length = 5.5; width = 2.35; wheelZ = 1.75; wheelX = 1.07; wheelR = 0.58;
+    const L = length, W = width, bodyTop = 1.34, cabTop = 2.1, LINER = TRIM;
+    const cabBack = -0.62, zr = cabBack + 0.02, bedZ0 = -L / 2 + 0.04, bedZ1 = cabBack - 0.1, bedFloor = 0.96, wall = 0.1;
+    const bedZ = (bedZ0 + bedZ1) / 2, bedL = bedZ1 - bedZ0;
+    // the nose and cab: full width from the grille back to the cab's back wall
+    pb.box(0, (0.56 + bodyTop) / 2, (L / 2 - 0.05 + cabBack) / 2, W, bodyTop - 0.56, L / 2 - 0.05 - cabBack, color);
+    pb.box(0, 0.47, -0.1, W - 0.1, 0.26, L - 1.0, darker(color, 0.62)); // sill / underbody shadow band
+    pb.box(0, bodyTop + 0.04, 1.78, W - 0.36, 0.08, 1.4, darker(color, 1.08)); // the hood's raised dome
+    pb.box(0, bodyTop + 0.01, 1.0, W - 0.26, 0.05, 0.08, TRIM); // shut line at the glass
+    const xb = W / 2 - 0.07, xt = W / 2 - 0.2;
+    pb.taper(bodyTop, cabTop, { x: xb, z0: zr, z1: 0.96 }, { x: xt, z0: zr, z1: 0.32 }, GLASS); // the crew cab's glass
+    for (const sx of [-1, 1]) for (const [z0, z1] of [[-0.2, -0.04], [zr - 0.01, zr + 0.12]]) {
+      slantPillar(pb, sx, z0, z1, bodyTop, cabTop, xb, xt, color); // B between the doors' windows, C at the cab's back
+    }
+    rearPanel(pb, zr, zr, bodyTop, cabTop, xb, xt, color, '#2c3442', 0.2); // the cab's back wall and its window
+    pb.box(0, cabTop + 0.05, (zr + 0.36) / 2, W - 0.36, 0.12, 0.38 - zr, color); // roof panel
+    for (let i = -1; i <= 1; i++) pb.box(i * 0.42, cabTop + 0.14, 0.27, 0.18, 0.06, 0.08, '#ffb21a'); // cab roof marker lamps
+    // the bed: side walls and a front wall in the paint (rail caps on top), a liner floor, the tailgate at the back
+    pb.box(0, bedFloor + 0.02, bedZ + 0.05, W - 2 * wall, 0.04, bedL - 0.1, LINER); // floor
+    for (const sx of [-1, 1]) {
+      pb.box(sx * (W / 2 - wall / 2), (0.56 + bodyTop) / 2, bedZ, wall, bodyTop - 0.56, bedL, color); // side wall
+      pb.box(sx * (W / 2 - wall / 2), bodyTop + 0.02, bedZ, wall + 0.02, 0.04, bedL, TRIM); // rail cap
+      pb.box(sx * (W / 2 - wall - 0.17), bedFloor + 0.14, -wheelZ, 0.34, 0.26, wheelR * 2 + 0.2, LINER); // the wheel well, in the bed
+    }
+    pb.box(0, (bedFloor + bodyTop) / 2, bedZ1 + 0.05, W - 2 * wall, bodyTop - bedFloor, 0.1, color); // the bed's front wall
+    pb.box(0, (0.6 + bodyTop) / 2, bedZ0 + 0.05, W - 0.02, bodyTop - 0.6, 0.1, color); // tailgate
+    pb.box(0, bodyTop - 0.12, bedZ0 - 0.005, 0.36, 0.08, 0.03, TRIM); // its handle
+    // chunky arches, and a running board under the doors
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      pb.box(sx * (W / 2 + 0.06), wheelR + 0.24, sz * wheelZ, 0.16, 0.36, wheelR * 2 + 0.48, darker(color, 0.8));
+    }
+    for (const sx of [-1, 1]) pb.box(sx * (W / 2 + 0.07), 0.44, 0.15, 0.18, 0.06, 1.5, TRIM);
+    // front: a big grille between the lamps, a fat bumper; rear: a step bumper, tall tail lamps on the bed's corners
+    pb.box(0, bodyTop - 0.3, L / 2 - 0.02, W - 0.9, 0.5, 0.06, TYRE);
+    pb.box(0, bodyTop - 0.3, L / 2 + 0.005, W - 1.3, 0.06, 0.03, BUMPER); // a bar across it
+    pb.box(0, 0.72, L / 2 + 0.04, W + 0.12, 0.4, 0.3, BUMPER);
+    pb.box(0, 0.48, L / 2 + 0.02, W - 0.1, 0.14, 0.26, TRIM);
+    pb.box(0, 0.66, -L / 2 - 0.08, W + 0.06, 0.28, 0.26, BUMPER); // step bumper
+    pb.box(0, 0.47, -L / 2 - 0.06, W - 0.4, 0.12, 0.2, TRIM);
+    for (const s of [-1, 1]) {
+      pb.box(s * (W / 2 - 0.3), bodyTop - 0.24, L / 2 + 0.005, 0.44, 0.3, 0.06, '#fffbe6', LAMP.head); // headlights
+      pb.box(s * (W / 2 - 0.06), bodyTop - 0.24, L / 2 - 0.02, 0.12, 0.22, 0.06, '#ffb21a'); // indicators
+      pb.box(s * (W / 2 - 0.08), 1.1, -L / 2 + 0.005, 0.16, 0.42, 0.06, '#ff3046', LAMP.tail); // tail lamps
+      pb.box(s * (W / 2 + 0.14), bodyTop + 0.16, 0.78, 0.2, 0.2, 0.26, darker(color, 0.85)); // big tow mirrors
+    }
   } else if (kind === 'sport') {
     // the hero: a '70s muscle coupe, as on the game's icon — long hood with a power bulge, fastback
     // glasshouse in near-black glass, ducktail, and the rear the chase cam lives behind: a black tail
@@ -813,6 +949,8 @@ export function buildCarModel(kind, color, { steerable = false, variant = 0 } = 
   else if (kind === 'fire') for (const s of [-1, 1]) bp.box(s * (width / 2 - 0.25), 1.05, -length / 2 + 0.13, 0.36, 0.36, 0.03, '#ffffff');
   else if (kind === 'ambulance') for (const s of [-1, 1]) bp.box(s * (width / 2 - 0.18), 1.2, -length / 2 + 0.08, 0.26, 0.46, 0.03, '#ffffff');
   else if (kind === 'garbage') for (const s of [-1, 1]) bp.box(s * (width / 2 - 0.17), 1.25, -length / 2 - 0.02, 0.22, 0.3, 0.04, '#ffffff');
+  else if (kind === 'suv') for (const s of [-1, 1]) bp.box(s * (width / 2 - 0.14), 1.16, -length / 2 - 0.08, 0.26, 0.46, 0.03, '#ffffff');
+  else if (kind === 'pickup') for (const s of [-1, 1]) bp.box(s * (width / 2 - 0.08), 1.1, -length / 2 - 0.04, 0.2, 0.46, 0.03, '#ffffff');
   else if (kind === 'import' || kind === 'tuner') { const bt = kind === 'tuner' && variant % 3 === 0 ? 1.12 : 1.02; for (const s of [-1, 1]) bp.box(s * (width / 2 - 0.42), bt - 0.2, -length / 2 + 0.23, 0.62, 0.24, 0.03, '#ffffff'); }
   else for (const s of [-1, 1]) bp.box(s * (width / 2 - 0.4), 0.98, -length / 2 - 0.08, 0.6, 0.3, 0.04, '#ffffff');
   const brake = new THREE.Mesh(bp.build().geometry, brakeMaterial);
