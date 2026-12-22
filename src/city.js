@@ -37,6 +37,7 @@ import { CLASSIC_FRONTS, buildClassicFront } from './lasalle.js';
 import { planEisenhower, buildEisenhower } from './eisenhower.js';
 import { planShopfronts, emitShopfronts, prepShoppingStreets } from './shopfronts.js';
 import { EasterEggs, SEASON, KELLY_GREEN } from './easter-eggs.js';
+import { WINDOW_SEASON } from './shop-atlas.js';
 import { prepMillennium, buildMillennium } from './millennium.js';
 import { prepFreight, buildFreight, FRINGE } from './freight.js';
 import { buildParking } from './parking.js';
@@ -154,6 +155,7 @@ function paletteFor(b, rng) {
 // each frame after. Without one (headless builds) they're merged here and now, all of them.
 export async function buildCity(map, { focus = null } = {}) {
   if (focus) spawnMeshWorker(); // (loading while the city is laid out)
+  WINDOW_SEASON.holidays = SEASON.holidays; // the department stores' show windows dressed for December (shop-atlas.js)
   applyWinterLook(FAMILIES); // December–February: snow on the ground and the roofs, slush on the streets
   prepFreight(map); // the freight corridor round the edge: streets and buildings trimmed back from it
   await breathe();
@@ -796,8 +798,9 @@ function buildBuildings({ map, B, occluders, overheads, keepClear, porticoes }) 
       } else if (roofH > 0.5) {
         B.building({ outer: ring, holes: b.h ?? [] }, foot, top, wall, facade, fam.roof);
         B.roof(ring, top, roofH, fam.roof);
-      } else if (minH <= 0 && masonry && H >= 45 && area >= 450 && !b.h?.length) {
-        // traditional Loop masonry: a set-back crown tier with its own cornice
+      } else if (minH <= 0 && masonry && H >= 45 && area >= 450 && !b.h?.length && !b.sullivan) {
+        // traditional Loop masonry: a set-back crown tier with its own cornice (not the Sullivan Center: its corner
+        // drum runs up to the roof's cornice, shopfronts.js)
         const xs = ring.map((q) => q[0]), zs = ring.map((q) => q[1]);
         const inset = Math.max(2.5, Math.min(7, 0.1 * Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs))));
         const crown = offsetRing(ring, -inset);

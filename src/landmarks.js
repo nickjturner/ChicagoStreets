@@ -10,6 +10,8 @@ import { GEO, place } from './builder.js';
 import { PALETTE, toon } from './materials.js';
 import { groundAt } from './terrain.js';
 import { HEIGHT_SCALE, SLAB_H } from './mapData.js';
+import { TILE } from './shop-atlas.js';
+import { MACYS_LOOKS, macysFaces, macysBays } from './macys.js';
 import { VIEW_CEILING } from './cameraRig.js';
 import { CAMPUS_BUILDERS } from './museum-campus.js';
 import { SOUTH_LOOP_BUILDERS } from './south-loop.js';
@@ -495,15 +497,26 @@ const BUILDERS = {
     occlude(occluders, [ring], Y(u0, 0) + 1);
   },
 
-  // Macy's on State (Marshall Field's): full-block granite store, show windows, cornice and the
-  // two great bronze clocks hanging over the State Street corners.
+  // Macy's on State (Marshall Field's): full-block store on a granite base with its show windows all round, cornice
+  // and the two great bronze clocks hanging over the State Street corners.
   macys({ B, occluders }, lm) {
     const H = (lm.H ?? 50) * HEIGHT_SCALE;
     const wall = '#d9cdb6', bronze = '#3f5f52', face = '#f4ecd6';
     for (const o of lm.outlines) B.building({ outer: o, holes: [] }, 0, H, wall, stone('#6d7a92'), '#c9bfa9');
     const ob = lm.obb ?? lm.obbs.reduce((a, b) => (a.hw * a.hd > b.hw * b.hd ? a : b));
     B.obox(ob.cx, H - 0.7, ob.cz, ob.hw * 2 + 1.4, 1.4, ob.hd * 2 + 1.4, ob.rot, '#cbbf9f'); // cornice
-    B.obox(ob.cx, 2.1, ob.cz, ob.hw * 2 + 0.12, 3, ob.hd * 2 + 0.12, ob.rot, '#5e6a80', { cast: false }); // show windows
+    // the granite base all round, and in it the show windows in their bronze frames, looking in on dressed stages
+    // (shop-atlas.js: their backdrops in the old store's green, burgundy, navy, gold and plum)
+    B.obox(ob.cx, (SLAB_H + 3.75) / 2, ob.cz, ob.hw * 2 + 0.2, 3.75 - SLAB_H, ob.hd * 2 + 0.2, ob.rot, '#9a9184');
+    let w = 0;
+    for (const { n, dist, half } of macysFaces(ob)) {
+      const t = [n[1], -n[0]], c = (x, out) => [ob.cx + n[0] * (dist + out) + t[0] * x, ob.cz + n[1] * (dist + out) + t[1] * x];
+      for (const x of macysBays(half)) {
+        const [ax, az] = c(x - 2.35, 0.14), [bx, bz] = c(x + 2.35, 0.14);
+        B.face([ax, 0.45, az], [bx, 0.45, bz], [bx, 3.55, bz], [ax, 3.55, az], [n[0], 0, n[1]], bronze);
+        B.shopQuad(c(x - 2.15, 0.17), c(x + 2.15, 0.17), 0.65, 3.4, n, TILE.SHOW, true, MACYS_LOOKS[w++ % MACYS_LOOKS.length]);
+      }
+    }
     B.obox(ob.cx, 3.85, ob.cz, ob.hw * 2 + 1.6, 0.25, ob.hd * 2 + 1.6, ob.rot, '#4d7464', { cast: false }); // awning line
     const corners = frame(ob).corners().sort((a, b) => a[0] - b[0]).slice(0, 2); // State St = west side
     for (const [x, z] of corners) {
@@ -1589,3 +1602,4 @@ function mergeGeos(list) {
 export function buildLandmarks(ctx) {
   for (const lm of ctx.map.landmarks ?? []) (BUILDERS[lm.kind] ?? CAMPUS_BUILDERS[lm.kind] ?? SOUTH_LOOP_BUILDERS[lm.kind] ?? RIVER_NORTH_BUILDERS[lm.kind])?.(ctx, lm);
 }
+

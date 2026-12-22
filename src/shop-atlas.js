@@ -12,19 +12,32 @@
 //     painted as a mask (black panel, grey frame, white letters) that the shader colours;
 //   • a row under the rest (the canvas is 1024 × 1280): a grocery store's back wall and its cut-out (produce stands by
 //     the glass), and four wide sign words, 512 × 64 px strips read left to right — GROCERY, MARKET, SUPERMARKET,
-//     PHARMACY — for the big signs over the grocery stores (shopfronts.js), the same kind of mask.
+//     PHARMACY — for the big signs over the grocery stores (shopfronts.js), the same kind of mask;
+//   • the department stores' row under that (the canvas is 1024 × 1536): two show-window backdrops (a winter night and
+//     a toyland in December, tone-on-tone arches and display cubes the rest of the year), the cut-out of mannequins
+//     that stands in front of them, and a look down a store's sales floor (racks, tables, an escalator, hanging
+//     department boards, shoppers). Their plain greys take the window's own colour in the shader (shopTint), so one
+//     backdrop serves a row of windows in different colours;
+//   • in the 128 px left over at row 3's right (beside the sign words): the Sullivan Center rotunda's cast iron over
+//     its doors, a mask the shader shades in the iron's colour (just the arched transom and a pointed opening).
 // Each room's side walls, floor and ceiling are flat colours (ROOMS); places to eat get a dark lower panel across the
 // glass (wainscot / café curtain), painted by the shader. Quads say which picture by their facade style
 // (builder.js shopQuad): 4 + 2 × tile + lit. Generic, unbranded: no names, no logos.
 import * as THREE from 'three';
 import { mulberry32 } from './mapData.js';
 
-export const ATLAS_W = 1024, ATLAS_H = 1280;
+export const ATLAS_W = 1024, ATLAS_H = 1536;
 /**
  * Rooms (tile ids): 0–2 clothes shops (the shader varies them pane by pane), then the rest; 0–5 and the grocery (15,
- * in the bottom row: room 8 of ROOMS) have a cut-out.
+ * in row 4: room 8 of ROOMS) have a cut-out. The department stores' (row 5): SHOW, a show window (room 9: one of two
+ * backdrops pane by pane, its mannequins always in front), and FLOOR, a look onto the sales floor (room 10: a clothes
+ * shop's or the denim shop's cut-out in front, its side walls lined with the clothes shop's rails).
  */
-export const TILE = { APPAREL: 0, BOUTIQUE: 1, DENIM: 2, BOOTHS: 3, CAFE: 4, CLOSED: 5, GOODS: 6, BAR: 7, GROCERY: 15 };
+export const TILE = { APPAREL: 0, BOUTIQUE: 1, DENIM: 2, BOOTHS: 3, CAFE: 4, CLOSED: 5, GOODS: 6, BAR: 7, GROCERY: 15, SHOW: 20, FLOOR: 21, IRON: 22 };
+/** The cast iron's parts (a quad's facadeColor z): the screen over a door, or plain glass. */
+export const IRON_PART = { SCREEN: 0, GLASS: 1 };
+/** What the department stores' show windows are dressed for: set before the atlas is first painted (city.js). */
+export const WINDOW_SEASON = { holidays: false };
 /** Blade-sign words (tile ids: 8 + the word's strip). */
 export const WORDS = ['CAFE', 'DINER', 'GRILL', 'BAR', 'EAT', 'OPEN'];
 export const SIGN = Object.fromEntries(WORDS.map((w, i) => [w, 8 + i]));
@@ -40,6 +53,8 @@ export const BANNER = Object.fromEntries(BANNER_WORDS.map((w, i) => [w, { tile: 
 export const BANNER_ASPECT = 506 / 58; // (a whole strip's width over its height)
 /** How deep the rooms are (m), and how far behind the glass the cut-outs stand (the empty shop's paper is on it). */
 export const ROOM_DEPTH = 2.8, CUTOUT_DEPTH = 0.7;
+/** A show window is shallower (a stage); a department store's sales floor runs well back. */
+export const SHOW_DEPTH = 2.0, FLOOR_DEPTH = 6.0;
 /**
  * Each room's side walls, floor and ceiling (sRGB), whether its floor is boards or tiles, and — for places to eat —
  * the dark panel across the bottom of the glass. Indexed by tile id.
@@ -54,13 +69,19 @@ export const ROOMS = [
   { wall: '#e2dccf', floor: '#9a958c', ceil: '#e8e6e0', boards: 0 }, // goods
   { wall: '#8a5530', floor: '#3a241a', ceil: '#2a1c16', boards: 1, panel: '#2a1712' }, // bar
   { wall: '#ece8df', floor: '#cdc8bc', ceil: '#f4f2ec', boards: 0 }, // grocery (tile 15)
+  { wall: '#7c7c7c', floor: '#e6dfd2', ceil: '#3a3634', boards: 0 }, // show window (tile 20: its side walls take the backdrop's colour)
+  { wall: '#ece9e2', floor: '#d8d3c8', ceil: '#f3f1eb', boards: 0 }, // sales floor (tile 21)
 ];
 
 /**
  * A tile's cell on the canvas (px): back walls in rows 0–1, cut-outs in rows 2–3 under them, words at row 3's right;
- * row 4: the grocery's back wall and cut-out side by side, then the wide words stacked at its right.
+ * row 4: the grocery's back wall and cut-out side by side, then the wide words stacked at its right; row 5: the show
+ * window's two backdrops, its cut-out, the sales floor (`variant` picks the backdrop).
  */
-export function tileRect(tile, cutout = false) {
+export function tileRect(tile, cutout = false, variant = 0) {
+  if (tile === TILE.IRON) return { x: 896, y: 768, w: 128, h: 256 };
+  if (tile === TILE.SHOW) return { x: cutout ? 512 : variant * 256, y: 1280, w: 256, h: 256 };
+  if (tile === TILE.FLOOR) return { x: 768, y: 1280, w: 256, h: 256 };
   if (tile === TILE.GROCERY) return { x: cutout ? 256 : 0, y: 1024, w: 256, h: 256 };
   if (tile >= 16) return { x: 512, y: 1024 + (tile - 16) * 64, w: 512, h: 64 };
   if (tile >= 8) return { x: 512 + (tile - 8) * 64, y: 768, w: 64, h: 256 };
@@ -99,6 +120,12 @@ export function shopAtlas() {
     cell(tileRect(TILE.GROCERY), grocery, 5101);
     cell(tileRect(TILE.GROCERY, true), groceryFront, 5303);
     for (const [w, { tile, frac }] of Object.entries(BANNER)) bannerWord(g, tileRect(tile), w, frac);
+    const xmas = WINDOW_SEASON.holidays;
+    cell(tileRect(TILE.SHOW, false, 0), xmas ? showWinter : showArches, 6101);
+    cell(tileRect(TILE.SHOW, false, 1), xmas ? showToyland : showCubes, 6203);
+    cell(tileRect(TILE.SHOW, true), xmas ? showFrontWinter : showFront, 6307);
+    cell(tileRect(TILE.FLOOR), salesFloor, 6409);
+    cell(tileRect(TILE.IRON), castIron, 6511);
   } catch {
     return (atlas = standIn()); // (a canvas stub that can't paint)
   }
@@ -172,9 +199,9 @@ function seated(g, rng, x, seat, dir) {
   g.fillStyle = pick(rng, HAIR);
   g.beginPath(); g.arc(x + dir * 0.3 * u, seat - 7.8 * u, 0.9 * u, Math.PI, Math.PI * 2); g.fill();
 }
-/** A display mannequin on a low plinth: pale head, an outfit (coat or dress), a stand. */
-function mannequin(g, rng, x, foot, dress = false) {
-  const u = M / 10, outfit = pick(rng, CLOTH), base = foot - 1.2 * u;
+/** A display mannequin on a low plinth: pale head, an outfit (coat or dress; `coat` picks its colour), a stand. */
+function mannequin(g, rng, x, foot, dress = false, coat = null) {
+  const u = M / 10, outfit = coat ?? pick(rng, CLOTH), base = foot - 1.2 * u;
   g.fillStyle = '#3a3532';
   g.fillRect(x - 4 * u, base, 8 * u, 1.2 * u); // plinth
   g.fillStyle = '#5a5550';
@@ -652,4 +679,302 @@ function bannerWord(g, r, word, frac) {
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.fillText(word, x0 + w / 2, r.y + r.h / 2 + BANNER_FONT * 0.04, w - 2 * BANNER_PAD + 6);
+}
+
+// --- the department stores (row 5) --------------------------------------------------------------------------------
+// Plain greys (R = G = B, between ~#40 and ~#b0) are the backdrop: the shader paints them in the window's own colour
+// at their brightness (#7c7c7c = the colour itself). Everything else — props, whites, the store — is kept off grey.
+const BACKDROP = '#7c7c7c';
+const XMAS_GREEN = '#2f6b3c', XMAS_RED = '#cc2a32', XMAS_GOLD = '#e8b84a';
+
+/** A show window's backdrop: the window's colour, darker up top, a spot of light in the middle; the low white stage. */
+function showBackdrop(g) {
+  const w = g.createLinearGradient(0, 0, 0, S);
+  w.addColorStop(0, '#585858');
+  w.addColorStop(0.6, BACKDROP);
+  w.addColorStop(1, '#6c6c6c');
+  g.fillStyle = w;
+  g.fillRect(0, 0, S, S);
+  const p = g.createRadialGradient(128, 140, 10, 128, 140, 128);
+  p.addColorStop(0, 'rgba(170,170,170,0.95)');
+  p.addColorStop(1, 'rgba(170,170,170,0)');
+  g.fillStyle = p;
+  g.fillRect(0, 0, S, S);
+}
+function stage(g) {
+  g.fillStyle = '#efe8dc';
+  g.fillRect(0, S - 16, S, 16);
+  g.fillStyle = '#d6cdbd';
+  g.fillRect(0, S - 16, S, 3);
+}
+/** A six-armed snowflake. */
+function flake(g, x, y, r) {
+  g.strokeStyle = '#f6f8fc';
+  g.lineWidth = Math.max(1.5, r / 5);
+  g.lineCap = 'round';
+  for (let k = 0; k < 3; k++) {
+    const a = (k * Math.PI) / 3, c = Math.cos(a) * r, s = Math.sin(a) * r;
+    g.beginPath(); g.moveTo(x - c, y - s); g.lineTo(x + c, y + s); g.stroke();
+    for (const e of [-1, 1]) { // a little V on each arm
+      const bx = x + c * 0.6 * e, by = y + s * 0.6 * e, t = a + Math.PI / 2;
+      g.beginPath(); g.moveTo(bx + Math.cos(t) * r * 0.25, by + Math.sin(t) * r * 0.25); g.lineTo(x + c * 0.8 * e, y + s * 0.8 * e);
+      g.lineTo(bx - Math.cos(t) * r * 0.25, by - Math.sin(t) * r * 0.25); g.stroke();
+    }
+  }
+}
+/** A decorated tree, `h` px tall, standing at (x, base). */
+function xmasTree(g, rng, x, base, h) {
+  g.fillStyle = '#5a3a24';
+  g.fillRect(x - 5, base - h * 0.1, 10, h * 0.1);
+  const tiers = 4;
+  for (let k = 0; k < tiers; k++) {
+    const y1 = base - h * 0.08 - k * h * 0.2, y0 = y1 - h * 0.36, hw = h * (0.38 - k * 0.075);
+    g.fillStyle = k % 2 ? '#3a7a46' : XMAS_GREEN;
+    g.beginPath(); g.moveTo(x - hw, y1); g.lineTo(x + hw, y1); g.lineTo(x, y0); g.closePath(); g.fill();
+    for (let b = 0; b < 4 - k * 0.6; b++) { // baubles along the tier's hem
+      g.fillStyle = pick(rng, [XMAS_RED, XMAS_GOLD, '#f4f0e6', '#4a7ad0']);
+      circle(g, x - hw * 0.8 + (b + 0.5) * ((hw * 1.6) / Math.max(1, 4 - k * 0.6)), y1 - 4 - rng() * 6, 3.2);
+    }
+  }
+  g.fillStyle = XMAS_GOLD; // the star
+  g.beginPath();
+  for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + (k * Math.PI) / 5, r = k % 2 ? 4 : 10; g.lineTo(x + Math.cos(a) * r, base - h * 0.98 + Math.sin(a) * r); }
+  g.closePath(); g.fill();
+}
+/** Wrapped presents in a heap from x, on `base`. */
+function presents(g, rng, x, base, n) {
+  for (let k = 0; k < n; k++) {
+    const w = 22 + rng() * 16, h = 16 + rng() * 14, px = x + k * 26 - (k === 2 ? 40 : 0), py = base - (k === 2 ? 26 : 0);
+    const [box, ribbon] = pick(rng, [[XMAS_RED, XMAS_GOLD], [XMAS_GREEN, XMAS_RED], [XMAS_GOLD, XMAS_RED], ['#f2ede2', XMAS_GREEN], ['#3a5aa8', '#f2ede2']]);
+    g.fillStyle = box;
+    g.fillRect(px, py - h, w, h);
+    g.fillStyle = 'rgba(0,0,0,0.15)';
+    g.fillRect(px + w - 5, py - h, 5, h);
+    g.fillStyle = ribbon;
+    g.fillRect(px + w / 2 - 2, py - h, 4, h);
+    g.fillRect(px, py - h / 2 - 2, w, 4);
+    g.beginPath(); g.ellipse(px + w / 2 - 5, py - h - 3, 5, 3, -0.5, 0, Math.PI * 2); g.ellipse(px + w / 2 + 5, py - h - 3, 5, 3, 0.5, 0, Math.PI * 2); g.fill();
+  }
+}
+
+// the backdrops in December: a winter night, a toyland
+function showWinter(g, rng) {
+  showBackdrop(g);
+  g.fillStyle = '#f6f1de';
+  circle(g, 52, 44, 17); // the moon
+  for (let k = 0; k < 10; k++) flake(g, 14 + rng() * 228, 12 + rng() * 120, 5 + rng() * 9);
+  g.fillStyle = '#f2f5fa'; // snowy hills
+  g.beginPath(); g.moveTo(0, 206); g.quadraticCurveTo(72, 168, 142, 200); g.quadraticCurveTo(204, 228, 256, 190); g.lineTo(256, 256); g.lineTo(0, 256); g.closePath(); g.fill();
+  for (const [x, h] of [[96, 52], [124, 40]]) { // little snowy firs on the hill
+    g.fillStyle = '#2a5a36';
+    g.beginPath(); g.moveTo(x - h * 0.3, 196); g.lineTo(x + h * 0.3, 196); g.lineTo(x, 196 - h); g.closePath(); g.fill();
+    g.fillStyle = '#f2f5fa';
+    g.beginPath(); g.moveTo(x - h * 0.12, 196 - h * 0.6); g.lineTo(x + h * 0.12, 196 - h * 0.6); g.lineTo(x, 196 - h); g.closePath(); g.fill();
+  }
+  xmasTree(g, rng, 200, 240, 160);
+  presents(g, rng, 22, 240, 3);
+  stage(g);
+}
+function showToyland(g, rng) {
+  showBackdrop(g);
+  // garland swags along the top, lights on them
+  for (let k = 0; k < 3; k++) {
+    const x0 = k * 86 - 4, x1 = x0 + 92;
+    g.strokeStyle = XMAS_GREEN;
+    g.lineWidth = 9;
+    g.beginPath(); g.moveTo(x0, 10); g.quadraticCurveTo((x0 + x1) / 2, 46, x1, 10); g.stroke();
+    for (let t = 0.1; t < 1; t += 0.16) {
+      const x = (1 - t) * (1 - t) * x0 + 2 * t * (1 - t) * ((x0 + x1) / 2) + t * t * x1, y = (1 - t) * (1 - t) * 10 + 2 * t * (1 - t) * 46 + t * t * 10;
+      g.fillStyle = pick(rng, ['#ffd86a', '#ff6a5a', '#7ad0ff', '#fff4d0']);
+      circle(g, x, y + 4, 2.6);
+    }
+  }
+  // a wreath with its bow
+  g.strokeStyle = XMAS_GREEN;
+  g.lineWidth = 14;
+  g.beginPath(); g.arc(128, 98, 30, 0, Math.PI * 2); g.stroke();
+  g.strokeStyle = '#3f8a4c';
+  g.lineWidth = 4;
+  g.beginPath(); g.arc(128, 98, 34, 0, Math.PI * 2); g.stroke();
+  for (let k = 0; k < 9; k++) { g.fillStyle = XMAS_RED; const a = (k / 9) * Math.PI * 2; circle(g, 128 + Math.cos(a) * 30, 98 + Math.sin(a) * 30, 2.6); }
+  g.fillStyle = XMAS_RED;
+  g.beginPath(); g.moveTo(128, 128); g.lineTo(112, 120); g.lineTo(112, 136); g.closePath(); g.fill();
+  g.beginPath(); g.moveTo(128, 128); g.lineTo(144, 120); g.lineTo(144, 136); g.closePath(); g.fill();
+  g.fillRect(124, 128, 8, 22);
+  // a nutcracker soldier at the left
+  const nx = 46, nb = 240;
+  g.fillStyle = '#1c1c24'; g.fillRect(nx - 9, nb - 12, 8, 12); g.fillRect(nx + 1, nb - 12, 8, 12); // boots
+  g.fillStyle = '#f2ede2'; g.fillRect(nx - 9, nb - 40, 8, 28); g.fillRect(nx + 1, nb - 40, 8, 28); // breeches
+  g.fillStyle = XMAS_RED; g.fillRect(nx - 12, nb - 78, 24, 40); // coat
+  g.fillStyle = XMAS_GOLD; g.fillRect(nx - 12, nb - 46, 24, 4); for (let y = nb - 72; y < nb - 48; y += 7) circle(g, nx, y, 1.8);
+  g.fillStyle = XMAS_RED; g.fillRect(nx - 17, nb - 76, 5, 26); g.fillRect(nx + 12, nb - 76, 5, 26); // arms
+  g.fillStyle = '#f0d2b0'; g.fillRect(nx - 9, nb - 96, 18, 18); // face
+  g.fillStyle = '#f6f4ee'; g.fillRect(nx - 9, nb - 84, 18, 8); // beard
+  g.fillStyle = '#1c1c24'; g.fillRect(nx - 10, nb - 120, 20, 24); // tall hat
+  g.fillStyle = XMAS_GOLD; g.fillRect(nx - 10, nb - 100, 20, 3); g.fillRect(nx - 3, nb - 116, 6, 8);
+  // a toy train along the stage
+  const ty = 240;
+  for (const [x0, w, c] of [[150, 34, '#2a5aa8'], [188, 28, XMAS_GREEN], [220, 30, XMAS_RED]]) {
+    g.fillStyle = c; g.fillRect(x0, ty - 22, w, 16);
+    g.fillStyle = '#1c1c24'; circle(g, x0 + 7, ty - 4, 4); circle(g, x0 + w - 7, ty - 4, 4);
+  }
+  g.fillStyle = XMAS_RED; g.fillRect(222, ty - 40, 14, 18); // the engine's cab
+  g.fillStyle = '#1c1c24'; g.fillRect(156, ty - 34, 8, 12); // its stack
+  presents(g, rng, 92, 240, 2);
+  stage(g);
+}
+// the backdrops the rest of the year: tone-on-tone arches with a vase on a plinth, display cubes under big discs
+function showArches(g, rng) {
+  showBackdrop(g);
+  for (const [x, w] of [[16, 64], [96, 64], [176, 64]]) {
+    g.fillStyle = '#929292';
+    g.beginPath(); g.moveTo(x, S); g.lineTo(x, 96); g.arc(x + w / 2, 96, w / 2, Math.PI, 0); g.lineTo(x + w, S); g.closePath(); g.fill();
+    g.fillStyle = '#686868';
+    g.beginPath(); g.moveTo(x + 8, S); g.lineTo(x + 8, 100); g.arc(x + w / 2, 100, w / 2 - 8, Math.PI, 0); g.lineTo(x + w - 8, S); g.closePath(); g.fill();
+  }
+  g.fillStyle = '#ece6da'; // a plinth with a vase of flowers
+  g.fillRect(112, 196, 32, 60);
+  g.fillStyle = '#d8cfbe';
+  g.fillRect(138, 196, 6, 60);
+  g.fillStyle = '#2f4a5a';
+  g.beginPath(); g.moveTo(120, 196); g.lineTo(136, 196); g.lineTo(140, 176); g.lineTo(116, 176); g.closePath(); g.fill();
+  g.strokeStyle = '#4a7a3a';
+  g.lineWidth = 1.5;
+  for (let k = -3; k <= 3; k++) {
+    const tx = 128 + k * 7, ty = 132 + Math.abs(k) * 6;
+    g.beginPath(); g.moveTo(128, 178); g.lineTo(tx, ty); g.stroke();
+    g.fillStyle = pick(rng, ['#f2f0ea', '#f0b8c8', '#e8d26a', '#f6f0f4']);
+    circle(g, tx, ty, 5);
+  }
+  stage(g);
+}
+function showCubes(g, rng) {
+  showBackdrop(g);
+  g.fillStyle = '#969696';
+  circle(g, 70, 84, 52);
+  g.fillStyle = '#626262';
+  circle(g, 192, 60, 34);
+  const bags = ['#7a3b2a', '#2a2a30', '#c9a46a', '#8a2a3a', '#f0ebe2', '#3b4a6b', '#c86a3a'];
+  for (const [x, y, w, h] of [[24, 196, 58, 60], [86, 220, 48, 36], [164, 176, 54, 80], [204, 222, 44, 34]]) {
+    g.fillStyle = '#efe9df';
+    g.fillRect(x, y, w, h);
+    g.fillStyle = '#d8cfbe';
+    g.fillRect(x + w - 6, y, 6, h);
+    if (rng() < 0.6) { // a bag on it
+      g.fillStyle = pick(rng, bags);
+      g.beginPath(); g.moveTo(x + w / 2 - 12, y); g.lineTo(x + w / 2 + 12, y); g.lineTo(x + w / 2 + 9, y - 20); g.lineTo(x + w / 2 - 9, y - 20); g.closePath(); g.fill();
+      g.strokeStyle = g.fillStyle; g.lineWidth = 2;
+      g.beginPath(); g.arc(x + w / 2, y - 20, 6, Math.PI, 0); g.stroke();
+    } else for (const sx of [-10, 4]) { g.fillStyle = pick(rng, bags); g.fillRect(x + w / 2 + sx, y - 7, 12, 7); } // shoes
+  }
+  stage(g);
+}
+// the mannequins in front: a dress, a coat and a suit the rest of the year; winter coats, scarves and hats in December
+function showFront(g, rng) {
+  mannequin(g, rng, 46, 256, true);
+  mannequin(g, rng, 128, 256);
+  mannequin(g, rng, 210, 256, rng() < 0.5);
+}
+function showFrontWinter(g, rng) {
+  for (const [x, bags] of [[54, false], [128, true], [204, false]]) {
+    mannequin(g, rng, x, 256, false, pick(rng, ['#b8863a', XMAS_RED, '#e8e0d0', '#2a3a5a', '#3a3a40', '#5a2a3a']));
+    const u = M / 10, top = 256 - 1.2 * u - 14 * u;
+    g.fillStyle = pick(rng, [XMAS_RED, XMAS_GREEN, '#f2ede2', XMAS_GOLD]); // a scarf, its end hanging
+    g.fillRect(x - 1.9 * u, top + 0.1 * u, 3.8 * u, 1.1 * u);
+    g.fillRect(x + 0.5 * u, top + 0.8 * u, 1 * u, 3.2 * u);
+    g.fillStyle = pick(rng, [XMAS_RED, '#f2ede2', XMAS_GREEN, '#3a3a40']); // a knit hat with its bobble
+    g.beginPath(); g.arc(x, 256 - 1.2 * u - 15.6 * u, 0.95 * u, Math.PI, 0); g.fill();
+    circle(g, x, 256 - 1.2 * u - 16.7 * u, 0.45 * u);
+    if (bags) for (const [dx, c] of [[-3.2, XMAS_RED], [2.6, '#f2ede2']]) { // shopping bags in each hand
+      g.fillStyle = c;
+      g.fillRect(x + dx * u - 1.1 * u, top + 4.8 * u, 2.2 * u, 2.6 * u);
+      g.strokeStyle = c; g.lineWidth = 1.2;
+      g.beginPath(); g.arc(x + dx * u, top + 4.8 * u, 0.7 * u, Math.PI, 0); g.stroke();
+    }
+  }
+  presents(g, rng, 82, 256, 1);
+  presents(g, rng, 160, 256, 1);
+}
+
+/**
+ * The sales floor beyond the room, in perspective: the room's back wall stands 9 m in front of the eye, which is
+ * 1.6 m up; things beyond it shrink towards the vanishing point. Light ceiling panels in rows, the far wall's
+ * department band, columns, racks of clothes down the left, tables of folded stacks and an escalator to the right,
+ * hanging department boards (their grey takes the window's colour) and shoppers.
+ */
+function salesFloor(g, rng) {
+  const PX = 62, EYE = 1.6, VIEW = 9, HZ = S - EYE * PX; // (px a metre at the back wall, where the floor meets it)
+  const sc = (z) => VIEW / (VIEW + z);
+  const P = (x, y, z) => [128 + x * PX * sc(z), HZ - (y - EYE) * PX * sc(z)];
+  const quad = (a, b, c, d, color) => { g.fillStyle = color; g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.lineTo(...c); g.lineTo(...d); g.closePath(); g.fill(); };
+  const FAR = 26, CEIL = 4.2;
+  // ceiling, far wall, floor
+  const [, cy] = P(0, CEIL, FAR), [, fy] = P(0, 0, FAR);
+  let gr = g.createLinearGradient(0, 0, 0, cy);
+  gr.addColorStop(0, '#f6f4ee'); gr.addColorStop(1, '#e2ddd2');
+  g.fillStyle = gr; g.fillRect(0, 0, S, cy);
+  g.fillStyle = '#ebe6dc'; g.fillRect(0, cy, S, fy - cy);
+  gr = g.createLinearGradient(0, fy, 0, S);
+  gr.addColorStop(0, '#d2ccbf'); gr.addColorStop(1, '#e8e3d8');
+  g.fillStyle = gr; g.fillRect(0, fy, S, S - fy);
+  g.strokeStyle = 'rgba(150,138,118,0.28)'; // floor tiles running back
+  g.lineWidth = 1;
+  for (let x = -12; x <= 12; x += 1.2) { const a = P(x, 0, 0), b = P(x, 0, FAR); g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.stroke(); }
+  for (let z = 0; z < FAR; z += 1.2) { const a = P(-14, 0, z), b = P(14, 0, z); g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.stroke(); }
+  // the far wall: its department band (blank lettering) over shelves of stock
+  const [bx0, by0] = P(-12, 3.6, FAR), [bx1, by1] = P(12, 2.9, FAR);
+  g.fillStyle = BACKDROP; g.fillRect(bx0, by0, bx1 - bx0, by1 - by0);
+  g.fillStyle = '#f6f3ec';
+  for (let x = -9; x < 9; x += 3.2) { const [lx, ly] = P(x, 3.35, FAR), [rx] = P(x + 1.6 + rng(), 3.35, FAR); g.fillRect(lx, ly - 1, rx - lx, 2); }
+  const stock = ['#c2453a', '#e0a63a', '#3a78b8', '#4f9a5a', '#8a4f8f', '#d66a3a', '#2f4f6f', '#e8e2d2'];
+  for (let x = -12; x < 12; x += 0.35) { const [lx, ly] = P(x, 2.2, FAR), [, ly2] = P(x, 0.2, FAR); g.fillStyle = pick(rng, stock); g.fillRect(lx, ly, 1.6, ly2 - ly); }
+  // ceiling light panels in rows
+  for (let z = 22; z >= 0.5; z -= 3) for (const x of [-5.5, -1.5, 2.5, 6.5]) quad(P(x, CEIL, z), P(x + 1.4, CEIL, z), P(x + 1.4, CEIL, z + 0.7), P(x, CEIL, z + 0.7), '#fffef8');
+  // from the back forward: columns, racks, tables, the escalator, boards, shoppers
+  const things = [];
+  for (const z of [6, 16]) for (const x of [-3.8, 4.2]) things.push({ z, draw: () => quad(P(x - 0.35, 0, z), P(x + 0.35, 0, z), P(x + 0.35, CEIL, z), P(x - 0.35, CEIL, z), '#f1ede5') });
+  for (const z of [2, 5.5, 9, 13, 18]) things.push({ z, draw: () => { // a rail of clothes, side-on
+    const [ax, ay] = P(-7.2, 1.45, z), [bx] = P(-2.4, 1.45, z), k = sc(z);
+    g.fillStyle = '#6a625a'; g.fillRect(ax, ay - 1, bx - ax, Math.max(1, 2 * k));
+    for (let x = ax + 2 * k; x < bx - 3 * k; x += 6 * k + rng() * 3 * k) { g.fillStyle = pick(rng, CLOTH); g.fillRect(x, ay + 1, Math.max(1.5, 6 * k), (46 + rng() * 20) * k); }
+    const [, fy0] = P(0, 0, z); g.fillStyle = '#6a625a'; g.fillRect(ax, ay, Math.max(1, 1.5 * k), fy0 - ay); g.fillRect(bx - 1.5 * k, ay, Math.max(1, 1.5 * k), fy0 - ay);
+  } });
+  for (const z of [3.5, 10]) things.push({ z, draw: () => { // a table of folded stacks
+    const [ax, ay] = P(2.2, 0.8, z), [bx] = P(4.4, 0.8, z), [, fy0] = P(0, 0, z), k = sc(z);
+    g.fillStyle = '#8a6f56'; g.fillRect(ax, ay, bx - ax, Math.max(2, 5 * k));
+    g.fillRect(ax + 2 * k, ay, 3 * k, fy0 - ay); g.fillRect(bx - 5 * k, ay, 3 * k, fy0 - ay);
+    stacks(g, rng, ax + 2 * k, bx - 2 * k, ay, 16 * k);
+  } });
+  things.push({ z: 7, draw: () => { // the escalator up through the ceiling, glass sides and black handrails
+    const lo = 7, hi = 14, x0 = 5.2, x1 = 6.6;
+    quad(P(x0, 0, lo), P(x1, 0, lo), P(x1, CEIL, hi), P(x0, CEIL, hi), '#5a606c');
+    g.strokeStyle = 'rgba(210,216,224,0.55)'; g.lineWidth = 1;
+    for (let t = 0.05; t < 1; t += 0.07) { const a = P(x0, CEIL * t, lo + (hi - lo) * t), b = P(x1, CEIL * t, lo + (hi - lo) * t); g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.stroke(); }
+    for (const x of [x0, x1]) {
+      quad(P(x, 0, lo), P(x, 0.95, lo), P(x, CEIL + 0.95, hi), P(x, CEIL, hi), 'rgba(196,214,222,0.45)');
+      g.strokeStyle = '#1c1e24'; g.lineWidth = 2;
+      g.beginPath(); g.moveTo(...P(x, 0.95, lo)); g.lineTo(...P(x, CEIL + 0.95, hi)); g.stroke();
+    }
+  } });
+  for (const [x, z] of [[-4.5, 4], [3.2, 8.5], [-1, 14]]) things.push({ z, draw: () => { // a department board on its wires
+    const [ax, ay] = P(x, 3.6, z), [bx, by] = P(x + 2.2, 3.0, z), [, ty] = P(0, CEIL, z);
+    g.fillStyle = '#5a5650'; g.fillRect(ax + 3, ty, 1, ay - ty); g.fillRect(bx - 4, ty, 1, ay - ty);
+    g.fillStyle = BACKDROP; g.fillRect(ax, ay, bx - ax, by - ay);
+    g.fillStyle = '#f6f3ec'; g.fillRect(ax + (bx - ax) * 0.18, (ay + by) / 2 - 1, (bx - ax) * 0.64, Math.max(1.5, (by - ay) * 0.22));
+  } });
+  for (const [x, z] of [[-1.2, 3], [1.6, 7.5], [-3, 11], [0.6, 15]]) things.push({ z, draw: () => { const [px, py] = P(x, 0, z); person(g, rng, px, py, 1.7 * PX * sc(z)); } });
+  things.sort((a, b) => b.z - a.z).forEach((t) => t.draw());
+}
+
+/**
+ * The Sullivan Center rotunda's cast iron (128 × 256 px), a mask the shader shades in the iron's colour: red = the
+ * iron (118 = its own colour), green = an opening (glass). Only the big shapes over a door: in the lower 192 px
+ * (~2 × 3 m) the round-arched transom and a pointed opening over it; the top 64 px are plain.
+ */
+function castIron(g) {
+  g.fillStyle = 'rgb(118,0,0)';
+  g.fillRect(0, 0, 128, 256);
+  g.fillStyle = 'rgb(0,255,0)';
+  g.beginPath(); g.moveTo(18, 256); g.lineTo(18, 214); g.arc(64, 214, 46, Math.PI, 0); g.lineTo(110, 256); g.closePath(); g.fill();
+  g.beginPath(); g.moveTo(46, 150); g.lineTo(46, 118); g.quadraticCurveTo(46, 100, 64, 86); g.quadraticCurveTo(82, 100, 82, 118); g.lineTo(82, 150); g.closePath(); g.fill();
 }

@@ -1,7 +1,7 @@
 // materials.js — the CJS2 "toy diorama" look: flat pastel colours, MeshToonMaterial with a hard
 // 3-step ramp, and cool violet shadows. No textures but one (the shop windows / blade signs: shop-atlas.js), no outlines.
 import * as THREE from 'three';
-import { shopAtlas, ROOMS, ROOM_DEPTH, CUTOUT_DEPTH, ATLAS_W, ATLAS_H, TILE } from './shop-atlas.js';
+import { shopAtlas, ROOMS, ROOM_DEPTH, CUTOUT_DEPTH, SHOW_DEPTH, FLOOR_DEPTH, ATLAS_W, ATLAS_H, TILE } from './shop-atlas.js';
 
 // Palette k-means-sampled from Car Jack Streets 2 footage (~/Desktop/CJS): pastel facades, lavender-grey asphalt,
 // pale lilac sidewalks, olive-lime greenery, cyan water, red steel — and cool violet shadows
@@ -697,14 +697,17 @@ export const signalMaterials = {
 // `facadeColor` (window glass). The fragment shader paints window grids on vertical faces from world
 // position — no textures, no extra geometry:
 //   1 = punched windows (limestone / brick), 2 = ribbon windows (mid-rise), 3 = glass curtain wall (towers);
-//   0.75 = slit-windowed precast concrete, laid out per face (the MCC: mcc.js).
+//   0.75 = slit-windowed precast concrete, laid out per face (the MCC: mcc.js);
+//   0.55 = a round drum's tall narrow windows, laid out per face (the Sullivan Center's corner: shopfronts.js).
 // Far away the grid fades to its average tone so big facades never shimmer. Street level is a lobby (glass between
 // piers, now and then a recessed entry, a muted trim band); shops and restaurants get real fronts (shopfronts.js),
 // whose windows and blade signs ride in the same meshes as style 4 + 2 × tile + lit (builder.js shopQuad): its left
 // edge at facadeColor.x along the wall, in panes of facadeColor.y m. A window is drawn as a room behind the glass
 // from the shop atlas's pictures (shop-atlas.js); a sign face is a word from it; tile 14 is no picture: a name
 // board's flat lettering, lit after dark; tile 15 is the grocery's room (the atlas's bottom row); 16–19 are the wide
-// sign words over the grocery stores, of which a quad shows the middle facadeColor.z of the strip.
+// sign words over the grocery stores, of which a quad shows the middle facadeColor.z of the strip; 20–21 are the
+// department stores' show window and sales floor (row 5), their plain greys in the quad's vertex colour (shopTint);
+// 22 is the Sullivan Center rotunda's cast iron (the screen over a door or plain glass, by facadeColor.z), drawn flat.
 // raised = 1: a part that starts off the ground, so it has no street level.
 const FACADE_VERT = /* glsl */ `
 attribute vec4 facade;
@@ -717,7 +720,8 @@ varying vec3 vFacadeN;
 // the shop rooms' flat colours and sizes (shop-atlas.js), as shader constants
 const glslVec3 = (hex) => { const c = new THREE.Color(hex ?? '#000000'); return `vec3( ${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)} )`; };
 const SHOP_GLSL = [
-  `const float SHOP_D = ${ROOM_DEPTH.toFixed(2)}, SHOP_CUT = ${CUTOUT_DEPTH.toFixed(2)}, SHOP_GROCERY = ${TILE.GROCERY.toFixed(1)};`,
+  `const float SHOP_D = ${ROOM_DEPTH.toFixed(2)}, SHOP_CUT = ${CUTOUT_DEPTH.toFixed(2)}, SHOP_GROCERY = ${TILE.GROCERY.toFixed(1)}, SHOP_SHOW = ${TILE.SHOW.toFixed(1)};`,
+  `const float SHOP_D_SHOW = ${SHOW_DEPTH.toFixed(2)}, SHOP_D_FLOOR = ${FLOOR_DEPTH.toFixed(2)};`,
   `const vec2 SHOP_ATLAS = vec2( ${ATLAS_W.toFixed(1)}, ${ATLAS_H.toFixed(1)} );`,
   ...['wall', 'floor', 'ceil', 'panel'].map((k) => `const vec3 SHOP_${k.toUpperCase()}[${ROOMS.length}] = vec3[${ROOMS.length}]( ${ROOMS.map((r) => glslVec3(r[k])).join(', ')} );`),
   `const float SHOP_BOARDS[${ROOMS.length}] = float[${ROOMS.length}]( ${ROOMS.map((r) => r.boards.toFixed(1)).join(', ')} );`,
@@ -734,6 +738,15 @@ ${SHOP_GLSL}
 vec2 shopUV( vec2 o, vec2 q ) {
   q = clamp( q, 0.0, 1.0 );
   return vec2( ( o.x + 3.0 + q.x * 250.0 ) / SHOP_ATLAS.x, 1.0 - ( o.y + 3.0 + ( 1.0 - q.y ) * 250.0 ) / SHOP_ATLAS.y );
+}
+/**
+ * A department store's picture: its plain greys (a show window's backdrop, the sales floor's department boards) in the
+ * window's own colour (its vertex colour), at their brightness — #7c7c7c is the colour itself (shop-atlas.js).
+ */
+vec3 shopTint( vec3 c, vec3 tint ) {
+  float hi = max( c.r, max( c.g, c.b ) ), lo = min( c.r, min( c.g, c.b ) ), lum = dot( c, vec3( 0.3, 0.59, 0.11 ) );
+  float k = ( 1.0 - smoothstep( 0.03, 0.1, ( hi - lo ) / max( hi, 0.01 ) ) ) * smoothstep( 0.02, 0.05, lum ) * ( 1.0 - smoothstep( 0.45, 0.6, lum ) );
+  return mix( c, tint * ( lum / 0.2 ), k );
 }
 /** A sign's mask (black panel, grey frame, white letters) coloured: the panel in its own colour, cream letters that glow after dark. */
 void shopSign( vec3 tex, float lit, inout vec3 col, out vec3 glow ) {
@@ -764,7 +777,7 @@ const FACADE_APPLY = /* glsl */ `
     float lit = code - tile * 2.0;
     float su = ( dot( vFacadeW.xz, tang ) - vFacadeColor.x ) / vFacadeColor.y;
     float sv = clamp( ( vFacadeW.y - vFacade.z ) / max( vFacade.y - vFacade.z, 0.01 ), 0.0, 1.0 );
-    if ( tile > 15.5 ) {
+    if ( tile > 15.5 && tile < 19.5 ) {
       // a wide sign word (over a grocery store): the middle k of its 512 × 64 px strip, left to right across the quad
       float k = vFacadeColor.z > 0.0 ? vFacadeColor.z : 1.0;
       vec2 o = vec2( 512.0, 1024.0 + ( tile - 16.0 ) * 64.0 ), span = vec2( 506.0 * k, 58.0 ) / SHOP_ATLAS;
@@ -784,65 +797,98 @@ const FACADE_APPLY = /* glsl */ `
       vec3 sc = diffuseColor.rgb;
       shopSign( tex, lit, sc, facadeGlow );
       diffuseColor.rgb = sc;
+    } else if ( tile > 21.5 && tile < 22.5 ) {
+      // cast iron (the Sullivan Center's rotunda, shopfronts.js), by the quad's part (facadeColor z): 0 the screen over
+      // a door — the atlas's mask (the lower 192 px of the 128 × 256 cell at 896, 768) in the quad's iron colour, its
+      // openings glass — or 1 plain glass. The glass shows the sky and the street, not the store: dark behind, a
+      // little warm light after dark.
+      float part = floor( vFacadeColor.z + 0.5 );
+      vec3 eye = normalize( vFacadeW - cameraPosition );
+      float facing = max( -dot( eye, vFacadeN ), 0.03 );
+      float refl = 0.22 + 0.5 * pow( 1.0 - facing, 3.0 ) + 0.05 * facadePulse( fract( su * 0.5 + sv * 0.35 ), 0.2, 0.32, 0.03 );
+      vec3 glass = mix( vec3( 0.025, 0.03, 0.035 ), mix( vec3( 0.36, 0.42, 0.5 ), vec3( 0.66, 0.73, 0.82 ), sv ) * ( 1.0 - uNight * 0.85 ), clamp( refl, 0.0, 0.8 ) );
+      vec3 warmth = vec3( 1.0, 0.8, 0.52 ) * uNight * lit;
+      if ( part > 0.5 ) {
+        diffuseColor.rgb = glass;
+        facadeGlow = warmth * 0.035; // (a lit room far back, not a window to look through)
+      } else {
+        vec2 o = vec2( 896.0, 768.0 + 64.0 ), span = vec2( 124.0, 188.0 ) / SHOP_ATLAS;
+        vec2 suv = vec2( ( o.x + 2.0 ) / SHOP_ATLAS.x + fract( su ) * span.x, 1.0 - ( o.y + 2.0 ) / SHOP_ATLAS.y - span.y + sv * span.y );
+        vec3 tex = textureGrad( uShopAtlas, suv, vec2( dFdx( su ), dFdx( sv ) ) * span, vec2( dFdy( su ), dFdy( sv ) ) * span ).rgb;
+        diffuseColor.rgb = mix( diffuseColor.rgb * tex.r / 0.18, glass, tex.g ); // (red 118 = the iron's own colour)
+        facadeGlow = warmth * 0.2 * tex.g;
+      }
     } else {
       // a window, as a room behind the glass (interior mapping): the ray from the eye through this point runs on into
       // a box one pane wide, from 0.5 m under the glass to 0.25 m over it, SHOP_D deep. Its back wall is the tile's
       // picture (two side by side across a double-width window), a cut-out stands SHOP_CUT behind the glass, the side
       // walls / floor / ceiling (with its lights) are shaded flat. Each pane is its own room — a clothes shop shows a
       // different department in each — and each picture in it is mirrored or not, its cut-out there or not.
+      // A department store's (tiles 20–21): a show window, SHOP_D_SHOW deep, one of two backdrops pane by pane in the
+      // window's own colour (shopTint) with its mannequins always in front; or a look SHOP_D_FLOOR down its sales floor,
+      // the clothes shop's rails along the side walls, a clothes shop's or the denim shop's cut-out by the glass. A
+      // narrow one (the Sullivan Center's drum) shows the middle of its picture rather than all of it squeezed.
       float seed = facadeHash( vec3( floor( su ), floor( vFacadeColor.x * 0.37 ), tile ) );
       if ( tile < 2.5 ) tile = mod( tile + floor( seed * 2.999 ), 3.0 );
-      bool grocer = tile > SHOP_GROCERY - 0.5; // (the grocery: room 8, in the atlas's bottom row)
-      int ti = grocer ? 8 : int( tile + 0.5 );
+      bool grocer = abs( tile - SHOP_GROCERY ) < 0.5; // (the grocery: room 8, in the atlas's row 4)
+      bool dept = tile > SHOP_SHOW - 0.5 && tile < SHOP_SHOW + 1.5, show = dept && tile < SHOP_SHOW + 0.5; // (rooms 9 and 10, in row 5)
+      int ti = grocer ? 8 : show ? 9 : dept ? 10 : int( tile + 0.5 );
+      float D = show ? SHOP_D_SHOW : dept ? SHOP_D_FLOOR : SHOP_D;
       float H = max( vFacade.y - vFacade.z, 0.01 ), PW = abs( vFacadeColor.y ), np = max( 1.0, floor( PW / 4.4 + 0.5 ) ), rs = floor( seed * 997.0 );
+      float cw = dept && np < 1.5 ? clamp( PW / 4.0, 0.35, 1.0 ) : 1.0; // (the share of the picture across the pane)
       float y0 = -0.5 / H, y1 = 1.0 + 0.25 / H, ys = 1.0 / ( y1 - y0 );
       vec3 eye = normalize( vFacadeW - cameraPosition );
       float facing = max( -dot( eye, vFacadeN ), 0.03 );
-      vec3 d = vec3( dot( eye.xz, tang ) / vFacadeColor.y, eye.y / H, facing / SHOP_D );
+      vec3 d = vec3( dot( eye.xz, tang ) / vFacadeColor.y, eye.y / H, facing / D );
       d.x = d.x >= 0.0 ? max( d.x, 1e-4 ) : min( d.x, -1e-4 );
       d.y = d.y >= 0.0 ? max( d.y, 1e-4 ) : min( d.y, -1e-4 );
       vec3 p = vec3( fract( su ), sv, 0.0 );
       vec3 tw = ( vec3( step( 0.0, d.x ), d.y > 0.0 ? y1 : y0, 1.0 ) - p ) / d;
       float t = min( min( tw.x, tw.y ), tw.z );
       vec3 hp = p + d * t;
-      float xb = hp.x * np, ib = min( floor( xb ), np - 1.0 ); // (which picture along the back wall)
+      float xb = ( 0.5 + ( hp.x - 0.5 ) * cw ) * np, ib = min( floor( xb ), np - 1.0 ); // (which picture along the back wall)
       float fb = step( 0.5, fract( facadeHash( vec3( ib, rs, 7.0 ) ) * 13.1 ) ); // (mirrored or not)
-      vec2 bo = grocer ? vec2( 0.0, 1024.0 ) : vec2( mod( tile, 4.0 ), floor( tile / 4.0 ) ) * 256.0, span = vec2( 250.0 ) / SHOP_ATLAS;
+      vec2 bo = grocer ? vec2( 0.0, 1024.0 ) : show ? vec2( step( 0.5, fract( seed * 7.31 ) ) * 256.0, 1280.0 ) : dept ? vec2( 768.0, 1280.0 )
+              : vec2( mod( tile, 4.0 ), floor( tile / 4.0 ) ) * 256.0, span = vec2( 250.0 ) / SHOP_ATLAS;
       // texture gradients from the picture planes' own projections, which run on smoothly over seams and corners
-      vec2 qb = vec2( su * np, ( sv - y0 ) * ys ) + vec2( d.x * np, d.y * ys ) / d.z;
+      vec2 qb = vec2( su * np * cw, ( sv - y0 ) * ys ) + vec2( d.x * np * cw, d.y * ys ) / d.z;
       vec3 room;
       float lamp = 0.0;
       // (metres to the nearest edge of the box face the ray hit: the corners darken, so the room reads as a room)
-      vec3 hm = vec3( min( hp.x, 1.0 - hp.x ) * PW, min( hp.y - y0, y1 - hp.y ) * H, ( 1.0 - hp.z ) * SHOP_D );
-      vec2 qs = vec2( 0.06 + 0.88 * hp.z, ( hp.y - y0 ) * ys ); // (a side wall shows the same goods, running back from the glass)
+      vec3 hm = vec3( min( hp.x, 1.0 - hp.x ) * PW, min( hp.y - y0, y1 - hp.y ) * H, ( 1.0 - hp.z ) * D );
+      // (a side wall shows the same goods, running back from the glass; a sales floor's, the clothes rails every 4.4 m)
+      bool rails = dept && !show;
+      vec2 qs = rails ? vec2( hp.z * D / 4.4, ( hp.y - y0 ) * ys ) : vec2( 0.06 + 0.88 * hp.z, ( hp.y - y0 ) * ys );
       vec2 gsx = dFdx( qs ) * span, gsy = dFdy( qs ) * span;
       float edge;
       if ( t == tw.z ) {
         room = textureGrad( uShopAtlas, shopUV( bo, vec2( mix( xb - ib, 1.0 - xb + ib, fb ), ( hp.y - y0 ) * ys ) ), dFdx( qb ) * span, dFdy( qb ) * span ).rgb;
+        if ( dept ) room = shopTint( room, diffuseColor.rgb );
         edge = min( hm.x, hm.y );
-      } else if ( t == tw.x ) { // a side wall, lined with the same goods (the café's and the booths' walls are plain)
-        vec3 goods = textureGrad( uShopAtlas, shopUV( bo, qs ), gsx, gsy ).rgb;
-        room = ( ti == 3 || ti == 4 ? SHOP_WALL[ ti ] : goods ) * ( 0.56 + 0.3 * ( hp.y - y0 ) * ys );
+      } else if ( t == tw.x ) { // a side wall, lined with the same goods (the café's, the booths' and a show window's walls are plain)
+        vec3 goods = textureGrad( uShopAtlas, shopUV( rails ? vec2( 0.0 ) : bo, rails ? vec2( 0.06 + 0.88 * fract( qs.x ), qs.y ) : qs ), gsx, gsy ).rgb;
+        room = ( ti == 3 || ti == 4 ? SHOP_WALL[ ti ] : show ? shopTint( SHOP_WALL[ ti ], diffuseColor.rgb ) : goods ) * ( 0.56 + 0.3 * ( hp.y - y0 ) * ys );
         edge = min( hm.y, hm.z );
       } else if ( d.y < 0.0 ) { // the floor: boards or tiles, darker towards the glass
-        float pat = SHOP_BOARDS[ ti ] > 0.5 ? step( 0.5, fract( hp.x * PW * 2.6 ) ) : mod( floor( hp.x * PW * 1.6 ) + floor( hp.z * SHOP_D * 1.6 ), 2.0 );
+        float pat = SHOP_BOARDS[ ti ] > 0.5 ? step( 0.5, fract( hp.x * PW * 2.6 ) ) : mod( floor( hp.x * PW * 1.6 ) + floor( hp.z * D * 1.6 ), 2.0 );
         room = SHOP_FLOOR[ ti ] * ( 0.86 + 0.14 * pat ) * ( 0.72 + 0.28 * hp.z );
         edge = min( hm.x, hm.z );
       } else { // the ceiling and its downlights
-        lamp = smoothstep( 0.2, 0.11, length( vec2( fract( hp.x * PW / 2.2 ) - 0.5, ( fract( hp.z * SHOP_D / 1.3 ) - 0.5 ) * 1.3 ) ) ) * ( ti == 5 ? 0.0 : 1.0 );
+        lamp = smoothstep( 0.2, 0.11, length( vec2( fract( hp.x * PW / 2.2 ) - 0.5, ( fract( hp.z * D / 1.3 ) - 0.5 ) * 1.3 ) ) ) * ( ti == 5 ? 0.0 : 1.0 );
         room = mix( SHOP_CEIL[ ti ] * 0.72, vec3( 1.0, 0.93, 0.8 ), lamp );
         edge = min( hm.x, hm.z );
       }
       room *= 0.62 + 0.38 * smoothstep( 0.0, 0.7, edge );
-      if ( ti < 6 || grocer ) { // the cut-out, in front of whatever's behind it
-        float tf = ( ti == 5 ? 0.03 : SHOP_CUT ) / SHOP_D / d.z;
+      if ( ti < 6 || ti > 7 ) { // the cut-out, in front of whatever's behind it
+        float tf = ( ti == 5 ? 0.03 : SHOP_CUT ) / D / d.z;
         vec3 hf = p + d * tf;
-        vec2 qf = vec2( su * np, ( sv - y0 ) * ys ) + vec2( d.x * np, d.y * ys ) * tf;
+        vec2 qf = vec2( su * np * cw, ( sv - y0 ) * ys ) + vec2( d.x * np * cw, d.y * ys ) * tf;
         vec2 gx = dFdx( qf ) * span, gy = dFdy( qf ) * span;
-        float xf = hf.x * np, jf = min( floor( xf ), np - 1.0 ), sf = facadeHash( vec3( jf, rs, 11.0 ) );
-        float ff = step( 0.5, fract( sf * 29.7 ) ), shown = ti == 5 ? 1.0 : step( sf, 0.78 ); // (now and then a window with nothing stood in it)
+        float xf = ( 0.5 + ( hf.x - 0.5 ) * cw ) * np, jf = min( floor( xf ), np - 1.0 ), sf = facadeHash( vec3( jf, rs, 11.0 ) );
+        float ff = step( 0.5, fract( sf * 29.7 ) ), shown = ti == 5 || show ? 1.0 : step( sf, 0.78 ); // (now and then a window with nothing stood in it)
+        vec2 fo = grocer ? bo + vec2( 256.0, 0.0 ) : show ? vec2( 512.0, 1280.0 ) : dept ? vec2( step( 0.5, fract( sf * 5.3 ) ) * 512.0, 512.0 ) : bo + vec2( 0.0, 512.0 );
         if ( shown > 0.5 && tf < t && hf.x > 0.0 && hf.x < 1.0 && hf.y > y0 && hf.y < y1 ) {
-          vec4 fg = textureGrad( uShopAtlas, shopUV( bo + ( grocer ? vec2( 256.0, 0.0 ) : vec2( 0.0, 512.0 ) ), vec2( mix( xf - jf, 1.0 - xf + jf, ff ), ( hf.y - y0 ) * ys ) ), gx, gy );
+          vec4 fg = textureGrad( uShopAtlas, shopUV( fo, vec2( mix( xf - jf, 1.0 - xf + jf, ff ), ( hf.y - y0 ) * ys ) ), gx, gy );
           room = fg.rgb + room * ( 1.0 - fg.a ); // (premultiplied)
           lamp *= 1.0 - fg.a;
         }
@@ -858,8 +904,33 @@ const FACADE_APPLY = /* glsl */ `
       float sheen = ( 0.05 + 0.55 * pow( 1.0 - facing, 4.0 ) + 0.1 * smoothstep( 0.6, 1.0, sv ) + 0.07 * glint ) * ( 1.0 - uNight * 0.8 );
       float open = ti == 5 ? 0.0 : 1.0;
       diffuseColor.rgb = mix( room * 0.55, vec3( 0.62, 0.7, 0.78 ), clamp( sheen, 0.0, 0.85 ) );
-      vec3 warm = grocer ? vec3( 0.94, 0.98, 1.04 ) : mix( vec3( 1.0, 0.92, 0.8 ), vec3( 1.1, 0.8, 0.46 ), dining ); // (a supermarket's cool white light)
-      facadeGlow = ( room * warm * ( 1.0 - panel * 0.85 ) + vec3( 1.0, 0.9, 0.72 ) * lamp * 0.5 ) * mix( 0.24 * open, 0.95 * lit, uNight ) * ( 1.0 - clamp( sheen, 0.0, 0.85 ) * 0.7 );
+      // (a supermarket's cool white light; a show window's warm spots, a department store's bright floor)
+      vec3 warm = grocer ? vec3( 0.94, 0.98, 1.04 ) : show ? vec3( 1.06, 0.92, 0.76 ) : dept ? vec3( 1.0, 0.97, 0.92 ) : mix( vec3( 1.0, 0.92, 0.8 ), vec3( 1.1, 0.8, 0.46 ), dining );
+      facadeGlow = ( room * warm * ( 1.0 - panel * 0.85 ) + vec3( 1.0, 0.9, 0.72 ) * lamp * 0.5 ) * mix( ( dept ? 0.34 : 0.24 ) * open, 0.95 * lit, uNight ) * ( 1.0 - clamp( sheen, 0.0, 0.85 ) * 0.7 );
+    }
+  } else if ( vFacade.x > 0.52 && vFacade.x < 0.6 && abs( vFacadeN.y ) < 0.5 ) {
+    // style 0.55: a face of a round drum (the Sullivan Center's corner, shopfronts.js), laid out per face (builder
+    // facadeQuad): vFacadeColor = (the face's left edge along u, its signed width, 0). A tall narrow window a storey
+    // across the middle of the face (the colonnettes on its joints are geometry), a band of ornament over its head.
+    // The storeys line up with the building's own (style 1: 3.9 m from 1.2 m up); whole windows only under the
+    // cornice. Far away it settles to the average; after dark some are lit.
+    vec2 tang = normalize( vec2( -vFacadeN.z, vFacadeN.x ) + 1e-5 );
+    float s = ( dot( vFacadeW.xz, tang ) - vFacadeColor.x ) / vFacadeColor.y;
+    float gy = ( vFacadeW.y - 1.2 ) / 3.9, row = floor( gy ), fy = fract( gy );
+    vec2 w = vec2( fwidth( s ), fwidth( gy ) );
+    float far = smoothstep( 0.18, 0.45, max( w.x * abs( vFacadeColor.y ) / 2.0, w.y ) );
+    float body = step( vFacade.z + 0.3, vFacadeW.y ) * step( 1.2 + ( row + 0.86 ) * 3.9, vFacade.y - 0.9 );
+    float win = facadePulse( s, 0.15, 0.85, w.x * 0.75 ) * facadePulse( fy, 0.14, 0.86, w.y * 0.75 ) * body;
+    float avg = 0.7 * 0.72 * body;
+    vec3 wall = diffuseColor.rgb;
+    float orn = facadePulse( s, 0.08, 0.92, w.x * 0.75 ) * facadePulse( fy, 0.89, 0.97, w.y * 0.75 ) * body;
+    wall = mix( wall, wall * 0.84, orn * ( 1.0 - far ) );
+    vec3 glassC = vec3( 0.21, 0.26, 0.37 );
+    vec3 glass = mix( glassC, glassC * 0.78 + vec3( 0.26, 0.27, 0.3 ), step( 0.6, fy ) * ( 1.0 - far ) ); // (the upper sash catches the sky)
+    diffuseColor.rgb = mix( wall, mix( glass, glassC, far ), mix( win, avg, far ) * 0.92 );
+    if ( uNight > 0.001 ) {
+      float lit = step( facadeHash( vec3( floor( vFacadeColor.x * 1.7 ), row, 23.0 ) ), 0.45 );
+      facadeGlow = vec3( 1.0, 0.76, 0.4 ) * mix( win * lit, avg * 0.45, far ) * 0.9 * uNight;
     }
   } else if ( vFacade.x > 0.6 && vFacade.x < 0.9 && abs( vFacadeN.y ) < 0.5 ) {
     // style 0.75: precast concrete with slit windows (the MCC, mcc.js), laid out per face (builder facadeQuad):

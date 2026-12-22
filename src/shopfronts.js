@@ -23,10 +23,11 @@
 // Planned early (planShopfronts, before the colliders), built late (emitShopfronts, once the cafés and the popcorn
 // shops have claimed their fronts).
 import * as THREE from 'three';
-import { SLAB_H, mulberry32, inRing, distToL } from './mapData.js';
+import { SLAB_H, HEIGHT_SCALE, mulberry32, inRing, distToL } from './mapData.js';
+import { place } from './builder.js';
 import { isPostOffice } from './post-office.js';
 import { arcadeTrim } from './arcades.js';
-import { TILE, SIGN, NAME_BOARD, BANNER, BANNER_ASPECT } from './shop-atlas.js';
+import { TILE, IRON_PART, SIGN, NAME_BOARD, BANNER, BANNER_ASPECT } from './shop-atlas.js';
 import { GROCERS, GROCERY_LOOKS } from './groceries.js';
 
 const CORRIDORS = [
@@ -56,7 +57,9 @@ const TRIM = ['#d3cab8', '#bdb3a0', '#9a9184', '#46434a']; // the stone cornice 
 const PANELS = [...AWNINGS, '#1c1c22']; // blade signs
 export const CREAM = '#e9e2cf';
 const FRAME = '#2b2d36', DOOR = '#23252e', RISER = '#4e4a56', LETTER = '#f6efd9', GLASS = '#3a3a42';
-const IRON = '#1f2c28', IRON_ORN = '#30423b', IRON_GLASS = '#b8d6e6';
+const IRON = '#1f2c28', IRON_RELIEF = '#33453d', BRONZE = '#5e4630';
+// the store's show-window backdrops (a red, a white, a charcoal: no logo) and its sales floor's department boards
+const TARGET_LOOKS = ['#b81e2a', '#ece8e0', '#3a3a42', '#ece8e0', '#b81e2a'], TARGET_BOARDS = '#c41e2a';
 
 const Y0 = SLAB_H; // the sidewalk
 const PIER_W = 0.45, GLASS_LO = 0.5, GLASS_HI = 3.45, FASCIA_HI = 4.25, CORNICE = [4.3, 4.62], PANE = 4.6;
@@ -291,7 +294,7 @@ export function emitShopfronts(ctx) {
   const { B, map, surface } = ctx;
   const plan = ctx.shopfronts;
   const stats = { fronts: 0, units: 0, dining: 0, shops: 0, closed: 0, signs: 0, awnings: 0, cafes: 0, pois: plan?.pois ?? 0, grocers: 0 };
-  for (const b of map.buildings) if (b.sullivan) sullivanIronFront(B, b);
+  for (const b of map.buildings) if (b.sullivan) { sullivanIronFront(B, b); sullivanDrum(B, b); }
   if (!plan) return stats;
   const onWalk = (x, z) => surface.heightAt(x, z) >= SLAB_H - 0.01;
   const nearL = (x, z) => !!map.elevated?.pieces && distToL(map.elevated, x, z) < 6.5;
@@ -526,7 +529,14 @@ function groceryFront(B, box3f, at, r, { f, b, trim, onWalk, solidAt, stats, pla
 }
 
 // --- the Sullivan Center (State & Madison) -----------------------------------------------------------
-/** The store on the SE corner of State & Madison: rounded rotunda corner, white terracotta (before extrusion). */
+// Its corner is a round drum the whole height of the building: centred DRUM_IN m in from both street walls and
+// DRUM_OUT more in radius, so it bulges past them and meets each at a notch (a pier stands in it), DRUM_FACES faces
+// round. Narrow windows a storey high between slender round colonnettes; the cast iron wraps its foot.
+const DRUM_IN = 5, DRUM_OUT = 0.6, DRUM_FACES = 7;
+const TERRACOTTA = '#efe5d0', COLONNETTE = '#f7f2e6'; // (TERRACOTTA: on the stone palette, so city.js keeps it)
+const COLONNETTE_GEO = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true);
+
+/** The store on the SE corner of State & Madison: its corner drum, white terracotta (before extrusion). */
 export function prepShoppingStreets(map) {
   const node = junction(map, /\bstate st/i, /\bmadison st/i);
   if (!node) return null;
@@ -545,18 +555,36 @@ export function prepShoppingStreets(map) {
   const den = u1[0] * u2[1] - u1[1] * u2[0];
   if (Math.abs(den) < 0.5) return null; // not a square-ish corner
   const t = ((Bv[0] - A[0]) * u2[1] - (Bv[1] - A[1]) * u2[0]) / den;
-  const C = [A[0] + u1[0] * t, A[1] + u1[1] * t], R = 7.5;
-  const T1 = [C[0] - u1[0] * R, C[1] - u1[1] * R], O = [T1[0] + u2[0] * R, T1[1] + u2[1] * R];
-  const a0 = Math.atan2(T1[1] - O[1], T1[0] - O[0]), a1 = Math.atan2(C[1] + u2[1] * R - O[1], C[0] + u2[0] * R - O[0]);
-  let da = a1 - a0;
+  const C = [A[0] + u1[0] * t, A[1] + u1[1] * t]; // the square corner the two street walls would make
+  // (u1 runs along the first wall towards the corner, u2 along the second away from it: the building is on the +u2
+  // side of the first, the −u1 side of the second)
+  const R = DRUM_IN + DRUM_OUT, O = [C[0] + (u2[0] - u1[0]) * DRUM_IN, C[1] + (u2[1] - u1[1]) * DRUM_IN];
+  // where the drum meets each wall: the far crossing of its circle with the wall's line (C + u·s)
+  const meet = (u, far) => {
+    const dx = C[0] - O[0], dz = C[1] - O[1], b0 = dx * u[0] + dz * u[1], disc = b0 * b0 - (dx * dx + dz * dz) + R * R;
+    return disc > 0 ? -b0 + far * Math.sqrt(disc) : null;
+  };
+  const s1 = meet(u1, -1), s2 = meet(u2, 1);
+  if (s1 == null || s2 == null || -s1 > Math.hypot(C[0] - P[0], C[1] - P[1]) - 1 || s2 > Math.hypot(Q[0] - C[0], Q[1] - C[1]) - 1) return null;
+  const E1 = [C[0] + u1[0] * s1, C[1] + u1[1] * s1], E2 = [C[0] + u2[0] * s2, C[1] + u2[1] * s2];
+  const a0 = Math.atan2(E1[1] - O[1], E1[0] - O[0]), a1 = Math.atan2(E2[1] - O[1], E2[0] - O[0]);
+  let da = a1 - a0; // (the short way round: over the corner)
   while (da > Math.PI) da -= 2 * Math.PI;
   while (da < -Math.PI) da += 2 * Math.PI;
+  const arc = [];
+  for (let k = 0; k <= DRUM_FACES; k++) arc.push([O[0] + Math.cos(a0 + (da * k) / DRUM_FACES) * R, O[1] + Math.sin(a0 + (da * k) / DRUM_FACES) * R]);
   const out = [];
   for (let k = (i1 + 1) % n; k !== i0; k = (k + 1) % n) out.push(ring[k]);
-  for (let k = 0; k <= 8; k++) out.push([O[0] + Math.cos(a0 + (da * k) / 8) * R, O[1] + Math.sin(a0 + (da * k) / 8) * R]);
+  out.push(...arc);
   b.o = out;
-  b.c = '#f1ede4'; // white terracotta upper floors
-  b.sullivan = { O, R, minX: Math.min(...out.map((p) => p[0])), minZ: Math.min(...out.map((p) => p[1])) };
+  b.c = TERRACOTTA; // white terracotta upper floors
+  // the bake's collider keeps the mapped corner: the drum's bulge is solid too
+  map.colliders?.buildings?.push([O, ...arc]);
+  b.sullivan = {
+    O, R, arc,
+    ends: [{ p: E1, t: u1, n: [-u2[0], -u2[1]] }, { p: E2, t: u2, n: [u1[0], u1[1]] }], // where it meets the walls (n: out to the street)
+    minX: Math.min(...out.map((p) => p[0])), minZ: Math.min(...out.map((p) => p[1])),
+  };
   return b.id;
 }
 
@@ -570,8 +598,8 @@ function junction(map, ra, rb) {
 }
 
 /**
- * Its famous ornamental cast-iron front over the first two storeys, wrapping the rotunda: dark green
- * iron with big framed windows (lit after dark), bands of low-poly ornament and a cornice ledge.
+ * Its famous ornamental cast-iron front over the first two storeys, wrapping the rotunda — just its big shapes: dark
+ * green iron with big framed windows (show windows below, the sales floor above, lit after dark) and a cornice ledge.
  */
 function sullivanIronFront(B, b) {
   const S = b.sullivan, ring = b.o, y0 = SLAB_H, TOP = 9.6;
@@ -590,18 +618,100 @@ function sullivanIronFront(B, b) {
     const rot = Math.atan2(nx, nz);
     const box3 = (a, out, y, sa, sy, sn, color, opts) => B.obox(ax + tx * a + nx * out, y, az + tz * a + nz * out, sa, sy, sn, rot, color, opts);
     box3(L / 2, 0.15, (y0 + TOP) / 2, L + 0.06, TOP - y0, 0.3, IRON); // the iron skin
+    if (onArc) { // the rotunda: its entrance
+      rotundaFace(B, S.arc.findIndex(([x, z]) => Math.hypot(x - ax, z - az) < 0.01), ax, az, tx, tz, nx, nz, L, TOP);
+      continue;
+    }
     box3(L / 2, 0.4, TOP + 0.12, L + 0.12, 0.24, 0.55, IRON); // cornice ledge
     const bays = Math.max(1, Math.round(L / 5.5)), bw = L / bays;
     for (let k = 0; k < bays; k++) {
-      const ac = (k + 0.5) * bw, w = Math.max(0.3, bw - (onArc ? 0.25 : 0.9));
-      box3(ac, 0.32, y0 + 2.5, w, 3.0, 0.05, IRON_GLASS, { cast: false, lit: '#ffe2b0' }); // shop window / doors
-      box3(ac, 0.32, 6.9, w, 3.0, 0.05, IRON_GLASS, { cast: false, lit: '#ffe2b0' }); // second-floor window
-      if (!onArc) for (const y of [y0 + 2.5, 6.9]) box3(ac, 0.36, y, 0.1, 3.0, 0.06, IRON); // centre mullion
+      const ac = (k + 0.5) * bw, w = Math.max(0.3, bw - 0.9);
+      // the glass, looking in (shop-atlas.js): show windows along State and Madison, the sales floor above
+      const at = (a) => [ax + tx * a + nx * 0.335, az + tz * a + nz * 0.335], p = at(ac - w / 2), q = at(ac + w / 2);
+      const look = TARGET_LOOKS[(i * 3 + k) % TARGET_LOOKS.length];
+      B.shopQuad(p, q, y0 + 1.0, y0 + 4.0, [nx, nz], TILE.SHOW, true, look);
+      B.shopQuad(p, q, 5.4, 8.4, [nx, nz], TILE.FLOOR, true, TARGET_BOARDS);
+      for (const y of [y0 + 2.5, 6.9]) box3(ac, 0.36, y, 0.1, 3.0, 0.06, IRON); // centre mullion
     }
-    // ornament: two staggered rows in the spandrel band, one under the cornice, studs up each pier
-    for (const [y, off] of [[4.75, 0], [5.15, 0.35], [9.05, 0.17]]) {
-      for (let a = 0.35 + off; a < L - 0.2; a += 0.7) box3(a, 0.36, y, 0.3, 0.3, 0.14, IRON_ORN);
-    }
-    if (!onArc) for (let k = 0; k <= bays; k++) for (const y of [1.8, 3.4, 6.2, 7.8]) box3(k * bw, 0.36, y, 0.34, 0.34, 0.16, IRON_ORN);
   }
+  // the rotunda's round iron columns on its joints, base to cornice, each on a plinth and under a capital
+  for (let k = 1; k < S.arc.length - 1; k++) {
+    const [x, z] = S.arc[k], l = Math.hypot(x - S.O[0], z - S.O[1]), ox = (x - S.O[0]) / l, oz = (z - S.O[1]) / l;
+    const cx = x + ox * 0.4, cz = z + oz * 0.4, rot = Math.atan2(ox, oz);
+    B.geometry(COLONNETTE_GEO, place(cx, (y0 + TOP - 0.2) / 2, cz, 0.15, TOP - 0.2 - y0, 0.15, rot), IRON);
+    B.geometry(COLONNETTE_GEO, place(cx, y0 + 0.3, cz, 0.22, 0.6, 0.22, rot), IRON);
+    B.geometry(COLONNETTE_GEO, place(cx, TOP - 0.45, cz, 0.22, 0.5, 0.22, rot), IRON_RELIEF);
+  }
+}
+
+/**
+ * One face of the rotunda's cast iron, the store's entrance — just its big shapes (k: its place round the arc from
+ * the first street wall, the middle one facing the corner). At street level a bronze double door (every other face)
+ * or a fixed glazed side light between them; over that plain iron with a round-arched transom and a pointed opening
+ * in it; a sill, the curved glass of the floor above with its transom bar, and a deep cornice over it all. The
+ * openings and all the glass are the facade shader's (TILE.IRON, materials.js: you see the street in the glass, not
+ * the store); the columns on the joints are sullivanIronFront's. ~50 triangles.
+ */
+function rotundaFace(B, k, ax, az, tx, tz, nx, nz, L, TOP) {
+  const rot = Math.atan2(nx, nz), n = [nx, nz], mid = L / 2;
+  const P = (a, out) => [ax + tx * a + nx * out, az + tz * a + nz * out];
+  const box = (a, out, y, sa, sy, sn, color, opts) => { const [x, z] = P(a, out); B.obox(x, y, z, sa, sy, sn, rot, color, opts); };
+  const cast = (a0, a1, y0, y1, part, out = 0.32) => B.facadeQuad(P(a0, out), P(a1, out), y0, y1, n, 4 + 2 * TILE.IRON + 1, IRON, { z: part });
+  const DOOR = 2.6, SCREEN = [2.75, 5.75], GLASS = [5.95, 8.55];
+  if (k % 2) { // the double doors
+    for (const s of [-1, 1]) {
+      const c = mid + s * 0.43;
+      box(c, 0.32, (SLAB_H + DOOR) / 2, 0.84, DOOR - SLAB_H, 0.05, BRONZE);
+      cast(c - 0.29, c + 0.29, 0.7, DOOR - 0.18, IRON_PART.GLASS, 0.36);
+    }
+  } else { // a side light
+    box(mid, 0.32, (SLAB_H + DOOR) / 2, L - 0.5, DOOR - SLAB_H, 0.05, BRONZE);
+    cast(mid - (L - 0.8) / 2, mid + (L - 0.8) / 2, 0.55, DOOR - 0.15, IRON_PART.GLASS, 0.36);
+  }
+  box(mid, 0.33, SCREEN[0] - 0.08, L + 0.06, 0.16, 0.1, IRON); // the lintel
+  cast(0, L, SCREEN[0], SCREEN[1], IRON_PART.SCREEN);
+  box(mid, 0.5, SCREEN[1] + 0.1, L + 0.2, 0.2, 0.4, IRON); // the sill under the glass
+  cast(0, L, GLASS[0], GLASS[1], IRON_PART.GLASS);
+  box(mid, 0.36, 7.85, L + 0.04, 0.1, 0.1, IRON); // its transom bar
+  box(mid, 0.6, TOP + 0.05, L + 0.4, 0.5, 0.9, IRON); // the deep cornice
+}
+
+/**
+ * The corner drum over the iron, up to the roof's cornice: its faces in the facade shader's drum style (a tall
+ * narrow window a storey, materials.js style 0.55), a slender round colonnette with its capital on every joint, a
+ * pier in each notch where it meets the street walls (iron below, terracotta above) and the flagpole on top.
+ * About 280 triangles.
+ */
+function sullivanDrum(B, b) {
+  const S = b.sullivan, IRON_TOP = 9.6, LEDGE = IRON_TOP + 0.24;
+  const top = Math.max(4, b.H * HEIGHT_SCALE) - (b.roof?.h ?? 0) * HEIGHT_SCALE; // (as city.js builds its walls)
+  const hi = top - 0.75; // (the underside of the roof's cornice, city.js roofline)
+  const radial = ([x, z]) => { const l = Math.hypot(x - S.O[0], z - S.O[1]) || 1; return [(x - S.O[0]) / l, (z - S.O[1]) / l]; };
+  for (let k = 0; k < S.arc.length - 1; k++) {
+    const p = S.arc[k], q = S.arc[k + 1], n = radial([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]), d = 0.06;
+    B.facadeQuad([p[0] + n[0] * d, p[1] + n[1] * d], [q[0] + n[0] * d, q[1] + n[1] * d], IRON_TOP, top, n, 0.55, TERRACOTTA);
+  }
+  // colonnettes on the joints, standing half out of the wall, each under a fatter capital
+  const capH = 0.6, shaft = hi - capH - LEDGE;
+  for (let k = 1; k < S.arc.length - 1; k++) {
+    const [x, z] = S.arc[k], [nx, nz] = radial(S.arc[k]), cx = x + nx * 0.16, cz = z + nz * 0.16, rot = Math.atan2(nx, nz);
+    B.geometry(COLONNETTE_GEO, place(cx, LEDGE + shaft / 2, cz, 0.27, shaft, 0.27, rot), COLONNETTE);
+    B.geometry(COLONNETTE_GEO, place(cx, hi - capH / 2, cz, 0.38, capH, 0.38, rot), COLONNETTE);
+  }
+  // the piers in the notches
+  for (const { p, t, n } of S.ends) {
+    const rot = Math.atan2(n[0], n[1]), x = p[0] + n[0] * 0.12 - t[0] * 0.1, z = p[1] + n[1] * 0.12 - t[1] * 0.1;
+    B.obox(x, (SLAB_H + LEDGE) / 2, z, 0.9, LEDGE - SLAB_H, 0.6, rot, IRON);
+    B.obox(x, (LEDGE + hi) / 2, z, 0.8, hi - LEDGE, 0.5, rot, COLONNETTE);
+  }
+  // the flag on its pole, over the drum's middle (it flies along the drum's axis, out over the corner)
+  const [fx, fz] = S.arc[Math.floor(S.arc.length / 2)], [ux, uz] = radial([fx, fz]);
+  const px = S.O[0] + ux * (S.R - 2.2), pz = S.O[1] + uz * (S.R - 2.2), PH = 8.5, frot = Math.atan2(ux, uz); // (an obox's depth along u)
+  B.box(px - 0.07, top, pz - 0.07, px + 0.07, top + PH, pz + 0.07, '#dcdcdc');
+  B.obox(px, top + PH + 0.12, pz, 0.24, 0.24, 0.24, 0, '#d2ad4c', { cast: false });
+  const FW = 2.6, FH = 1.5, fy = top + PH - 0.15 - FH / 2, at = (a) => [px + ux * a, pz + uz * a];
+  const [mx, mz] = at(FW / 2), [kx, kz] = at(FW * 0.2);
+  B.obox(mx, fy, mz, 0.04, FH, FW, frot, '#b8323a');
+  for (const dy of [-0.32, 0.12]) B.obox(mx, fy + dy, mz, 0.06, 0.2, FW, frot, '#f2efe8', { cast: false }); // (two of its white stripes)
+  B.obox(kx, fy + FH * 0.24, kz, 0.08, FH * 0.52, FW * 0.4, frot, '#2c3a78', { cast: false });
 }

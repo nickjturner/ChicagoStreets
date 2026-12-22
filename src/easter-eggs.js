@@ -26,6 +26,7 @@
 // Preview: ?month=3 or ?month=12 forces a season; ?eggs=all spawns every pop-up straight away.
 import * as THREE from 'three';
 import { PartBuilder, LAMP, assembleVehicle } from './car.js';
+import { macysBays } from './macys.js';
 import { vehicleMaterial, dancerMaterial, crowdTime, PALETTE, getGradientMap } from './materials.js';
 import { groundAt } from './terrain.js';
 import { SLAB_H, inRing, mulberry32 } from './mapData.js';
@@ -2079,12 +2080,8 @@ export class EasterEggs {
     const nx = -ux, nz = -uz, fx = ob.cx + nx * ob.hw, fz = ob.cz + nz * ob.hw, half = ob.hd;
     const pb = new PartBuilder();
     const green = '#2f6b3c', red = '#c8232c';
-    // glowing holiday display windows along the show-window band (0.6–3.6 m)
-    for (let x = -half + 3; x <= half - 3; x += 5.4) {
-      pb.box(x, 2.1, 0.13, 4.6, 2.7, 0.04, '#ffe6b0', LAMP.head);
-      pb.box(x, 3.5, 0.15, 4.8, 0.22, 0.05, red);
-      for (let k = -1; k <= 1; k++) pb.box(x + k * 1.2, 0.95, 0.4, 0.55, 0.55, 0.5, ['#c8232c', '#2f6b3c', '#ffd24a'][k + 1]); // presents
-    }
+    // a red valance over each show window (the windows themselves are dressed for December: shop-atlas.js)
+    for (const x of macysBays(half)) pb.box(x, 3.62, 0.2, 4.8, 0.22, 0.05, red);
     // a swagged garland of greenery with warm lights above the awning
     for (let x = -half + 1; x < half - 1; x += 6) {
       let prev = null;
