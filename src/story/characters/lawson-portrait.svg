@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Low-poly portrait of Officer Lawson">
+  <!-- Low-poly Officer Lawson avatar: navy CPD uniform, peaked cap with checkered band, gold badge. Dark skin. Flat facets only. -->
+  <rect width="512" height="512" fill="#3f5a70"/>
+
+  <!-- uniform shoulders -->
+  <polygon points="44,512 86,432 148,394 196,372 316,372 364,394 426,432 468,512" fill="#1d2738"/>
+  <polygon points="44,512 86,432 148,394 148,512" fill="#151d2b"/>
+  <polygon points="468,512 426,432 364,394 364,512" fill="#26324a"/>
+  <polygon points="148,394 196,372 196,512 148,512" fill="#212c42"/>
+  <polygon points="316,372 364,394 364,512 316,512" fill="#192131"/>
+
+  <!-- shirt V, lapels and tie -->
+  <polygon points="204,372 308,372 256,448" fill="#c9d6ec"/>
+  <polygon points="196,372 226,360 256,430 214,454 164,408" fill="#2a3a5c"/>
+  <polygon points="316,372 286,360 256,430 298,454 348,408" fill="#22304d"/>
+  <polygon points="248,384 264,384 271,448 256,470 241,448" fill="#10141f"/>
+
+  <!-- shoulder patches and gold badge -->
+  <polygon points="106,442 132,428 136,450 112,464" fill="#ffd84a"/>
+  <polygon points="112,446 130,436 132,448 114,458" fill="#2c55c4"/>
+  <polygon points="406,442 380,428 376,450 400,464" fill="#ffd84a"/>
+  <polygon points="400,446 382,436 380,448 398,458" fill="#2c55c4"/>
+  <polygon points="162,430 186,436 188,466 172,488 156,466" fill="#ffd84a"/>
+  <polygon points="172,488 188,466 172,452" fill="#dfae2a"/>
+
+  <!-- neck -->
+  <polygon points="212,330 300,330 310,390 202,390" fill="#4d2c1d"/>
+  <polygon points="256,330 300,330 310,390 256,390" fill="#42251a"/>
+
+  <!-- ears -->
+  <polygon points="154,220 172,208 180,268 166,288 152,258" fill="#573322"/>
+  <polygon points="358,220 340,208 332,268 346,288 360,258" fill="#5f3927"/>
+
+  <!-- faceted head, no facial features -->
+  <polygon points="256,118 334,140 352,220 338,296 300,352 256,374 212,352 174,296 160,220 178,140" fill="#573322"/>
+  <polygon points="256,118 178,140 160,220 174,296 212,352 228,242" fill="#4d2c1d"/>
+  <polygon points="334,140 352,220 338,296 300,352 286,242" fill="#613a28"/>
+  <polygon points="212,352 256,374 300,352 256,338" fill="#42251a"/>
+  <polygon points="160,220 180,238 184,286 174,296" fill="#4a2a1c"/>
+
+  <!-- short dark hair at the temples -->
+  <polygon points="160,196 188,196 184,244 166,262 154,238" fill="#141110"/>
+  <polygon points="352,196 324,196 328,244 346,262 358,238" fill="#1a1512"/>
+
+  <!-- peaked cap: crown, dark band and white checkered band -->
+  <polygon points="138,164 160,84 256,62 352,84 374,164" fill="#1a1f2c"/>
+  <polygon points="138,164 160,84 256,62 256,164" fill="#141824"/>
+  <polygon points="256,164 374,164 352,84 256,62" fill="#232a3a"/>
+  <polygon points="132,164 380,164 380,206 132,206" fill="#10141f"/>
+  <polygon points="176,170 196,170 196,200 176,200" fill="#f2f2ee"/>
+  <polygon points="220,170 240,170 240,200 220,200" fill="#f2f2ee"/>
+  <polygon points="264,170 284,170 284,200 264,200" fill="#f2f2ee"/>
+  <polygon points="308,170 328,170 328,200 308,200" fill="#f2f2ee"/>
+  <polygon points="348,170 364,170 364,200 348,200" fill="#f2f2ee"/>
+  <!-- brim -->
+  <polygon points="116,206 396,206 372,236 256,250 140,236" fill="#0c0f17"/>
+  <polygon points="116,206 256,250 140,236" fill="#080a10"/>
+  <!-- cap badge -->
+  <polygon points="256,120 288,132 300,172 256,194 212,172 224,132" fill="#ffd84a"/>
+  <polygon points="256,120 224,132 212,172 256,194" fill="#dfae2a"/>
+</svg>

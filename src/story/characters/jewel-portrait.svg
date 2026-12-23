@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Low-poly portrait of Jewel">
+  <!-- Low-poly avatar of Jewel, matching Rob's style: black-and-white striped shirt, no hat, long brown hair. Flat facets only. -->
+  <rect width="512" height="512" fill="#66507f"/>
+
+  <!-- shoulders and striped shirt -->
+  <defs>
+    <clipPath id="jewel-torso">
+      <polygon points="44,512 86,432 148,394 196,372 316,372 364,394 426,432 468,512"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#jewel-torso)">
+    <rect width="512" height="512" fill="#f4f2ec"/>
+    <polygon points="44,512 86,432 148,394 148,512" fill="#e5e1d7"/>
+    <polygon points="468,512 426,432 364,394 364,512" fill="#ddd8cd"/>
+    <polygon points="0,362 512,350 512,378 0,390" fill="#17171c"/>
+    <polygon points="0,405 512,393 512,421 0,433" fill="#17171c"/>
+    <polygon points="0,448 512,436 512,464 0,476" fill="#17171c"/>
+    <polygon points="0,491 512,479 512,507 0,519" fill="#17171c"/>
+  </g>
+
+  <!-- neck -->
+  <polygon points="212,330 300,330 310,390 202,390" fill="#cf9673"/>
+  <polygon points="256,330 300,330 310,390 256,390" fill="#bd8463"/>
+
+  <!-- ears -->
+  <polygon points="154,220 172,208 180,268 166,288 152,258" fill="#d9a27d"/>
+  <polygon points="358,220 340,208 332,268 346,288 360,258" fill="#e0aa85"/>
+
+  <!-- faceted head, no facial features -->
+  <polygon points="256,118 334,140 352,220 338,296 300,352 256,374 212,352 174,296 160,220 178,140" fill="#e7b48f"/>
+  <polygon points="256,118 178,140 160,220 174,296 212,352 228,242" fill="#d9a27d"/>
+  <polygon points="334,140 352,220 338,296 300,352 286,242" fill="#efc09d"/>
+  <polygon points="212,352 256,374 300,352 256,338" fill="#c98e6c"/>
+  <polygon points="160,220 180,238 184,286 174,296" fill="#cf9875"/>
+
+  <!-- long brown hair: crown and swept fringe -->
+  <polygon points="256,58 326,74 366,128 374,196 360,240 332,210 326,146 256,110 186,146 180,210 152,240 138,196 146,128 186,74" fill="#5a3a24"/>
+  <polygon points="256,58 186,74 146,128 138,196 152,240 180,210 186,146 226,122" fill="#4b2f1d"/>
+  <polygon points="256,58 326,74 366,128 374,196 360,240 332,210 326,146 286,122" fill="#634029"/>
+  <polygon points="186,146 226,122 282,118 330,146 352,188 338,204 310,174 268,158 226,170 194,198 170,190" fill="#6b4529"/>
+  <polygon points="226,122 282,118 330,146 290,152 252,146" fill="#765033"/>
+  <polygon points="194,198 226,170 268,158 310,174 338,204 320,212 286,188 250,182 214,202 190,220" fill="#5a3a24"/>
+
+  <!-- long side locks falling over the shoulders -->
+  <polygon points="140,186 174,196 188,258 184,342 168,436 128,470 98,446 104,354 118,252" fill="#4b2f1d"/>
+  <polygon points="140,186 174,196 176,250 148,336 132,432 104,354 118,252" fill="#553521"/>
+  <polygon points="168,436 128,470 98,446 112,390 140,392" fill="#3e2718"/>
+  <polygon points="372,186 338,196 324,258 328,342 344,436 384,470 414,446 408,354 394,252" fill="#5e3d26"/>
+  <polygon points="372,186 338,196 336,250 364,336 380,432 408,354 394,252" fill="#69452b"/>
+  <polygon points="344,436 384,470 414,446 400,390 372,392" fill="#4b2f1d"/>
+</svg>

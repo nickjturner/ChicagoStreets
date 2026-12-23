@@ -34,6 +34,7 @@ import { buildMuddyWatersMural } from './mural.js';
 import { buildOldPostOffice, isPostOffice } from './post-office.js';
 import { buildArcade } from './arcades.js';
 import { CLASSIC_FRONTS, buildClassicFront } from './lasalle.js';
+import { buildJewelersSign } from './jewelers.js';
 import { planEisenhower, buildEisenhower } from './eisenhower.js';
 import { planShopfronts, emitShopfronts, prepShoppingStreets } from './shopfronts.js';
 import { EasterEggs, SEASON, KELLY_GREEN } from './easter-eggs.js';
@@ -259,6 +260,7 @@ export async function buildCity(map, { focus = null } = {}) {
   ctx.postOffice = buildOldPostOffice(ctx); // the Eisenhower tunnels through it
   ctx.shopfronts = planShopfronts(ctx); // which fronts get shops / places to eat: the State St + Mag Mile corridors, OSM-mapped shops, Printer's Row (built below)
   for (const [p, q] of ctx.porticoes) ctx.shopfronts.take(p, q); // (the LaSalle banks' columns stay clear)
+  ctx.jewelersSign = buildJewelersSign(ctx); // the Jewelers Center's neon blade sign on Wabash (on the overhang list before any scaffold is planned)
   buildColliders(ctx);
   ctx.decks.build(ctx);
   ctx.eisenhower = buildEisenhower(ctx, eisenhower); // median barrier, edge lines, abutments, the I-290 sign gantry, the road crew's closure
@@ -371,6 +373,7 @@ export async function buildCity(map, { focus = null } = {}) {
     printersRow: ctx.printersRow,
     dearbornPark: ctx.dearbornPark,
     postOffice: ctx.postOffice,
+    jewelersSign: ctx.jewelersSign ?? null, // the sign's spot on the Mallers Building's Wabash wall (Story Day 1 drop-off)
     eisenhower: ctx.eisenhower,
     shops: ctx.shops,
     shopfronts: ctx.shopfronts, // (the plan: which building fronts were dressed, and as what)

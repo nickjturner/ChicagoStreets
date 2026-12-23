@@ -173,6 +173,7 @@ export class TrafficSystem {
     this.laneCache = new Map();
     this.obstacles = []; // { x, z, ux, uz, hw, hd, y?, ix?, iz? }: roadblocks (the crane's pipe drop, a lifting bridge's
     // gates: those only for cars heading in along ix / iz) that ordinary cars stop at — and emergency vehicles at a bridge
+    this.closures = []; // { edge, test(x, z) }: closed stretches of a street that ambient traffic never enters or spawns in
     this.density = Math.max(0, Math.min(1.5, density));
     const poolSize = Math.min(FLEET.length, Math.round(FLEET.length * this.density));
     this.cars = FLEET.slice(0, poolSize).map((spec, i) => {
@@ -425,8 +426,8 @@ export class TrafficSystem {
 
   chooseNext(edge, dir, node, curLane = null, fromPath = null, car = null) {
     const out = car?.racer ? this.outAll : this.out; // racers take one-ways either way
-    // (closed = a parade block; a bridge that's lifting is no way through for a run, a chase or a racer either)
-    const shut = (o) => o.edge.closed || (o.edge.lifting && (car?.agile || car?.dest));
+    // (closed = a parade block or a closed stretch; a bridge that's lifting is no way through either)
+    const shut = (o) => o.edge.closed || this.dirClosed(o.edge, o.dir) || (o.edge.lifting && (car?.agile || car?.dest));
     let opts = out[node].filter((o) => !(o.edge === edge && o.dir === -dir) && !shut(o));
     // no dead ends while there's another way on: a fleeing car that took one would have to U-turn back
     // into the cruiser (racers route by their own distance table instead)
@@ -755,6 +756,58 @@ export class TrafficSystem {
    * for it, then stop dead at it. `blocked` also marks the wait as no jam (no honking at it: jammed). A bridge's
    * gates only stop cars heading onto it, never one driving off; `gatesOnly`: just those (emergency vehicles).
    */
+  /** Is (x, z) inside a closed stretch of `edge`? */
+  pointClosed(edge, x, z) {
+    for (const c of this.closures) if (c.edge === edge && c.test(x, z)) return true;
+    return false;
+  }
+
+  /** Does traffic heading `dir` onto `edge` enter straight into a closed stretch? */
+  dirClosed(edge, dir) {
+    for (const c of this.closures) {
+      if (c.edge !== edge) continue;
+      const p = dir > 0 ? edge.pts[0] : edge.pts[edge.pts.length - 1];
+      if (c.test(p[0], p[1])) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Close a stretch of one street to ambient traffic (a story road block): `test(x, z)` marks points
+   * inside the closed stretch. Returns a handle for `openStretch`. Pool cars already in it are moved out.
+   */
+  closeStretch(edge, test, at = null) {
+    const cl = { edge, test };
+    this.closures.push(cl);
+    this.recycleStretch(cl, at);
+    return cl;
+  }
+
+  openStretch(cl) {
+    const i = this.closures.indexOf(cl);
+    if (i >= 0) this.closures.splice(i, 1);
+  }
+
+  /** Move pool traffic off a just-closed stretch, or turn it away from entering the closed end. */
+  recycleStretch(cl, at = null) {
+    const p = this.player?.pos ?? at ?? { x: 0, z: 0 };
+    for (const car of this.cars) {
+      if (!car.path || car.agile || !car.pool) continue;
+      if (car.edge === cl.edge && cl.test(car.pos.x, car.pos.z)) { this.spawnNear(car, p.x, p.z, 110, 220); continue; }
+      const nx = car.next;
+      if (nx?.edge !== cl.edge) continue;
+      const p0 = nx.dir > 0 ? nx.edge.pts[0] : nx.edge.pts[nx.edge.pts.length - 1];
+      if (!cl.test(p0[0], p0[1])) continue;
+      const endNode = car.dir > 0 ? car.edge.b : car.edge.a;
+      car.next = this.chooseNext(car.edge, car.dir, endNode, car.lane, car.path, car);
+      if (car.next) {
+        const t = this.turnPath(car.path, car.next.finale ?? car.next.path ?? this.lanePath(car.next.edge, car.next.dir, car.next.lane));
+        car.turn = t.path;
+        car.turnKind = t.kind;
+      } else { car.turn = null; car.turnKind = 'end'; }
+    }
+  }
+
   stopForObstacles(car, target, fx, fz, gatesOnly = false) {
     for (const o of this.obstacles) {
       if (gatesOnly && o.ix == null) continue;
@@ -878,7 +931,7 @@ export class TrafficSystem {
           if (d2 < lo || d2 > hi) continue;
           if (cos > -1 && dx * fx + dz * fz < cos * Math.sqrt(d2)) continue;
           const e = sp.d.edge;
-          if (e.closed || ((car.bus || car.plow) && !BUS_ROADS.has(e.cls)) || (road && sp.road !== road)) continue;
+          if (e.closed || this.pointClosed(e, sp.x, sp.z) || ((car.bus || car.plow) && !BUS_ROADS.has(e.cls)) || (road && sp.road !== road)) continue;
           total += pull[sp.tier] * sp.lanes * (sp.road === this.road ? CORRIDOR : 1);
           cand[n] = sp;
           cum[n++] = total;

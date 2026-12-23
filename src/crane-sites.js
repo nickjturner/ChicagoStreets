@@ -38,6 +38,8 @@ import { scaffold, dearbornScaffoldSpot } from './easter-eggs.js';
 import { BLOCK, SLING_TOP, blockHalfGeom, blockSlingGeom, blockRubbleGeom, blockDust } from './crane-block.js';
 import { craneTruck, craneBoom, boomSway, BOOM } from './crane-drop.js';
 import { IMPACT_MAJOR } from './modes/collisions.js';
+import { GROCERS } from './groceries.js';
+import { ontarioBlockInfo } from './mission-block.js';
 
 export const MAX_POOL = 50; // up to 50 valid building frontages across the city
 export const PER_LAUNCH = 8; // construction sites standing at any one launch
@@ -215,6 +217,21 @@ function blockedByPole(ctx, site) {
   return false;
 }
 
+/** The Week 1 crash-site grocery (Ontario St): keep crane sites off its frontage and off its whole block. */
+function blockedByMissionStore(site, missionEdge = null) {
+  if (missionEdge && site.edge === missionEdge) return true; // no concrete-block crane on the story block
+  const store = GROCERS.find((s) => s.name === 'Ontario St');
+  if (!store) return false;
+  const pad = 10; // m kept clear round the store front, crane truck and hanging block
+  for (const front of store.fronts ?? []) {
+    const [ax, az] = front.p, [bx, bz] = front.q;
+    if (distToSeg(site.scafX, site.scafZ, ax, az, bx, bz) < site.width / 2 + pad) return true;
+    if (distToSeg(site.truckX, site.truckZ, ax, az, bx, bz) < pad) return true;
+    if (distToSeg(site.blockX, site.blockZ, ax, az, bx, bz) < pad) return true;
+  }
+  return false;
+}
+
 /** The scaffold's own patch: nothing solid already standing on the sidewalk in front of the wall. */
 function scaffoldFits(ctx, site) {
   for (let a = -site.width / 2 + 0.4; a <= site.width / 2 - 0.39; a += 1.5) {
@@ -231,7 +248,7 @@ function scaffoldFits(ctx, site) {
  * One candidate frontage at arc length s on edge e, on `side`, or null if the wall, walk or room for the
  * scaffold and truck is not there.
  */
-function siteAt(map, ctx, e, pl, s, side, s0, s1, wallOf) {
+function siteAt(map, ctx, e, pl, s, side, s0, s1, wallOf, missionEdge = null) {
   const m = {};
   pl.sample(s, m);
   const { dx, dz } = m;
@@ -301,6 +318,7 @@ function siteAt(map, ctx, e, pl, s, side, s0, s1, wallOf) {
     };
     if (!scaffoldFits(ctx, site)) continue;
     if (blockedByPole(ctx, site)) continue;
+    if (blockedByMissionStore(site, missionEdge)) continue;
     return site;
   }
   return null;
@@ -356,6 +374,7 @@ function pickSites(pool, rng) {
 function findCandidates(map, ctx) {
   const works = ctx.roadWorks?.sites ?? [];
   const shut = new Set(ctx.roadWorks?.edges ?? []);
+  const missionEdge = ontarioBlockInfo(map)?.edge ?? null; // no crane on the Week 1 story block
   const wallOf = wallIndex(map);
   const landmarks = landmarkBoxes(map);
   const cands = [];
@@ -373,7 +392,7 @@ function findCandidates(map, ctx) {
       if (nearLandmark(landmarks, m.x, m.z, 6)) continue;
       if (works.some((w) => Math.hypot(w.x - m.x, w.z - m.z) < WORKS_CLEAR)) continue;
       for (const side of [1, -1]) {
-        const c = siteAt(map, ctx, e, pl, s, side, s0, s1, wallOf);
+        const c = siteAt(map, ctx, e, pl, s, side, s0, s1, wallOf, missionEdge);
         if (!c) continue;
         if (works.some((w) => Math.hypot(w.x - c.scafX, w.z - c.scafZ) < WORKS_CLEAR)) continue;
         cands.push(c);

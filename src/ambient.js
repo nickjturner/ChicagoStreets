@@ -344,7 +344,7 @@ export class AmbientEvents {
     const list = [];
     for (const d of this.traffic.directed) {
       const e = d.edge;
-      if (!e || e.closed || d.trap || e.minor || e.len < 26) continue; // never a closed block (road works, parade, dining)
+      if (!e || e.closed || this.traffic.dirClosed?.(e, d.dir) || d.trap || e.minor || e.len < 26) continue; // never a closed block (road works, parade, dining)
       if (this.traffic.decks?.byEdge?.get(e)) continue; // street level only
       if ((e.lvl ?? 0) !== 0) continue; // (not Lower Wacker)
       const [x0, z0] = e.pts[0], [x1, z1] = e.pts[e.pts.length - 1];
@@ -636,7 +636,7 @@ export class AmbientEvents {
     const legs = [{ node: by, dist: this.distancesTo(by) }];
     if (past != null && past !== by) legs.push({ node: past, dist: this.distancesTo(past) });
     const g = legs[0].dist, score = (d) => d.edge.len + (g[d.to] ?? Infinity);
-    const opts = (T.out[node.id] ?? []).filter((d) => !d.edge.closed && d.edge.len > 20 && Number.isFinite(score(d)));
+    const opts = (T.out[node.id] ?? []).filter((d) => !d.edge.closed && !T.dirClosed?.(d.edge, d.dir) && d.edge.len > 20 && Number.isFinite(score(d)));
     if (!opts.length) return null;
     const first = opts.reduce((b, d) => (score(d) < score(b) ? d : b));
     const lanes = T.lanesFor(first.edge);
@@ -667,7 +667,7 @@ export class AmbientEvents {
     for (const n of this.map.nodes) {
       const dd = (n.x - x) ** 2 + (n.z - z) ** 2;
       if (dd >= bd) continue;
-      if (!(this.traffic.out[n.id] ?? []).some((d) => !d.trap && !d.edge.closed)) continue;
+      if (!(this.traffic.out[n.id] ?? []).some((d) => !d.trap && !d.edge.closed && !this.traffic.dirClosed?.(d.edge, d.dir))) continue;
       bd = dd;
       best = n.id;
     }
@@ -716,7 +716,7 @@ export class AmbientEvents {
       const [dn, n] = pop();
       if (dn > dist[n]) continue;
       for (const { from, d } of this.rev[n]) {
-        if (d.edge.closed || d.edge.lifting) continue; // (no way over a bridge that's lifting)
+        if (d.edge.closed || d.edge.lifting || T.dirClosed?.(d.edge, d.dir)) continue; // (no way into a closed stretch or over a lifting bridge)
         const nd = dn + d.edge.len;
         if (nd < (dist[from] ?? Infinity)) { dist[from] = nd; push([nd, from]); }
       }

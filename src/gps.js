@@ -24,7 +24,7 @@ export class GpsRoute {
     for (let from = 0; from < traffic.out.length; from++) {
       for (const d of traffic.out[from]) {
         if (!this.rev.has(d.to)) this.rev.set(d.to, []);
-        this.rev.get(d.to).push({ from, edge: d.edge });
+        this.rev.get(d.to).push({ from, edge: d.edge, dir: d.dir });
       }
     }
     // junctions the route can actually use (a few map nodes carry no drivable street)
@@ -60,8 +60,8 @@ export class GpsRoute {
     while (heap.length) {
       const [d, n] = pop();
       if (d > dist[n]) continue;
-      for (const { from, edge } of this.rev.get(n) ?? []) {
-        if (edge.closed) continue;
+      for (const { from, edge, dir } of this.rev.get(n) ?? []) {
+        if (edge.closed || this.traffic.dirClosed?.(edge, dir)) continue;
         const nd = d + edge.len;
         if (nd < dist[from]) { dist[from] = nd; push([nd, from]); }
       }
@@ -75,7 +75,7 @@ export class GpsRoute {
     let best = null, bc = Infinity;
     for (let from = 0; from < this.traffic.out.length; from++) {
       for (const d of this.traffic.out[from]) {
-        if (d.edge.closed) continue;
+        if (d.edge.closed || this.traffic.dirClosed?.(d.edge, d.dir)) continue;
         const pts = d.dir > 0 ? d.edge.pts : d.edge.pts.slice().reverse();
         for (let i = 1; i < pts.length; i++) {
           const [ax, az] = pts[i - 1], [bx, bz] = pts[i];
@@ -103,7 +103,7 @@ export class GpsRoute {
     while (nid !== endId && out.length < 4000) {
       let best = null, bc = Infinity;
       for (const d of this.traffic.out[nid] ?? []) {
-        if (d.edge.closed) continue;
+        if (d.edge.closed || this.traffic.dirClosed?.(d.edge, d.dir)) continue;
         const c = d.edge.len + (dist[d.to] ?? Infinity);
         if (c < bc) { bc = c; best = d; }
       }

@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Low-poly portrait of Dispatch">
+  <!-- Low-poly Dispatch avatar: navy police uniform, gold badge and a headset. Flat facets only. -->
+  <rect width="512" height="512" fill="#66507f"/>
+
+  <!-- uniform shoulders -->
+  <polygon points="44,512 86,432 148,394 196,372 316,372 364,394 426,432 468,512" fill="#26355f"/>
+  <polygon points="44,512 86,432 148,394 148,512" fill="#1d2848"/>
+  <polygon points="468,512 426,432 364,394 364,512" fill="#2f406f"/>
+  <polygon points="148,394 196,372 196,512 148,512" fill="#2b3c68"/>
+  <polygon points="316,372 364,394 364,512 316,512" fill="#223259"/>
+
+  <!-- shirt V, lapels and tie -->
+  <polygon points="204,372 308,372 256,448" fill="#dbe4f5"/>
+  <polygon points="196,372 226,360 256,430 214,454 164,408" fill="#324675"/>
+  <polygon points="316,372 286,360 256,430 298,454 348,408" fill="#2a3b64"/>
+  <polygon points="248,384 264,384 271,448 256,470 241,448" fill="#121725"/>
+
+  <!-- shoulder patches and gold badge -->
+  <polygon points="106,442 132,428 136,450 112,464" fill="#ffd84a"/>
+  <polygon points="112,446 130,436 132,448 114,458" fill="#2c55c4"/>
+  <polygon points="406,442 380,428 376,450 400,464" fill="#ffd84a"/>
+  <polygon points="400,446 382,436 380,448 398,458" fill="#2c55c4"/>
+  <polygon points="162,430 186,436 188,466 172,488 156,466" fill="#ffd84a"/>
+  <polygon points="172,488 188,466 172,452" fill="#dfae2a"/>
+
+  <!-- neck -->
+  <polygon points="212,330 300,330 310,390 202,390" fill="#cf9673"/>
+  <polygon points="256,330 300,330 310,390 256,390" fill="#bd8463"/>
+
+  <!-- ears -->
+  <polygon points="154,220 172,208 180,268 166,288 152,258" fill="#d9a27d"/>
+  <polygon points="358,220 340,208 332,268 346,288 360,258" fill="#e0aa85"/>
+
+  <!-- faceted head, no facial features -->
+  <polygon points="256,118 334,140 352,220 338,296 300,352 256,374 212,352 174,296 160,220 178,140" fill="#e7b48f"/>
+  <polygon points="256,118 178,140 160,220 174,296 212,352 228,242" fill="#d9a27d"/>
+  <polygon points="334,140 352,220 338,296 300,352 286,242" fill="#efc09d"/>
+  <polygon points="212,352 256,374 300,352 256,338" fill="#c98e6c"/>
+  <polygon points="160,220 180,238 184,286 174,296" fill="#cf9875"/>
+
+  <!-- short dark hair -->
+  <polygon points="256,88 326,102 356,150 356,200 156,200 156,150 186,102" fill="#2a1d16"/>
+  <polygon points="256,88 186,102 156,150 156,200 208,200 216,126" fill="#231812"/>
+  <polygon points="256,88 326,102 356,150 356,200 304,200 296,126" fill="#33251c"/>
+
+  <!-- headset band, earcup and boom mic -->
+  <path d="M352 214 C348 62 164 62 160 214" fill="none" stroke="#11131a" stroke-width="22" stroke-linecap="round"/>
+  <polygon points="332,194 378,202 380,248 336,256" fill="#11131a"/>
+  <polygon points="332,194 354,198 350,252 336,256" fill="#232631"/>
+  <path d="M362 252 L344 318 L300 338" fill="none" stroke="#11131a" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+  <polygon points="282,330 306,322 314,340 290,350" fill="#11131a"/>
+  <polygon points="288,334 304,328 308,338 294,344" fill="#2a2e39"/>
+</svg>

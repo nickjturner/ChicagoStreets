@@ -137,6 +137,7 @@ export class HUD {
         <div class="hud-clock outline-w"></div>
         <div class="hud-pills">
         <button class="hud-mode" type="button" title="Choose a car (M)" aria-label="Choose a car"><svg class="hud-mode-icon" viewBox="0 0 34 22" aria-hidden="true"><path fill="#ffd84a" d="M2.5 14.6v-3.4c0-1 .7-1.8 1.6-2l3.7-.9 3.3-4c.5-.6 1.2-.9 1.9-.9h8.2c.8 0 1.5.4 2 1l2.9 3.8 3.4.7c1.1.2 1.9 1.1 1.9 2.2v3.5c0 .7-.5 1.2-1.2 1.2H3.7c-.7 0-1.2-.5-1.2-1.2Z"/><path fill="#4a2d7d" d="M13.6 5.6 11.4 8.4h5.6V5.6Zm5.1 0v2.8h6.1l-2.1-2.8Z"/><circle cx="9.2" cy="15.6" r="3.4" fill="#2a1f4a"/><circle cx="25.2" cy="15.6" r="3.4" fill="#2a1f4a"/><circle cx="9.2" cy="15.6" r="1.3" fill="#ffd84a"/><circle cx="25.2" cy="15.6" r="1.3" fill="#ffd84a"/></svg><span class="hud-mode-label"></span><span class="hud-mode-short">CARS</span></button>
+        <button class="hud-story" type="button" title="Story Mode" aria-label="Story Mode"><svg viewBox="0 0 24 20" aria-hidden="true"><path fill="#ffd84a" stroke="#2a1f4a" stroke-width="1.6" stroke-linejoin="round" d="M2.5 3.5c3-1 6.3-.8 9.5.8 3.2-1.6 6.5-1.8 9.5-.8v13c-3-1-6.3-.8-9.5.8-3.2-1.6-6.5-1.8-9.5-.8Z"/><path fill="none" stroke="#2a1f4a" stroke-width="1.5" d="M12 4.3v13"/><path fill="none" stroke="#4a2d7d" stroke-width="1.2" stroke-linecap="round" d="M5 7.2c1.6-.2 3.2 0 4.7.6M5 10.2c1.6-.2 3.2 0 4.7.6M14.3 7.8c1.5-.6 3.1-.8 4.7-.6M14.3 10.8c1.5-.6 3.1-.8 4.7-.6"/></svg><span class="hud-story-label">STORY</span></button>
         <button class="hud-pause" type="button" title="Pause (P)" aria-label="Pause"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="5" height="16" rx="1.6" fill="#ffd84a"/><rect x="14" y="4" width="5" height="16" rx="1.6" fill="#ffd84a"/></svg><span class="hud-pause-label">PAUSE · P</span></button>
         <button class="hud-radio" type="button" title="Radio: next station (R)" aria-label="Next radio station"><svg viewBox="0 0 28 22" aria-hidden="true"><path fill="#ffd84a" d="M4 7.5h20c1.4 0 2.5 1.1 2.5 2.5v8c0 1.4-1.1 2.5-2.5 2.5H4c-1.4 0-2.5-1.1-2.5-2.5v-8C1.5 8.6 2.6 7.5 4 7.5Z"/><path fill="none" stroke="#ffd84a" stroke-width="1.8" stroke-linecap="round" d="M6 7 20 1.8"/><circle cx="19.5" cy="14" r="3.6" fill="#2a1f4a"/><circle cx="19.5" cy="14" r="1.3" fill="#ffd84a"/><path fill="#2a1f4a" d="M5 11h8v1.6H5zm0 3.2h8v1.6H5z"/></svg><span class="hud-radio-label">RADIO · R</span><span class="hud-radio-short">RADIO</span></button>
         <button class="hud-camera" type="button" title="Switch camera (C)" aria-label="Switch camera"><svg viewBox="0 0 28 22" aria-hidden="true"><path fill="#ffd84a" d="M2 7c0-1.1.9-2 2-2h11c1.1 0 2 .9 2 2v8c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2Z"/><path fill="#ffd84a" d="M18.5 10.4 24.8 6.9c.8-.4 1.7.2 1.7 1.1v6c0 .9-.9 1.5-1.7 1.1L18.5 11.6Z"/><circle cx="8" cy="11" r="2.7" fill="#2a1f4a"/><circle cx="8" cy="11" r="1.1" fill="#ffd84a"/></svg></button>
@@ -166,6 +167,7 @@ export class HUD {
       fps: root.querySelector('.hud-fps'),
       clock: root.querySelector('.hud-clock'),
       mode: root.querySelector('.hud-mode'),
+      story: root.querySelector('.hud-story'),
       radio: root.querySelector('.hud-radio'),
       pause: root.querySelector('.hud-pause'),
       camera: root.querySelector('.hud-camera'),
@@ -232,6 +234,7 @@ export class HUD {
     });
     this.lastText = {};
     this.el.mode.addEventListener('click', () => this.onModeClick?.());
+    this.el.story.addEventListener('click', () => this.onStoryClick?.());
     this.el.radio.addEventListener('click', () => this.onRadioClick?.());
     this.el.pause.addEventListener('click', () => this.onPauseClick?.());
     this.el.camera.addEventListener('click', () => this.onCameraClick?.());
@@ -474,14 +477,9 @@ export class HUD {
     }
   }
 
-  /** Pre-render the whole map once at RADAR_RES px per metre. */
-  renderWorld() {
-    const { minX, maxX, minZ, maxZ } = this.map.bounds;
-    const c = document.createElement('canvas');
-    c.width = Math.ceil((maxX - minX) * RADAR_RES);
-    c.height = Math.ceil((maxZ - minZ) * RADAR_RES);
-    const g = c.getContext('2d');
-    g.scale(RADAR_RES, RADAR_RES);
+  /** Draw every map layer in world coordinates offset by (minX, minZ); shared by the radar and crops. */
+  drawWorldMap(g, minX, minZ) {
+    const { maxX, maxZ } = this.map.bounds;
     const poly = (p, color) => {
       g.beginPath();
       for (const ring of [p.outer, ...(p.holes ?? [])]) {
@@ -563,6 +561,31 @@ export class HUD {
       piece.pts.forEach(([x, z], i) => (i ? g.lineTo(x - minX, z - minZ) : g.moveTo(x - minX, z - minZ)));
       g.stroke();
     }
+  }
+
+  /** Pre-render the whole map once at RADAR_RES px per metre. */
+  renderWorld() {
+    const { minX, maxX, minZ, maxZ } = this.map.bounds;
+    const c = document.createElement('canvas');
+    c.width = Math.ceil((maxX - minX) * RADAR_RES);
+    c.height = Math.ceil((maxZ - minZ) * RADAR_RES);
+    const g = c.getContext('2d');
+    g.scale(RADAR_RES, RADAR_RES);
+    this.drawWorldMap(g, minX, minZ);
+    return c;
+  }
+
+  /** High-resolution square crop of the real map centred on (x, z), `radius` metres each way. */
+  renderMapCrop(x, z, radius = 160, size = 512) {
+    const c = document.createElement('canvas');
+    c.width = c.height = size;
+    const g = c.getContext('2d');
+    const { minX, minZ } = this.map.bounds;
+    const scale = size / (radius * 2);
+    g.fillStyle = '#3a3460';
+    g.fillRect(0, 0, size, size);
+    g.setTransform(scale, 0, 0, scale, size / 2 - (x - minX) * scale, size / 2 - (z - minZ) * scale);
+    this.drawWorldMap(g, minX, minZ);
     return c;
   }
 

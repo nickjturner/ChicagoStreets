@@ -317,7 +317,7 @@ export class CarSelect {
     this.list.forEach((c, i) => {
       if (this.portraits.has(c.id)) return;
       let url = '';
-      try { url = portrait(this.renderer, ...c.car, this.comic); } catch (err) { console.warn('car portrait failed', err); }
+      try { url = carPortrait(this.renderer, ...c.car, this.comic); } catch (err) { console.warn('car portrait failed', err); }
       this.portraits.set(c.id, url);
       if (url) for (let v = i; v < this.cards.length; v += this.list.length) this.cards[v].querySelector('img').src = url;
     });
@@ -337,7 +337,7 @@ function backdrop(center) {
 
 /** Render one car model (three-quarter view from the front, above) to a transparent PNG data URL, through
  *  the active comic filter when one is on, so the card shows the car in the look the game is using. */
-function portrait(renderer, kind, color, comic, w = 520, h = 300) {
+export function carPortrait(renderer, kind, color, comic, w = 520, h = 300, cropAspect = 0) {
   const scene = new THREE.Scene();
   scene.add(new THREE.HemisphereLight('#ffffff', '#9a8fc8', 1.5));
   const sun = new THREE.DirectionalLight('#ffffff', 2.4);
@@ -355,6 +355,26 @@ function portrait(renderer, kind, color, comic, w = 520, h = 300) {
   const dist = (r / Math.sin((26 * Math.PI) / 360)) * 0.72;
   cam.position.set(c.x + dist * 0.12, c.y + dist * 0.5, c.z + dist * 0.86);
   cam.lookAt(c.x, c.y - r * 0.08, c.z);
+  cam.updateMatrixWorld(true);
+  cam.updateProjectionMatrix();
+  let cropRect = null;
+  if (cropAspect > 0) { // tight crop around the car's projected bounds, for story card portraits
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    const p = new THREE.Vector3();
+    for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) {
+      p.set(x, y, z).project(cam);
+      const px = (p.x * 0.5 + 0.5) * w, py = (0.5 - p.y * 0.5) * h;
+      x0 = Math.min(x0, px); x1 = Math.max(x1, px);
+      y0 = Math.min(y0, py); y1 = Math.max(y1, py);
+    }
+    let cw = (x1 - x0) * 1.08, ch = (y1 - y0) * 1.08;
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    if (cw / ch > cropAspect) ch = cw / cropAspect; else cw = ch * cropAspect;
+    cw = Math.min(cw, w); ch = Math.min(ch, h);
+    const sx = Math.max(0, Math.min(w - cw, cx - cw / 2));
+    const sy = Math.max(0, Math.min(h - ch, cy - ch / 2));
+    cropRect = { sx, sy, sw: cw, sh: ch };
+  }
   const rt = new THREE.WebGLRenderTarget(w, h);
   rt.texture.colorSpace = THREE.SRGBColorSpace;
   const prevRT = renderer.getRenderTarget(), prevColor = renderer.getClearColor(new THREE.Color()), prevAlpha = renderer.getClearAlpha();
@@ -380,5 +400,12 @@ function portrait(renderer, kind, color, comic, w = 520, h = 300) {
   const g = cv.getContext('2d'), img = g.createImageData(w, h);
   for (let y = 0; y < h; y++) img.data.set(px.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4); // GL rows are bottom-up
   g.putImageData(img, 0, 0);
+  if (cropRect) {
+    const out = document.createElement('canvas');
+    out.width = Math.round(cropRect.sw);
+    out.height = Math.round(cropRect.sh);
+    out.getContext('2d').drawImage(cv, cropRect.sx, cropRect.sy, cropRect.sw, cropRect.sh, 0, 0, out.width, out.height);
+    return out.toDataURL('image/png');
+  }
   return cv.toDataURL('image/png');
 }

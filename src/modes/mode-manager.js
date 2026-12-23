@@ -7,6 +7,7 @@
 import { GpsRoute } from '../gps.js';
 import { loadApprovedRoutes } from '../data/approved-race-routes.js';
 import { MODE_STATS, MODE_RESET } from './mode-stats.js';
+import { setOntarioBlockClosure } from '../story/ontario-block.js';
 
 // Mission classes are their own chunks: a mode's code (and its route manifest) loads the first time that
 // vehicle is chosen, so the initial download carries only Free Drive and the shared city.
@@ -17,6 +18,11 @@ const MISSION_LOADERS = {
   medevac: () => import('./medevac.js').then((m) => m.Medevac),
   taxi: () => import('./taxi.js').then((m) => m.TaxiDriver),
   tour: () => import('./tour.js').then((m) => m.OpenTour),
+  storyDay1: () => import('../story/day1.js').then((m) => m.StoryDay1),
+  storyDay2: () => import('../story/day2.js').then((m) => m.StoryDay2),
+  storyDay3: () => import('../story/day3.js').then((m) => m.StoryDay3),
+  storyDay4: () => import('../story/day4.js').then((m) => m.StoryDay4),
+  storyDay5: () => import('../story/day5.js').then((m) => m.StoryDay5),
 };
 
 export const MODES = {
@@ -27,6 +33,11 @@ export const MODES = {
   race: { name: 'Import Tuner', mode: 'Street Race', label: 'STREET RACE', desc: 'Line up against three tuners and race them across the Loop.', car: ['import', '#ff7a1a'], mission: 'race' },
   taxi: { name: 'Yellow Cab', mode: 'Taxi Driver', label: 'TAXI DRIVER', desc: 'Work a shift of fares across town. Watch out for your rating.', car: ['taxi', '#ffcc12'], mission: 'taxi' },
   tour: { name: 'Open Top Bus', mode: 'Hop on, hop off', label: 'HOP ON, HOP OFF', desc: 'Load up passengers for a tour of Chicago. Don\'t run out of time.', car: ['tourbus', '#7a1f2b'], mission: 'tour' },
+  storyDay1: { name: 'Yellow Cab', mode: 'Story Mode', label: 'STORY · DAY 1', desc: 'Pick up Rob at the Ohio motel and drive him to Wabash Jewelers Center.', car: ['taxi', '#ffcc12'], mission: 'storyDay1', hidden: true },
+  storyDay2: { name: 'Police Squad Car', mode: 'Story Mode', label: 'STORY · DAY 2', desc: 'Chase the suspect from Wabash Jewelers Center to the Ontario St grocery.', car: ['police', '#1b1c22'], mission: 'storyDay2', hidden: true },
+  storyDay3: { name: 'Fire Engine', mode: 'Story Mode', label: 'STORY · DAY 3', desc: 'Put out the wreck and the Ontario St grocery fire.', car: ['fire', '#c8202a'], mission: 'storyDay3', hidden: true },
+  storyDay4: { name: 'Ambulance', mode: 'Story Mode', label: 'STORY · DAY 4', desc: 'Pick up Rob at the Ontario St crash and take him to the hospital.', car: ['ambulance', '#f4f4f0'], mission: 'storyDay4', hidden: true },
+  storyDay5: { name: 'Import Tuner', mode: 'Story Mode', label: 'STORY · DAY 5', desc: 'Drive Rob from the hospital to the Washington/Dearborn Blue Line station and lose the patrol cars.', car: ['import', '#ff7a1a'], mission: 'storyDay5', hidden: true },
 };
 
 export class ModeManager {
@@ -42,6 +53,7 @@ export class ModeManager {
     // so getMission re-installs this after each construction. Same order as the old eager setup: a
     // street race's squad car takes cop hits, Police Pursuit handles every other car.
     this._onPlayerHit = (car, speed, closing, px, pz) => {
+      if (this.mission?.onHit) return this.mission.onHit(car, speed, closing, px, pz);
       if (car.cop) return this.missions.race?.police?.hit(car, closing ?? 0) ?? false;
       return this.missions.police?.onHit(car, speed, closing, px, pz) ?? false;
     };
@@ -84,7 +96,7 @@ export class ModeManager {
 
   /** The selectable vehicles, in card order. */
   list() {
-    return Object.entries(MODES).map(([id, m]) => ({ id, ...m }));
+    return Object.entries(MODES).filter(([, m]) => !m.hidden).map(([id, m]) => ({ id, ...m }));
   }
 
   /** The best-stat line for a vehicle's Mode Select card, read from that mode's saved stats. */
@@ -144,6 +156,8 @@ export class ModeManager {
     this.mission?.stop(); // despawn whatever the previous mode had out
     this.gps.clear();
     this.id = id;
+    // every Week 1 story day has the east side of the Ontario St block closed with a road block
+    setOntarioBlockClosure(id.startsWith('storyDay'), this.deps);
     this.player.setModel(...MODES[id].car);
     this.hud.setMode(MODES[id].label);
     mission?.start();

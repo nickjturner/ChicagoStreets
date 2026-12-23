@@ -29,6 +29,7 @@ import { EventPanel } from './event-log.js';
 import { ModeManager } from './modes/mode-manager.js';
 import { Pedestrians } from './pedestrian.js';
 import { CarSelect } from './car-select.js';
+import { StoryScreen } from './story/story-screen.js';
 import { FreeDriveStats } from './modes/free-stats.js';
 import { segmentHitsBox } from './collision.js';
 import { IMPACT_MAJOR, IMPACT_TOUCH } from './modes/collisions.js';
@@ -322,6 +323,43 @@ void RE_IndirectDiffuse_Toon(`,
   city.tailgate?.attachPedestrians(pedestrians); // tailgate fans sidestep vehicles too
   // game modes: Free Drive ↔ Police Pursuit (M, or the corner button)
   const modes = new ModeManager({ player, traffic, hud, map, scene, camera, city, rig, input, pedestrians });
+  // after a Story day's completion card: show the splash launch screen for at least 0.5 s while we
+  // swap back to Free Drive in the red car at the usual start spot (the splash hides the swap)
+  const returnToFreeDrive = () => {
+    const MIN_SPLASH_MS = 500;
+    const t0 = performance.now();
+    let splash = document.getElementById('loading');
+    if (!splash) {
+      splash = document.createElement('div');
+      splash.id = 'loading';
+      const img = document.createElement('img');
+      img.src = '/splash.avif';
+      img.alt = 'Chicago Streets';
+      img.width = 905;
+      img.height = 342;
+      splash.appendChild(img);
+      document.body.appendChild(splash);
+    } else {
+      splash.classList.remove('done');
+    }
+    splash.style.zIndex = '100'; // over the HUD and Story screens, like the launch splash
+    const hideSplash = () => {
+      const wait = Math.max(0, MIN_SPLASH_MS - (performance.now() - t0));
+      setTimeout(() => {
+        splash.classList.add('done');
+        setTimeout(() => splash.remove(), 500); // after the 0.45 s fade-out
+      }, wait);
+    };
+    const place = () => {
+      if (modes.id !== 'free') return;
+      if (startKerb) player.reset(startKerb.x, startKerb.z, Math.PI);
+      else player.placeOnRoad(map, st.Dearborn?.x ?? 0, (st.Washington?.z ?? -140) + 25, Math.PI);
+      player.vel.set(0, 0);
+    };
+    if (modes.id === 'free') { place(); hideSplash(); return; }
+    modes.set('free').then((ok) => { if (ok) place(); hideSplash(); }).catch((err) => { console.error('return to free drive failed:', err); hideSplash(); });
+  };
+  modes.deps.onReturnFreeDrive = returnToFreeDrive;
   // Kids Control: the car drives itself at about 50 mph, and follows a route to a mission target;
   // the player's steering, throttle and brake still take over (K, or the pause menu; saved in settings)
   const kids = new KidsControl({ map, traffic, player, modes, input });
@@ -367,10 +405,43 @@ void RE_IndirectDiffuse_Toon(`,
   const freeStats = new FreeDriveStats({ map }); // Free Drive's lifetime stats (the Car Selection Screen's stats panel)
   bridgeLift.stats = freeStats; // a jump off the leaves counts as a bridge jump there
   const carSelect = new CarSelect({ modes, input, renderer, freeStats, comic }); // the car screen: pick a car, play its mode
-  input.on('KeyM', () => { hud.toggleBigMap(false); carSelect.show(); });
-  hud.onModeClick = () => { hud.toggleBigMap(false); carSelect.toggle(); };
+  const storyScreen = new StoryScreen({
+    input,
+    isDevMode: () => document.documentElement.classList.contains('debug-mode'), // (debug mode: reset / unlock-all actions)
+    renderer,
+    comic,
+  }); // Story Mode: Week 1 day cards, vehicle portraits and day locks
+  modes.deps.onStoryProgress = () => storyScreen.syncProgress(); // the Day 1 mission saved a day: refresh the cards
+  storyScreen.onStartDay = (day) => {
+    const modeId = ({ day1: 'storyDay1', day2: 'storyDay2', day3: 'storyDay3', day4: 'storyDay4', day5: 'storyDay5' })[day.mission] ?? null;
+    if (!modeId) return false;
+    const label = `COULD NOT START ${day.title.toUpperCase()}`;
+    const start = async () => {
+      // Replaying while already in this story mode: set() returns early for the same mode, so restart it here.
+      if (modes.id === modeId && modes.missions[modeId]) {
+        modes.cancelPending();
+        modes.mission.stop();
+        modes.gps.clear();
+        modes.mission.start();
+        return true;
+      }
+      return modes.set(modeId);
+    };
+    start().then((ok) => {
+      if (ok) storyScreen.hide();
+      else { storyScreen.setNote(label); hud.toast(label, 2400); }
+    }).catch((err) => {
+      console.error(`${day.title} start failed:`, err);
+      storyScreen.setNote(label);
+      hud.toast(label, 2400);
+    });
+    return true;
+  };
+  input.on('KeyM', () => { if (storyScreen.open) return; hud.toggleBigMap(false); carSelect.show(); });
+  hud.onModeClick = () => { if (storyScreen.open) return; hud.toggleBigMap(false); carSelect.toggle(); };
+  hud.onStoryClick = () => { if (carSelect.open) return; hud.toggleBigMap(false); storyScreen.toggle(); };
   // the big map (north up): Tab, or tap / click the minimap; driving waits while it's open
-  input.on('Tab', () => { if (!carSelect.open && !pauseMenu?.open) hud.toggleBigMap(); });
+  input.on('Tab', () => { if (!carSelect.open && !pauseMenu?.open && !storyScreen.open) hud.toggleBigMap(); });
   hud.onBigMap = (open) => {
     input.menu = open;
     syncPause(); // a full-screen menu up: no frames, no sound
@@ -701,7 +772,7 @@ void RE_IndirectDiffuse_Toon(`,
   // --- pause: the tab / app is backgrounded, a full-screen menu is up, or the phone is in portrait ----
   // No animation frames and a suspended audio context: the battery goes quiet while nothing is on screen.
   function syncPause() {
-    const want = document.hidden || hud.bigOpen || carSelect.open || pauseMenu?.open || !!touch.rotate?.classList.contains('show');
+    const want = document.hidden || hud.bigOpen || carSelect.open || storyScreen.open || pauseMenu?.open || !!touch.rotate?.classList.contains('show');
     if (want === paused) {
       if (paused) audio.suspend(); // (the engine's own visibility handler may have resumed the context)
       return;
@@ -719,6 +790,7 @@ void RE_IndirectDiffuse_Toon(`,
   }
   document.addEventListener('visibilitychange', syncPause);
   carSelect.onOpen = syncPause;
+  storyScreen.onOpen = syncPause;
   window.addEventListener('resize', syncPause);
   window.addEventListener('orientationchange', syncPause);
 
@@ -774,13 +846,13 @@ void RE_IndirectDiffuse_Toon(`,
     },
     onChangeVehicle: () => { carSelect.show(); }, // the pause menu already dismissed itself; the car screen keeps the game paused
   });
-  hud.onPauseClick = () => { if (!carSelect.open && !hud.bigOpen) pauseMenu.show(); };
-  const togglePause = () => { if (!carSelect.open && !hud.bigOpen) pauseMenu.toggle(); };
+  hud.onPauseClick = () => { if (!carSelect.open && !storyScreen.open && !hud.bigOpen) pauseMenu.show(); };
+  const togglePause = () => { if (!carSelect.open && !storyScreen.open && !hud.bigOpen) pauseMenu.toggle(); };
   input.on('KeyP', togglePause); // (P pauses; Esc stays free for the browser's fullscreen exit)
 
   // Dev handle for debugging / automated checks.
   if (import.meta.env.DEV) window.__chicago = {
-    THREE, map, city, player, traffic, train, boats, rig, renderer, input, scene, groundAt, tod, modes, comic, carSelect, freeStats, audio, touch, syncPause, pauseMenu, pedestrians, craneSites: city.craneSites, pipeSpill, bridgeLift, ambient, roadWorks: city.roadWorks, drawDistance, sight, tow: TOW, cycleCamera, setCameraMode, // (tow: police-only pursuit leash — edit it live)
+    THREE, map, city, player, traffic, train, boats, rig, renderer, input, scene, groundAt, tod, modes, comic, carSelect, storyScreen, freeStats, audio, touch, syncPause, pauseMenu, pedestrians, craneSites: city.craneSites, pipeSpill, bridgeLift, ambient, roadWorks: city.roadWorks, drawDistance, sight, tow: TOW, cycleCamera, setCameraMode, // (tow: police-only pursuit leash — edit it live)
     // 400–500-iteration hazard-isolated dual-bake (legalGpsRoute + outlawDirectRoute) -> Approved Routes List
     bakeRoute: async (startId, turnaroundId, trials) => {
       const [{ bakeDualRoute, BAKER }] = await Promise.all([import('./route-baker.js'), loadApprovedRoutes()]); // (both load on demand)

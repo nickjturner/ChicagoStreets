@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Low-poly portrait of Rob">
+  <!-- Low-poly avatar of Rob: black beanie, striped shirt, flat facets only. Reads as a tiny circle. -->
+  <rect width="512" height="512" fill="#66507f"/>
+
+  <!-- shoulders and striped shirt -->
+  <defs>
+    <clipPath id="rob-torso">
+      <polygon points="44,512 86,432 148,394 196,372 316,372 364,394 426,432 468,512"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#rob-torso)">
+    <rect width="512" height="512" fill="#f4f2ec"/>
+    <polygon points="44,512 86,432 148,394 148,512" fill="#e5e1d7"/>
+    <polygon points="468,512 426,432 364,394 364,512" fill="#ddd8cd"/>
+    <polygon points="0,362 512,350 512,378 0,390" fill="#17171c"/>
+    <polygon points="0,405 512,393 512,421 0,433" fill="#17171c"/>
+    <polygon points="0,448 512,436 512,464 0,476" fill="#17171c"/>
+    <polygon points="0,491 512,479 512,507 0,519" fill="#17171c"/>
+  </g>
+
+  <!-- neck -->
+  <polygon points="212,330 300,330 310,390 202,390" fill="#cf9673"/>
+  <polygon points="256,330 300,330 310,390 256,390" fill="#bd8463"/>
+
+  <!-- ears -->
+  <polygon points="154,220 172,208 180,268 166,288 152,258" fill="#d9a27d"/>
+  <polygon points="358,220 340,208 332,268 346,288 360,258" fill="#e0aa85"/>
+
+  <!-- faceted head -->
+  <polygon points="256,118 334,140 352,220 338,296 300,352 256,374 212,352 174,296 160,220 178,140" fill="#e7b48f"/>
+  <polygon points="256,118 178,140 160,220 174,296 212,352 228,242" fill="#d9a27d"/>
+  <polygon points="334,140 352,220 338,296 300,352 286,242" fill="#efc09d"/>
+  <polygon points="212,352 256,374 300,352 256,338" fill="#c98e6c"/>
+  <polygon points="160,220 180,238 184,286 174,296" fill="#cf9875"/>
+
+  <!-- black beanie crown -->
+  <polygon points="256,42 322,56 362,108 368,150 144,150 150,108 190,56" fill="#17171c"/>
+  <polygon points="256,42 190,56 150,108 144,150 204,150 214,92" fill="#23232b"/>
+  <polygon points="256,42 322,56 362,108 368,150 308,150 298,92" fill="#1d1d24"/>
+  <polygon points="256,42 214,92 256,100 298,92" fill="#2a2a33"/>
+
+  <!-- beanie folded cuff -->
+  <polygon points="144,146 368,146 360,200 152,200" fill="#111116"/>
+  <polygon points="144,146 204,146 208,192 152,200" fill="#1f1f27"/>
+  <polygon points="204,146 256,146 256,192 208,192" fill="#17171c"/>
+  <polygon points="256,146 308,146 304,192 256,192" fill="#202029"/>
+  <polygon points="308,146 368,146 360,200 304,192" fill="#15151b"/>
+  <polygon points="152,190 360,190 356,203 156,203" fill="#2a2a33"/>
+</svg>

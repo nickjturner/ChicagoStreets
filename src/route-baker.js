@@ -175,11 +175,11 @@ export function resolveBakeSpot(map, landmarkId) {
  * ignored). Legal mode obeys one-way flags (legal civilian GPS directions) and keeps short ai connector
  * edges (>= 0.2 m) so legal paths can pass through tight junction links.
  */
-export function bakeGraph(map, { legal = false } = {}) {
+export function bakeGraph(map, { legal = false, closedEdges = null } = {}) {
   const out = map.nodes.map(() => []);
   const rev = map.nodes.map(() => []);
   for (const e of map.edges) {
-    if (!e.ai || e.closed || e.len < 0.2) continue;
+    if (!e.ai || e.closed || e.len < 0.2 || closedEdges?.has(e.id)) continue;
     for (const dir of [1, -1]) {
       if (legal && ((dir === 1 && e.one === -1) || (dir === -1 && e.one === 1))) continue;
       const from = dir > 0 ? e.a : e.b, to = dir > 0 ? e.b : e.a;
@@ -1252,6 +1252,222 @@ export function bakeRoute(map, startId, turnId, opts = {}) {
   stats.elites = elites.map((e) => ({ time: +e.time.toFixed(2), source: e.source, params: e.params }));
   stats.cleanTimes.sort((p, q) => p - q);
   return { entry, stats, startAnchor: { x: +a.anchor.x.toFixed(2), z: +a.anchor.z.toFixed(2) }, turnaroundAnchor: { x: +b.anchor.x.toFixed(2), z: +b.anchor.z.toFixed(2) } };
+}
+
+// --- point-to-point route bake (Story Mode getaway routes) -----------------------------------------------
+/** Nearest point on an [[x,z]…] polyline to (x,z), with its arc length from pts[0]. */
+function projectOnPts(pts, x, z) {
+  let best = null, acc = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const [ax, az] = pts[i - 1], [bx, bz] = pts[i];
+    const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1, len = Math.sqrt(l2);
+    const t = clamp(((x - ax) * dx + (z - az) * dz) / l2, 0, 1);
+    const px = ax + dx * t, pz = az + dz * t, d = Math.hypot(x - px, z - pz);
+    if (!best || d < best.d) best = { x: px, z: pz, d, s: acc + len * t };
+    acc += len;
+  }
+  return best;
+}
+
+/** Points of `pts` from arc length s0 along it to the end. */
+function trimPtsFrom(pts, s0) {
+  if (s0 <= 0.01) return pts.map((p) => [p[0], p[1]]);
+  return trimPolyline(pts, s0, polyLen(pts));
+}
+
+/** Part of `edge` from one endpoint (edge.a when fromA, else edge.b) to the point nearest (tx, tz). */
+function edgePtsToTarget(edge, fromA, tx, tz) {
+  const pts = fromA ? edge.pts : edge.pts.slice().reverse();
+  const proj = projectOnPts(pts, tx, tz);
+  const out = [[pts[0][0], pts[0][1]]];
+  let acc = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const [ax, az] = pts[i - 1], [bx, bz] = pts[i];
+    const seg = Math.hypot(bx - ax, bz - az);
+    if (seg < 1e-6) continue;
+    if (acc + seg >= proj.s - 0.05) {
+      const t = clamp((proj.s - acc) / seg, 0, 1);
+      out.push([ax + (bx - ax) * t, az + (bz - az) * t]);
+      break;
+    }
+    out.push([bx, bz]);
+    acc += seg;
+  }
+  return out;
+}
+
+/**
+ * Bake a one-way point-to-point route `from` → `to` (world points `{x,z}`) with the same hazard-isolated
+ * route-baking algorithm as the approved race courses: heading-aware seed path on the bake graph, Out-In-Out
+ * corner cutting, smoothing, curvature-based speed profile and fast-forwarded validation trials.
+ * Used by Story Mode's getaway car; it needs no landmark ids and keeps the exact target point as the end.
+ */
+export function bakePointRoute(map, from, to, opts = {}) {
+  const trials = clamp(Math.floor(opts.trials ?? 160), 20, BAKER.maxIterations);
+  const legal = opts.legal ?? false; // outlaw seed: a fleeing suspect ignores one-ways and turn bans
+  const closedEdges = opts.closedEdges ?? null; // roads closed by an active roadblock (not used as transit edges)
+  const blockedPoint = opts.blockedPoint ?? null; // point test for the closed stretch on the target street
+  const graph = bakeGraph(map, { legal, closedEdges });
+  const staticProps = normalizeStaticProps(opts);
+  const world = bakeWorld(map, staticProps);
+  const clear = makeClear(map, world, 1.8);
+  const clearJoin = makeClear(map, world, 1.4);
+
+  // nearest drivable street edge to the target point
+  let targetEdge = null;
+  for (const e of map.edges) {
+    if (e.minor || e.closed || !e.ai || e.len < 8) continue;
+    const proj = projectOnPts(e.pts, to.x, to.z);
+    if (!targetEdge || proj.d < targetEdge.d) targetEdge = { edge: e, d: proj.d };
+  }
+  if (!targetEdge) throw new Error('bakePointRoute: no drivable street near the target');
+  const tEdge = targetEdge.edge;
+
+  // start nodes near `from`; try both ends of the target street and keep the shortest clean seed.
+  const startNodes = map.nodes
+    .filter((n) => graph.out[n.id]?.length)
+    .map((n) => ({ n, d: Math.hypot(n.x - from.x, n.z - from.z) }))
+    .sort((a, b) => a.d - b.d)
+    .slice(0, 4)
+    .map((q) => q.n);
+  let seed = null;
+  for (const startNode of startNodes) {
+    for (const fromA of [true, false]) {
+      const steps = turnAwarePathSteps(graph, startNode.id, fromA ? tEdge.a : tEdge.b);
+      if (!steps) continue;
+      const base = stepsToPts(map, startNode, steps);
+      const approach = edgePtsToTarget(tEdge, fromA, to.x, to.z);
+      // Reject an approach that would cross the active roadblock on the target street.
+      if (blockedPoint && approach.some(([x, z]) => blockedPoint(x, z))) continue;
+      for (const q of approach) {
+        const last = base[base.length - 1];
+        if (!last || Math.hypot(q[0] - last[0], q[1] - last[1]) > 0.4) base.push(q);
+      }
+      const pj = projectOnPts(base, from.x, from.z);
+      if (!pj || pj.d > 50 || pj.s > polyLen(base) * 0.6) continue;
+      const trimmed = trimPtsFrom(base, pj.s);
+      const pts = [];
+      const add = (x, z) => {
+        const last = pts[pts.length - 1];
+        if (!last || Math.hypot(x - last[0], z - last[1]) > 0.4) pts.push([x, z]);
+      };
+      // start exactly at `from` when a short clear join can reach the seed line
+      const first = trimmed[0];
+      if (pj.d <= 0.3) { add(from.x, from.z); }
+      else {
+        let joinClear = true;
+        const n = Math.ceil(pj.d / 1.5);
+        for (let i = 0; i < n; i++) {
+          const t = i / Math.max(1, n);
+          if (!clearJoin(from.x + (first[0] - from.x) * t, from.z + (first[1] - from.z) * t)) { joinClear = false; break; }
+        }
+        if (joinClear) add(from.x, from.z);
+      }
+      for (const q of trimmed) add(q[0], q[1]);
+      add(to.x, to.z); // end exactly on the mission's target transform
+      const len = polyLen(pts);
+      if (len < 60) continue;
+      if (!seed || len < seed.len) seed = { pts, len, startNode };
+    }
+  }
+  if (!seed) throw new Error('bakePointRoute: no road route between the start and target points');
+
+  // optimization trials (same hazard-isolated search as the approved-route baker)
+  const seedNum = opts.seed ?? (() => {
+    let h = 2166136261 >>> 0;
+    for (const ch of `pt:${from.x.toFixed(1)},${from.z.toFixed(1)}->${to.x.toFixed(1)},${to.z.toFixed(1)}`) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; }
+    return h >>> 0;
+  })();
+  const rng = mulberry32(seedNum ^ 0x51ed270b);
+  const randomParams = () => ({
+    outsideLat: BAKER.apexMin + rng() * (BAKER.apexMax - BAKER.apexMin),
+    apexLat: BAKER.apexMin + rng() * (BAKER.apexMax - BAKER.apexMin),
+    lateBrake: BAKER.lateBrakeMin + rng() * (BAKER.lateBrakeMax - BAKER.lateBrakeMin),
+    cornerFloor: BAKER.cornerFloorMin + rng() * (BAKER.cornerFloorMax - BAKER.cornerFloorMin),
+    cut: 10 + rng() * 11,
+    vMax: 43.0 + rng() * 1.0,
+  });
+  const mutate = (p) => {
+    const q = { ...p }, n = 1 + ((rng() * 3) | 0);
+    for (let k = 0; k < n; k++) {
+      switch ((rng() * 6) | 0) {
+        case 0: q.outsideLat = clamp(q.outsideLat + (rng() * 2 - 1) * 0.5, BAKER.apexMin, BAKER.apexMax); break;
+        case 1: q.apexLat = clamp(q.apexLat + (rng() * 2 - 1) * 0.5, BAKER.apexMin, BAKER.apexMax); break;
+        case 2: q.lateBrake = clamp(q.lateBrake + (rng() * 2 - 1) * 3, BAKER.lateBrakeMin, BAKER.lateBrakeMax); break;
+        case 3: q.cornerFloor = clamp(q.cornerFloor + (rng() * 2 - 1) * 0.05, BAKER.cornerFloorMin, BAKER.cornerFloorMax); break;
+        case 4: q.cut = clamp(q.cut + (rng() * 2 - 1) * 2.5, 8, 23); break;
+        default: q.vMax = clamp(q.vMax + (rng() * 2 - 1) * 0.4, 42.8, 44); break;
+      }
+    }
+    return q;
+  };
+  const stats = { trials: 0, clean: 0, wall: 0, stall: 0, offRoute: 0, timeout: 0, seedLength: Math.round(seed.len), waypoints: 0 };
+  let best = null;
+  const elites = [];
+  const runTrial = (params) => {
+    stats.trials++;
+    let line, dense, profile, track;
+    try {
+      const cut = cutCorners(seed.pts, params.cut, params.outsideLat, params.apexLat, clear);
+      dense = smoothPts(resamplePts(cut, 2.5), 2);
+      const flat = [];
+      for (const p of dense) flat.push(p[0], p[1]);
+      line = new Polyline(flat);
+      if (!lineClear(line, clear)) { stats.wall++; return; }
+      if (BAKER.corridorLock) {
+        const p = {};
+        for (let s = 0; s <= line.length; s += 2.5) {
+          line.sample(s, p);
+          if (distToPts(p.x, p.z, seed.pts) > BAKER.corridorMax + 4) { stats.offRoute++; return; }
+        }
+      }
+      track = { line, dense, sPin: -100, sPout: -100, pin: null, pout: null, node: { x: to.x, z: to.z }, params };
+      profile = buildWaypoints(track, params);
+    } catch { stats.wall++; return; }
+    const sim = simulateTrial(map, world, track, profile);
+    if (!sim.clean) {
+      if (sim.flags.wall) stats.wall++;
+      else if (sim.flags.stall) stats.stall++;
+      else if (sim.flags.offRoute) stats.offRoute++;
+      else stats.timeout++;
+      return;
+    }
+    stats.clean++;
+    const rec = { time: sim.time, track, profile, params };
+    if (!best || sim.time < best.time) best = rec;
+    let at = elites.length;
+    while (at > 0 && elites[at - 1].time > rec.time) at--;
+    elites.splice(at, 0, rec);
+    if (elites.length > BAKER.mutateTop) elites.length = BAKER.mutateTop;
+  };
+  const exploreN = Math.max(20, Math.round(trials * BAKER.exploreShare));
+  for (let ti = 0; ti < trials; ti++) {
+    if (ti < exploreN || !elites.length) runTrial(randomParams());
+    else runTrial(mutate(elites[Math.min(elites.length - 1, Math.floor(rng() * rng() * elites.length))].params));
+  }
+  if (!best) {
+    // fall back to the uncut seed line with the default profile so the mission always has a route
+    const dense = smoothPts(resamplePts(seed.pts, 2.5), 2);
+    const flat = [];
+    for (const p of dense) flat.push(p[0], p[1]);
+    const line = new Polyline(flat);
+    const params = { outsideLat: 5, apexLat: 5, lateBrake: 11, cornerFloor: 0.85, cut: 10, vMax: 43 };
+    const track = { line, dense, sPin: -100, sPout: -100, pin: null, pout: null, node: { x: to.x, z: to.z }, params };
+    best = { time: Infinity, track, profile: buildWaypoints(track, params), params };
+  }
+  const { line } = best.track;
+  const waypoints = best.profile.wps.map((w) => ({
+    x: +w.x.toFixed(2), z: +w.z.toFixed(2), targetSpeed: +w.targetSpeed.toFixed(2),
+    brake: +w.brake.toFixed(2), apex: +w.apex.toFixed(4),
+  }));
+  stats.waypoints = waypoints.length;
+  return {
+    waypoints,
+    distanceMeters: Math.round(line.length * 10) / 10,
+    bestCleanTimeSec: Number.isFinite(best.time) ? Math.round(best.time * 100) / 100 : null,
+    seedStartNode: seed.startNode.id,
+    stats,
+  };
 }
 
 /**

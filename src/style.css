@@ -248,6 +248,43 @@ html.debug-mode:not(.touch-device) .hud-fps {
   opacity: 1;
   transform: none;
 }
+/* the Story Mode pill: under the CARS pill (opens the greybox episode screen) */
+.hud-story {
+  pointer-events: auto;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: inherit;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  color: #fff;
+  background: rgba(74, 45, 125, 0.82);
+  border: 3px solid #fff;
+  border-radius: 999px;
+  padding: 4px 12px;
+  box-shadow: 0 3px 0 var(--purple);
+  -webkit-tap-highlight-color: transparent;
+}
+.hud-story:hover {
+  background: rgba(98, 62, 160, 0.9);
+}
+.hud-story svg {
+  width: 22px;
+  height: 18px;
+  flex: none;
+}
+.touch-device .hud-story {
+  min-width: 46px;
+  min-height: 44px;
+  padding: 0 10px;
+  gap: 0;
+  justify-content: center;
+}
+.touch-device .hud-story-label {
+  display: none;
+}
+
 /* the pause pill: sits between the CARS and RADIO pills (icon only on touch, where it is thumb-sized) */
 .hud-pause {
   pointer-events: auto;
@@ -532,6 +569,180 @@ body:has(#car-select.show) #hud {
   height: 21px;
   flex: none;
 }
+/* --- Story Mode screen (greybox) ----------------------------------------------------------------- */
+#story-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  background: rgba(36, 24, 72, 0.62);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  font-family: "Arial Rounded MT Bold", "Nunito", system-ui, sans-serif;
+}
+#story-screen.show {
+  display: flex;
+  animation: cs-in 0.18s ease-out;
+}
+body:has(#story-screen.show) #hud {
+  opacity: 0;
+}
+.ss-panel {
+  width: min(1040px, 94vw);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+.ss-kicker {
+  font-size: 13px;
+  letter-spacing: 0.22em;
+  color: #ffd84a;
+}
+.ss-title {
+  font-size: 30px;
+  letter-spacing: 0.07em;
+  text-align: center;
+}
+.ss-sub {
+  font-size: 13px;
+  letter-spacing: 0.06em;
+  opacity: 0.9;
+  text-align: center;
+}
+.ss-cards {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 14px;
+}
+.ss-card {
+  flex: none;
+  width: 176px;
+  min-height: 168px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 8px 6px 10px;
+  border: 4px solid #fff;
+  border-radius: 20px;
+  background: #d9d2ff;
+  box-shadow: 0 6px 0 var(--purple);
+  color: #3a2470;
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+.ss-card.unlocked {
+  border-color: #ffd84a;
+  background: #e6e1ff;
+}
+.ss-card.unlocked:hover {
+  background: #f0edff;
+}
+.ss-card.complete {
+  background: #c9e8cf;
+  border-color: #6bd48a;
+  cursor: default;
+}
+.ss-card.locked {
+  background: #a9a2cc;
+  border-color: #d5d0ea;
+  color: #4a4268;
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+.ss-day {
+  font-size: 20px;
+  letter-spacing: 0.08em;
+}
+.ss-portrait {
+  width: calc(100% + 12px);
+  height: 132px;
+  margin: 0 -6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.ss-portrait img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.ss-vehicle {
+  display: inline-block;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: var(--purple);
+  color: #ffd84a;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+}
+.ss-state {
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  opacity: 0.9;
+}
+.ss-state:empty {
+  display: none;
+}
+.ss-note {
+  min-height: 18px;
+  font-size: 13px;
+  letter-spacing: 0.08em;
+}
+.ss-foot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.ss-debug {
+  display: none;
+  gap: 10px;
+}
+.ss-debug.show {
+  display: flex;
+}
+.ss-btn {
+  font: inherit;
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  color: #fff;
+  background: rgba(74, 45, 125, 0.85);
+  border: 3px solid #fff;
+  border-radius: 999px;
+  padding: 7px 18px;
+  cursor: pointer;
+  box-shadow: 0 3px 0 var(--purple);
+}
+.ss-btn:hover {
+  background: rgba(98, 62, 160, 0.95);
+}
+.ss-reset {
+  background: #7a1f2b;
+}
+.ss-unlock-all {
+  background: #2f6b3c;
+}
+@media (max-height: 560px) {
+  .ss-kicker { display: none; }
+  .ss-title { font-size: 20px; }
+  .ss-cards { gap: 8px; }
+  .ss-card { width: 148px; min-height: 126px; padding: 8px; gap: 5px; border-radius: 16px; }
+  .ss-day { font-size: 15px; }
+  .ss-portrait { width: calc(100% + 16px); height: 98px; margin: 0 -8px; }
+  .ss-vehicle { font-size: 9px; }
+  .ss-btn { padding: 5px 14px; font-size: 12px; }
+}
+
 /* the Free Drive stats card the trophy opens */
 #free-stats {
   position: fixed;
@@ -1287,6 +1498,7 @@ body:has(#car-select.show) #hud {
 .touch-device #hud,
 .touch-device #hud *,
 .touch-device #car-select,
+.touch-device #story-screen,
 .touch-device #free-stats,
 .touch-device .turret-dial,
 .touch-device #rotate {
@@ -1994,5 +2206,359 @@ body:has(#pause-menu.show) #hud {
   }
   .pm-hint {
     display: none;
+  }
+}
+
+/* --- Story Mode cell phone: full-screen chat and top notification banner ---------------------------------- */
+.cell-phone-root {
+  position: fixed;
+  inset: 0;
+  z-index: 34;
+  pointer-events: none;
+  font-family: var(--font);
+  color: #fff;
+}
+.cp-full {
+  position: absolute;
+  inset: 0;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  box-sizing: border-box;
+  background: rgba(24, 15, 48, 0.72);
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.cp-full.show {
+  display: flex;
+  animation: cs-in 0.18s ease-out;
+}
+.cp-device {
+  width: min(380px, 94vw);
+  height: 92vh;
+  display: flex;
+  flex-direction: column;
+  padding: 12px 14px 14px;
+  box-sizing: border-box;
+  border: 8px solid #0d0a16;
+  border-radius: 34px;
+  background: #ffffff;
+  box-shadow: 0 10px 0 rgba(16, 10, 36, 0.75), 0 24px 60px rgba(0, 0, 0, 0.45);
+  overflow: hidden;
+}
+.cp-status {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 2px 6px 8px;
+  color: #2a1f4a;
+}
+.cp-time {
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: #2a1f4a;
+}
+.cp-status-icons {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: #2a1f4a;
+}
+.cp-signal svg {
+  display: block;
+  width: 22px;
+  height: 15px;
+}
+.cp-battery svg {
+  display: block;
+  width: 28px;
+  height: 14px;
+}
+.cp-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px 11px;
+  border-bottom: 2px solid #e8e3f1;
+  background: #ffffff;
+}
+.cp-head-avatar .cp-avatar {
+  width: 42px;
+  height: 42px;
+  margin: 0;
+}
+.cp-head-name {
+  font-size: 20px;
+  line-height: 1.1;
+  color: #2a1f4a;
+}
+.cp-thread {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 4px 12px;
+  background: #ffffff;
+  scrollbar-width: thin;
+}
+.cp-msg {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.cp-avatar {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  overflow: hidden;
+  border: 2px solid #ffd84a;
+  border-radius: 50%;
+  background: #4a2d7d;
+  color: #fff;
+  font-size: 12px;
+  line-height: 1;
+}
+.cp-avatar img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.cp-avatar-glyph {
+  border-color: #fff;
+  background: #3a7dff;
+  font-size: 11px;
+  letter-spacing: 0.03em;
+}
+.cp-bubble {
+  max-width: calc(100% - 50px);
+  padding: 8px 11px 10px;
+  border: 2px solid #ddd5eb;
+  border-radius: 4px 16px 16px 16px;
+  background: #e9e1f7;
+  color: #2a1f4a;
+  box-shadow: 0 2px 0 rgba(74, 45, 125, 0.1);
+}
+.cp-sender {
+  margin-bottom: 3px;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #6a4fa3;
+}
+.cp-text {
+  font-size: 14px;
+  line-height: 1.35;
+}
+.cp-typing-bubble {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 34px;
+  padding: 10px 14px;
+}
+.cp-typing-bubble span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #6a4fa3;
+  animation: cp-typing 1s infinite ease-in-out;
+}
+.cp-typing-bubble span:nth-child(2) { animation-delay: 0.15s; }
+.cp-typing-bubble span:nth-child(3) { animation-delay: 0.3s; }
+@keyframes cp-typing {
+  0%, 80%, 100% { opacity: 0.25; transform: translateY(0); }
+  40% { opacity: 1; transform: translateY(-2px); }
+}
+.cp-card {
+  width: 154px;
+  margin-top: 8px;
+  box-sizing: border-box;
+  overflow: hidden;
+  border: 2px solid #cfc2e8;
+  border-radius: 10px;
+  background: #ffffff;
+}
+.cp-gps {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  background: #e9e5f2;
+}
+.cp-gps canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.cp-card-info {
+  padding: 5px 8px 7px;
+  background: #ffffff;
+}
+.cp-card-address {
+  font-size: 12px;
+  line-height: 1.3;
+  color: #655d7a;
+}
+.cp-btn {
+  flex: none;
+  margin-top: 8px;
+  padding: 10px 18px;
+  font: inherit;
+  font-size: 15px;
+  letter-spacing: 0.08em;
+  color: #ffffff;
+  background: #4a2d7d;
+  border: 3px solid #4a2d7d;
+  border-radius: 999px;
+  cursor: pointer;
+  box-shadow: 0 4px 0 #2a1f4a;
+  -webkit-tap-highlight-color: transparent;
+}
+.cp-btn:hover {
+  background: #5d3c9b;
+  border-color: #5d3c9b;
+}
+.cp-btn:active {
+  transform: translateY(2px);
+  box-shadow: 0 2px 0 var(--purple);
+}
+/* compact top banner: slides in, then auto-dismisses; never takes pointer input */
+.cp-banner {
+  position: fixed;
+  top: 74px;
+  left: 50%;
+  z-index: 29;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: max-content;
+  max-width: min(88vw, 560px);
+  box-sizing: border-box;
+  padding: 8px 16px 8px 10px;
+  border: 3px solid #ffd84a;
+  border-radius: 18px;
+  background: rgba(38, 26, 76, 0.93);
+  box-shadow: 0 5px 0 rgba(20, 12, 44, 0.65), 0 10px 26px rgba(0, 0, 0, 0.28);
+  transform: translate(-50%, -160%);
+  opacity: 0;
+  transition: transform 0.32s cubic-bezier(0.2, 0.9, 0.25, 1), opacity 0.22s;
+  pointer-events: none;
+}
+.cp-banner.show {
+  transform: translate(-50%, 0);
+  opacity: 1;
+}
+.cp-banner-avatar .cp-avatar {
+  width: 42px;
+  height: 42px;
+  border-color: #fff;
+}
+.cp-banner-body {
+  min-width: 0;
+}
+.cp-banner-name {
+  margin-bottom: 2px;
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #ffd84a;
+}
+.cp-banner-text {
+  font-size: 14px;
+  line-height: 1.3;
+  color: #fff;
+}
+@media (max-height: 520px) {
+  .cp-full {
+    padding: 8px;
+  }
+  .cp-device {
+    width: min(340px, 92vw);
+    height: 94vh;
+    padding: 7px 10px 10px;
+    border-width: 6px;
+    border-radius: 24px;
+  }
+  .cp-status {
+    padding: 1px 4px 5px;
+  }
+  .cp-time {
+    font-size: 10px;
+  }
+  .cp-signal svg {
+    width: 18px;
+    height: 12px;
+  }
+  .cp-battery svg {
+    width: 23px;
+    height: 12px;
+  }
+  .cp-head {
+    gap: 8px;
+    padding: 6px 6px 8px;
+  }
+  .cp-head-avatar .cp-avatar {
+    width: 34px;
+    height: 34px;
+  }
+  .cp-head-name {
+    font-size: 15px;
+  }
+  .cp-thread {
+    gap: 8px;
+    padding: 8px 2px;
+  }
+  .cp-avatar {
+    width: 28px;
+    height: 28px;
+  }
+  .cp-bubble {
+    max-width: calc(100% - 40px);
+    padding: 6px 9px 7px;
+  }
+  .cp-text {
+    font-size: 12px;
+  }
+  .cp-card {
+    width: 136px;
+    margin-top: 6px;
+  }
+  .cp-gps {
+    width: 100%;
+  }
+  .cp-card-info {
+    padding: 4px 6px 6px;
+  }
+  .cp-card-address {
+    font-size: 10px;
+  }
+  .cp-btn {
+    margin-top: 6px;
+    padding: 7px 14px;
+    font-size: 12px;
+  }
+  .cp-banner {
+    top: 44px;
+    gap: 8px;
+    padding: 5px 12px 5px 7px;
+    border-radius: 14px;
+  }
+  .cp-banner-avatar .cp-avatar {
+    width: 34px;
+    height: 34px;
+  }
+  .cp-banner-name {
+    font-size: 9px;
+  }
+  .cp-banner-text {
+    font-size: 12px;
   }
 }

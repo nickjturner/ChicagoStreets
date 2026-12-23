@@ -581,8 +581,14 @@ const CROSS = [{ over: 'N Orleans St', under: 'W Kinzie St', at: [-890, -375], r
 const crossSignals = []; // OSM node ids of CROSS junctions that get traffic lights
 // JOINS: a street OSM leaves dead-ended a few metres short of another at the same level (where the hidden
 // lower level surfaces between them) is carried on to meet it at the vertex `to`; the portal at its old
-// end stays open (no barricade, no ramp pit).
-const JOINS = [{ name: 'E Illinois St', end: [465, -584], to: [454, -583] }]; // Illinois from Columbus → the Cityfront turnaround
+// end stays open (no barricade, no ramp pit). With `onto` (a street name) and no vertex at `to`, a new junction
+// vertex is spliced into that street's line nearest `to`.
+const JOINS = [
+  { name: 'E Illinois St', end: [465, -584], to: [454, -583] }, // Illinois from Columbus → the Cityfront turnaround
+  // St Clair from Grand ends 10 m short of Upper Illinois, where Lower St Clair drops to Lower Illinois; carried on
+  // to a T with Illinois instead of a sawhorse line (user, 2026-12-23: "remove the sawhorses at St Clair and Illinois")
+  { name: 'N Saint Clair St', end: [298.4, -589.1], to: [298.7, -579.9], onto: 'E Illinois St' },
+];
 // UTURNS: an opening `len` m long through a divided road's median, with a one-way crossover from the carriageway
 // passing nearest `at` (one that runs on to a dead end at the freight line) square across to the one nearest `to`.
 // Blocks, lawns and garden beds are all cut from the road buffers, so the crossover (`len` m wide) takes the
@@ -1042,19 +1048,35 @@ for (const w of raw.rail?.elements ?? []) {
 }
 console.log(`• railways: ${rails.length} track pieces (${rails.filter((r) => r.main).length} on main lines); the Metra Electric from ${metraPieces.length} main-line pieces, Union Station's south side from ${unionPieces.length}`);
 const joinedIds = new Set(); // old dead ends of JOINS streets: their portals stay open
-for (const j of JOINS) {
+JOINS.forEach((j, k) => {
   const near = ([x, z], [qx, qz]) => Math.hypot(x - qx, z - qz) < 2;
   const r = roads.find((o) => o.name === j.name && (near(o.pts[0], j.end) || near(o.pts[o.pts.length - 1], j.end)));
   let hit = null;
   for (const o of roads) {
-    const i = o === r ? -1 : o.pts.findIndex((p) => near(p, j.to));
+    const i = o === r || (j.onto && o.name !== j.onto) ? -1 : o.pts.findIndex((p) => near(p, j.to));
     if (i >= 0) { hit = { o, i }; break; }
   }
-  if (!r || !hit) { console.warn(`  ! join ${j.name}: no dead end at ${j.end} or no street vertex at ${j.to}`); continue; }
+  if (!hit && j.onto) { // splice a vertex into the street line nearest `to`
+    const [x, z] = j.to;
+    let best = null;
+    for (const o of roads) if (o !== r && o.name === j.onto) for (let i = 1; i < o.pts.length; i++) {
+      const [ax, az] = o.pts[i - 1], dx = o.pts[i][0] - ax, dz = o.pts[i][1] - az;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+      const p = [ax + dx * t, az + dz * t], d = Math.hypot(x - p[0], z - p[1]);
+      if (d < 2.5 && (!best || d < best.d)) best = { o, i, p, d };
+    }
+    if (best) {
+      best.o.pts.splice(best.i, 0, [r1(best.p[0]), r1(best.p[1])]);
+      best.o.ids.splice(best.i, 0, `join-${k}`);
+      hit = { o: best.o, i: best.i };
+    }
+  }
+  if (!r || !hit) { console.warn(`  ! join ${j.name}: no dead end at ${j.end} or no street vertex at ${j.to}`); return; }
   const atStart = near(r.pts[0], j.end), id = hit.o.ids[hit.i], p = hit.o.pts[hit.i];
   joinedIds.add(atStart ? r.ids[0] : r.ids[r.ids.length - 1]);
   if (atStart) { r.ids.unshift(id); r.pts.unshift(p); } else { r.ids.push(id); r.pts.push(p); }
-}
+  console.log(`• join: ${j.name} carried on from ${j.end} to ${hit.o.name} at ${p}`);
+});
 UTURNS.forEach((u, k) => {
   const ways = roads.filter((r) => u.name.test(r.name ?? '') && r.cls === u.cls);
   const snap = (r, [x, z]) => { // the nearest point of r: { d, i (the segment ending at vertex i), p }

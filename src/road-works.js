@@ -19,6 +19,7 @@ import { InstanceKit, pushGeo } from './street-dining.js';
 import { pickSkin } from './easter-eggs.js';
 import { logEvent } from './event-log.js';
 import { RACE_ROUTE_EDGE_IDS } from './data/approved-race-edges.js';
+import { ontarioBlockInfo } from './mission-block.js';
 
 // --- the rules ----------------------------------------------------------------------------------------
 // the arterials and the landmark frontages stay open (the tour bus and the taxi trade depend on them)
@@ -209,8 +210,10 @@ export function planRoadWorks(map, ctx) {
   };
 
   const rng = Math.random; // a fresh draw every visit: nothing is saved
+  const missionEdge = ontarioBlockInfo(map)?.edge ?? null; // the Week 1 story block has its own fixed closure
   const cands = [];
   for (const e of map.edges) {
+    if (e === missionEdge) continue;
     if (!e.ai || e.minor || e.br || e.openBridge || e.prof || (e.lvl ?? 0) !== 0 || e.closed) continue;
     if (e.len < MIN_LEN || e.w < MIN_W || e.w > MAX_W) continue;
     if (KEEP_OPEN.test(e.name ?? '') || /link/.test(e.cls ?? '')) continue; // arterials, bridges and ramps stay open

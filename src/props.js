@@ -20,6 +20,7 @@ import { CTA, SLAB_H, inRing, mulberry32 } from './mapData.js';
 import { Polyline } from './path.js';
 import { groundAt } from './terrain.js';
 import { drawLive } from './effects.js';
+import { ontarioBlockGeometry } from './story/ontario-block.js';
 
 // --- models ---------------------------------------------------------------------------------------
 const DISC = new THREE.CylinderGeometry(1, 1, 1, 12); // manhole covers
@@ -486,6 +487,48 @@ export function buildProps(ctx) {
       if (got.some((q) => Math.hypot(q.x - c.x, q.z - c.z) < 22)) continue;
       if (!put('hydrant', c.x, c.z, c.rot)) continue;
       got.push(c);
+    }
+  }
+  // The grocery store block (E Ontario St) is closed on its east side by the story roadblock. Move one
+  // hydrant from that closed stretch to the open west side of the same block and curb, so Fire can still
+  // refill there while the roadblock is active.
+  const ob = ontarioBlockGeometry(map);
+  if (ob) {
+    const list = placed.hydrant;
+    let hi = -1, best = Infinity;
+    for (let i = 0; i < list.length; i++) {
+      const h = list[i];
+      if (!ob.isClosedPoint(h.x, h.z, 6)) continue;
+      const d = Math.abs(h.x - ob.westX);
+      if (d < best) { best = d; hi = i; }
+    }
+    if (hi >= 0) {
+      const old = list[hi];
+      const tp = {};
+      let oldS = 0, oldD = Infinity;
+      for (let s = 0; s <= ob.pl.length; s += 1) {
+        ob.pl.sample(s, tp);
+        const d = Math.hypot(tp.x - old.x, tp.z - old.z);
+        if (d < oldD) { oldD = d; oldS = s; }
+      }
+      ob.pl.sample(oldS, tp);
+      const side = ((old.x - tp.x) * -tp.dz + (old.z - tp.z) * tp.dx) >= 0 ? 1 : -1;
+      const targetX = ob.westX - 9;
+      let newS = oldS, newD = Infinity;
+      for (let s = 0; s <= ob.pl.length; s += 1) {
+        ob.pl.sample(s, tp);
+        if (tp.x > ob.westX - 2) continue;
+        const d = Math.abs(tp.x - targetX);
+        if (d < newD) { newD = d; newS = s; }
+      }
+      ob.pl.sample(newS, tp);
+      const off = side * ((map.curbAt?.(ob.edge, side, tp.x, tp.z) ?? ob.w / 2) + 0.75);
+      const nx = tp.x - tp.dz * off, nz = tp.z + tp.dx * off;
+      if (free(nx, nz, MODELS.hydrant.r)) {
+        list[hi] = { x: nx, z: nz, rot: Math.atan2(tp.dz * side, -tp.dx * side), tint: old.tint ?? null };
+        const k = `${Math.floor(nx / 4)},${Math.floor(nz / 4)}`;
+        (spots.get(k) ?? spots.set(k, []).get(k)).push([nx, nz]);
+      }
     }
   }
   // extra news boxes under the 'L' stations
