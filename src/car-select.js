@@ -33,9 +33,9 @@ export class CarSelect {
       <div class="cs-panel">
         <div class="cs-title outline-y">CHOOSE YOUR RIDE</div>
         <div class="cs-stage">
-          <button class="cs-arrow cs-prev" type="button" aria-label="Previous car">&#8249;</button>
+          <button class="cs-arrow cs-prev" type="button" aria-label="Previous car"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5 8 12l7 7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
           <div class="cs-viewport"><div class="cs-track"></div></div>
-          <button class="cs-arrow cs-next" type="button" aria-label="Next car">&#8250;</button>
+          <button class="cs-arrow cs-next" type="button" aria-label="Next car"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
         </div>
         <div class="cs-hint outline-w"></div>
         <div class="cs-foot">

@@ -52,6 +52,7 @@ export const DAY3_PHONE_SCRIPT = Object.freeze({
       mode: 'full',
       thread: 'cfd',
       sender: 'player',
+      outbound: true,
       message: 'Fire is out. Scene is clear for EMTs.',
       button: 'CONTINUE',
     }),

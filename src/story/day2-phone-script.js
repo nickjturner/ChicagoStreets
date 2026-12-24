@@ -60,6 +60,7 @@ export const DAY2_PHONE_SCRIPT = Object.freeze({
     crash: Object.freeze({
       mode: 'full',
       sender: 'lawson',
+      outbound: true, // Lawson's phone: his report goes out on the right; header stays Dispatch
       messages: Object.freeze([
         'Sorry Boss, suspect just crashed into a grocery store on Ontario.',
         'Need CFD and EMT at my location ASAP.',

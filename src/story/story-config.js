@@ -64,6 +64,14 @@ export const CAST = {
     prefab: 'characters/lawson.js',
     notes: 'CPD navy uniform and peaked cap, dark skin. Day 2 phone sender and Day 4 crash-site officer.',
   },
+  dwayne: {
+    id: 'dwayne',
+    name: 'Dwayne Nelson',
+    role: 'recurring',
+    prefab: 'characters/dwayne.js',
+    states: ['idleWalk', 'knockedDown'],
+    notes: 'Young dark-skinned rookie football player. Casual hoodie variant (Day 4 Taxi, profile avatar) and navy/orange jersey variant (Day 5 Ambulance).',
+  },
 };
 
 /** All four placeholder states Rob supports (mirrors ROB_STATES in characters/rob.js). */
@@ -90,8 +98,30 @@ export const WEEK_ONE = {
   placeholder: true,
 };
 
+/** Week 2: The Rookie — five playable days following Dwayne Nelson's rookie debut. */
+/** @type {StoryDay[]} */
+const WEEK_TWO_DAYS = [
+  { id: 'w2-d1', index: 1, title: 'Day 1', beat: 'Game-Day Fan Shuttle', vehicle: 'Tour Bus', mission: 'w2d1', mode: 'storyWeek2Day1', cast: ['dwayne'], placeholder: false },
+  { id: 'w2-d2', index: 2, title: 'Day 2', beat: 'Tailgate Parking Lot Fire', vehicle: 'Fire Engine', mission: 'w2d2', mode: 'storyWeek2Day2', cast: ['dwayne'], placeholder: false },
+  { id: 'w2-d3', index: 3, title: 'Day 3', beat: 'Rival Fan Suspect Pursuit', vehicle: 'Police Squad Car', mission: 'w2d3', mode: 'storyWeek2Day3', cast: ['lawson', 'dwayne'], placeholder: false },
+  { id: 'w2-d4', index: 4, title: 'Day 4', beat: "VIP Run to the Players' Entrance", vehicle: 'Taxi', mission: 'w2d4', mode: 'storyWeek2Day4', cast: ['dwayne'], placeholder: false },
+  { id: 'w2-d5', index: 5, title: 'Day 5', beat: 'Medical Bay Stretcher Transport', vehicle: 'Ambulance', mission: 'w2d5', mode: 'storyWeek2Day5', cast: ['dwayne'], placeholder: false },
+];
+
+/** @type {StoryWeek} */
+export const WEEK_TWO = {
+  id: 'week-2',
+  number: 2,
+  title: 'The Rookie',
+  summary: "Dwayne Nelson's rookie debut: shuttle the fans, put out the tailgate fire, chase down the suspect, get Dwayne to the stadium and rush him to the ER.",
+  cast: ['dwayne', 'lawson'],
+  days: WEEK_TWO_DAYS,
+  hooks: [],
+  placeholder: false,
+};
+
 /** Every modelled week, in play order. Append future weeks here. @type {StoryWeek[]} */
-export const WEEKS = [WEEK_ONE];
+export const WEEKS = [WEEK_ONE, WEEK_TWO];
 
 /** Shape for a future week — copy, fill in, and add to WEEKS. */
 export const WEEK_TEMPLATE = Object.freeze({

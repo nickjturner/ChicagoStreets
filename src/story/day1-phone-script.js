@@ -21,6 +21,7 @@ export const DAY1_PHONE_SCRIPT = Object.freeze({
   triggers: Object.freeze({
     start: Object.freeze({
       mode: 'full',
+      thread: 'dispatch',
       sender: 'dispatch',
       message: 'Pick up requested at Near North Motel',
       button: 'ACCEPT',
@@ -32,12 +33,14 @@ export const DAY1_PHONE_SCRIPT = Object.freeze({
     }),
     pickup: Object.freeze({
       mode: 'full',
+      thread: 'rob',
       sender: 'rob',
       message: 'Take me to Jewelers Row, I have some diamonds to pick up',
       button: 'CONFIRM',
     }),
     midway: Object.freeze({
       mode: 'banner',
+      thread: 'rob',
       sender: 'rob',
       ms: 10400,
       variants: Object.freeze({
@@ -47,6 +50,7 @@ export const DAY1_PHONE_SCRIPT = Object.freeze({
     }),
     dropoff: Object.freeze({
       mode: 'full',
+      thread: 'rob',
       sender: 'rob',
       message: 'Thanks for getting me here, if you stick around I might have a diamond for you',
       button: 'CONTINUE',

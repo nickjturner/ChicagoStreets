@@ -13,7 +13,8 @@ export class CellPhone {
   constructor() {
     if (typeof document === 'undefined') throw new Error('CellPhone needs a DOM');
     this.messages = [];
-    this.threads = new Map([['default', this.messages]]); // optional named threads; Day 1/2 share 'default'
+    this.threads = new Map([['default', this.messages]]); // optional named threads
+    this.threadHeads = new Map(); // thread key -> fixed contact shown in the header
     this.activeThread = 'default';
     this.fullOpen = false;
     this._onContinue = null;
@@ -72,16 +73,21 @@ export class CellPhone {
     return list;
   }
 
-  /** One incoming message, or a `messages` array for consecutive bubbles. Full mode shows its thread. */
-  receive({ sender, message, messages = null, mode = 'banner', ms = 10000, button = 'CONTINUE', card = null, onContinue = null, thread = null, revealMs = 1500 }) {
+  /** One message, or a `messages` array for consecutive bubbles. Full mode shows its thread. */
+  receive({ sender, message, messages = null, mode = 'banner', ms = 10000, button = 'CONTINUE', card = null, onContinue = null, thread = null, revealMs = 1500, outbound = false }) {
     const who = sender ?? { name: 'Unknown' };
     const entries = Array.isArray(messages)
       ? messages.map((m, i) => (typeof m === 'string'
-        ? { sender: who, message: m, card: i === 0 ? card : null }
-        : { sender: m.sender ?? who, message: m.message ?? '', card: m.card ?? (i === 0 ? card : null) }))
-      : [{ sender: who, message: message ?? '', card }];
+        ? { sender: who, message: m, card: i === 0 ? card : null, outbound }
+        : { sender: m.sender ?? who, message: m.message ?? '', card: m.card ?? (i === 0 ? card : null), outbound: m.outbound ?? outbound }))
+      : [{ sender: who, message: message ?? '', card, outbound }];
     const key = thread ?? 'default';
     this.threadList(key).push(...entries);
+    // the header is the conversation contact: it stays fixed and never switches to an outbound sender
+    if (!this.threadHeads.has(key)) {
+      const incoming = entries.find((e) => !e.outbound);
+      if (incoming) this.threadHeads.set(key, incoming.sender);
+    }
     const last = entries[entries.length - 1];
     if (mode === 'full') {
       this.activeThread = key;
@@ -138,8 +144,9 @@ export class CellPhone {
     this._onContinue = onContinue;
     this.fullOpen = true;
     this.setClock();
-    this.headAvatar.replaceChildren(this.avatarEl(entry.sender));
-    this.headName.textContent = entry.sender.name ?? '';
+    const head = this.threadHeads.get(this.activeThread) ?? entry.sender;
+    this.headAvatar.replaceChildren(this.avatarEl(head));
+    this.headName.textContent = head.name ?? '';
     // A block of messages arrives one at a time: the first bubble now, then each next after revealMs
     // (default 1.5 s), with a typing-dots bubble showing while the next message is incoming.
     const list = this.threadList(this.activeThread);
@@ -155,12 +162,13 @@ export class CellPhone {
     if (pending > 0) {
       let i = firstShown;
       const typing = document.createElement('div');
-      typing.className = 'cp-msg cp-typing';
-      typing.appendChild(this.avatarEl(list[i].sender));
+      const typingOut = !!list[i].outbound;
+      typing.className = typingOut ? 'cp-msg cp-typing cp-msg-out' : 'cp-msg cp-typing';
       const dots = document.createElement('div');
       dots.className = 'cp-bubble cp-typing-bubble';
       dots.innerHTML = '<span></span><span></span><span></span>';
-      typing.appendChild(dots);
+      if (typingOut) { typing.appendChild(dots); typing.appendChild(this.avatarEl(list[i].sender)); }
+      else { typing.appendChild(this.avatarEl(list[i].sender)); typing.appendChild(dots); }
       this.threadEl.appendChild(typing);
       this.threadEl.scrollTop = this.threadEl.scrollHeight;
       const next = () => {
@@ -214,6 +222,7 @@ export class CellPhone {
     this._onContinue = null;
     this.messages.length = 0;
     for (const list of this.threads.values()) list.length = 0;
+    this.threadHeads.clear();
     this.activeThread = 'default';
     this.threadEl.replaceChildren();
     this.banner.classList.remove('show');
@@ -238,11 +247,11 @@ export class CellPhone {
   }
 
   messageEl(entry) {
+    const out = !!entry.outbound;
     const row = document.createElement('div');
-    row.className = 'cp-msg';
-    row.appendChild(this.avatarEl(entry.sender));
+    row.className = out ? 'cp-msg cp-msg-out' : 'cp-msg';
     const bubble = document.createElement('div');
-    bubble.className = 'cp-bubble';
+    bubble.className = out ? 'cp-bubble cp-bubble-out' : 'cp-bubble';
     const name = document.createElement('div');
     name.className = 'cp-sender';
     name.textContent = entry.sender.name ?? '';
@@ -251,7 +260,8 @@ export class CellPhone {
     text.textContent = entry.message;
     bubble.append(name, text);
     if (entry.card) bubble.appendChild(this.cardEl(entry.card));
-    row.appendChild(bubble);
+    if (out) { row.appendChild(bubble); row.appendChild(this.avatarEl(entry.sender)); }
+    else { row.appendChild(this.avatarEl(entry.sender)); row.appendChild(bubble); }
     return row;
   }
 
@@ -296,6 +306,7 @@ export class CellPhone {
       g.imageSmoothingEnabled = true;
       g.drawImage(image, cx - sw / 2, cz - sh / 2, sw, sh, 0, 0, W, H);
     }
+    if (card.noPin) return; // Week 2 previews draw their own pickup / destination / route markers onto mapImage
     if (card.highlight === 'zone') { // dispatch alert: a highlighted target zone around the map centre
       const r = W * 0.21;
       g.beginPath();

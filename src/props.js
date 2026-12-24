@@ -1127,6 +1127,26 @@ class PropSystem {
     if (pr.debris) { pr.debris.mesh.visible = false; pr.debris.prop = null; pr.debris = null; }
     T.mesh.setMatrixAt(pr.i, this._m.compose(this._p.set(pr.x, pr.y, pr.z), this._q.setFromAxisAngle(this._up, pr.rot), this._one));
   }
+
+  /** Story override: relocate a street prop (e.g., a hydrant moved nearer a fire scene). Returns its old spot. */
+  moveProp(pr, x, z, rot = pr.rot) {
+    if (!pr) return null;
+    const old = { x: pr.x, z: pr.z, y: pr.y, rot: pr.rot };
+    const oldKey = this.key(pr.x, pr.z), newKey = this.key(x, z);
+    const cell = this.grid.get(oldKey);
+    if (cell) { const i = cell.indexOf(pr); if (i >= 0) cell.splice(i, 1); }
+    pr.x = x; pr.z = z; pr.rot = rot;
+    pr.y = groundAt(x, z) + SLAB_H;
+    const offs = MODELS[pr.kind]?.circles ?? [0];
+    pr.circles = offs.map((o) => ({ x: x + Math.sin(rot) * o, z: z + Math.cos(rot) * o }));
+    (this.grid.get(newKey) ?? this.grid.set(newKey, []).get(newKey)).push(pr);
+    if (pr.smashed) this.restore(pr);
+    else {
+      const T = this.types[pr.kind];
+      T?.mesh.setMatrixAt(pr.i, this._m.compose(this._p.set(pr.x, pr.y, pr.z), this._q.setFromAxisAngle(this._up, rot), this._one));
+    }
+    return old;
+  }
 }
 
 function distTo(x, z, pts) {

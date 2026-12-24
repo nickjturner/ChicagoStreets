@@ -195,7 +195,7 @@ export class Sfx {
   horn() {
     const eng = this.eng;
     if (!eng.ready) return;
-    const out = eng.sfx, t = eng.now + 0.01, low = this.kind === 'tourbus' ? 262 : 330;
+    const out = eng.sfx, t = eng.now + 0.01, low = this.kind === 'tourbus' || this.kind === 'tourcoach' ? 262 : 330;
     for (const f of [low, low * 1.26]) eng.tone(out, t, f, 0.3, { type: 'sawtooth', gain: 0.06, attack: 0.012, release: 0.07 });
   }
 

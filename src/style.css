@@ -151,44 +151,32 @@ html.debug-mode:not(.touch-device) .hud-fps {
   background: rgba(74, 45, 125, 0.82);
   border: 3px solid #fff;
   border-radius: 999px;
-  padding: 5px 12px;
+  padding: 0 10px;
   box-shadow: 0 3px 0 var(--purple);
+  -webkit-tap-highlight-color: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 46px;
+  min-height: 44px;
+  gap: 0;
 }
 .hud-mode:hover {
   background: rgba(98, 62, 160, 0.9);
 }
-.hud-mode {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
 .hud-mode-icon {
-  width: 24px;
-  height: 16px;
-  flex: none;
-}
-.hud-mode-short {
-  display: none;
-}
-/* phones: a thumb-sized "CARS" button with the toy-car icon (opens the Car Selection Screen) */
-.touch-device .hud-mode-label {
-  display: none;
-}
-/* icon only: no CARS / RADIO words on a phone */
-.touch-device .hud-mode-short {
-  display: none;
-}
-.touch-device .hud-mode {
-  min-width: 46px;
-  min-height: 44px;
-  padding: 0 10px;
-  gap: 0;
-  justify-content: center;
-  border-width: 3px;
-}
-.touch-device .hud-mode-icon {
   width: 28px;
   height: 19px;
+  flex: none;
+}
+/* icon only: no CARS / STORY / PAUSE / RADIO words on any device */
+.hud-mode-label,
+.hud-mode-short,
+.hud-story-label,
+.hud-pause-label,
+.hud-radio-label,
+.hud-radio-short {
+  display: none;
 }
 
 /* the radio: a round button under the mode button, and a brief station-name line */
@@ -197,7 +185,10 @@ html.debug-mode:not(.touch-device) .hud-fps {
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  justify-content: center;
+  gap: 0;
+  min-width: 46px;
+  min-height: 44px;
   font: inherit;
   font-size: 12px;
   letter-spacing: 0.08em;
@@ -205,36 +196,17 @@ html.debug-mode:not(.touch-device) .hud-fps {
   background: rgba(74, 45, 125, 0.82);
   border: 3px solid #fff;
   border-radius: 999px;
-  padding: 4px 10px;
+  padding: 0 10px;
   box-shadow: 0 3px 0 var(--purple);
+  -webkit-tap-highlight-color: transparent;
 }
 .hud-radio:hover {
   background: rgba(98, 62, 160, 0.9);
 }
 .hud-radio svg {
-  width: 22px;
-  height: 17px;
-  flex: none;
-}
-.hud-radio-short {
-  display: none;
-}
-.touch-device .hud-radio-label {
-  display: none;
-}
-.touch-device .hud-radio {
-  min-width: 46px;
-  min-height: 44px;
-  padding: 0 10px;
-  gap: 0;
-  justify-content: center;
-}
-.touch-device .hud-radio svg {
   width: 24px;
   height: 19px;
-}
-.touch-device .hud-radio-short {
-  display: none;
+  flex: none;
 }
 .hud-audio {
   font-size: 15px;
@@ -254,7 +226,10 @@ html.debug-mode:not(.touch-device) .hud-fps {
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  justify-content: center;
+  gap: 0;
+  min-width: 46px;
+  min-height: 44px;
   font: inherit;
   font-size: 12px;
   letter-spacing: 0.06em;
@@ -262,7 +237,7 @@ html.debug-mode:not(.touch-device) .hud-fps {
   background: rgba(74, 45, 125, 0.82);
   border: 3px solid #fff;
   border-radius: 999px;
-  padding: 4px 12px;
+  padding: 0 10px;
   box-shadow: 0 3px 0 var(--purple);
   -webkit-tap-highlight-color: transparent;
 }
@@ -274,24 +249,17 @@ html.debug-mode:not(.touch-device) .hud-fps {
   height: 18px;
   flex: none;
 }
-.touch-device .hud-story {
-  min-width: 46px;
-  min-height: 44px;
-  padding: 0 10px;
-  gap: 0;
-  justify-content: center;
-}
-.touch-device .hud-story-label {
-  display: none;
-}
 
-/* the pause pill: sits between the CARS and RADIO pills (icon only on touch, where it is thumb-sized) */
+/* the pause button: the top icon of the stack on every device */
 .hud-pause {
   pointer-events: auto;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  justify-content: center;
+  gap: 0;
+  min-width: 46px;
+  min-height: 44px;
   font: inherit;
   font-size: 12px;
   letter-spacing: 0.06em;
@@ -299,7 +267,7 @@ html.debug-mode:not(.touch-device) .hud-fps {
   background: rgba(74, 45, 125, 0.82);
   border: 3px solid #fff;
   border-radius: 999px;
-  padding: 4px 10px;
+  padding: 0 10px;
   box-shadow: 0 3px 0 var(--purple);
   -webkit-tap-highlight-color: transparent;
 }
@@ -307,23 +275,9 @@ html.debug-mode:not(.touch-device) .hud-fps {
   background: rgba(98, 62, 160, 0.9);
 }
 .hud-pause svg {
-  width: 14px;
-  height: 14px;
-  flex: none;
-}
-.touch-device .hud-pause-label {
-  display: none;
-}
-.touch-device .hud-pause {
-  min-width: 46px;
-  min-height: 44px;
-  padding: 0 10px;
-  gap: 0;
-  justify-content: center;
-}
-.touch-device .hud-pause svg {
   width: 18px;
   height: 18px;
+  flex: none;
 }
 
 /* the camera view button: touch devices only (a small corner icon in the pill stack) */
@@ -353,6 +307,20 @@ html.debug-mode:not(.touch-device) .hud-fps {
 }
 .touch-device .hud-camera {
   display: inline-flex;
+}
+/* every HUD icon button matches the car button's original icon-only pill width */
+.hud-mode,
+.hud-story,
+.hud-pause,
+.hud-radio,
+.hud-camera {
+  box-sizing: border-box;
+  width: 54px;
+  min-width: 54px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-radius: 999px;
 }
 
 /* --- Car Selection Screen ------------------------------------------------------------------------ */
@@ -507,17 +475,22 @@ body:has(#car-select.show) #hud {
 }
 .cs-arrow {
   flex: none;
-  width: 46px;
-  height: 46px;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  padding: 0;
   border: 3px solid #fff;
   border-radius: 50%;
   background: rgba(74, 45, 125, 0.8);
   color: #fff;
-  font: inherit;
-  font-size: 30px;
-  line-height: 36px;
   cursor: pointer;
   opacity: 0.75;
+}
+.cs-arrow svg {
+  display: block;
+  width: 20px;
+  height: 20px;
 }
 .cs-arrow:hover {
   opacity: 1;
@@ -827,7 +800,8 @@ body:has(#story-screen.show) #hud {
   .cs-name { font-size: 18px; margin-top: 6px; }
   .cs-desc { font-size: 12px; }
   .cs-stats { min-height: 28px; margin-top: 5px; padding: 3px 6px; font-size: 11px; }
-  .cs-arrow { width: 38px; height: 38px; font-size: 24px; line-height: 30px; }
+  .cs-arrow { width: 34px; height: 34px; border-width: 2px; }
+  .cs-arrow svg { width: 18px; height: 18px; }
 }
 /* dispatch calls / takedowns: a short banner under the location sign */
 .hud-toast {
@@ -2237,8 +2211,10 @@ body:has(#pause-menu.show) #hud {
   animation: cs-in 0.18s ease-out;
 }
 .cp-device {
-  width: min(380px, 94vw);
-  height: 92vh;
+  aspect-ratio: 9 / 16;
+  height: min(92vh, 700px, calc(94vw * 16 / 9));
+  width: auto;
+  max-width: 94vw;
   display: flex;
   flex-direction: column;
   padding: 12px 14px 14px;
@@ -2299,6 +2275,9 @@ body:has(#pause-menu.show) #hud {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -2310,6 +2289,10 @@ body:has(#pause-menu.show) #hud {
   display: flex;
   align-items: flex-start;
   gap: 8px;
+}
+/* outbound (phone owner's own) messages: avatar on the right, grey bubble with a square top-right corner */
+.cp-msg-out {
+  flex-direction: row-reverse;
 }
 .cp-avatar {
   flex: none;
@@ -2347,6 +2330,15 @@ body:has(#pause-menu.show) #hud {
   background: #e9e1f7;
   color: #2a1f4a;
   box-shadow: 0 2px 0 rgba(74, 45, 125, 0.1);
+}
+.cp-bubble-out {
+  border-radius: 16px 4px 16px 16px;
+  border-color: #c7c7d2;
+  background: #dedee6;
+  box-shadow: 0 2px 0 rgba(42, 31, 74, 0.08);
+}
+.cp-bubble-out .cp-sender {
+  color: #67677a;
 }
 .cp-sender {
   margin-bottom: 3px;
@@ -2481,8 +2473,10 @@ body:has(#pause-menu.show) #hud {
     padding: 8px;
   }
   .cp-device {
-    width: min(340px, 92vw);
-    height: 94vh;
+    aspect-ratio: 9 / 16;
+    height: min(94vh, calc(92vw * 16 / 9));
+    width: auto;
+    max-width: 92vw;
     padding: 7px 10px 10px;
     border-width: 6px;
     border-radius: 24px;
@@ -2561,4 +2555,53 @@ body:has(#pause-menu.show) #hud {
   .cp-banner-text {
     font-size: 12px;
   }
+}
+
+/* Story Mode week selector arrows (Week 2+ campaign navigation) */
+.ss-week-nav {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  margin: 4px 0 2px;
+}
+.ss-week-nav .ss-title {
+  margin: 0;
+  cursor: default;
+}
+.ss-week-arrow {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  color: #fff7dc;
+  background: rgba(18, 22, 34, 0.78);
+  border: 2px solid rgba(255, 247, 220, 0.55);
+  border-radius: 50%;
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.12s ease, opacity 0.12s ease;
+}
+.ss-week-arrow svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+}
+.ss-week-arrow:hover:not(:disabled) {
+  background: rgba(242, 122, 36, 0.85);
+  border-color: #ffd84a;
+  transform: scale(1.06);
+}
+.ss-week-arrow:active:not(:disabled) { transform: scale(0.96); }
+.ss-week-arrow:disabled {
+  opacity: 0.28;
+  cursor: default;
+}
+.ss-week-count {
+  margin: 0 0 8px;
+  text-align: center;
+  font-size: 0.85rem;
+  letter-spacing: 0.16em;
+  opacity: 0.85;
 }

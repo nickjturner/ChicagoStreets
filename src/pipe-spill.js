@@ -48,7 +48,7 @@ const LENGTH = [6.4, 8.2]; // m: each length's own length (the crane's 600 mm st
 // the load in rows, bottom up, for each count: they nest in the grooves of the row under them
 const LOADS = { 9: [4, 3, 2], 10: [4, 3, 2, 1], 11: [4, 3, 4], 12: [4, 3, 4, 1] }; // (a row of four on three)
 const CAR_MASS = 0.67; // a sedan's mass in lengths of pipe (a length weighs about one and a half sedans)
-const TOPS = { car: 1.45, suv: 1.7, pickup: 1.55, van: 2.3, bus: 3.0, tourbus: 3.0, fire: 2.8, garbage: 3.2, ambulance: 2.8, plow: 2.8, dumpster: 1.35 }; // m: roof heights
+const TOPS = { car: 1.45, suv: 1.7, pickup: 1.55, van: 2.3, bus: 3.0, tourbus: 3.0, tourcoach: 3.6, fire: 2.8, garbage: 3.2, ambulance: 2.8, plow: 2.8, dumpster: 1.35 }; // m: roof heights
 const SPILL_HIT = IMPACT_MAJOR; // m/s: closing speed of a hit that bursts the load (15 mph: a Major hit)
 const CLEAR = 200; // m: drive this far off and the spill packs up (truck, marks and pipes)
 const HAZARD_BLINK = 1.1; // Hz

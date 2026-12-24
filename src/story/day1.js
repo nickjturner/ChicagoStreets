@@ -260,7 +260,7 @@ export class StoryDay1 {
       if (trig.mode === 'full') onContinue?.();
       return;
     }
-    this.phone.receive({ sender, message, mode: trig.mode, ms: trig.ms, button: trig.button ?? 'CONTINUE', card, onContinue });
+    this.phone.receive({ sender, message, mode: trig.mode, ms: trig.ms, button: trig.button ?? 'CONTINUE', card, onContinue, thread: trig.thread ?? null, outbound: trig.outbound ?? false });
   }
 
   /** Out of the cab, on the kerb side, a couple of steps onto the sidewalk. */

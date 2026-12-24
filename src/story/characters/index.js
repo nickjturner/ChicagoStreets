@@ -6,8 +6,15 @@ import { CFD_DISPATCH_PROFILE } from './cfd-dispatch.js';
 import { EMS_DISPATCH_PROFILE } from './ems-dispatch.js';
 import { JEWEL_PORTRAIT, JEWEL_PROFILE } from './jewel.js';
 import { createLawson, LAWSON_PORTRAIT, LAWSON_PROFILE } from './lawson.js';
+import { createDwayne, DWAYNE_PORTRAIT, DWAYNE_PROFILE, DWAYNE_STATES, DWAYNE_VARIANTS } from './dwayne.js';
+import { TRANSIT_DISPATCH_PORTRAIT, TRANSIT_DISPATCH_PROFILE } from './transit-dispatch.js';
 
-export { createRob, ROB_PORTRAIT, ROB_PROFILE, ROB_STATES, DISPATCH_PROFILE, CFD_DISPATCH_PROFILE, EMS_DISPATCH_PROFILE, JEWEL_PORTRAIT, JEWEL_PROFILE, createLawson, LAWSON_PORTRAIT, LAWSON_PROFILE };
+export {
+  createRob, ROB_PORTRAIT, ROB_PROFILE, ROB_STATES, DISPATCH_PROFILE, CFD_DISPATCH_PROFILE, EMS_DISPATCH_PROFILE,
+  JEWEL_PORTRAIT, JEWEL_PROFILE, createLawson, LAWSON_PORTRAIT, LAWSON_PROFILE,
+  createDwayne, DWAYNE_PORTRAIT, DWAYNE_PROFILE, DWAYNE_STATES, DWAYNE_VARIANTS,
+  TRANSIT_DISPATCH_PORTRAIT, TRANSIT_DISPATCH_PROFILE,
+};
 
 export const CHARACTERS = Object.freeze({
   rob: Object.freeze({
@@ -23,9 +30,17 @@ export const CHARACTERS = Object.freeze({
     profile: LAWSON_PROFILE,
     create: createLawson,
   }),
+  dwayne: Object.freeze({
+    id: 'dwayne',
+    name: DWAYNE_PROFILE.name,
+    profile: DWAYNE_PROFILE,
+    states: DWAYNE_STATES,
+    variants: DWAYNE_VARIANTS,
+    create: createDwayne,
+  }),
 });
 
-/** Build a character by id ('rob'). */
+/** Build a character by id ('rob', 'lawson', 'dwayne'). */
 export function createCharacter(id, opts) {
   const entry = CHARACTERS[id];
   if (!entry) throw new Error(`Unknown Story Mode character: ${id}`);

@@ -494,7 +494,7 @@ export class StoryDay2 {
       message = lines.length ? lines[Math.min(this.hitCount - 1, lines.length - 1)] : '';
       messages = null;
     }
-    this.phone.receive({ sender, message, messages, mode: trig.mode, ms: trig.ms, button: trig.button ?? 'CONTINUE', card, onContinue, revealMs: trig.revealMs });
+    this.phone.receive({ sender, message, messages, mode: trig.mode, ms: trig.ms, button: trig.button ?? 'CONTINUE', card, onContinue, revealMs: trig.revealMs, thread: trig.thread ?? null, outbound: trig.outbound ?? false });
   }
 
   /** Player contact never spins the suspect out or busts it early; it rides the hit out and dispatch warns. */

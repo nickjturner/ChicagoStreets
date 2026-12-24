@@ -193,6 +193,7 @@ export class StoryDay3 extends FireDispatch {
       card,
       onContinue,
       thread: trig.thread ?? null,
+      outbound: trig.outbound ?? false,
     });
   }
 

@@ -23,6 +23,11 @@ const MISSION_LOADERS = {
   storyDay3: () => import('../story/day3.js').then((m) => m.StoryDay3),
   storyDay4: () => import('../story/day4.js').then((m) => m.StoryDay4),
   storyDay5: () => import('../story/day5.js').then((m) => m.StoryDay5),
+  storyWeek2Day1: () => import('../story/week2/day1.js').then((m) => m.StoryWeek2Day1),
+  storyWeek2Day2: () => import('../story/week2/day2.js').then((m) => m.StoryWeek2Day2),
+  storyWeek2Day3: () => import('../story/week2/day3.js').then((m) => m.StoryWeek2Day3),
+  storyWeek2Day4: () => import('../story/week2/day4.js').then((m) => m.StoryWeek2Day4),
+  storyWeek2Day5: () => import('../story/week2/day5.js').then((m) => m.StoryWeek2Day5),
 };
 
 export const MODES = {
@@ -38,6 +43,11 @@ export const MODES = {
   storyDay3: { name: 'Fire Engine', mode: 'Story Mode', label: 'STORY · DAY 3', desc: 'Put out the wreck and the Ontario St grocery fire.', car: ['fire', '#c8202a'], mission: 'storyDay3', hidden: true },
   storyDay4: { name: 'Ambulance', mode: 'Story Mode', label: 'STORY · DAY 4', desc: 'Pick up Rob at the Ontario St crash and take him to the hospital.', car: ['ambulance', '#f4f4f0'], mission: 'storyDay4', hidden: true },
   storyDay5: { name: 'Import Tuner', mode: 'Story Mode', label: 'STORY · DAY 5', desc: 'Drive Rob from the hospital to the Washington/Dearborn Blue Line station and lose the patrol cars.', car: ['import', '#ff7a1a'], mission: 'storyDay5', hidden: true },
+  storyWeek2Day1: { name: 'Tour Bus', mode: 'Story Mode', label: 'STORY · WEEK 2 · DAY 1', desc: 'Pick up the football fans at 520 S Michigan and take them to the stadium tailgate.', car: ['tourcoach', '#2f5a4c'], mission: 'storyWeek2Day1', hidden: true },
+  storyWeek2Day2: { name: 'Fire Engine', mode: 'Story Mode', label: 'STORY · WEEK 2 · DAY 2', desc: 'Put out a vehicle and grill fire in the stadium tailgate parking lot.', car: ['fire', '#c8202a'], mission: 'storyWeek2Day2', hidden: true },
+  storyWeek2Day3: { name: 'Police Squad Car', mode: 'Story Mode', label: 'STORY · WEEK 2 · DAY 3', desc: 'As Officer Lawson, run down the rival fan muscle car before it escapes the city to the highway.', car: ['police', '#1b1c22'], mission: 'storyWeek2Day3', hidden: true },
+  storyWeek2Day4: { name: 'Taxi', mode: 'Story Mode', label: 'STORY · WEEK 2 · DAY 4', desc: 'Pick up Dwayne Nelson at 520 S Michigan and race him to the stadium players\' entrance.', car: ['taxi', '#ffcc12'], mission: 'storyWeek2Day4', hidden: true },
+  storyWeek2Day5: { name: 'Ambulance', mode: 'Story Mode', label: 'STORY · WEEK 2 · DAY 5', desc: 'Bring Dwayne Nelson out of the stadium medical bay on a stretcher and transport him to the hospital ER.', car: ['ambulance', '#f4f4f0'], mission: 'storyWeek2Day5', hidden: true },
 };
 
 export class ModeManager {

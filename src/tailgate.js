@@ -301,6 +301,8 @@ export class TailgateEvent {
     this.time = 0;
     this.clockCheck = 1;
     this.active = false;
+    this._force = null; // story override: true = on, false = off, null = follow the seasonal clock
+    this._smokeOn = true; // story override: grill smoke can be muted while the tailgate props stay on
     this.hits = 0;
     this.fans = []; // { proxy, kind: 'stand' | 'seat', i, x, z, yaw }
     this.tosses = [];
@@ -601,6 +603,19 @@ export class TailgateEvent {
     return (Math.floor(x / c) + 4096) * 8192 + (Math.floor(z / c) + 4096);
   }
 
+  /** Story override: keep the scene props on but the grill smoke off outside Day 2. */
+  setSmoke(on) {
+    this._smokeOn = on !== false;
+  }
+
+  /** Story override: hold the tailgate props on / off regardless of the seasonal clock (null releases it). */
+  setForce(on) {
+    this._force = on == null ? null : !!on;
+    const want = this._force ?? isTailgateTime();
+    if (want !== this.active) this.setActive(want);
+    else if (this._init) this.group.visible = want;
+  }
+
   /** Turn the Sunday tailgate on / off (event cars, props, fans, balls). */
   setActive(on) {
     on = !!on;
@@ -670,7 +685,7 @@ export class TailgateEvent {
     this.effects = effects ?? this.effects;
     if ((this.clockCheck -= dt) <= 0) {
       this.clockCheck = 1;
-      const on = isTailgateTime();
+      const on = this._force ?? isTailgateTime();
       if (on !== this.active) this.setActive(on);
     }
     if (!this.active) return 0;
@@ -831,6 +846,7 @@ export class TailgateEvent {
   }
 
   updateSmoke(dt, camera, player) {
+    if (!this._smokeOn) return;
     const smoke = this.effects?.smoke;
     if (!smoke) return;
     const cam = camera?.position;

@@ -93,6 +93,7 @@ const ENGINES = {
     turbo: [1500, 3000, 0.004, 0.9], whine: [34, 0.009], air: true,
   },
 };
+ENGINES.tourcoach = ENGINES.tourbus; // the Day 1 story coach shares the heavy bus diesel voice
 
 const clamp01 = (x) => Math.max(0, Math.min(1, x));
 const ease = (dt, tau) => 1 - Math.exp(-dt / Math.max(1e-3, tau)); // share of the way to the target this frame

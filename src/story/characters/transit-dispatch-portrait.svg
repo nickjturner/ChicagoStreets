@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1d4d63"/>
+      <stop offset="1" stop-color="#0d2433"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="72" fill="url(#bg)"/>
+  <!-- transit stripes background -->
+  <polygon points="0,64 512,0 512,38 0,114" fill="#f27a24" opacity="0.28"/>
+  <polygon points="0,458 512,394 512,426 0,492" fill="#ffd23f" opacity="0.18"/>
+  <!-- shoulders: transit blue jacket -->
+  <polygon points="58,512 86,396 184,340 256,374 328,340 426,396 454,512" fill="#1f5670"/>
+  <polygon points="86,396 184,340 256,374 256,406 168,366 82,426" fill="#2a6c8a"/>
+  <polygon points="426,396 328,340 256,374 256,406 344,366 430,426" fill="#164354"/>
+  <!-- reflective hi-vis stripes on shoulders -->
+  <polygon points="116,390 168,360 184,376 132,408" fill="#f7f4e8"/>
+  <polygon points="396,390 344,360 328,376 380,408" fill="#eae6d8"/>
+  <polygon points="196,402 256,420 316,402 316,430 256,448 196,430" fill="#ffd23f"/>
+  <polygon points="196,430 256,448 316,430 316,446 256,464 196,446" fill="#d9a51f"/>
+  <!-- collar -->
+  <polygon points="196,340 256,378 316,340 328,368 256,406 184,368" fill="#123240"/>
+  <!-- neck -->
+  <polygon points="216,282 296,282 306,344 256,368 206,344" fill="#b97f5c"/>
+  <polygon points="216,282 256,308 256,368 206,344" fill="#c98e69"/>
+  <!-- face -->
+  <polygon points="166,168 346,168 340,252 304,312 256,336 208,312 172,252" fill="#d69a72"/>
+  <polygon points="166,168 256,194 256,336 208,312 172,252" fill="#e3aa80"/>
+  <polygon points="346,168 256,194 256,336 304,312 340,252" fill="#c18660"/>
+  <!-- ears -->
+  <polygon points="150,212 168,204 174,254 156,260" fill="#c18660"/>
+  <polygon points="362,212 344,204 338,254 356,260" fill="#b97f5c"/>
+  <!-- hair under cap -->
+  <polygon points="164,174 180,128 344,128 348,174 312,160 256,166 200,160" fill="#3b2a20"/>
+  <!-- transit uniform cap -->
+  <polygon points="150,148 170,96 240,76 280,76 348,98 362,148" fill="#12384b"/>
+  <polygon points="170,96 240,76 280,76 300,102 240,112 180,110" fill="#1a4b63"/>
+  <polygon points="150,148 256,132 362,148 366,166 256,158 146,166" fill="#0b2533"/>
+  <!-- cap badge: transit roundel -->
+  <circle cx="256" cy="118" r="22" fill="#ffd23f"/>
+  <circle cx="256" cy="118" r="14" fill="#1f5670"/>
+  <rect x="243" y="112" width="26" height="12" rx="4" fill="#f7f4e8"/>
+  <circle cx="248" cy="124" r="4" fill="#f7f4e8"/>
+  <circle cx="264" cy="124" r="4" fill="#f7f4e8"/>
+  <!-- brows -->
+  <polygon points="198,202 242,206 240,216 196,212" fill="#3b2a20"/>
+  <polygon points="314,202 270,206 272,216 316,212" fill="#3b2a20"/>
+  <!-- eyes -->
+  <polygon points="204,224 238,226 236,238 208,236" fill="#f7f3ea"/>
+  <polygon points="308,224 274,226 276,238 304,236" fill="#f7f3ea"/>
+  <circle cx="223" cy="232" r="6.5" fill="#25201b"/>
+  <circle cx="289" cy="232" r="6.5" fill="#25201b"/>
+  <circle cx="225" cy="230" r="2.2" fill="#ffffff"/>
+  <circle cx="291" cy="230" r="2.2" fill="#ffffff"/>
+  <!-- nose -->
+  <polygon points="256,234 267,270 256,278 245,270" fill="#b97f5c"/>
+  <polygon points="256,234 261,270 256,276" fill="#d69a72"/>
+  <!-- smile -->
+  <polygon points="226,288 256,298 286,288 278,303 256,309 234,303" fill="#5b3226"/>
+  <polygon points="236,292 256,298 276,292 272,299 256,302 240,299" fill="#f7f3ea"/>
+  <!-- headset -->
+  <path d="M160 214 C160 128 210 92 256 92 C302 92 352 128 352 214" fill="none" stroke="#161b24" stroke-width="16" stroke-linecap="round"/>
+  <rect x="140" y="196" width="42" height="64" rx="16" fill="#161b24"/>
+  <rect x="148" y="208" width="22" height="40" rx="9" fill="#2f3745"/>
+  <rect x="330" y="196" width="42" height="64" rx="16" fill="#161b24"/>
+  <!-- boom mic -->
+  <path d="M162 250 C162 300 196 322 238 318" fill="none" stroke="#161b24" stroke-width="11" stroke-linecap="round"/>
+  <ellipse cx="246" cy="318" rx="20" ry="12" fill="#2f3745"/>
+  <ellipse cx="246" cy="316" rx="12" ry="6" fill="#4b5668"/>
+  <!-- rim light -->
+  <polygon points="346,168 338,204 362,212 348,174" fill="#ffffff" opacity="0.14"/>
+</svg>

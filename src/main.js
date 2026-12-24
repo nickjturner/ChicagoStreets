@@ -410,10 +410,10 @@ void RE_IndirectDiffuse_Toon(`,
     isDevMode: () => document.documentElement.classList.contains('debug-mode'), // (debug mode: reset / unlock-all actions)
     renderer,
     comic,
-  }); // Story Mode: Week 1 day cards, vehicle portraits and day locks
+  }); // Story Mode: Week 1 & Week 2 day cards, week arrows, vehicle portraits and day locks
   modes.deps.onStoryProgress = () => storyScreen.syncProgress(); // the Day 1 mission saved a day: refresh the cards
   storyScreen.onStartDay = (day) => {
-    const modeId = ({ day1: 'storyDay1', day2: 'storyDay2', day3: 'storyDay3', day4: 'storyDay4', day5: 'storyDay5' })[day.mission] ?? null;
+    const modeId = day.mode ?? ({ day1: 'storyDay1', day2: 'storyDay2', day3: 'storyDay3', day4: 'storyDay4', day5: 'storyDay5' })[day.mission] ?? null;
     if (!modeId) return false;
     const label = `COULD NOT START ${day.title.toUpperCase()}`;
     const start = async () => {

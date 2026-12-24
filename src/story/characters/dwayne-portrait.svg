@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#243a5c"/>
+      <stop offset="1" stop-color="#0f1a2e"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="72" fill="url(#bg)"/>
+  <g opacity="0.22" fill="#f27a24">
+    <polygon points="0,84 512,0 512,52 0,150"/>
+    <polygon points="0,440 512,360 512,404 0,492"/>
+  </g>
+  <!-- shoulders / athletic hoodie -->
+  <polygon points="66,512 92,398 188,338 256,374 324,338 420,398 446,512" fill="#262b36"/>
+  <polygon points="92,398 188,338 256,374 256,406 172,366 88,424" fill="#333a48"/>
+  <polygon points="420,398 324,338 256,374 256,406 340,366 424,424" fill="#1b2029"/>
+  <polygon points="150,370 362,370 384,418 128,418" fill="#f27a24"/>
+  <polygon points="128,418 384,418 390,442 122,442" fill="#161b24"/>
+  <!-- hood bunched behind the neck -->
+  <polygon points="166,326 346,326 380,378 256,352 132,378" fill="#303747"/>
+  <polygon points="166,326 256,352 132,378 142,344" fill="#3e4759"/>
+  <polygon points="346,326 256,352 380,378 370,344" fill="#232a37"/>
+  <!-- neck -->
+  <polygon points="214,282 298,282 308,344 256,368 204,344" fill="#4a2c1d"/>
+  <polygon points="214,282 256,310 256,368 204,344" fill="#5b3725"/>
+  <!-- jaw / face -->
+  <polygon points="164,170 348,170 342,252 308,310 256,336 204,310 170,252" fill="#6b422d"/>
+  <polygon points="164,170 256,196 256,336 204,310 170,252" fill="#7a4c34"/>
+  <polygon points="348,170 256,196 256,336 308,310 342,252" fill="#5b3725"/>
+  <polygon points="214,236 256,250 256,300 224,286" fill="#66402b"/>
+  <polygon points="298,236 256,250 256,300 288,286" fill="#4f3020"/>
+  <!-- ears -->
+  <polygon points="148,212 166,204 172,254 154,260" fill="#5b3725"/>
+  <polygon points="364,212 346,204 340,254 358,260" fill="#4a2c1d"/>
+  <!-- short fade hair -->
+  <polygon points="160,176 176,110 222,74 290,74 336,110 352,176 320,154 300,132 256,144 212,132 192,154" fill="#161412"/>
+  <polygon points="176,110 222,74 290,74 320,106 256,120 198,108" fill="#24211e"/>
+  <polygon points="160,176 192,154 212,132 256,144 256,170 214,168 182,190" fill="#111010"/>
+  <!-- brows -->
+  <polygon points="196,200 240,206 238,218 194,212" fill="#151312"/>
+  <polygon points="316,200 272,206 274,218 318,212" fill="#151312"/>
+  <!-- eyes -->
+  <polygon points="202,222 238,224 236,238 206,236" fill="#f7f3ea"/>
+  <polygon points="310,222 274,224 276,238 306,236" fill="#f7f3ea"/>
+  <circle cx="222" cy="231" r="7" fill="#1c1410"/>
+  <circle cx="290" cy="231" r="7" fill="#1c1410"/>
+  <circle cx="224" cy="229" r="2.4" fill="#ffffff"/>
+  <circle cx="292" cy="229" r="2.4" fill="#ffffff"/>
+  <!-- nose -->
+  <polygon points="256,232 268,270 256,278 244,270" fill="#4a2c1d"/>
+  <polygon points="256,232 262,270 256,276" fill="#6b422d"/>
+  <!-- confident smile -->
+  <polygon points="222,288 256,296 290,288 282,304 256,310 230,304" fill="#2a1712"/>
+  <polygon points="234,292 256,297 278,292 274,299 256,302 238,299" fill="#f7f3ea"/>
+  <!-- hoodie collar drawstrings -->
+  <polygon points="226,370 238,370 242,448 232,448" fill="#efe9dc"/>
+  <polygon points="286,370 274,370 270,448 280,448" fill="#efe9dc"/>
+  <circle cx="237" cy="450" r="6" fill="#f27a24"/>
+  <circle cx="275" cy="450" r="6" fill="#f27a24"/>
+  <!-- orange chest stripe detail -->
+  <polygon points="156,384 356,384 360,396 152,396" fill="#ffa04a" opacity="0.55"/>
+  <!-- subtle rim light -->
+  <polygon points="348,170 340,208 364,212 352,176" fill="#ffffff" opacity="0.14"/>
+</svg>
