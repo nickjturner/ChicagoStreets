@@ -3317,6 +3317,13 @@ const NO_KERB_PARKING = [
   { re: /\b(Grand Ave|Illinois St)$/, box: [150, 3000, -800, -400] }, // out to Navy Pier
 ];
 const DEARBORN_PARK = [[-362, 1499], [-114, 1494], [-110, 2036], [-354, 2040]]; // walled (south-loop.js): no bays into it
+// hand-placed laybys: a hotel's pull-in for its guests, stepped out of the walk like a bay (deeper, with longer
+// returns) whatever the street's parking rule, only where the walk keeps PARK_WALK. `k` names it for the app (the
+// Congress Plaza Hotel's canopy hangs over the walk behind it, congress-hotel.js); box = the stretch of curb; way =
+// the OSM drive it stands for (not a street of its own in the game, so not a mouth to keep clear of)
+const LAYBYS = [
+  { k: 'congress', re: /^S Michigan Ave$/, side: 'W', box: [140, 165, 1156, 1181], d: 3.6, t: 4.0, way: 1301638772 }, // 520 S Michigan: OSM's one-way guest drive, in off Michigan at z 1159, back out where the fourth lane starts
+];
 const kerbParking = [];
 {
   const D = PARK_D, T = PARK_T;
@@ -3360,22 +3367,22 @@ const kerbParking = [];
   const softG = grid([...parks, ...plazas, ...railings, ...cuts, ...bridgeClear, ...ramps.map((r) => r.poly), ...greenFeatures.filter((f) => f.tags.leisure === 'garden')]); // (gardens: the curbside planting beds stay)
   // every other street, alley and driveway, as segments on the grid (for the gaps at their mouths), plus the rail lines
   const segG = new Map();
-  const addSeg = (ax, az, bx, bz, half, name) => {
-    const s = { ax, az, bx, bz, half, name };
+  const addSeg = (ax, az, bx, bz, half, name, way = null) => {
+    const s = { ax, az, bx, bz, half, name, way };
     for (let i = Math.floor((Math.min(ax, bx) - half - 6) / CELL); i <= Math.floor((Math.max(ax, bx) + half + 6) / CELL); i++)
       for (let j = Math.floor((Math.min(az, bz) - half - 6) / CELL); j <= Math.floor((Math.max(az, bz) + half + 6) / CELL); j++) (segG.get(key(i, j)) ?? segG.set(key(i, j), []).get(key(i, j))).push(s);
   };
-  const addLine = (pts, half, name) => { for (let i = 1; i < pts.length; i++) addSeg(pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], half, name); };
-  for (const r of roads) addLine(r.pts, r.w / 2, r.name ?? '');
+  const addLine = (pts, half, name, way) => { for (let i = 1; i < pts.length; i++) addSeg(pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], half, name, way); };
+  for (const r of roads) addLine(r.pts, r.w / 2, r.name ?? '', r.id);
   for (const w of ways.values()) {
     const t = w.tags;
     if (t.highway !== 'service' || !/driveway|parking_aisle|drive-through/.test(t.service ?? '') || underground(t)) continue;
-    addLine(wayPts(w), 2.5, '');
+    addLine(wayPts(w), 2.5, '', w.id);
   }
   for (const rl of rails) addLine(rl.pts, 3.5, '#rail');
   if (metra) addLine(metra.pts, metra.hw + 8, '#rail');
   if (unionCut) addLine(unionCut.pts, unionCut.hw + 8, '#rail');
-  const nearOther = (x, z, name) => (segG.get(key(Math.floor(x / CELL), Math.floor(z / CELL))) ?? []).some((s) => s.name !== name && segDist(x, z, [[s.ax, s.az], [s.bx, s.bz]]) < s.half + 2.5);
+  const nearOther = (x, z, name, own = null) => (segG.get(key(Math.floor(x / CELL), Math.floor(z / CELL))) ?? []).some((s) => s.name !== name && (own == null || s.way !== own) && segDist(x, z, [[s.ax, s.az], [s.bx, s.bz]]) < s.half + 2.5); // (own: the OSM drive a layby stands for)
   const offEdge = (x, z) => x - minX < 45 || maxX - x < 45 || z - minZ < 45 || maxZ - z < 45;
   const nearThings = (x, z) =>
     barricades.some((b) => Math.abs(b.x - x) < 25 && Math.abs(b.z - z) < 25) ||
@@ -3441,6 +3448,23 @@ const kerbParking = [];
     return other.road.name !== e.road.name || ux * vx + uz * vz > -0.87 ? 8 : 0; // a bend or a change of street
   };
 
+  // is there room for a bay `D` m deep at `s` along edge e's side sd? Plain walk (no building, plaza, lawn, bed,
+  // rail, ramp or other street's mouth) where the bay goes, and PARK_WALK of it left behind the bay
+  const roomAt = (e, L, hw, sd, s, D, name, own = null) => {
+    const [px, pz] = plSample(e.pts, s), [qx, qz] = plSample(e.pts, Math.max(0, s - 0.5)), [wx, wz] = plSample(e.pts, Math.min(L, s + 0.5));
+    const ul = Math.hypot(wx - qx, wz - qz) || 1, ux = (wx - qx) / ul, uz = (wz - qz) / ul, ox = -uz * sd, oz = ux * sd;
+    const at = (l) => [px + ox * (hw + l), pz + oz * (hw + l)];
+    for (const l of [0.4, 1.3, 2.2, D + 0.3]) {
+      const [x, z] = at(l);
+      if (!hit(walkG, x, z) || hit(solidG, x, z) || hit(softG, x, z) || nearOther(x, z, name, own)) return false;
+    }
+    for (const l of [D + 1.0, D + 2.0, D + PARK_WALK]) {
+      const [x, z] = at(l);
+      if (!hit(walkG, x, z) || hit(solidG, x, z) || (l < D + PARK_WALK && hit(lawnG, x, z))) return false;
+    }
+    const [cx, cz] = at(D / 2);
+    return !offEdge(cx, cz) && !nearThings(cx, cz);
+  };
   const bays = [];
   const why = { tag: 0, osm: 0, known: 0, residential: 0 };
   const byStreet = new Map();
@@ -3471,22 +3495,7 @@ const kerbParking = [];
       src ??= 'osm';
       const wanted = (s) => !noIv.some((q) => s >= q.s0 && s <= q.s1) && (all || yesIv.some((q) => s >= q.s0 && s <= q.s1));
       // walk the side a metre at a time: is there room for the bay here?
-      const ok = (s) => {
-        if (!wanted(s)) return false;
-        const [px, pz] = plSample(e.pts, s), [qx, qz] = plSample(e.pts, Math.max(0, s - 0.5)), [wx, wz] = plSample(e.pts, Math.min(L, s + 0.5));
-        const ul = Math.hypot(wx - qx, wz - qz) || 1, ux = (wx - qx) / ul, uz = (wz - qz) / ul, ox = -uz * sd, oz = ux * sd;
-        const at = (l) => [px + ox * (hw + l), pz + oz * (hw + l)];
-        for (const l of [0.4, 1.3, 2.2, D + 0.3]) {
-          const [x, z] = at(l);
-          if (!hit(walkG, x, z) || hit(solidG, x, z) || hit(softG, x, z) || nearOther(x, z, name)) return false;
-        }
-        for (const l of [D + 1.0, D + 2.0, D + PARK_WALK]) {
-          const [x, z] = at(l);
-          if (!hit(walkG, x, z) || hit(solidG, x, z) || (l < D + PARK_WALK && hit(lawnG, x, z))) return false;
-        }
-        const [cx, cz] = at(D / 2);
-        return !offEdge(cx, cz) && !nearThings(cx, cz);
-      };
+      const ok = (s) => wanted(s) && roomAt(e, L, hw, sd, s, D, name);
       let a = null, prev = null;
       const flush = (b) => {
         if (a == null || b - a < 2 * T + PARK_MIN) { a = null; return; }
@@ -3503,25 +3512,51 @@ const kerbParking = [];
       if (a != null) flush(prev);
     }
   }
-  // carve the bays out of the sidewalk blocks: the curb returns at 45° at each end
+  // the hand-placed laybys: the stretch of each curb in its box with room for it (junction clearances kept)
+  const laybys = [];
+  for (const lb of LAYBYS) {
+    for (const e of edges) {
+      const r = e.road, name = r.name ?? '';
+      if (!lb.re.test(name) || r.bridge || r.layer || e.prof || r.surfaced) continue;
+      const L = edgeLen.get(e) ?? plLength(e.pts), hw = r.w / 2;
+      const [ax, az] = e.pts[0], [bx, bz] = e.pts[e.pts.length - 1], dl = Math.hypot(bx - ax, bz - az) || 1, ex = (bx - ax) / dl, ez = (bz - az) / dl;
+      const lo = endMargin(e, e.a), hi = L - endMargin(e, e.b);
+      for (const sd of [-1, 1]) {
+        const nx = -ez * sd, nz = ex * sd, compass = Math.abs(nx) > Math.abs(nz) ? (nx > 0 ? 'E' : 'W') : nz > 0 ? 'S' : 'N';
+        if (compass !== lb.side) continue;
+        // (the longest run with room, in the box)
+        let a = null, b = null, best = null;
+        for (let s = Math.max(lo, 0.5); s <= hi + 0.25; s += 0.5) {
+          const [px, pz] = plSample(e.pts, Math.min(s, hi));
+          if (s <= hi && inBoxOf(lb.box, px, pz) && roomAt(e, L, hw, sd, s, lb.d, name, lb.way)) { a ??= s; b = s; continue; }
+          if (a != null && (!best || b - a > best[1] - best[0])) best = [a, b];
+          a = null;
+        }
+        if (best && best[1] - best[0] >= 2 * lb.t + PARK_MIN) laybys.push({ e, sd, a: best[0], b: best[1], hw, D: lb.d, T: lb.t, k: lb.k });
+      }
+    }
+  }
+  // carve the bays out of the sidewalk blocks: the curb returns at 45° at each end (a layby's are longer, shallower)
   const polys = [];
-  for (const { e, sd, a, b, hw } of bays) {
-    const ss = [a, a + T];
-    for (let s = a + T + 3; s < b - T - 1; s += 3) ss.push(s);
-    ss.push(b - T, b);
+  for (const { e, sd, a, b, hw, D: d = D, T: t = T, k } of [...bays, ...laybys]) {
+    const ss = [a, a + t];
+    for (let s = a + t + 3; s < b - t - 1; s += 3) ss.push(s);
+    ss.push(b - t, b);
     const outer = [], inner = [], line = [];
     for (const s of ss) {
       const [px, pz] = plSample(e.pts, s), [qx, qz] = plSample(e.pts, Math.max(0, s - 0.5)), [wx, wz] = plSample(e.pts, Math.min(edgeLen.get(e) ?? plLength(e.pts), s + 0.5));
       const ul = Math.hypot(wx - qx, wz - qz) || 1, ux = (wx - qx) / ul, uz = (wz - qz) / ul, ox = -uz * sd, oz = ux * sd;
-      const dep = D * Math.max(0, Math.min(1, (s - a) / T, (b - s) / T));
+      const dep = d * Math.max(0, Math.min(1, (s - a) / t, (b - s) / t));
       outer.push([px + ox * (hw + dep), pz + oz * (hw + dep)]);
       inner.push([px + ox * (hw - 0.5), pz + oz * (hw - 0.5)]);
       line.push([px + ox * hw, pz + oz * hw]);
     }
     polys.push({ outer: [...outer, ...inner.reverse()], holes: [] });
     // the curb line the bay hangs off (from the start of its return to the end of the other), in the edge's direction
-    kerbParking.push({ e, sd, line: rp(simplify(line, 0.05)) });
+    kerbParking.push(k ? { e, sd, line: rp(simplify(line, 0.05)), d, t, k } : { e, sd, line: rp(simplify(line, 0.05)) });
   }
+  for (const q of laybys) console.log(`• layby '${q.k}': ${q.e.road.name}, ${r1(q.b - q.a)} m of curb, ${q.D} m deep`);
+  for (const lb of LAYBYS) if (!laybys.some((q) => q.k === lb.k)) console.warn(`  ! layby '${lb.k}' found no room`);
   if (polys.length) blocks = boolOp(ClipType.ctDifference, normPaths(blocks), normPaths(polys)).filter(bigEnough(25));
   const metres = bays.reduce((m, q) => m + q.b - q.a - 2 * T, 0);
   console.log(`• street parking: ${bays.length} bays, ${(metres / 1000).toFixed(1)} km of curb (OSM tags ${(why.tag / 1000).toFixed(1)} km, OSM strips ${(why.osm / 1000).toFixed(1)} km [${mapped} mapped], known streets ${(why.known / 1000).toFixed(1)} km, residential ${(why.residential / 1000).toFixed(1)} km)`);
@@ -3945,7 +3980,7 @@ const out = {
   lots,
   fuel, // gas stations: forecourt {outer, holes}, drives [x, z, dx, dz], canopy {x, z, ux, uz, len, dep}, store ring, sign [x, z]
   // street parking bays: the curb line each hangs off (edge direction), its side of the edge (+1 = right), depth + end returns
-  parking: { d: PARK_D, t: PARK_T, bays: kerbParking.map((p) => ({ e: edges.indexOf(p.e), sd: p.sd, line: p.line })) },
+  parking: { d: PARK_D, t: PARK_T, bays: kerbParking.map((p) => ({ e: edges.indexOf(p.e), sd: p.sd, line: p.line, ...(p.k ? { d: p.d, t: p.t, k: p.k } : {}) })) }, // (a layby: its own depth + returns, and its name)
   cuts: cuts.map(roundPoly),
   sunk: sunkNodes,
   subway,

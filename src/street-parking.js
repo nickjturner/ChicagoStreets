@@ -50,8 +50,9 @@ export function prepKerbs(map) {
     const e = map.edges[b.e];
     if (!e || b.line.length < 2) continue;
     const line = new Polyline(b.line.flat());
-    if (line.length < 2 * P.t + 4) continue;
-    const st = { edge: e, sd: b.sd, line, d: P.d, t: P.t };
+    const d = b.d ?? P.d, t = b.t ?? P.t; // (a hotel's layby: its own depth and longer returns)
+    if (line.length < 2 * t + 4) continue;
+    const st = { edge: e, sd: b.sd, line, d, t, layby: b.k ?? null };
     strips.push(st);
     (byEdge.get(e) ?? byEdge.set(e, []).get(e)).push(st);
   }
@@ -107,7 +108,6 @@ export function buildStreetParking(ctx) {
     bays++;
     const L = st.line.length, T = st.t, D = st.d;
     const face = e.one ? e.one : st.sd;
-    const busy = 0.6 + rng() * 0.3;
     const myStops = stops.filter((b) => b.edge === e.id && (b.dir ?? 1) === st.sd);
     // does a car of this size fit with its front bumper `s` along the bay? (all on the asphalt, clear of the L's
     // columns, poles and anything else solid, the egg acts, the bus zone and the dibs chairs)
@@ -124,6 +124,8 @@ export function buildStreetParking(ctx) {
       }
       return { x, z, ox, oz, dx: t.dx, dz: t.dz };
     };
+    if (st.layby) { cars += parkLayby(ctx, st, fits, face); continue; }
+    const busy = 0.6 + rng() * 0.3;
     for (let s = T + 0.3 + rng() * 2.5; ;) {
       let u = rng(), kind = 'sedan';
       for (const [k, share] of STREET_MIX) { if (u < share) { kind = k; break; } u -= share; }
@@ -142,6 +144,33 @@ export function buildStreetParking(ctx) {
     }
   }
   return { bays, cars };
+}
+
+/**
+ * A hotel's layby (the Congress Plaza Hotel's on Michigan): not a row of parked cars but a guest's car pulled right
+ * up to the front of it, sometimes another waiting behind, the rest free to pull into. Dark hotel cars: black or
+ * charcoal SUVs and sedans, now and then a silver one. Different each visit.
+ */
+function parkLayby(ctx, st, fits, face) {
+  const L = st.line.length, T = st.t;
+  const pick = (list) => list[Math.floor(Math.random() * list.length)];
+  const kinds = [Math.random() < 0.7 ? 'suv' : 'sedan'];
+  if (Math.random() < 0.55) kinds.push(Math.random() < 0.5 ? 'suv' : 'sedan');
+  // the front of the layby: its far end if the traffic runs along the strip, else its start
+  const fwd = face > 0, lo = T + 0.3, hi = L - T - 0.3;
+  let at = fwd ? hi : lo, n = 0;
+  for (const kind of kinds) {
+    const len = parkedLength(kind), gap = Math.random() * (n ? 1.2 : 0.8);
+    const s = fwd ? at - len - gap : at + gap; // (s: the car's end nearer the strip's start)
+    if (s < lo || s + len > hi) break;
+    const p = fits(s, len, DIMS[kind].width);
+    if (!p) break;
+    const paint = kind === 'suv' ? ['#2b2d38', '#2b2d38', '#3b3f52', '#c9ccd8'] : ['#2b2d38', '#3b3f52', '#3b3f52', '#c9ccd8'];
+    ctx.parked.add(ctx, kind, pick(paint), p.x, p.z, Math.atan2(p.dx * face, p.dz * face));
+    at = fwd ? s - 1.0 : s + len + 1.0; // (the next one waits a door's width behind)
+    n++;
+  }
+  return n;
 }
 
 // --- drawing every parked car ------------------------------------------------------------------------------
