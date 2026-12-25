@@ -24,10 +24,12 @@
 //   Egg cues                 — the singers' jump-blues band (same five tunes, 144 BPM, brass stabs and harp
 //                              fills, muffled by a distance low-pass until you get close), an upbeat 128 BPM
 //                              1960s rock-and-roll groove (the parade), and the Bucket Boys' hollow
-//                              bucket-and-rim street beat on Michigan Avenue.
+//                              bucket-and-rim street beat on Michigan Avenue; and the State Street preacher's
+//                              voice through his cheap megaphone (preacher.js).
 import { hz } from './engine.js';
 import { Track } from './track.js';
 import { carolStation, crowdBabbleCue } from './christmas.js';
+import { preacherCue } from './preacher.js';
 import { TUNES, RESPONSES, TURNAROUNDS, makeMedley, chordRoot, chordVoicing, bluesScale, isBlueNote } from './blues-tunes.js';
 import { MONTH } from '../calendar.js';
 import { load, save } from '../save.js';
@@ -675,7 +677,7 @@ export class Music {
     // (lolla: the Wicker Park Beats station itself, bleeding out of the festival stage's PA, loud)
     // (chatter: the voiced crowd for the busy outdoor places — the Riverwalk and Clark St patios, the park
     // by Cloud Gate and Taste of Chicago — all year, from the same crowdBabbleCue as December's market)
-    this.cues = { singers: cue(jumpBluesCue), parade: cue(paradeCue, 0.6), bucketBoys: cue(bucketCue, 0.9), movie: cue(movieCue, 0.8), chatter: cue(crowdBabbleCue, 1.2, 'chatterSize'), lolla: cue((e, out) => indieStation(e, out).track, 1.25) };
+    this.cues = { singers: cue(jumpBluesCue), parade: cue(paradeCue, 0.6), bucketBoys: cue(bucketCue, 0.9), movie: cue(movieCue, 0.8), chatter: cue(crowdBabbleCue, 1.2, 'chatterSize'), lolla: cue((e, out) => indieStation(e, out).track, 1.25), preacher: cue(preacherCue, 1) };
     if (HOLIDAYS) { // December: the carols in the street, and the crowd round the market and the rink
       this.cues.christmas = cue(carolStation, 0.85);
       this.cues.crowd = cue(crowdBabbleCue, 0.9, 'crowdSize');

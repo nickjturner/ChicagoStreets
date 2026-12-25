@@ -221,6 +221,54 @@ const FAR = [
 ];
 
 /**
+ * One chatter voice: a sawtooth (rich enough to feed the formants) through two vowel formants into a gentle
+ * envelope — every voice is pitched, so nothing sounds like air. `v` is a voice row (NEAR / MID / FAR above),
+ * `lfo` the shared vibrato oscillator, `dest` the bus it talks into. Also the street preacher's voice (preacher.js).
+ */
+export function chatterVoice(eng, v, lfo, dest) {
+  const ctx = eng.ctx;
+  const osc = ctx.createOscillator(), og = ctx.createGain(), env = ctx.createGain(), pan = ctx.createStereoPanner(), vib = ctx.createGain();
+  const f1 = ctx.createBiquadFilter(), f2 = ctx.createBiquadFilter(), g1 = ctx.createGain(), g2 = ctx.createGain();
+  osc.type = 'sawtooth';
+  osc.frequency.value = v.pitch;
+  og.gain.value = 0.45; // the voice's level going into the formants
+  f1.type = f2.type = 'bandpass';
+  f1.frequency.value = v.fmt1;
+  f1.Q.value = 7;
+  f2.frequency.value = v.fmt2;
+  f2.Q.value = 10;
+  g1.gain.value = 0.9; // the first formant carries most of the vowel
+  g2.gain.value = 0.45;
+  env.gain.value = 0.0001;
+  pan.pan.value = v.pan ?? 0;
+  vib.gain.value = 7; // ±7 cents of vibrato
+  lfo.connect(vib).connect(osc.detune);
+  osc.connect(og);
+  og.connect(f1).connect(g1).connect(env);
+  og.connect(f2).connect(g2).connect(env);
+  env.connect(pan).connect(dest);
+  osc.start();
+  return { ...v, osc, og, env, fmt1: v.fmt1, fmt2: v.fmt2, f1, f2, next: eng.now + 0.1 + Math.random() * 1.8 };
+}
+
+/**
+ * One syllable of a chatterVoice(): the vowel drifts, the pitch sags away, and the level swells in and falls
+ * gently. The syllable is long enough (0.1 s or more) that the next one can start over its tail. `lift` raises
+ * the syllable's pitch (a preacher's stressed word); `r` is the random source.
+ */
+export function chatterSyllable(v, at, len, level = 1, lift = 1, r = Math.random) {
+  v.f1.frequency.setTargetAtTime(v.fmt1 * (0.88 + r() * 0.24), at, 0.02);
+  v.f2.frequency.setTargetAtTime(v.fmt2 * (0.86 + r() * 0.28), at, 0.02);
+  const f = v.pitch * lift * (0.93 + r() * 0.14) * (1 + ((r() * 2 - 1) * (v.drift ?? 12)) / 1200); // and its own wander
+  v.osc.frequency.setTargetAtTime(f, at, 0.022);
+  v.osc.frequency.setTargetAtTime(f * (0.95 + r() * 0.04), at + len * 0.55, len * 0.4); // a falling tail
+  const g = v.gain * level * (0.7 + r() * 0.3);
+  v.env.gain.setTargetAtTime(g, at, 0.04);
+  v.env.gain.setTargetAtTime(g * 0.8, at + len * 0.6, len * 0.35);
+  v.env.gain.setTargetAtTime(0.0001, at + len, 0.06);
+}
+
+/**
  * The crowd at the Christkindlmarket, round the ice rink, on a busy patio or in a park full of people.
  * Not white noise: voiced chains talk over each other in slurred one-to-six-syllable phrases with short
  * pauses between them, the vowels moving under the syllables, with the odd laugh and a mug going down.
@@ -261,32 +309,7 @@ export function crowdBabbleCue(eng, out) {
       // one slow vibrato shared by every voice: a little life in the pitch, no noise at all
       lfo = ctx.createOscillator();
       lfo.frequency.value = 5.1;
-      /** One voice: a sawtooth (rich enough to feed the formants) through two vowel formants into a gentle
-       * envelope — every voice is pitched, so nothing sounds like air. `dest` is the near or far bus. */
-      const make = (v, dest) => {
-        const osc = ctx.createOscillator(), og = ctx.createGain(), env = ctx.createGain(), pan = ctx.createStereoPanner(), vib = ctx.createGain();
-        const f1 = ctx.createBiquadFilter(), f2 = ctx.createBiquadFilter(), g1 = ctx.createGain(), g2 = ctx.createGain();
-        osc.type = 'sawtooth';
-        osc.frequency.value = v.pitch;
-        og.gain.value = 0.45; // the voice's level going into the formants
-        f1.type = f2.type = 'bandpass';
-        f1.frequency.value = v.fmt1;
-        f1.Q.value = 7;
-        f2.frequency.value = v.fmt2;
-        f2.Q.value = 10;
-        g1.gain.value = 0.9; // the first formant carries most of the vowel
-        g2.gain.value = 0.45;
-        env.gain.value = 0.0001;
-        pan.pan.value = v.pan;
-        vib.gain.value = 7; // ±7 cents of vibrato
-        lfo.connect(vib).connect(osc.detune);
-        osc.connect(og);
-        og.connect(f1).connect(g1).connect(env);
-        og.connect(f2).connect(g2).connect(env);
-        env.connect(pan).connect(dest);
-        osc.start();
-        return { ...v, osc, og, env, fmt1: v.fmt1, fmt2: v.fmt2, f1, f2, next: eng.now + 0.1 + r() * 1.8 };
-      };
+      const make = (v, dest) => chatterVoice(eng, v, lfo, dest); // (`dest`: the near, middle or far bus)
       // the three layers: the near voices talk straight into the cue; the middle and far layers sit behind
       // a low-pass (distance eats the top end) and a few metres of delay, each on its own gain
       const layerBus = (cut, sec) => {
@@ -327,21 +350,7 @@ export function crowdBabbleCue(eng, out) {
     },
     step(t, i, bar, dur) {
       if (!voices) return;
-      /**
-       * One syllable: the vowel drifts, the pitch sags away, and the level swells in and falls gently. The
-       * syllable is long enough (0.1 s or more) that the next one can start over its tail.
-       */
-      const syllable = (v, at, len, level = 1) => {
-        v.f1.frequency.setTargetAtTime(v.fmt1 * (0.88 + r() * 0.24), at, 0.02);
-        v.f2.frequency.setTargetAtTime(v.fmt2 * (0.86 + r() * 0.28), at, 0.02);
-        const f = v.pitch * (0.93 + r() * 0.14) * (1 + ((r() * 2 - 1) * (v.drift ?? 12)) / 1200); // and its own wander
-        v.osc.frequency.setTargetAtTime(f, at, 0.022);
-        v.osc.frequency.setTargetAtTime(f * (0.95 + r() * 0.04), at + len * 0.55, len * 0.4); // a falling tail
-        const g = v.gain * level * (0.7 + r() * 0.3);
-        v.env.gain.setTargetAtTime(g, at, 0.04);
-        v.env.gain.setTargetAtTime(g * 0.8, at + len * 0.6, len * 0.35);
-        v.env.gain.setTargetAtTime(0.0001, at + len, 0.06);
-      };
+      const syllable = (v, at, len, level = 1) => chatterSyllable(v, at, len, level, 1, r);
       /** A phrase of one to six slurred syllables (now and then a longer run-on), each over the last one's
        * tail. The voice's `len` makes one person's words clipped and the next one's drawn out. */
       const phrase = (v, at) => {

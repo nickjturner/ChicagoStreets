@@ -34,7 +34,7 @@ import { groundAt } from './terrain.js';
 import { vehicleMaterial, getGradientMap } from './materials.js';
 import { Polyline } from './path.js';
 import { arcadeTrim } from './arcades.js';
-import { scaffold, dearbornScaffoldSpot } from './easter-eggs.js';
+import { scaffold, dearbornScaffoldSpot, coversSidewalkAct } from './easter-eggs.js';
 import { BLOCK, SLING_TOP, blockHalfGeom, blockSlingGeom, blockRubbleGeom, blockDust } from './crane-block.js';
 import { craneTruck, craneBoom, boomSway, BOOM } from './crane-drop.js';
 import { IMPACT_MAJOR } from './modes/collisions.js';
@@ -432,7 +432,7 @@ export function planCraneSites(map, ctx, rng = Math.random) {
   const dear = dearbornDropLocation(map, ctx);
   if (dear && !pool.some((p) => Math.hypot(p.scafX - dear.scafX, p.scafZ - dear.scafZ) < POOL_SPACING)) pool.push(dear);
   const egg = ctx.eggScaffold;
-  const usable = pool.filter((p) => !p.eggOnly && !(egg && Math.hypot(p.scafX - egg.scafX, p.scafZ - egg.scafZ) < POOL_SPACING));
+  const usable = pool.filter((p) => !p.eggOnly && !(egg && Math.hypot(p.scafX - egg.scafX, p.scafZ - egg.scafZ) < POOL_SPACING) && !coversSidewalkAct(ctx, p)); // (never over the State St preacher)
   const sites = pickSites(usable, rng);
   return { pool, sites, candidates: cands.length };
 }

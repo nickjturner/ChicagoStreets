@@ -12,6 +12,9 @@
 //               • the Bucket Boys: five seated street drummers on the east Michigan Ave sidewalk a block
 //                 south of Millennium Park, across from the Art Institute, beating upside-down 5-gallon
 //                 buckets (a bucket groove fades in with distance — see bucketCue in audio/music.js)
+//               • the State Street preacher at 17 N State: suit, handheld mic, sermon notes, and his wheeled
+//                 suitcase with the amp and megaphone strapped on top; his sermon crackles out of it
+//                 (preacherCue in audio/preacher.js)
 //   Pop-ups     • a street parade on the Dearborn St block beside Federal Plaza: marching band, a float
 //                 with dancers and a performer up top, crowds behind barriers; the block is closed to traffic.
 //                 It appears out of sight at random intervals, only between 9 am and 8 pm, and the band,
@@ -205,6 +208,8 @@ const ARM_POSES = {
   reach: [[0, -0.03, 0.29], [-0.01, 0, 0.26]], // straight out ahead at shoulder height (a grab bar)
   out: [[0.27, -0.12, 0], [0.25, -0.06, 0.03]], // held out to the side for balance (skaters)
   phone: [[0.05, -0.25, 0.08], null], // hand up at the ear
+  mic: [[-0.01, -0.26, 0.06], [-0.13, 0.17, 0.14]], // fist up in front of the chest, under the chin (a handheld mic)
+  hold: [[0.05, -0.27, 0.03], [0.05, -0.03, 0.25]], // forearm out ahead and a little wide, at the waist (papers)
 };
 /**
  * One of a person()'s arms, posed (`ARM_POSES`), on side `s` (±1 along x) of the figure `fig` (person()'s
@@ -502,6 +507,79 @@ function bucketBoys() {
     bucket(pb, d.x + dx, d.z + dz, d.drum); // the drum ahead of it
     dance(pb, bucketBoy(d), d.x, 0, d.z, d.face, { phase: d.phase, bounce: 0.07, sway: 0.035, freq: 110 / 60 });
   }
+  return pb;
+}
+
+/**
+ * The State Street preacher's wheeled suitcase (facing +z, its base at y 0) with his PA strapped on top: a little amp
+ * and a megaphone lying on it, the bell turned out to the street. Returns the builder and the cable's way in.
+ */
+function preacherCase() {
+  const pb = new PartBuilder(), bag = '#1c1d23', trim = '#2b2c33', top = 0.7;
+  pb.box(0, 0.375, 0, 0.44, 0.65, 0.26, bag); // the case, upright on its wheels
+  pb.box(0, 0.33, 0.14, 0.38, 0.42, 0.03, trim); // the front pocket
+  pb.box(0, 0.545, 0.157, 0.36, 0.014, 0.008, '#6c6f7a'); // its zip …
+  pb.box(0.13, 0.52, 0.16, 0.03, 0.05, 0.01, '#9a9da6'); // … and the pull
+  for (const x of [-0.17, 0.17]) {
+    geo(pb, CYL8, mat(x, 0.04, -0.1, 0.04, 0.035, 0.04, 0, 0, Math.PI / 2), '#111114'); // a wheel at the back
+    pb.box(x, 0.025, 0.1, 0.04, 0.05, 0.04, '#111114'); // a foot at the front
+    pb.box(x * 0.75, top + 0.035, -0.105, 0.025, 0.07, 0.025, '#3a3b42'); // the pull handle, telescoped down
+  }
+  pb.box(0, top + 0.07, -0.105, 0.28, 0.03, 0.035, '#3a3b42');
+  // the amp: a small black box, knobs and a red power light on its face
+  pb.box(-0.03, top + 0.08, 0.025, 0.34, 0.16, 0.2, '#26272d');
+  for (const x of [-0.13, -0.07, -0.01]) pb.box(x, top + 0.09, 0.13, 0.03, 0.03, 0.01, '#b9bcc6');
+  pb.box(0.08, top + 0.09, 0.13, 0.02, 0.02, 0.01, '#e0343c', LAMP.tail);
+  // the megaphone on top, its bell turned out toward the street and away from him: light grey horn, dark
+  // mouth, the driver can and pistol grip behind
+  const ry = 0.45, yh = top + 0.27, sy = Math.sin(ry), cy = Math.cos(ry), at = (a) => [0.02 + sy * a, yh, 0.01 + cy * a];
+  const horn = new THREE.CylinderGeometry(0.15, 0.06, 0.34, 10, 1, true);
+  geo(pb, horn, mat(...at(0.07), 1, 1, 1, ry, Math.PI / 2), '#d6d8dd'); // the horn
+  geo(pb, horn, mat(...at(0.07), -0.96, 0.99, 0.96, ry, Math.PI / 2), '#b4b7bf'); // its inside (mirrored: faces in)
+  geo(pb, CYL8, mat(...at(-0.08), 0.068, 0.01, 0.068, ry, Math.PI / 2), '#3c3d44'); // the driver's grille, down the throat
+  geo(pb, CYL8, mat(...at(-0.16), 0.07, 0.13, 0.07, ry, Math.PI / 2), '#303137'); // the driver can
+  const [gx, , gz] = at(-0.15);
+  pb.box(gx, yh - 0.1, gz, 0.035, 0.12, 0.05, '#303137'); // the grip, resting on the amp
+  // a red bungee over the lot
+  pb.box(-0.03, top + 0.165, 0.025, 0.36, 0.012, 0.03, '#b8302f');
+  for (const x of [-0.21, 0.15]) pb.box(x, top + 0.08, 0.025, 0.012, 0.17, 0.03, '#b8302f');
+  return { pb, socket: [-0.15, 0.3, 0] }; // (inside the case: the mic lead goes in at its side)
+}
+
+const PREACHER = {
+  building: 1175466069, // OSM: the Stevens Building, 17 N State St (between Madison and Washington)
+  out: 1.5, // m off the wall
+  bag: { x: 0.8, z: 0.14, rot: -0.3 }, // the suitcase, on his left and a little ahead of him
+};
+/**
+ * The State Street preacher (17 N State), facing +z: a charcoal suit, white shirt, dark tie, a gold pin on his left
+ * lapel, preaching into a handheld mic in his right fist with his sermon notes in his left hand. His suitcase stands
+ * on his left (preacherCase), the mic's lead drooping to it. He rocks a little as he preaches (dance(): the lead goes
+ * with him, and its end sits inside the case, so the small side-to-side shift only slides it along its own line).
+ */
+function preacher() {
+  const pb = new PartBuilder();
+  const p = person({ coat: '#3b3d46', legs: '#3b3d46', shirt: '#f2f1ec', tie: '#5e2a36', shoes: '#131317', skin: SKIN[12], hair: HAIR[0], noArm: -1, arms: 'hold' });
+  const f = p.fig, k = f.k, H = f.head;
+  const [hx, hy, hz] = personArm(p, f, -1, 'mic'); // his right fist, up in front of his chest
+  { const y = f.T[1].y + 0.08 * k, t = torsoAt(f, y); p.box(0.13 * k, y, t.z + t.d / 2 + 0.012, 0.055 * k, 0.055 * k, 0.015, '#d9b25a'); } // the pin
+  // the mic: a black handle out of his fist, its grille under his mouth
+  const m0 = [hx + 0.01, hy - 0.07, hz + 0.01], m1 = [hx * 0.5, H.y0 - 0.03, hz - 0.005];
+  beam(p, m0, m1, 0.038, '#16161a');
+  geo(p, ICO, mat(m1[0], m1[1] + 0.03, m1[2], 0.045, 0.05, 0.045), '#5b5e68');
+  // sermon notes in his left hand, held up and fanned
+  const [lx, ly, lz] = f.hands[1];
+  for (const [ry, rx, c] of [[0.5, -1.0, '#f6f5ef'], [0.78, -0.86, '#e6e4da']]) {
+    const sx = Math.sin(ry) * Math.cos(rx), sy = -Math.sin(rx), sz = Math.cos(ry) * Math.cos(rx); // the sheet's long axis
+    geo(p, new THREE.BoxGeometry(1, 1, 1), mat(lx + sx * 0.12, ly + sy * 0.12, lz + sz * 0.12, 0.21, 0.008, 0.28, ry, rx), c);
+  }
+  // the lead: down from the mic, in front of his legs, along the pavement and into the side of the case
+  const B = PREACHER.bag, bag = preacherCase(), c = Math.cos(B.rot), s = Math.sin(B.rot), [sx, sy, sz] = bag.socket;
+  const end = [B.x + sx * c + sz * s, sy, B.z - sx * s + sz * c];
+  const lead = [m0, [hx - 0.03, 1.0, hz + 0.1], [0.05, 0.3, 0.42], [0.35, 0.03, 0.4], [end[0] - 0.12, 0.08, end[2] + 0.05], end];
+  for (let i = 1; i < lead.length; i++) beam(p, lead[i - 1], lead[i], 0.018, '#0e0e11');
+  dance(pb, p, 0, 0, 0, 0, { phase: 0.6, bounce: 0.012, sway: 0.022, freq: 0.5 });
+  merge(pb, bag.pb, B.x, 0, B.z, B.rot);
   return pb;
 }
 
@@ -1388,7 +1466,7 @@ class OrleansBusEgg {
 
 // --- the system ----------------------------------------------------------------------------------------
 // proximity music (src/audio/music.js): full volume inside the first radius, silent beyond the second
-const SOUND_RANGE = { singers: [18, 110], parade: [40, 170], bucketBoys: [16, 120] }; // each carries about a block: follow your ears
+const SOUND_RANGE = { singers: [18, 110], parade: [40, 170], bucketBoys: [16, 120], preacher: [10, 85] }; // each carries about a block: follow your ears
 /** Is the in-game hour `h` inside [a, b)? */
 const hourIn = (h, [a, b]) => h >= a && h < b;
 
@@ -1476,6 +1554,19 @@ export function dearbornScaffoldSpot(ctx) {
   };
 }
 
+/**
+ * Would a scaffold at `site` (a crane drop location: scafX / scafZ mid-wall, ux / uz into the wall, dx / dz along it,
+ * `width` and `depth`) cover one of the sidewalk acts in ctx.sidewalkActs (the State Street preacher)?
+ */
+export function coversSidewalkAct(ctx, site) {
+  for (const a of ctx.sidewalkActs ?? []) {
+    const rx = a.x - site.scafX, rz = a.z - site.scafZ;
+    const along = Math.abs(rx * site.dx + rz * site.dz), out = -(rx * site.ux + rz * site.uz);
+    if (along < site.width / 2 + a.r && out > -a.r && out < (site.depth ?? 6) + a.r) return true;
+  }
+  return false;
+}
+
 export class EasterEggs {
   constructor(ctx, scaffoldLocations = null) {
     this.ctx = ctx;
@@ -1491,6 +1582,7 @@ export class EasterEggs {
     this.stats = {};
     const tryBuild = (name, fn) => { try { this.stats[name] = fn.call(this) ?? true; } catch (err) { console.warn(`easter egg "${name}" skipped:`, err); this.stats[name] = false; } };
     tryBuild('travellers', this.placeTravellers);
+    tryBuild('preacher', this.placePreacher); // (before the scaffold: it keeps off his frontage)
     tryBuild('scaffold', this.placeScaffold);
     tryBuild('beefShop', this.placeBeefShop);
     tryBuild('parade', this.placeParade);
@@ -1534,7 +1626,7 @@ export class EasterEggs {
   }
 
   placeScaffold() {
-    const spots = this.scaffoldLocations;
+    const spots = this.scaffoldLocations?.filter((s) => !coversSidewalkAct(this.ctx, s)); // (never over the preacher)
     if (!spots?.length) return false;
     // one of this launch's crane drop locations (including the old Dearborn spot), picked fresh each visit
     const spot = spots[Math.floor(Math.random() * spots.length)];
@@ -1807,6 +1899,63 @@ export class EasterEggs {
     return { x: Math.round(x), z: Math.round(z), street: spot.street, east: spot.east, art: Math.round(Math.hypot(x - art.x, z - art.z)) };
   }
 
+  /**
+   * The State Street preacher: always out, on the east walk of State St at No. 17 (the Stevens Building, between
+   * Madison and Washington), a step off the wall and facing the street, his suitcase PA beside him. His sermon
+   * carries most of a block (preacherCue). The singers, the scaffold egg and the crane sites all keep off his spot.
+   */
+  placePreacher() {
+    const { map } = this.ctx;
+    const b = map.buildings.find((q) => q.id === PREACHER.building);
+    if (!b) return false;
+    const segs = []; // State St's centreline
+    for (const e of map.edges) if (!e.minor && /\bstate st\b/i.test(e.name ?? '')) for (let i = 1; i < e.pts.length; i++) segs.push([e.pts[i - 1], e.pts[i]]);
+    const toState = (x, z) => {
+      let best = null;
+      for (const [[ax, az], [bx, bz]] of segs) {
+        const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+        const px = ax + dx * t, pz = az + dz * t, d = Math.hypot(x - px, z - pz);
+        if (!best || d < best.d) best = { d, px, pz };
+      }
+      return best;
+    };
+    // the building's State St face: the wall nearest the street's centreline, facing it
+    const ring = b.o;
+    let face = null;
+    for (let i = 0; i < ring.length; i++) {
+      const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length], L = Math.hypot(bx - ax, bz - az);
+      if (L < 8) continue;
+      const mx = (ax + bx) / 2, mz = (az + bz) / 2;
+      let nx = (bz - az) / L, nz = -(bx - ax) / L;
+      if (inRing(mx + nx * 0.5, mz + nz * 0.5, ring)) { nx = -nx; nz = -nz; }
+      const st = toState(mx, mz);
+      if (!st || st.d > 30 || (st.px - mx) * nx + (st.pz - mz) * nz < st.d * 0.9) continue;
+      if (!face || st.d < face.d) face = { d: st.d, ax, az, ux: (bx - ax) / L, uz: (bz - az) / L, L, nx, nz };
+    }
+    if (!face) return false;
+    // mid-front, or the nearest free stretch of walk either side of it
+    const rot = Math.atan2(face.nx, face.nz), B = PREACHER.bag;
+    let spot = null;
+    for (const off of [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6]) {
+      const a = face.L / 2 + off;
+      const x = face.ax + face.ux * a + face.nx * PREACHER.out, z = face.az + face.uz * a + face.nz * PREACHER.out;
+      const c = Math.cos(rot), s = Math.sin(rot);
+      if (!rectFree(this.free, x + c * B.x * 0.45, z - s * B.x * 0.45, rot, 0.8, 0.45, 0.5)) continue; // him and his case
+      spot = { x, z, bx: x + c * B.x + s * B.z, bz: z - s * B.x + c * B.z };
+      break;
+    }
+    if (!spot) return false;
+    const { x, z } = spot;
+    this.addPop('preacher', () => preacher(), [{ x, z, rot, colliders: [{ x, z, r: 0.42 }, { x: spot.bx, z: spot.bz, r: 0.36 }] }]);
+    const pop = this.pops[this.pops.length - 1];
+    pop.fixed = true; // always out, like the Bucket Boys
+    this.spawn(pop, pop.spots[0]);
+    this.claims.push({ x, z, r: 14 });
+    this.ctx.keepClear.push({ x, z, r: 3.5 }); // no hydrants or news boxes in his pulpit
+    (this.ctx.sidewalkActs ??= []).push({ x, z, r: 6 }); // no scaffold over him (crane-sites.js)
+    return { x: Math.round(x * 10) / 10, z: Math.round(z * 10) / 10, wall: Math.round(face.L) };
+  }
+
   spawn(pop, spot) {
     pop.active = spot;
     pop.alive = 0;
@@ -1833,8 +1982,8 @@ export class EasterEggs {
 
   /** How loud each pop-up's music is for a listener at (x, z): 0…1, fading in as you approach. */
   soundLevels(x, z) {
-    const out = this._levels ??= { singers: 0, parade: 0, bucketBoys: 0, christmas: 0, crowd: 0, crowdSize: 0 };
-    out.singers = out.parade = out.bucketBoys = out.christmas = out.crowd = out.crowdSize = 0;
+    const out = this._levels ??= { singers: 0, parade: 0, bucketBoys: 0, preacher: 0, christmas: 0, crowd: 0, crowdSize: 0 };
+    out.singers = out.parade = out.bucketBoys = out.preacher = out.christmas = out.crowd = out.crowdSize = 0;
     for (const p of this.pops) {
       const r = SOUND_RANGE[p.id], s = p.active;
       if (!r || !s) continue;
