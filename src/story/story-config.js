@@ -113,7 +113,7 @@ export const WEEK_TWO = {
   id: 'week-2',
   number: 2,
   title: 'The Rookie',
-  summary: "Dwayne Nelson's rookie debut: shuttle the fans, put out the tailgate fire, chase down the suspect, get Dwayne to the stadium and rush him to the ER.",
+  summary: '',
   cast: ['dwayne', 'lawson'],
   days: WEEK_TWO_DAYS,
   hooks: [],

@@ -44,7 +44,6 @@ export class StoryScreen {
           <div class="ss-title outline-y" id="ss-title"></div>
           <button class="ss-week-arrow ss-week-next" type="button" aria-label="Next week"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
         </div>
-        <div class="ss-week-count outline-w" aria-live="polite"></div>
         <div class="ss-sub outline-w"></div>
         <div class="ss-cards"></div>
         <div class="ss-note outline-w" aria-live="polite"></div>
@@ -60,7 +59,6 @@ export class StoryScreen {
     document.body.appendChild(el);
     this.panel = el.querySelector('.ss-panel');
     this.titleEl = el.querySelector('.ss-title');
-    this.weekCountEl = el.querySelector('.ss-week-count');
     this.subEl = el.querySelector('.ss-sub');
     this.cardsEl = el.querySelector('.ss-cards');
     this.noteEl = el.querySelector('.ss-note');
@@ -187,7 +185,6 @@ export class StoryScreen {
     const week = this.week;
     const unlocked = new Set(unlockedWeekDayIds(this.progress, this.weekId, { devMode }));
     this.titleEl.textContent = `WEEK ${week.number}: ${week.title.toUpperCase()}`;
-    this.weekCountEl.textContent = `WEEK ${this.weekIndex + 1} OF ${WEEKS.length}`;
     this.subEl.textContent = week.summary ?? '';
     this.prevEl.disabled = this.weekIndex <= 0;
     this.nextEl.disabled = this.weekIndex >= WEEKS.length - 1;
