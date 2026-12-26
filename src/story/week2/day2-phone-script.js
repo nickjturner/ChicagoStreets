@@ -44,6 +44,13 @@ export const WEEK2_DAY2_PHONE_SCRIPT = Object.freeze({
       ms: 11000,
       message: 'CPD on scene: Witnesses say a rival fan started the fire and fled the lot.',
     }),
+    fled: Object.freeze({
+      mode: 'banner',
+      thread: 'cpd',
+      sender: 'cpd',
+      ms: 11000,
+      message: 'The rival fan that started the fires has just fled the parking lot. Call for CPD backup',
+    }),
     extinguished: Object.freeze({
       mode: 'full',
       thread: 'cfd',

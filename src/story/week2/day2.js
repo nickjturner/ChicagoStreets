@@ -16,7 +16,7 @@ import { previewCard } from './common.js';
 
 const DAY_ID = 'w2-d2';
 const WEEK_ID = 'week-2';
-const DAY2_WATER = 1.25; // of a full tank for the whole tailgate fire (so a hydrant refill may be needed)
+const DAY2_WATER = 1.6; // of a full tank for both tailgate fires (so the hydrant refill is needed)
 const ARRIVAL_R = 55; // m from the tailgate fire: the CPD arrival banner fires once
 const REPORT_DELAY = 1500; // ms after the last flame is out before the reply phone opens
 
@@ -29,6 +29,10 @@ export class StoryWeek2Day2 extends FireDispatch {
     this.reportTimer = null;
     this.phone = typeof document === 'undefined' ? null : new CellPhone();
     this.arrived = false;
+    this.eventStarted = false;
+    this.fledBanner = false;
+    this.escape = null;
+    this.escapeCar = null;
     this.movedHydrant = null;
     this.hydrantOld = null;
 
@@ -91,6 +95,9 @@ export class StoryWeek2Day2 extends FireDispatch {
     this.emptyWarned = false;
     this.timer = Infinity;
     this.arrived = false;
+    this.eventStarted = false;
+    this.fledBanner = false;
+    this.clearEscape();
     this.input.cutscene = true; // hold the engine until the CFD dispatch alert is accepted
     this.phone?.reset();
     this.hud.card(null);
@@ -131,6 +138,7 @@ export class StoryWeek2Day2 extends FireDispatch {
     clearTimeout(this.reportTimer);
     this.returnTimer = null;
     this.reportTimer = null;
+    this.clearEscape();
     super.stop();
     this.restoreHydrant();
     this.input.cutscene = false;
@@ -160,7 +168,7 @@ export class StoryWeek2Day2 extends FireDispatch {
     });
   }
 
-  /** The South Stadium Lot tailgate fire: a burning parked SUV, a grill setup and a latent parked car. */
+  /** The South Stadium Lot tailgate fire: a burning parked SUV and a torched grill setup. */
   tailgateFire() {
     const cx = STADIUM.tailgateFire.x, cz = STADIUM.tailgateFire.z;
     const lotY = (x, z) => surfaceY(this.city, x, z);
@@ -175,18 +183,31 @@ export class StoryWeek2Day2 extends FireDispatch {
     this.scene.add(car.root);
     const carCol = this.city.world?.addCircle ? this.city.world.addCircle(carX, carZ, 1.7) : { off: true };
 
-    // latent second parked car across the aisle, ignites if the fire is left alone
-    const lat = buildCarModel('sedan', '#d6d0c4');
-    lat.beam.visible = false;
-    const latX = cx + 6, latZ = cz;
-    const latY = lotY(latX, latZ);
-    lat.root.position.set(latX, latY + 0.08, latZ);
-    lat.root.rotation.y = -Math.PI / 2;
-    this.scene.add(lat.root);
-    const latCol = this.city.world?.addCircle ? this.city.world.addCircle(latX, latZ, 1.6) : { off: true };
-
     // torched tailgate grill setup beside the burning car, clear of the parked stalls
     const grillX = cx - 11, grillZ = cz + 2;
+    const grill = this.buildGrill(grillX, grillZ, 0.5);
+    this.scene.add(grill);
+    const grillCol = this.city.world?.addCircle ? this.city.world.addCircle(grillX, grillZ, 0.55) : { off: true };
+    const hot = [
+      this.hotspot({ x: carX, z: carZ, r: 1.3, y0: 1.0, y1: 1.9 }, 1.4, 0.95, carX, carZ),
+      this.hotspot({ x: grillX, z: grillZ, r: 0.8, y0: 1.15, y1: 1.65 }, 1.5, 0.85, grillX, grillZ),
+    ];
+    for (const h of hot) h.y = lotY(h.x, h.z);
+
+    const mx = hot.reduce((a, h) => a + h.x / hot.length, 0);
+    const mz = hot.reduce((a, h) => a + h.z / hot.length, 0);
+    const fire = {
+      kind: 'tailgate', label: 'Stadium south tailgate lot', x: mx, z: mz, hot, latent: [],
+      meshes: [car.root, grill], cols: [carCol, grillCol], spreadDelay: 0, spreadT: 0, reignite: 0,
+    };
+    fire.cost = DAY2_WATER;
+    fire.nodeCost = fire.cost / 4; // two hotspots per fire, four in all
+    fire.left = 3600;
+    return fire;
+  }
+
+  /** One tailgate grill prop at (x, z), turned by yaw. */
+  buildGrill(x, z, yaw = 0) {
     const gp = new PartBuilder();
     gp.box(0, 0.82, 0, 0.9, 0.26, 0.6, '#2c2e36'); // grill body
     gp.box(0, 1.02, 0, 0.94, 0.1, 0.64, '#3a3d47'); // lid
@@ -194,31 +215,110 @@ export class StoryWeek2Day2 extends FireDispatch {
     gp.box(0, 0.9, 0.34, 0.92, 0.88, 0.06, '#1f2128'); // folded side shelf / lid rest
     const grill = new THREE.Mesh(gp.build().geometry, vehicleMaterial());
     grill.castShadow = true;
-    grill.position.set(grillX, lotY(grillX, grillZ), grillZ);
-    grill.rotation.y = 0.5;
+    grill.position.set(x, surfaceY(this.city, x, z), z);
+    grill.rotation.y = yaw;
+    return grill;
+  }
+
+  /**
+   * Once the player starts putting water on the first fire, the rival fan's muscle car peels out,
+   * slams into a second tailgate grill and parked car (igniting the second fire) and flees onto the street.
+   */
+  startRivalEscape() {
+    this.eventStarted = true;
+    const cx = STADIUM.tailgateFire.x, cz = STADIUM.tailgateFire.z;
+    const car = buildCarModel('sport', '#c8323c');
+    car.beam.visible = false;
+    const lotY = (x, z) => surfaceY(this.city, x, z);
+    const path = [
+      { x: cx + 28, z: cz + 10, v: 0 },
+      { x: cx + 24, z: cz + 4, v: 18 },
+      { x: cx + 11, z: cz - 8, v: 23, crash: true },
+      { x: cx + 4, z: cz - 16, v: 25 },
+      { x: cx - 16, z: cz - 13, v: 26 },
+      { x: cx - 28, z: cz, v: 27 },
+      { x: cx - 48, z: cz - 1, v: 28 },
+      { x: cx - 72, z: cz - 5, v: 29 },
+      { x: cx - 102, z: cz - 8, v: 29 },
+    ];
+    const x0 = path[0].x, z0 = path[0].z;
+    car.root.position.set(x0, lotY(x0, z0) + 0.08, z0);
+    car.root.rotation.y = Math.atan2(path[1].x - x0, path[1].z - z0);
+    this.scene.add(car.root);
+    this.escapeCar = car.root;
+    this.escape = { car, path, i: 1, speed: 0, crashed: false, t: 0 };
+  }
+
+  clearEscape() {
+    if (this.escapeCar) {
+      this.scene.remove(this.escapeCar);
+      this.escapeCar.traverse?.((o) => o.geometry?.dispose?.());
+    }
+    this.escapeCar = null;
+    this.escape = null;
+  }
+
+  /** The muscle car crash: build the second grill + parked car and add their two hotspots to the live fire. */
+  igniteSecondFire() {
+    const f = this.fire;
+    if (!f) return;
+    const cx = STADIUM.tailgateFire.x, cz = STADIUM.tailgateFire.z;
+    const lotY = (x, z) => surfaceY(this.city, x, z);
+    const carX = cx + 7, carZ = cz - 10;
+    const car = buildCarModel('sedan', '#556b8a');
+    car.beam.visible = false;
+    car.root.position.set(carX, lotY(carX, carZ) + 0.08, carZ);
+    car.root.rotation.y = 0.35;
+    this.scene.add(car.root);
+    const carCol = this.city.world?.addCircle ? this.city.world.addCircle(carX, carZ, 1.6) : { off: true };
+
+    const grillX = cx + 12, grillZ = cz - 6;
+    const grill = this.buildGrill(grillX, grillZ, -0.4);
     this.scene.add(grill);
     const grillCol = this.city.world?.addCircle ? this.city.world.addCircle(grillX, grillZ, 0.55) : { off: true };
-    const hot = [
-      this.hotspot({ x: carX, z: carZ, r: 1.3, y0: 1.0, y1: 1.9 }, 1.4, 0.95, carX, carZ),
-      this.hotspot({ x: grillX, z: grillZ, r: 0.8, y0: 1.15, y1: 1.65 }, 1.5, 0.85, grillX, grillZ),
-    ];
-    const latent = [this.hotspot({ x: latX, z: latZ, r: 1.3, y0: 1.0, y1: 1.9 }, 1.4, 0.9, latX, latZ)];
-    // lift hotspots onto the lot slab (tailgate lot sits at ~0.42 m above grade)
-    for (const h of [...hot, ...latent]) h.y = lotY(h.x, h.z);
-    latent[0].intensity = 0;
-    latent[0].out = 0;
-    latent[0].label = 'HEAT IGNITED A PARKED CAR';
 
-    const mx = hot.reduce((a, h) => a + h.x / hot.length, 0);
-    const mz = hot.reduce((a, h) => a + h.z / hot.length, 0);
-    const fire = {
-      kind: 'tailgate', label: 'Stadium south tailgate lot', x: mx, z: mz, hot, latent,
-      meshes: [car.root, lat.root, grill], cols: [carCol, latCol, grillCol], spreadDelay: 6, spreadT: 0, reignite: 0,
-    };
-    fire.cost = DAY2_WATER;
-    fire.nodeCost = fire.cost / (hot.length + latent.length);
-    fire.left = 3600;
-    return fire;
+    const h1 = this.hotspot({ x: carX, z: carZ, r: 1.3, y0: 1.0, y1: 1.9 }, 1.4, 0.95, carX, carZ);
+    const h2 = this.hotspot({ x: grillX, z: grillZ, r: 0.8, y0: 1.15, y1: 1.65 }, 1.5, 0.85, grillX, grillZ);
+    for (const h of [h1, h2]) { h.y = lotY(h.x, h.z); h.intensity = 1; h.out = 0; }
+    f.hot.push(h1, h2);
+    f.meshes.push(car.root, grill);
+    f.cols.push(carCol, grillCol);
+    f.nodeCost = f.cost / 4;
+  }
+
+  updateRivalEscape(dt) {
+    const e = this.escape;
+    if (!e) return;
+    const lotY = (x, z) => surfaceY(this.city, x, z);
+    e.t += dt;
+    const wp = e.path[e.i];
+    const target = wp.v;
+    e.speed = Math.min(target, e.speed + 16 * dt);
+    let move = e.speed * dt;
+    const cur = e.car.root.position;
+    while (move > 0 && e.i < e.path.length) {
+      const w = e.path[e.i];
+      const dx = w.x - cur.x, dz = w.z - cur.z, d = Math.hypot(dx, dz);
+      if (d > 0.001) e.car.root.rotation.y = Math.atan2(dx, dz);
+      if (d <= move) {
+        cur.x = w.x; cur.z = w.z; cur.y = lotY(w.x, w.z) + 0.08;
+        move -= d;
+        if (w.crash && !e.crashed) { e.crashed = true; this.igniteSecondFire(); }
+        if (!this.fledBanner && w.x <= STADIUM.tailgateFire.x - 28) {
+          this.fledBanner = true;
+          this.phoneTrigger('fled');
+        }
+        e.i++;
+        if (e.i >= e.path.length) break;
+        const nxt = e.path[e.i];
+        e.speed = Math.min(nxt.v, e.speed + 5);
+      } else {
+        cur.x += (dx / d) * move; cur.z += (dz / d) * move;
+        cur.y = lotY(cur.x, cur.z) + 0.08;
+        move = 0;
+      }
+    }
+    if (e.i >= e.path.length) this.clearEscape();
   }
 
   /** All hotspots out: hold, show the CFD Dispatch thread reply, then complete Day 2 when dismissed. */
@@ -264,11 +364,17 @@ export class StoryWeek2Day2 extends FireDispatch {
 
   update(dt) {
     super.update(dt);
-    if (!this.active || this.state !== 'fire' || this.arrived) return;
+    if (!this.active) return;
+    if (this.escape) this.updateRivalEscape(dt);
+    if (this.state !== 'fire') return;
     const p = this.player.pos;
-    if (Math.hypot(p.x - this.crash.site.x, p.z - this.crash.site.z) <= ARRIVAL_R) {
+    if (!this.arrived && Math.hypot(p.x - this.crash.site.x, p.z - this.crash.site.z) <= ARRIVAL_R) {
       this.arrived = true;
       this.phoneTrigger('arrival'); // CPD / Officer Lawson thread top banner
+    }
+    // the moment water starts knocking down the first fire, the rival fan bolts from the lot
+    if (!this.eventStarted && this.fire && this.fire.hot.some((h) => h.intensity < 0.999)) {
+      this.startRivalEscape();
     }
   }
 

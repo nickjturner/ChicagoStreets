@@ -18,11 +18,13 @@ export const STADIUM = Object.freeze({
   patient: Object.freeze({ x: 792, z: 1908 }), // Dwayne's stretcher spot at the medical bay doorway (hidden until loading)
   tailgateFire: Object.freeze({ x: 792, z: 2040 }), // centre of the south tailgate lot
   pursuitStart: Object.freeze({ x: 690, z: 2032 }), // suspect on S Special Olympics Dr, stadium perimeter
-  playerPursuitStart: Object.freeze({ x: -112, z: 1270 }), // Officer Lawson's squad car on S State St at Harrison
+  playerPursuitStart: Object.freeze({ x: 1535, z: 1461 }), // Officer Lawson starts on Solidarity Dr beside the Adler Planetarium, heading west toward the Shedd Aquarium
   escapePoint: Object.freeze({ x: -1125, z: 1133 }), // Eisenhower Expressway westbound escape trigger
   hydrantSpot: Object.freeze({ x: 735, z: 2047 }), // hydrant moved near the tailgate lot entrance (Day 2)
   pickup520: Object.freeze({ x: 154.45, z: 1170.05 }), // 520 S Michigan Ave kerb stop (Days 1 & 4)
   lobby520: Object.freeze({ x: 143.4, z: 1174.6 }), // 520 S Michigan Ave building entrance
+  alley520: Object.freeze({ x: 88.7, z: 1174.6 }), // back service alley behind 520 S Michigan (Day 4 pickup reroute)
+  backDoor520: Object.freeze({ x: 90.92, z: 1174.6 }), // west (alley) doorway of 520 S Michigan, flush on the wall
   busStart: Object.freeze({ x: 153.5, z: 1080.1 }), // S Michigan Ave north of the 520 stop, facing south
   taxiStart: Object.freeze({ x: 153.9, z: 1101.3 }), // S Michigan Ave north of the 520 stop, facing south
 });
@@ -63,6 +65,26 @@ export function buildLobbyEntrance(city) {
   group.add(mesh);
   group.position.set(x, surfaceY(city, x + 0.5, z), z);
   group.rotation.y = Math.PI / 2; // faces east, onto S Michigan Ave
+  return finishGate(group, mesh);
+}
+
+/** Small flush service doorway on the alley (west) side of 520 S Michigan Ave. */
+export function buildBackDoor(city) {
+  const x = STADIUM.backDoor520.x, z = STADIUM.backDoor520.z;
+  const pb = new PartBuilder();
+  const FRAME = '#c9ccd6', DOOR = '#26303f', NAVY = '#14264a';
+  for (const sz of [-1.0, 1.0]) pb.box(sz, 1.25, 0.08, 0.2, 2.5, 0.18, FRAME);
+  pb.box(0, 2.58, 0.08, 2.3, 0.22, 0.2, FRAME);
+  pb.box(0, 1.22, 0.04, 1.75, 2.35, 0.08, DOOR);
+  pb.box(0, 2.86, 0.48, 2.5, 0.18, 0.9, NAVY);
+  pb.box(0.5, 1.25, 0.11, 0.07, 0.35, 0.07, '#e6e2d8');
+  const group = new THREE.Group();
+  group.name = 'week2-520-michigan-backdoor';
+  const mesh = new THREE.Mesh(pb.build().geometry, vehicleMaterial());
+  mesh.castShadow = true;
+  group.add(mesh);
+  group.position.set(x, surfaceY(city, x - 1, z), z);
+  group.rotation.y = -Math.PI / 2; // faces west, onto the service alley
   return finishGate(group, mesh);
 }
 

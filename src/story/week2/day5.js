@@ -1,11 +1,12 @@
 // day5.js — Week 2, Day 5 (Ambulance: Dwayne Nelson Stretcher Transport), built on Medevac.
 //
 // Reuses Medevac's EMT loading/unloading sequences, Star of Life beacon, doors, patient stability HUD
-// and hospital bays. Pickup: the Stadium Medical Bay on the stadium's south wall. Dwayne (navy blue
-// jersey with orange trim) stays hidden inside the stadium until the ambulance stops in the medical
-// pickup zone; the EMTs bring him out on a stretcher and load him into the back. Once the stretcher is
-// loaded, EMS Dispatch sends the transport banner. The hospital handover uses Dwayne (jersey) and opens
-// the EMS Dispatch drop-off message, which completes Week 2.
+// and hospital bays, with a Day 5 pickup. Pickup: the Stadium Medical Bay on the stadium's south
+// wall. Dwayne (navy blue jersey with orange trim) stays hidden inside the bay until the ambulance
+// stops in the medical pickup zone; the stadium medical team carries him out through the bay doors
+// on a stretcher and loads him into the back of the ambulance. Once he is aboard, EMS Dispatch sends
+// the transport banner. The hospital handover uses Dwayne (jersey) and opens the EMS Dispatch
+// drop-off message, which completes Week 2.
 import * as THREE from 'three';
 import { Medevac } from '../../modes/medevac.js';
 import { createDwayne } from '../characters/index.js';
@@ -19,6 +20,9 @@ import { previewCard } from './common.js';
 const DAY_ID = 'w2-d5';
 const WEEK_ID = 'week-2';
 const SPAWN = { x: 710, z: 2036, heading: Math.PI / 2 }; // on S Special Olympics Dr, facing the lot / medical bay
+const LIE_HALF = 1.16; // m from a lying figure's feet to mid-body (centres Dwayne on the stretcher)
+const ease = (t) => t * t * (3 - 2 * t);
+const clamp01 = (t) => Math.max(0, Math.min(1, t));
 
 export class StoryWeek2Day5 extends Medevac {
   constructor(deps) {
@@ -151,6 +155,84 @@ export class StoryWeek2Day5 extends Medevac {
     super.clearIncident();
     this.jerseyPatient = null;
     this.smokeAt = null;
+  }
+
+  /**
+   * Day 5 pickup: the stadium medical team carries Dwayne out through the Stadium Medical Bay doors
+   * on the stretcher, across the path and into the back of the ambulance.
+   */
+  beginLoading() {
+    this.state = 'loading';
+    this.loadT = 0;
+    this.input.cutscene = true;
+    this.player.vel.set(0, 0);
+    this.beacon.visible = false;
+    const P = this.player, fx = Math.sin(P.heading), fz = Math.cos(P.heading), rx = fz, rz = -fx;
+    const half = P.half, clear = (P.model.width ?? 2.45) / 2 + 1.1;
+    const at = (a, l) => [P.pos.x + fx * a + rx * l, P.pos.z + fz * a + rz * l];
+    const [qx, qz] = [this.inc.x, this.inc.z]; // the medical bay pickup spot on the path
+    const bay = STADIUM.medicalBay;
+    // route: from inside the bay, out through the doors, across to the ambulance, round to the rear doors
+    const pts = [
+      [bay.x, bay.z - 2.0], // inside the Stadium Medical Bay
+      [bay.x, bay.z + 2.2], // out through the bay doors
+      [qx, qz],
+    ];
+    const qa = (qx - P.pos.x) * fx + (qz - P.pos.z) * fz, ql = (qx - P.pos.x) * rx + (qz - P.pos.z) * rz;
+    const side = ql >= 0 ? 1 : -1;
+    const behind = qa < -half - 0.8 && Math.abs(ql) < clear; // straight out behind: no need to go round
+    if (!behind) {
+      const along = Math.max(-half - 1.0, Math.min(half + 1.0, qa));
+      pts.push(at(along, side * clear)); // up the flank on the bay side
+      pts.push(at(-half - 1.0, side * clear)); // the rear corner
+    }
+    pts.push(at(-half - 1.0, 0), at(-half + 0.9, 0)); // round the back, into the rear doors
+    const cum = [0];
+    for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+    this.route = { pts, cum, len: cum[cum.length - 1] };
+    const walk = Math.max(1.8, Math.min(5.5, this.route.len / 3.4));
+    this.tl = { open: 0.5, carry: walk, shut: 0.7 };
+    this.loadTotal = this.tl.open + this.tl.carry + this.tl.shut;
+    this.pin = { x: P.pos.x, z: P.pos.z, h: P.heading }; // the ambulance holds still while the team works
+    this.crew.visible = true;
+    if (this.inc.patient) this.inc.patient.visible = true; // Dwayne starts on the stretcher inside the bay
+  }
+
+  /** The bay team carries Dwayne out on the stretcher; the rear doors shut once he is aboard. */
+  updateLoading(dt) {
+    const P = this.player;
+    P.vel.set(0, 0);
+    P.pos.x = this.pin.x; P.pos.z = this.pin.z; P.heading = this.pin.h;
+    this.loadT += dt;
+    const t = this.loadT, T = this.tl, len = this.route.len;
+    const t1 = T.open, t2 = t1 + T.carry;
+    this.setDoors(ease(clamp01(t / T.open)) * (1 - ease(clamp01((t - t2) / T.shut))));
+    const s = ease(clamp01(t / Math.max(0.001, t2))) * len;
+    const p = this.routeAt(s);
+    this.crew.userData.walk(s, len);
+    const cy = surfaceY(this.city, p.x, p.z);
+    this.crew.position.set(p.x, cy, p.z);
+    this.crew.rotation.y = p.face;
+    this.crew.visible = t < t2 + 0.15;
+    const pt = this.inc.patient;
+    if (pt) {
+      // Dwayne lies centred on the stretcher as it is carried out and loaded
+      pt.position.set(p.x + Math.sin(p.face) * LIE_HALF, cy + 0.72, p.z + Math.cos(p.face) * LIE_HALF);
+      pt.rotation.y = p.face;
+      pt.visible = t < t2 + 0.15;
+    }
+    if (t >= this.loadTotal) {
+      this.input.cutscene = false;
+      this.crew.visible = false;
+      this.setDoors(0);
+      this.clearIncident(); // Dwayne is aboard; the scene clears
+      this.dest = this.nearestHospital();
+      const d = this.dest ? Math.hypot(this.dest.x - P.pos.x, this.dest.z - P.pos.z) : 0;
+      // no clock: the patient's stability is the clock (par only sets the speed bonus)
+      this.run = { stab: 100, time: 0, par: Math.round(20 + d / 13), majors: 0, minors: 0, bumps: 0, bumpMark: P.bumps ?? 0, lastHit: -9, lastSpeed: P.speed, flash: 0 };
+      this.state = this.dest ? 'transport' : 'idle';
+      this.hud.toast(`PATIENT ON BOARD — TO ${this.dest ? this.dest.name.toUpperCase() : 'HOSPITAL'}`, 3200, 'dispatch');
+    }
   }
 
 

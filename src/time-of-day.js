@@ -58,6 +58,17 @@ export function chicagoHour(ms = Date.now()) {
   const w = wall(ms);
   return w.hour + w.minute / 60 + w.second / 3600;
 }
+// the time being shown in game (the live Chicago time, or a preview time from T / 1–4)
+let shownMs = null;
+/** UTC ms of the in-game time currently shown (falls back to live time before the first update). */
+export function gameTimeMs() {
+  return shownMs ?? Date.now();
+}
+/** The in-game Chicago wall-clock time as HH:MM (not the player's device clock). */
+export function chicagoTimeLabel(ms = gameTimeMs()) {
+  const w = wall(ms);
+  return `${String(w.hour).padStart(2, '0')}:${String(w.minute).padStart(2, '0')}`;
+}
 
 // --- the four looks (calibrated against the CJS2 daylight palette for Noon) --------------------------
 const LOOKS = {
@@ -188,6 +199,7 @@ export class TimeOfDay {
     for (const m of nightOnly) m.visible = this.night > 0.01;
 
     this.label = `${this.mode === 'live' ? 'LIVE' : this.mode.toUpperCase()} · ${clockLabel(this.vt)}`;
+    shownMs = this.vt; // the in-game clock other UI (the Story Mode phone) reads
     this.hour = chicagoHour(this.vt); // the Chicago hour being shown (water-taxi service follows it)
   }
 }

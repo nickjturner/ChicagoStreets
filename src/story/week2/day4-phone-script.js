@@ -15,6 +15,10 @@ export const WEEK2_DAY4_PHONE_SCRIPT = Object.freeze({
       avatar: DWAYNE_PROFILE.portrait,
       initials: 'D',
     }),
+    player: Object.freeze({
+      name: 'You',
+      initials: 'P',
+    }),
   }),
   triggers: Object.freeze({
     start: Object.freeze({
@@ -29,12 +33,25 @@ export const WEEK2_DAY4_PHONE_SCRIPT = Object.freeze({
         mapRadius: 450,
       }),
     }),
+    reroute: Object.freeze({
+      mode: 'full',
+      thread: 'dwayne',
+      sender: 'player',
+      outbound: true,
+      button: 'CONFIRM',
+      revealMs: 1500, // existing gap between messages, with the typing dots
+      messages: Object.freeze([
+        { sender: 'player', outbound: true, message: 'Outside the hotel, ready for pickup.' },
+        { sender: 'dwayne', message: "I can't get out of the main entrance" },
+        { sender: 'dwayne', message: 'Meet me in the alley round the back of the hotel' },
+      ]),
+    }),
     pickup: Object.freeze({
       mode: 'banner',
       thread: 'dwayne',
       sender: 'dwayne',
       ms: 11000,
-      message: "Thanks for picking me up. Road closures slowed me down—get me to the players' entrance fast!",
+      message: "Appreciate the pickup. Those reporters held me up. Get me to the players' entrance fast!",
     }),
     midway: Object.freeze({
       mode: 'banner',

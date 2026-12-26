@@ -4,6 +4,8 @@
 //   • banner — a compact top banner with the sender avatar and message; it slides in and auto-dismisses
 //              without blocking driving or pointer input.
 // The component keeps the chat thread so later messages show in the same conversation.
+import { chicagoTimeLabel } from '../time-of-day.js';
+
 const SIGNAL_ICON = `<svg viewBox="0 0 26 18" aria-hidden="true"><g fill="currentColor"><rect x="1" y="12" width="4" height="5" rx="1"/><rect x="7.5" y="9" width="4" height="8" rx="1"/><rect x="14" y="5" width="4" height="12" rx="1"/><rect x="20.5" y="1" width="4" height="16" rx="1"/></g></svg>`;
 const BATTERY_ICON = `<svg viewBox="0 0 32 16" aria-hidden="true"><rect x="1" y="1" width="26" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><rect x="4" y="4" width="17" height="8" rx="1" fill="currentColor"/><rect x="28.5" y="5" width="2.5" height="6" rx="1" fill="currentColor"/></svg>`;
 
@@ -167,8 +169,10 @@ export class CellPhone {
       const dots = document.createElement('div');
       dots.className = 'cp-bubble cp-typing-bubble';
       dots.innerHTML = '<span></span><span></span><span></span>';
-      if (typingOut) { typing.appendChild(dots); typing.appendChild(this.avatarEl(list[i].sender)); }
-      else { typing.appendChild(this.avatarEl(list[i].sender)); typing.appendChild(dots); }
+      // the avatar always comes first: incoming rows put it on the left, outbound rows use
+      // flex-direction: row-reverse, which puts that same first avatar on the right
+      typing.appendChild(this.avatarEl(list[i].sender));
+      typing.appendChild(dots);
       this.threadEl.appendChild(typing);
       this.threadEl.scrollTop = this.threadEl.scrollHeight;
       const next = () => {
@@ -188,8 +192,8 @@ export class CellPhone {
   }
 
   setClock() {
-    const now = new Date();
-    this.timeEl.textContent = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    // the phone shows the in-game Chicago time, not the player's device clock
+    this.timeEl.textContent = chicagoTimeLabel();
   }
 
   continue() {
@@ -260,8 +264,10 @@ export class CellPhone {
     text.textContent = entry.message;
     bubble.append(name, text);
     if (entry.card) bubble.appendChild(this.cardEl(entry.card));
-    if (out) { row.appendChild(bubble); row.appendChild(this.avatarEl(entry.sender)); }
-    else { row.appendChild(this.avatarEl(entry.sender)); row.appendChild(bubble); }
+    // the avatar goes first in the DOM; .cp-msg-out reverses the row, so the phone owner's own
+    // message shows the avatar on the right-hand side
+    row.appendChild(this.avatarEl(entry.sender));
+    row.appendChild(bubble);
     return row;
   }
 

@@ -1,23 +1,29 @@
-// day3.js — Week 2, Day 3 (Police Squad Car / Officer Lawson: Rival Fan Escape Pursuit).
+// day3.js — Week 2, Day 3 (Police Squad Car / Officer Lawson: Live Overlap, Crane Drop & Takedown).
 //
-// Extends the existing PolicePursuit mode and reuses its standard takedown logic directly: a ram at
-// 15 mph or more on the suspect's side or nose spins it out; when the spin stops the driver is caught
-// (pullOver → bust). A hit square on its tail only fishtails. No custom takedown health bar or HUD meter.
-// The suspect follows a racing-AI route baked with bakePointRoute from the stadium perimeter to the
-// Eisenhower Expressway escape trigger, with its siren on so traffic yields. Ramming the suspect never
-// triggers a warning: the 5-level CPD escalation fires only when the player hits civilian traffic.
-// You are Officer Lawson; every phone message comes from CPD Dispatch. Branch A: takedown before the
-// escape point (CPD Dispatch phone). Branch B: suspect reaches the escape point first (CPD Dispatch
-// phone). Both finish Day 3.
+// Starts on patrol on Solidarity Dr beside the Adler Planetarium, heading west toward the Shedd Aquarium,
+// and responds to the tailgate lot. An AI CFD engine is already
+// spraying the first fire while the rival fan's muscle car idles in the lot. The moment Officer Lawson
+// gets visual contact with the lot, the exact Day 2 escape replays: the suspect peels out, hits the
+// second tailgate grill and parked car (starting a second fire) and flees onto S Special Olympics Dr.
+//
+// The pursuit route uses the existing racing-AI point-to-point route baker: lot -> S Michigan Ave ->
+// west on E 11th St past the construction crane (existing crane rig + concrete block), then on to the
+// Eisenhower Expressway escape point. During the scripted opening the suspect paces X metres ahead
+// (mission.config.openingGapMeters) and cannot be taken down. As the suspect passes under the crane,
+// the crane snaps and drops the block between it and the player. Once the player swerves around the
+// fallen block, normal PolicePursuit takedown rules take over (standard 15 mph side/nose spin-out;
+// ramming the suspect never warns). Branch A: takedown -> arrested. Branch B: escape trigger -> gone.
 import * as THREE from 'three';
 import { bakePointRoute } from '../../route-baker.js';
 import { PolicePursuit } from '../../modes/police.js';
 import { hitTier } from '../../modes/collisions.js';
-import { lampLevels } from '../../materials.js';
+import { buildCarModel, PartBuilder } from '../../car.js';
+import { lampLevels, vehicleMaterial } from '../../materials.js';
+import { WEEK2_E11TH_CRANE } from '../../crane-sites.js';
 import { CellPhone } from '../cell-phone.js';
 import { WEEK2_DAY3_PHONE_SCRIPT } from './day3-phone-script.js';
 import { loadWeekDayProgress, storeWeekDayProgress, completeWeekDay } from '../story-progress.js';
-import { STADIUM } from './stadium.js';
+import { STADIUM, surfaceY } from './stadium.js';
 import { clamp, laneSpotNear, racerRouteFromWaypoints, previewCard } from './common.js';
 
 const DAY_ID = 'w2-d3';
@@ -26,16 +32,87 @@ const SUSPECT_KIND = 'sport'; // modified muscle car
 const SUSPECT_COLOR = '#c8323c';
 const SUSPECT_TOP = 44; // m/s: base top speed of the baked racing line (route-baker vMax)
 const SUSPECT_ACCEL = 30; // m/s²: quick launch / hard acceleration on the getaway
-const SUSPECT_BASE_PACE = 0.94;
-const SUSPECT_PACE_MIN = 0.45;
-const SUSPECT_PACE_MAX = 1.16;
-const SUSPECT_CLOSE_GAP = 20;
-const SUSPECT_SLOWER_MPS = 5 * 0.44704;
-const SUSPECT_BAKE_TRIALS = 96;
-const RELEASE_DIST = 130; // m: the suspect pulls away once the squad car is this close and has it in view
-const ESCAPE_R = 28; // m: reaching this zone on the Eisenhower Expressway is a clean escape
+const SUSPECT_BASE_PACE = 0.94; // suspect's own chase pace once the crane block event is over
+const SUSPECT_BAKE_TRIALS = 80;
 const CIVILIAN_HIT_COOLDOWN = 1.5; // s: one escalation step per civilian contact
+const E11TH_STAGE = Object.freeze({ x: 80, z: 1828 }); // route target on E 11th St after passing the crane
+
+/** Live-editable Day 3 tuning (also on the mission in the Dev inspector: __chicago.modes.missions.storyWeek2Day3.config). */
+export const DAY3_CONFIG = Object.freeze({
+  openingGapMeters: 34, // X: suspect paces this far ahead of Officer Lawson during the opening
+  craneDropLeadSeconds: 1.66, // s: crane snap + block fall time, so the block lands just after the suspect clears it
+  craneDropClearance: 10, // m: distance behind the suspect where the dropped block lands
+  blockPassMargin: 5, // m past the fallen block before normal takedowns unlock
+  escapeRadius: 28, // m: reaching this zone on the Eisenhower Expressway is a clean escape
+  lotSightRadius: 95, // m: Officer Lawson must get this close to the lot with line of sight to trigger
+});
+
 const _pv = new THREE.Matrix4(), _frustum = new THREE.Frustum(), _sphere = new THREE.Sphere();
+const _up = new THREE.Vector3(0, 1, 0), _dir = new THREE.Vector3();
+
+/** Flame cone cluster for the staged tailgate fires. */
+function makeFlames(x, z, y, radius, count = 10) {
+  const group = new THREE.Group();
+  group.position.set(x, y, z);
+  const geo = new THREE.ConeGeometry(0.42, 1.5, 5).translate(0, 0.75, 0);
+  const cols = ['#fff1a6', '#ffd23f', '#ff9a2a', '#ff6a1a', '#e8361e'];
+  const list = [];
+  for (let i = 0; i < count; i++) {
+    const mat = new THREE.MeshBasicMaterial({ color: cols[i % cols.length], transparent: true, opacity: 0.92, depthWrite: false });
+    const m = new THREE.Mesh(geo, mat);
+    const a = (i / count) * Math.PI * 2 + (i % 3) * 0.7;
+    const r = radius * (0.15 + 0.8 * ((i * 7) % 5) / 5);
+    m.position.set(Math.cos(a) * r, (i % 3) * 0.25, Math.sin(a) * r);
+    const s = 0.7 + ((i * 3) % 4) * 0.16;
+    m.userData.base = s;
+    m.userData.phase = i * 1.7;
+    list.push(m);
+    group.add(m);
+  }
+  return { group, list };
+}
+
+/** Dark smoke puffs rising from a staged fire. */
+function makeSmoke(x, z, y, radius, count = 5) {
+  const group = new THREE.Group();
+  group.position.set(x, y, z);
+  const geo = new THREE.IcosahedronGeometry(0.55, 0);
+  const list = [];
+  for (let i = 0; i < count; i++) {
+    const mat = new THREE.MeshBasicMaterial({ color: '#595563', transparent: true, opacity: 0.3, depthWrite: false });
+    const m = new THREE.Mesh(geo, mat);
+    const a = i * 1.9;
+    m.position.set(Math.cos(a) * radius * 0.45, 1 + i * 0.8, Math.sin(a) * radius * 0.45);
+    m.userData.phase = i / count;
+    list.push(m);
+    group.add(m);
+  }
+  return { group, list };
+}
+
+/** Point a unit cylinder (height 1 along +Y) from a to b. */
+function aimStream(mesh, from, to) {
+  const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
+  const len = Math.hypot(dx, dy, dz) || 0.01;
+  mesh.position.set((from.x + to.x) / 2, (from.y + to.y) / 2, (from.z + to.z) / 2);
+  mesh.scale.set(1, len, 1);
+  mesh.quaternion.setFromUnitVectors(_up, _dir.set(dx / len, dy / len, dz / len));
+  return len;
+}
+
+/** One tailgate grill prop (same silhouette as Week 2 Day 2's burning grills). */
+function buildGrill(x, z, y, yaw = 0) {
+  const gp = new PartBuilder();
+  gp.box(0, 0.82, 0, 0.9, 0.26, 0.6, '#2c2e36');
+  gp.box(0, 1.02, 0, 0.94, 0.1, 0.64, '#3a3d47');
+  for (const sx of [-0.34, 0.34]) for (const sz of [-0.2, 0.2]) gp.box(sx, 0.38, sz, 0.07, 0.7, 0.07, '#22242b');
+  gp.box(0, 0.9, 0.34, 0.92, 0.88, 0.06, '#1f2128');
+  const grill = new THREE.Mesh(gp.build().geometry, vehicleMaterial());
+  grill.castShadow = true;
+  grill.position.set(x, y, z);
+  grill.rotation.y = yaw;
+  return grill;
+}
 
 export class StoryWeek2Day3 extends PolicePursuit {
   constructor(deps) {
@@ -44,37 +121,43 @@ export class StoryWeek2Day3 extends PolicePursuit {
     this.onStoryProgress = deps.onStoryProgress ?? null;
     this.onReturnFreeDrive = deps.onReturnFreeDrive ?? null;
     this.phone = typeof document === 'undefined' ? null : new CellPhone();
-    this.state = 'idle'; // idle · intro · chase · caught · escaped · done
+    this.config = { ...DAY3_CONFIG };
+    this.state = 'idle'; // idle · intro · respond · escapeEvent · opening · pursuit · caught · escaped · done
     this.returnTimer = null;
     this.released = false;
     this.sightDone = false;
     this.chaseT = 0;
     this.collateralHits = 0;
+    this.stage = null;
+    this.crane = null;
+    this.craneDropped = false;
+    this.craneDropSpeed = 0;
+    this.craneBlockS = null;
+    this.escapeEvent = null;
 
     const accept = (e) => /Special Olympics/i.test(e.name ?? '');
+    const acceptSolidarity = (e) => /Solidarity/i.test(e.name ?? '');
     this.suspectStart = laneSpotNear(this.traffic, this.map, STADIUM.pursuitStart.x, STADIUM.pursuitStart.z, accept, (dx) => dx < 0)
       ?? laneSpotNear(this.traffic, this.map, STADIUM.pursuitStart.x, STADIUM.pursuitStart.z, accept)
       ?? { x: STADIUM.pursuitStart.x, z: STADIUM.pursuitStart.z, yaw: -Math.PI / 2, edge: null };
-    // Officer Lawson starts on patrol around Harrison & State, southbound on S State St toward the pursuit
-    const acceptState = (e) => /State St/i.test(e.name ?? '');
-    this.playerStart = laneSpotNear(this.traffic, this.map, STADIUM.playerPursuitStart.x, STADIUM.playerPursuitStart.z, acceptState, (dx, dz) => dz > 0.5)
-      ?? laneSpotNear(this.traffic, this.map, STADIUM.playerPursuitStart.x, STADIUM.playerPursuitStart.z, acceptState)
-      ?? { x: STADIUM.playerPursuitStart.x, z: STADIUM.playerPursuitStart.z, yaw: 0 };
+    // Officer Lawson starts on Solidarity Dr beside the Adler Planetarium, heading west toward the Shedd Aquarium
+    this.playerStart = laneSpotNear(this.traffic, this.map, STADIUM.playerPursuitStart.x, STADIUM.playerPursuitStart.z, acceptSolidarity, (dx) => dx < -0.5)
+      ?? laneSpotNear(this.traffic, this.map, STADIUM.playerPursuitStart.x, STADIUM.playerPursuitStart.z, acceptSolidarity, (dx, dz) => dz > 0.5 && dx < 0.5)
+      ?? { x: STADIUM.playerPursuitStart.x, z: STADIUM.playerPursuitStart.z, yaw: -Math.PI / 2 };
     this.escapePoint = { x: STADIUM.escapePoint.x, z: STADIUM.escapePoint.z };
     this.suspectRoute = null;
     this.suspectPace = SUSPECT_BASE_PACE;
   }
 
-  /** Bake the stadium-to-highway escape route with the existing racing AI route baker. */
+  /** Bake the two-leg suspect line with the existing racing-AI route baker (lot -> E 11th St -> escape). */
   bakeSuspectRoute() {
     try {
-      const baked = bakePointRoute(
-        this.map,
-        { x: this.suspectStart.x, z: this.suspectStart.z },
-        { x: this.escapePoint.x, z: this.escapePoint.z },
-        { trials: SUSPECT_BAKE_TRIALS, city: this.city },
-      );
-      if (baked?.waypoints?.length >= 2) return racerRouteFromWaypoints(this.map, baked.waypoints);
+      const from = { x: this.suspectStart.x, z: this.suspectStart.z };
+      const first = bakePointRoute(this.map, from, E11TH_STAGE, { trials: SUSPECT_BAKE_TRIALS, city: this.city });
+      const second = bakePointRoute(this.map, E11TH_STAGE, this.escapePoint, { trials: SUSPECT_BAKE_TRIALS, city: this.city });
+      if (first?.waypoints?.length >= 2 && second?.waypoints?.length >= 2) {
+        return racerRouteFromWaypoints(this.map, [...first.waypoints, ...second.waypoints.slice(1)]);
+      }
     } catch (err) {
       console.error('Week 2 Day 3 suspect route bake failed:', err);
     }
@@ -94,51 +177,29 @@ export class StoryWeek2Day3 extends PolicePursuit {
     this.chaseT = 0;
     this.collateralHits = 0;
     this.suspectPace = SUSPECT_BASE_PACE;
+    this.craneDropped = false;
+    this.craneDropSpeed = 0;
+    this.craneBlockS = null;
+    this.escapeEvent = null;
     this.input.cutscene = true; // hold the squad car until the dispatch alert is accepted
     this.phone?.reset();
     this.hud.card(null);
     this.hud.toast(null);
-    // the existing stadium tailgate props/scene stay ON for every Week 2 day; smoke only on Day 2
+    // the existing stadium tailgate props/scene stay ON for every Week 2 day; smoke is active at the start of Day 3
     this.city.tailgate?.setForce?.(true);
-    this.city.tailgate?.setSmoke?.(false);
+    this.city.tailgate?.setSmoke?.(true);
     this.clear();
+    this.clearStage();
 
     this.player.reset(this.playerStart.x, this.playerStart.z, this.playerStart.yaw);
     this.player.vel.set(0, 0);
 
-    const baseCruise = SUSPECT_TOP * SUSPECT_BASE_PACE;
-    const at = this.suspectStart.edge
-      ? { edge: this.suspectStart.edge, dir: this.suspectStart.dir, lane: this.suspectStart.lane, s: this.suspectStart.s }
-      : null;
-    const car = at ? this.traffic.addAmbientVehicle(SUSPECT_KIND, SUSPECT_COLOR, null, {
-      at, suspect: true, chased: true, cruise: baseCruise, base: baseCruise, accel: SUSPECT_ACCEL,
-      brakeRate: 30, speedMul: 1, turnV: 17, mass: 1.35, speed: 0, hold: true,
-      siren: 'wail', sirenOn: true, // traffic yields to the fleeing suspect
-    }) : null;
-    if (car) {
-      this.suspect = car;
-      car.pace = SUSPECT_BASE_PACE;
-      if (this.suspectRoute) {
-        const R = this.suspectRoute, L = R.line, sp = {};
-        let bs = 0, bd = Infinity, bx = car.pos.x, bz = car.pos.z, bdx = 0, bdz = 1;
-        for (let q = 0; q <= L.length; q += 3) {
-          L.sample(q, sp);
-          const d = (sp.x - car.pos.x) ** 2 + (sp.z - car.pos.z) ** 2;
-          if (d < bd) { bd = d; bs = q; bx = sp.x; bz = sp.z; bdx = sp.dx; bdz = sp.dz; }
-        }
-        const lat = Math.max(-5.2, Math.min(5.2, (car.pos.x - bx) * -bdz + (car.pos.z - bz) * bdx));
-        this.pilot.attach(car, null, { route: R, pace: car.pace });
-        car.ai.splS = bs;
-        car.ai.laneStart = lat;
-        car.ai.laneOff = car.ai.laneWant = lat;
-      }
-    }
-    this.siren = true;
+    this.setupStage();
     this.hudUpdate();
     this.phoneTrigger('start', {
       onContinue: () => {
         if (!this.active || this.state !== 'intro') return;
-        this.state = 'chase';
+        this.state = 'respond';
         this.input.cutscene = false;
         this.hudUpdate();
       },
@@ -155,6 +216,9 @@ export class StoryWeek2Day3 extends PolicePursuit {
     this.input.cutscene = false;
     this.phone?.reset();
     this.clear();
+    this.clearStage();
+    if (this.crane) this.crane.scriptedHold = false;
+    this.crane = null;
     this.city.tailgate?.setSmoke?.(true);
     this.city.tailgate?.setForce?.(null);
     lampLevels.polR.value = lampLevels.polB.value = 0;
@@ -190,54 +254,328 @@ export class StoryWeek2Day3 extends PolicePursuit {
     });
   }
 
+  // --- staged tailgate scene ----------------------------------------------------------------------------
+  /** Build the CFD engine, both tailgate fires and the idle rival car at the south lot. */
+  setupStage() {
+    const lotX = STADIUM.tailgateFire.x, lotZ = STADIUM.tailgateFire.z;
+    const lotY = (x, z) => surfaceY(this.city, x, z);
+    const group = new THREE.Group();
+    group.name = 'week2-day3-tailgate-stage';
+    this.scene.add(group);
+    const S = (this.stage = {
+      group, t: 0, cols: [], flames: [], smokes: [], stream: null, engine: null, suspect: null, second: null,
+    });
+    // keep the base class clear() from touching stage colliders; use a local list
+    const cols = [];
+    const addCol = (x, z, r) => { const c = this.city.world?.addCircle?.(x, z, r); if (c) cols.push(c); };
+    S.cols = cols;
+
+    // first fire props: burning SUV + grill (same spots as Day 2)
+    const firstCarX = lotX - 6, firstCarZ = lotZ - 1;
+    const firstCar = buildCarModel('suv', '#8a2a2a');
+    firstCar.beam.visible = false;
+    firstCar.root.position.set(firstCarX, lotY(firstCarX, firstCarZ) + 0.08, firstCarZ);
+    firstCar.root.rotation.y = Math.PI / 2;
+    group.add(firstCar.root);
+    addCol(firstCarX, firstCarZ, 1.7);
+
+    const firstGrillX = lotX - 11, firstGrillZ = lotZ + 2;
+    group.add(buildGrill(firstGrillX, firstGrillZ, lotY(firstGrillX, firstGrillZ), 0.5));
+    addCol(firstGrillX, firstGrillZ, 0.55);
+
+    const f1a = makeFlames(firstCarX, firstCarZ, lotY(firstCarX, firstCarZ) + 0.25, 1.25, 11);
+    const f1b = makeFlames(firstGrillX, firstGrillZ, lotY(firstGrillX, firstGrillZ) + 0.8, 0.65, 7);
+    const s1a = makeSmoke(firstCarX, firstCarZ, lotY(firstCarX, firstCarZ), 1.2, 5);
+    const s1b = makeSmoke(firstGrillX, firstGrillZ, lotY(firstGrillX, firstGrillZ), 0.7, 4);
+    group.add(f1a.group, f1b.group, s1a.group, s1b.group);
+    S.flames.push(f1a, f1b);
+    S.smokes.push(s1a, s1b);
+
+    // AI CFD fire engine spraying the first fire (visual model + water stream)
+    const engineX = lotX - 19, engineZ = lotZ - 3;
+    const engine = buildCarModel('fire', '#c8202a');
+    if (engine.beam) engine.beam.visible = false;
+    engine.root.position.set(engineX, lotY(engineX, engineZ) + 0.08, engineZ);
+    engine.root.rotation.y = Math.atan2(firstCarX - engineX, firstCarZ - engineZ);
+    group.add(engine.root);
+    addCol(engineX, engineZ, 1.9);
+    S.engine = engine.root;
+    const stream = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.07, 0.22, 1, 6),
+      new THREE.MeshBasicMaterial({ color: '#bfe8ff', transparent: true, opacity: 0.8, depthWrite: false }),
+    );
+    stream.name = 'week2-day3-cfd-water';
+    group.add(stream);
+    S.stream = stream;
+    S.streamFrom = { x: engineX, y: lotY(engineX, engineZ) + 3.0, z: engineZ };
+    S.streamTo = { x: firstCarX, y: lotY(firstCarX, firstCarZ) + 1.3, z: firstCarZ };
+    aimStream(stream, S.streamFrom, S.streamTo);
+
+    // second fire props (unburned tailgate grill + parked car; they ignite when the suspect hits them)
+    const secondCarX = lotX + 7, secondCarZ = lotZ - 10;
+    const secondCar = buildCarModel('sedan', '#556b8a');
+    secondCar.beam.visible = false;
+    secondCar.root.position.set(secondCarX, lotY(secondCarX, secondCarZ) + 0.08, secondCarZ);
+    secondCar.root.rotation.y = 0.35;
+    group.add(secondCar.root);
+    addCol(secondCarX, secondCarZ, 1.6);
+
+    const secondGrillX = lotX + 12, secondGrillZ = lotZ - 6;
+    group.add(buildGrill(secondGrillX, secondGrillZ, lotY(secondGrillX, secondGrillZ), -0.4));
+    addCol(secondGrillX, secondGrillZ, 0.55);
+
+    const f2a = makeFlames(secondCarX, secondCarZ, lotY(secondCarX, secondCarZ) + 0.25, 1.2, 10);
+    const f2b = makeFlames(secondGrillX, secondGrillZ, lotY(secondGrillX, secondGrillZ) + 0.8, 0.65, 7);
+    const s2a = makeSmoke(secondCarX, secondCarZ, lotY(secondCarX, secondCarZ), 1.1, 4);
+    const s2b = makeSmoke(secondGrillX, secondGrillZ, lotY(secondGrillX, secondGrillZ), 0.65, 3);
+    group.add(f2a.group, f2b.group, s2a.group, s2b.group);
+    f2a.group.visible = f2b.group.visible = false;
+    s2a.group.visible = s2b.group.visible = false;
+    S.second = { flames: [f2a, f2b], smokes: [s2a, s2b] };
+
+    // the rival fan's muscle car, idle in the lot until Officer Lawson sees the lot
+    const idleX = lotX + 28, idleZ = lotZ + 10;
+    const suspect = buildCarModel(SUSPECT_KIND, SUSPECT_COLOR);
+    if (suspect.beam) suspect.beam.visible = false;
+    suspect.root.position.set(idleX, lotY(idleX, idleZ) + 0.08, idleZ);
+    suspect.root.rotation.y = Math.atan2((lotX + 24) - idleX, (lotZ + 4) - idleZ);
+    group.add(suspect.root);
+    S.suspect = { model: suspect, x: idleX, z: idleZ };
+
+    // find the guaranteed E 11th St crane site in the city's existing crane runtime
+    const runtime = this.city.craneSites?.group?.userData?.runtime ?? [];
+    let best = null, bd = Infinity;
+    for (const rt of runtime) {
+      if (rt.site?.edge?.name !== 'E 11th St') continue;
+      const d = Math.hypot(rt.site.blockX - WEEK2_E11TH_CRANE.x, rt.site.blockZ - WEEK2_E11TH_CRANE.z);
+      if (d < bd) { bd = d; best = rt; }
+    }
+    this.crane = best;
+    if (this.crane) this.crane.scriptedHold = true;
+  }
+
+  clearStage() {
+    const S = this.stage;
+    if (!S) { this.crane = null; return; }
+    for (const c of S.cols) c.off = true;
+    this.scene.remove(S.group);
+    S.group.traverse((o) => o.geometry?.dispose?.());
+    for (const f of S.flames ?? []) for (const m of f.list) m.material?.dispose?.();
+    for (const s of S.smokes ?? []) for (const m of s.list) m.material?.dispose?.();
+    S.stream?.material?.dispose?.();
+    this.stage = null;
+    this.escapeEvent = null;
+  }
+
+  igniteSecondFire() {
+    const S = this.stage;
+    if (!S?.second) return;
+    for (const f of S.second.flames) { f.group.visible = true; S.flames.push(f); }
+    for (const s of S.second.smokes) { s.group.visible = true; S.smokes.push(s); }
+  }
+
+  /** The exact Day 2 escape: idle muscle car peels out, hits the second grill/car and leaves the lot. */
+  beginEscapeEvent() {
+    const S = this.stage;
+    if (!S?.suspect) { this.beginOpening(); return; }
+    const lotX = STADIUM.tailgateFire.x, lotZ = STADIUM.tailgateFire.z;
+    const path = [
+      { x: lotX + 28, z: lotZ + 10, v: 0 },
+      { x: lotX + 24, z: lotZ + 4, v: 18 },
+      { x: lotX + 11, z: lotZ - 8, v: 23, crash: true },
+      { x: lotX + 4, z: lotZ - 16, v: 25 },
+      { x: lotX - 16, z: lotZ - 13, v: 26 },
+      { x: lotX - 28, z: lotZ, v: 27 }, // lot exit onto S Special Olympics Dr
+      { x: this.suspectStart.x + 44, z: this.suspectStart.z + 5, v: 27 },
+      { x: this.suspectStart.x + 22, z: this.suspectStart.z + 2, v: 26 },
+      { x: this.suspectStart.x, z: this.suspectStart.z, v: 24 },
+    ];
+    this.escapeEvent = { path, i: 1, speed: 0, crashed: false };
+    this.state = 'escapeEvent';
+  }
+
+  updateEscapeEvent(dt) {
+    const ev = this.escapeEvent, S = this.stage;
+    if (!ev || !S?.suspect) { this.beginOpening(); return; }
+    const root = S.suspect.model.root;
+    const lotY = (x, z) => surfaceY(this.city, x, z);
+    ev.speed = Math.min(ev.path[ev.i]?.v ?? 24, ev.speed + 16 * dt);
+    let move = ev.speed * dt;
+    const cur = root.position;
+    while (move > 0 && ev.i < ev.path.length) {
+      const w = ev.path[ev.i];
+      const dx = w.x - cur.x, dz = w.z - cur.z, d = Math.hypot(dx, dz);
+      if (d > 0.001) root.rotation.y = Math.atan2(dx, dz);
+      if (d <= move) {
+        cur.x = w.x; cur.z = w.z; cur.y = lotY(w.x, w.z) + 0.08;
+        move -= d;
+        if (w.crash && !ev.crashed) { ev.crashed = true; this.igniteSecondFire(); }
+        ev.i++;
+        if (ev.i >= ev.path.length) break;
+        ev.speed = Math.min(ev.path[ev.i].v, ev.speed + 5);
+      } else {
+        cur.x += (dx / d) * move; cur.z += (dz / d) * move;
+        cur.y = lotY(cur.x, cur.z) + 0.08;
+        move = 0;
+      }
+    }
+    if (ev.i >= ev.path.length) {
+      S.group.remove(root);
+      S.suspect = null;
+      this.escapeEvent = null;
+      this.beginOpening();
+    }
+  }
+
+  // --- suspect creation and opening pursuit --------------------------------------------------------------
+  spawnSuspectOnRoute() {
+    const baseCruise = SUSPECT_TOP * SUSPECT_BASE_PACE;
+    const at = this.suspectStart.edge
+      ? { edge: this.suspectStart.edge, dir: this.suspectStart.dir, lane: this.suspectStart.lane, s: this.suspectStart.s }
+      : null;
+    const car = at ? this.traffic.addAmbientVehicle(SUSPECT_KIND, SUSPECT_COLOR, null, {
+      at, suspect: true, chased: true, cruise: baseCruise, base: baseCruise, accel: SUSPECT_ACCEL,
+      brakeRate: 30, speedMul: 1, turnV: 17, mass: 1.35, speed: 16, hold: false,
+      siren: 'wail', sirenOn: true, // traffic yields to the fleeing suspect
+    }) : null;
+    if (!car) return null;
+    this.suspect = car;
+    car.pace = SUSPECT_BASE_PACE;
+    if (car.model?.brake) car.model.brake.visible = false;
+    if (this.suspectRoute) {
+      const R = this.suspectRoute, L = R.line, sp = {};
+      let bs = 0, bd = Infinity, bx = car.pos.x, bz = car.pos.z, bdx = 0, bdz = 1;
+      for (let q = 0; q <= L.length; q += 3) {
+        L.sample(q, sp);
+        const d = (sp.x - car.pos.x) ** 2 + (sp.z - car.pos.z) ** 2;
+        if (d < bd) { bd = d; bs = q; bx = sp.x; bz = sp.z; bdx = sp.dx; bdz = sp.dz; }
+      }
+      const lat = Math.max(-5.2, Math.min(5.2, (car.pos.x - bx) * -bdz + (car.pos.z - bz) * bdx));
+      this.pilot.attach(car, null, { route: R, pace: car.pace });
+      car.ai.splS = bs;
+      car.ai.laneStart = lat;
+      car.ai.laneOff = car.ai.laneWant = lat;
+    }
+    return car;
+  }
+
+  beginOpening() {
+    this.state = 'opening';
+    this.released = true;
+    this.spawnSuspectOnRoute();
+    this.sightDone = true;
+    this.phoneTrigger('sight'); // CPD Dispatch visual-contact banner
+    this.hudUpdate();
+  }
+
+  /** Keep the suspect X metres ahead of Officer Lawson during the scripted opening segment. */
+  paceOpening(dt, s) {
+    const P = this.player, X = Math.max(5, this.config.openingGapMeters);
+    const d = Math.hypot(s.pos.x - P.pos.x, s.pos.z - P.pos.z);
+    const pSpeed = Math.abs(P.speed ?? 0);
+    // keep the suspect rolling while the block is in the air, so the block always lands behind it
+    const dropping = this.craneDropped && this.crane && !this.crane.landed;
+    if (!dropping && d > X + 22 && pSpeed < 6) {
+      s.hold = true;
+      s.speed = 0;
+      s.cruise = 0;
+      if (s.ai) s.ai.pace = 0.01;
+      if (s.model?.brake) s.model.brake.visible = true;
+      return;
+    }
+    s.hold = false;
+    if (s.model?.brake) s.model.brake.visible = false;
+    const want = pSpeed - (d - X) * 1.1; // gap too big: ease off; gap too small: pull away
+    const lo = dropping ? Math.max(0.12, Math.min(1.12, this.craneDropSpeed / SUSPECT_TOP)) : 0.12;
+    const target = clamp(want / SUSPECT_TOP, lo, 1.12);
+    const cur = s.pace ?? SUSPECT_BASE_PACE;
+    s.pace = cur + (target - cur) * Math.min(1, dt * 3);
+    s.cruise = SUSPECT_TOP * s.pace;
+    if (s.ai) s.ai.pace = s.pace;
+  }
+
+  /** Arc distance along the suspect's route from its current position to the E 11th St crane block. */
+  craneRemaining() {
+    const L = this.suspectRoute?.line, s = this.suspect, rt = this.crane;
+    if (!L || !s || !rt) return null;
+    if (this.craneBlockS == null) {
+      const sp = {};
+      let bs = 0, bd = Infinity;
+      for (let q = 0; q <= L.length; q += 1) {
+        L.sample(q, sp);
+        const d = (sp.x - rt.site.blockX) ** 2 + (sp.z - rt.site.blockZ) ** 2;
+        if (d < bd) { bd = d; bs = q; }
+      }
+      this.craneBlockS = bs;
+    }
+    return this.craneBlockS - (s.ai?.splS ?? 0);
+  }
+
+  /** As the suspect scrapes past the E 11th St crane, snap the cable and drop the block. */
+  dropCrane(speed = 0) {
+    const rt = this.crane;
+    if (!rt || this.craneDropped) return;
+    this.craneDropped = true;
+    this.craneDropSpeed = Math.max(0, speed);
+    rt.scriptedHold = true;
+    rt.hasRolledForApproach = true;
+    rt.state = 'SNAPPING';
+    rt.snapT = 0;
+    rt.snapTime = 0.45; // same short lift-and-release as a normal crane site
+    rt.light.visible = true;
+  }
+
+  enterPursuit(s) {
+    this.state = 'pursuit';
+    this.released = true;
+    this.city.tailgate?.setSmoke?.(false); // smoke was for the start of Day 3 at the lot
+    if (s) {
+      s.hold = false;
+      if (s.model?.brake) s.model.brake.visible = false;
+      // the crane block is now on the road: resume normal pacing
+      this.craneDropSpeed = 0;
+      s.pace = SUSPECT_BASE_PACE;
+      s.cruise = SUSPECT_TOP * SUSPECT_BASE_PACE;
+      if (s.ai) s.ai.pace = SUSPECT_BASE_PACE;
+    }
+    this.hudUpdate();
+  }
+
+  // --- combat / takedowns --------------------------------------------------------------------------------
   /**
-   * Traffic contact handler. Ramming the suspect uses the standard PolicePursuit onHit takedown path
-   * and never warns. Hitting any civilian car raises the 5-level CPD escalation instead.
+   * Traffic contact handler. Ramming the suspect uses standard PolicePursuit onHit once the crane
+   * set-piece is over and never warns. During the scripted opening the suspect rides out contact so it
+   * cannot be taken down early. Hitting civilian traffic raises the 5-level CPD escalation.
    */
   onHit(car, speed, closing = 0, px = 0, pz = 0) {
     if (!this.active) return false;
-    if (car !== this.suspect) {
-      if (this.state === 'chase' && this.suspect && !this.suspect.caught) {
-        const tier = this.clock - (car.week2CivilHitAt ?? -9) > CIVILIAN_HIT_COOLDOWN ? hitTier(this.player.impact) : null;
-        if (tier) {
-          car.week2CivilHitAt = this.clock;
-          this.collateralHits++;
-          this.phoneTrigger('hit'); // one escalation level per civilian hit, fifth line repeats
-        }
-      }
-      return false;
+    if (car === this.suspect) {
+      if (this.state !== 'pursuit') return true; // scripted opening: no takedown and no warning
+      return super.onHit(car, speed, closing, px, pz);
     }
-    return super.onHit(car, speed, closing, px, pz);
+    if ((this.state === 'opening' || this.state === 'pursuit') && this.suspect && !this.suspect.caught) {
+      const tier = this.clock - (car.week2CivilHitAt ?? -9) > CIVILIAN_HIT_COOLDOWN ? hitTier(this.player.impact) : null;
+      if (tier) {
+        car.week2CivilHitAt = this.clock;
+        this.collateralHits++;
+        this.phoneTrigger('hit'); // one escalation level per civilian hit, fifth line repeats
+      }
+    }
+    return false;
   }
 
-  inView(s) {
-    if (!this.camera || !s.model.root.visible) return false;
-    const P = this.player.pos;
-    if (Math.hypot(s.pos.x - P.x, s.pos.z - P.z) > RELEASE_DIST) return false;
-    if (this.traffic.sight?.sees && !this.traffic.sight.sees(s.pos.x, s.pos.z, { r: 2 })) return false;
-    _pv.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
-    _frustum.setFromProjectionMatrix(_pv);
-    return _frustum.intersectsSphere(_sphere.set(s.model.root.position, 2.2));
-  }
-
-  /** Pursuit rubber-banding: the suspect slows when far behind and pulls away inside 20 m. */
-  updateSuspectPace(dt, s) {
-    const P = this.player;
-    const d = Math.hypot(P.pos.x - s.pos.x, P.pos.z - s.pos.z);
-    const pSpeed = Math.abs(P.speed ?? 0);
-    const target = d <= SUSPECT_CLOSE_GAP
-      ? SUSPECT_PACE_MAX
-      : clamp((pSpeed - SUSPECT_SLOWER_MPS) / SUSPECT_TOP, SUSPECT_PACE_MIN, SUSPECT_PACE_MAX);
-    const cur = s.pace ?? SUSPECT_BASE_PACE;
-    const next = cur + (target - cur) * Math.min(1, dt * 1.6);
-    s.pace = next;
-    s.cruise = SUSPECT_TOP * next;
-    if (s.ai) s.ai.pace = next;
+  /** After the crane block event the suspect runs at its own fixed pace, no longer linked to the player. */
+  ownSuspectPace(s) {
+    s.hold = false;
+    if (s.model?.brake) s.model.brake.visible = false;
+    s.pace = SUSPECT_BASE_PACE;
+    s.cruise = SUSPECT_TOP * SUSPECT_BASE_PACE;
+    if (s.ai) s.ai.pace = SUSPECT_BASE_PACE;
   }
 
   /** If the suspect gets briefly knocked or stalled, nudge it back along its route (not while spinning out). */
   keepSuspectMoving(s, dt) {
-    if (this.state !== 'chase' || !this.released || !this.suspectRoute) return;
+    if (this.state !== 'pursuit' || !this.released || !this.suspectRoute) return;
     if (s.spinning || s.caught) return;
     if (s.hold) s.hold = false;
     const k = s.knock;
@@ -262,7 +600,7 @@ export class StoryWeek2Day3 extends PolicePursuit {
   }
 
   beginCaught() {
-    if (this.state !== 'chase') return;
+    if (this.state !== 'pursuit') return;
     const s = this.suspect;
     if (s) {
       s.caught = true;
@@ -291,7 +629,7 @@ export class StoryWeek2Day3 extends PolicePursuit {
   }
 
   beginEscaped() {
-    if (this.state !== 'chase') return;
+    if (this.state !== 'pursuit') return;
     this.state = 'escaped';
     this.siren = false;
     this.input.cutscene = true;
@@ -327,11 +665,56 @@ export class StoryWeek2Day3 extends PolicePursuit {
     }, 4200);
   }
 
+  /** Does Officer Lawson have the tailgate lot in visual range (up close, clear sight and in the camera view)? */
+  lotInView() {
+    const P = this.player.pos, T = STADIUM.tailgateFire;
+    const d = Math.hypot(P.x - T.x, P.z - T.z);
+    if (d > this.config.lotSightRadius) return false;
+    if (d < 45) return true; // practically on top of the lot
+    if (this.traffic.sight?.sees && !this.traffic.sight.sees(T.x, T.z, { r: 6 })) return false;
+    if (!this.camera) return true;
+    _pv.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
+    _frustum.setFromProjectionMatrix(_pv);
+    return _frustum.intersectsSphere(_sphere.set(new THREE.Vector3(T.x, surfaceY(this.city, T.x, T.z) + 2, T.z), 10));
+  }
+
+  updateStage(dt) {
+    const S = this.stage;
+    if (!S) return;
+    S.t += dt;
+    for (const f of S.flames) {
+      if (!f.group.visible) continue;
+      for (const m of f.list) {
+        const k = 0.72 + 0.34 * Math.sin(S.t * 9 + m.userData.phase) + 0.08 * Math.sin(S.t * 17 + m.userData.phase * 2);
+        m.scale.set(0.85 + 0.15 * Math.sin(S.t * 7 + m.userData.phase), m.userData.base * k, 0.85 + 0.15 * Math.cos(S.t * 8 + m.userData.phase));
+        m.material.opacity = 0.78 + 0.14 * Math.sin(S.t * 11 + m.userData.phase);
+      }
+    }
+    for (const s of S.smokes) {
+      if (!s.group.visible) continue;
+      for (const m of s.list) {
+        const k = (S.t * 0.22 + m.userData.phase) % 1;
+        m.position.y = 0.8 + k * 3.8;
+        m.scale.setScalar(0.75 + k * 1.1);
+        m.material.opacity = 0.32 * (1 - k);
+      }
+    }
+    if (S.stream) {
+      S.streamFrom.x = S.streamFrom.x + Math.sin(S.t * 3.1) * 0.002;
+      S.streamTo.y += Math.sin(S.t * 13) * 0.004;
+      aimStream(S.stream, S.streamFrom, S.streamTo);
+      S.stream.material.opacity = 0.62 + 0.22 * Math.sin(S.t * 17);
+      S.stream.scale.x = S.stream.scale.z = 0.9 + 0.18 * Math.sin(S.t * 23);
+    }
+  }
+
   update(dt) {
     this.clock += dt;
     if (!this.active) return;
-    // lightbar: red / blue double flashes while the pursuit is live
-    this.siren = this.state === 'chase';
+    this.updateStage(dt);
+
+    // lightbar: red / blue double flashes while responding and pursuing
+    this.siren = this.state === 'respond' || this.state === 'opening' || this.state === 'pursuit' || this.state === 'escapeEvent';
     if (this.siren) {
       const t = (this.clock * 3.2) % 2, ph = t % 1, on = ph < 0.2 || (ph > 0.32 && ph < 0.52);
       lampLevels.polR.value = t < 1 && on ? 1 : 0.06;
@@ -340,30 +723,47 @@ export class StoryWeek2Day3 extends PolicePursuit {
       lampLevels.polR.value = lampLevels.polB.value = 0;
     }
 
-    if (this.state === 'chase') {
+    if (this.state === 'respond') {
+      if (this.lotInView()) {
+        this.beginEscapeEvent();
+      }
+    } else if (this.state === 'escapeEvent') {
+      this.updateEscapeEvent(dt);
+    } else if (this.state === 'opening') {
+      const s = this.suspect;
+      if (!s) { this.state = 'pursuit'; this.beginEscaped(); return; }
+      this.chaseT += dt;
+      const rt = this.crane;
+      const eventDone = this.craneDropped && rt?.landed; // the block has landed: cut the suspect's link to the player
+      if (eventDone) this.ownSuspectPace(s);
+      else this.paceOpening(dt, s);
+      this.marker.visible = true;
+      if (s.model.root.visible) {
+        const q = s.model.root.position;
+        this.marker.position.set(q.x, q.y + 4.2 + Math.sin(this.clock * 4) * 0.25, q.z);
+        this.marker.rotation.y += dt * 2;
+      }
+      if (!this.craneDropped && rt) {
+        const v = Math.abs(s.speed ?? 0);
+        // start the snap so the block lands `craneDropClearance` metres behind the suspect, never on its roof
+        const lead = v * this.config.craneDropLeadSeconds - this.config.craneDropClearance;
+        const rem = this.craneRemaining();
+        if (rem != null && rem <= lead) this.dropCrane(v);
+      }
+      if (eventDone) {
+        const P = this.player.pos;
+        if (P.x < rt.site.blockX - this.config.blockPassMargin) this.enterPursuit(s);
+      }
+      if (s.spinning) this.spinStep(s, dt); // (just in case it was nudged into a spin)
+    } else if (this.state === 'pursuit') {
       const s = this.suspect;
       if (!s) { this.beginEscaped(); return; }
       this.chaseT += dt;
-      const seen = this.inView(s);
-      if (seen && !this.sightDone) {
-        this.sightDone = true;
-        this.phoneTrigger('sight'); // CPD Dispatch radio banner on first visual contact
-      }
-      if (!this.released && (seen || this.chaseT >= 2.5)) {
-        // the suspect floors it as soon as it is seen, or after a short beat if the cruiser is looking away
-        this.released = true;
-        s.hold = false;
-        s.speed = 10;
-        if (s.model?.brake) s.model.brake.visible = false;
-      }
-      if (this.released) {
-        this.updateSuspectPace(dt, s);
-        this.keepSuspectMoving(s, dt);
-      }
       if (s.spinning) {
-        this.spinStep(s, dt); // standard PolicePursuit spin-out → pullOver → bust() → Branch A
+        this.spinStep(s, dt); // standard PolicePursuit spin-out -> pullOver -> bust() -> Branch A
       } else {
-        // standard PolicePursuit tail-hit fishtail handling
+        this.ownSuspectPace(s);
+        this.keepSuspectMoving(s, dt);
         if (s.fishtail) {
           const f = s.fishtail;
           if (!f.done && s.knock) {
@@ -373,7 +773,7 @@ export class StoryWeek2Day3 extends PolicePursuit {
           }
           if ((f.t -= dt) <= 0) s.fishtail = null;
         }
-        if (this.state === 'chase' && !s.caught) {
+        if (this.state === 'pursuit' && !s.caught) {
           this.marker.visible = !!(s.path || s.ai);
           if (s.model.root.visible) {
             const q = s.model.root.position;
@@ -381,35 +781,40 @@ export class StoryWeek2Day3 extends PolicePursuit {
             this.marker.rotation.y += dt * 2;
           }
           // Branch B: suspect reaches the highway escape trigger (or end of its baked route) clean
-          const atEscape = Math.hypot(s.pos.x - this.escapePoint.x, s.pos.z - this.escapePoint.z) < ESCAPE_R;
+          const atEscape = Math.hypot(s.pos.x - this.escapePoint.x, s.pos.z - this.escapePoint.z) < this.config.escapeRadius;
           const atRouteEnd = this.suspectRoute && s.ai?.splS != null && s.ai.splS >= this.suspectRoute.line.length - 6;
-          if (this.released && (atEscape || atRouteEnd)) this.beginEscaped();
+          if (atEscape || atRouteEnd) this.beginEscaped();
         }
       }
     } else if (this.state === 'caught' || this.state === 'escaped') {
       this.player.vel.set(0, 0);
     }
-    if (this.state !== 'chase' && this.marker) this.marker.visible = false;
+    if (this.state !== 'opening' && this.state !== 'pursuit' && this.marker) this.marker.visible = false;
     this.hudUpdate();
   }
 
   gps() {
+    if (!this.active) return null;
+    if (this.state === 'respond' || this.state === 'escapeEvent') return { x: STADIUM.tailgateFire.x, z: STADIUM.tailgateFire.z };
     return null; // live pursuit: minimap blip / rim arrow follows the suspect
   }
 
   onTask() {
-    const s = this.suspect;
-    return this.active && this.state === 'chase' && !!(s && s.path && !s.caught && !s.spinning);
+    return this.active && (this.state === 'respond' || this.state === 'escapeEvent' || this.state === 'opening' || this.state === 'pursuit');
   }
 
   target() {
+    if (!this.active) return null;
+    if (this.state === 'respond' || this.state === 'escapeEvent') return { x: STADIUM.tailgateFire.x, z: STADIUM.tailgateFire.z, kind: 'suspect' };
     const s = this.suspect;
-    return this.active && this.state === 'chase' && s && s.path && !s.caught && !s.spinning ? s.pos : null;
+    if (!s) return null;
+    if (this.state === 'opening') return s.pos;
+    return this.state === 'pursuit' && s.path && !s.caught && !s.spinning ? s.pos : null;
   }
 
   hudUpdate() {
     if (!this.active) return;
-    if (this.state === 'intro' || this.state === 'chase' || this.state === 'caught' || this.state === 'escaped') {
+    if (this.state === 'intro' || this.state === 'respond' || this.state === 'escapeEvent' || this.state === 'opening' || this.state === 'pursuit' || this.state === 'caught' || this.state === 'escaped') {
       this.hud.setMission({ timer: 'The Rookie', tank: 'Day 3' });
     } else if (this.state === 'done') {
       this.hud.setMission({ timer: 'DAY 3 COMPLETE' });

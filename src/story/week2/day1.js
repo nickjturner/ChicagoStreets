@@ -5,7 +5,7 @@
 // lobby and walks aboard, filling the coach. Then drive them to the S Special Olympics Dr drop-off beside
 // the stadium tailgate at a relaxed pre-game pace. The HUD is the standard driving HUD only (no comfort
 // gauge, no kickoff countdown).
-import { SLAB_H } from '../../mapData.js';
+import { SLAB_H, mulberry32 } from '../../mapData.js';
 import { groundAt } from '../../terrain.js';
 import { vehicleMaterial } from '../../materials.js';
 import { walkingPerson } from '../../easter-eggs.js';
@@ -21,10 +21,33 @@ const PICKUP_R = 13; // m: pull up near the fan group at 520 S Michigan
 const DROP_R = 14; // m: stop inside the S Special Olympics Dr drop-off ring beside the stadium tailgate
 const SLOW = mph(5); // 5 mph in m/s
 const MIDWAY_DIST = 470; // m from the stadium tailgate when the mid-drive banner fires
-const WALK_SPEED = 3.2; // m/s: fans coming out of the lobby and climbing aboard
-const FAN_COUNT = 8;
-const FAN_TOPS = ['#14264a', '#f27a24', '#1b3160', '#e86a1c'];
-const FAN_SKINS = ['#e7b48f', '#8b5a3c', '#c98e69', '#6b4630'];
+const FAN_COUNT = 16; // fans boarding at 520 S Michigan
+// Waypoints in the tailgate lot where groups of fans head after leaving the coach.
+const DROP_GROUPS = [
+  { x: 766, z: 2035 }, // west of the lot, near the ramp
+  { x: 789, z: 2060 }, // south bay
+  { x: 787, z: 2019 }, // north bay
+  { x: 812, z: 2042 }, // east side of the tailgate
+];
+// Each fan has their own outfit: no alternating or repeating colour pattern.
+const FAN_OUTFITS = [
+  { coat: '#14264a', legs: '#262a36', shoes: '#1a1b22', skin: '#e7b48f', hair: '#2a1d16', hood: true },
+  { coat: '#f27a24', legs: '#34363f', shoes: '#22232b', skin: '#8b5a3c', hair: '#1f1815', hood: false },
+  { coat: '#c8323c', legs: '#2a2f42', shoes: '#1a1b22', skin: '#c98e69', hair: '#4a3426', hood: true },
+  { coat: '#1f8a8a', legs: '#3a3d47', shoes: '#2b2c33', skin: '#6b4630', hair: '#111017', hood: false },
+  { coat: '#6b3fa0', legs: '#262a36', shoes: '#1f2027', skin: '#f0c3a0', hair: '#6b4a2a', hood: true },
+  { coat: '#e0a92e', legs: '#2f3346', shoes: '#22232b', skin: '#9c6742', hair: '#241a14', hood: false },
+  { coat: '#2f6b3a', legs: '#343a35', shoes: '#1a1b22', skin: '#d7a17d', hair: '#3b2a1e', hood: true },
+  { coat: '#c46a9a', legs: '#2a2f42', shoes: '#2b2c33', skin: '#7a4d31', hair: '#141218', hood: false },
+  { coat: '#2f5fd0', legs: '#262a36', shoes: '#1f2027', skin: '#e7b48f', hair: '#5a3c22', hood: true },
+  { coat: '#c9ccd6', legs: '#34363f', shoes: '#22232b', skin: '#b47a55', hair: '#1f1815', hood: false },
+  { coat: '#7a4a2a', legs: '#2f3346', shoes: '#1a1b22', skin: '#6b4630', hair: '#101014', hood: true },
+  { coat: '#26a6b8', legs: '#2a2f42', shoes: '#2b2c33', skin: '#f0c3a0', hair: '#8a5a32', hood: false },
+  { coat: '#7a1f2f', legs: '#262a36', shoes: '#1f2027', skin: '#c98e69', hair: '#2a1d16', hood: true },
+  { coat: '#f2d24a', legs: '#34363f', shoes: '#1a1b22', skin: '#8b5a3c', hair: '#1f1815', hood: false },
+  { coat: '#4b4e6d', legs: '#2f3346', shoes: '#22232b', skin: '#d7a17d', hair: '#4a3426', hood: true },
+  { coat: '#6e7a3a', legs: '#2a2f42', shoes: '#2b2c33', skin: '#9c6742', hair: '#241a14', hood: false },
+];
 
 function samplePath(path, cum, s) {
   s = Math.max(0, Math.min(cum[cum.length - 1], s));
@@ -46,7 +69,7 @@ export class StoryWeek2Day1 {
     this.phone = typeof document === 'undefined' ? null : new CellPhone();
     this.midwayDone = false;
     this.fans = [];
-    this.board = null;
+    this.walk = null;
     this.laybyCars = [];
 
     const decks = traffic.decks;
@@ -84,25 +107,66 @@ export class StoryWeek2Day1 {
       f.group.traverse?.((o) => o.geometry?.dispose?.());
     }
     this.fans = [];
+    this.walk = null;
   }
 
   /** Spawn the fan group hidden inside the 520 S Michigan building; they come out only once the bus stops. */
   spawnFans() {
     this.clearFans();
+    this.rng = mulberry32(0x51a7f00d);
     const lx = STADIUM.lobby520.x, lz = STADIUM.lobby520.z;
     for (let i = 0; i < FAN_COUNT; i++) {
-      const rig = walkingPerson({
-        coat: FAN_TOPS[i % FAN_TOPS.length], legs: '#262a36', shoes: '#1a1b22', hood: true,
-        skin: FAN_SKINS[i % FAN_SKINS.length], hair: '#2a1d16', arms: 'down',
-      }, vehicleMaterial());
-      const x = lx - 1.1, z = lz + (i - (FAN_COUNT - 1) / 2) * 0.42;
+      const rig = walkingPerson({ ...FAN_OUTFITS[i % FAN_OUTFITS.length], arms: 'down' }, vehicleMaterial());
+      // loose crowd inside the lobby: no grid, no fixed lanes
+      const x = lx - 0.5 - this.rng() * 1.9, z = lz + (this.rng() - 0.5) * 2.5;
       rig.group.position.set(x, surfaceY(this.city, x, z), z);
       rig.group.visible = false;
       rig.stride(0, 0.42, 0.34);
       rig.group.name = `week2-day1-fan-${i}`;
       this.scene.add(rig.group);
-      this.fans.push({ rig, group: rig.group, delay: i * 0.34, path: null, cum: null, len: 0, done: false });
+      this.fans.push({
+        rig, group: rig.group, homeX: x, homeZ: z,
+        speed: 2.5 + this.rng() * 1.5, // m/s, every fan walks at their own pace
+        delay: this.rng() * 2.4, // s, fans mill about before leaving
+        path: null, cum: null, len: 0, done: false,
+      });
     }
+  }
+
+  /** Give each fan their own route and walking speed for the next walk. */
+  startWalk(buildPath, delayFor, speedFor) {
+    for (let i = 0; i < this.fans.length; i++) {
+      const f = this.fans[i];
+      const path = buildPath(f, i);
+      const cum = [0];
+      for (let k = 1; k < path.length; k++) cum.push(cum[k - 1] + Math.hypot(path[k][0] - path[k - 1][0], path[k][1] - path[k - 1][1]));
+      f.path = path; f.cum = cum; f.len = cum[cum.length - 1]; f.done = false;
+      f.delay = delayFor(f, i);
+      f.speed = speedFor(f, i);
+      f.group.visible = false;
+    }
+    this.walk = { t: 0 };
+  }
+
+  /** Advance every fan along their path; keep them at the end point when `hideAtEnd` is false. */
+  advanceWalk(dt, hideAtEnd, onDone) {
+    const w = this.walk;
+    if (!w || !this.fans.length) { this.walk = null; onDone(); return; }
+    w.t += dt;
+    let done = 0;
+    for (const f of this.fans) {
+      if (f.done) { done++; continue; }
+      const elapsed = w.t - f.delay;
+      if (elapsed < 0) continue;
+      f.group.visible = true;
+      const s = Math.min(f.len, elapsed * f.speed);
+      const p = samplePath(f.path, f.cum, s);
+      f.group.position.set(p.x, surfaceY(this.city, p.x, p.z), p.z);
+      f.group.rotation.y = Math.atan2(p.dx, p.dz);
+      f.rig.stride(s, 0.42, 0.34);
+      if (s >= f.len) { f.done = true; done++; if (hideAtEnd) f.group.visible = false; }
+    }
+    if (done >= this.fans.length) { this.walk = null; onDone(); }
   }
 
   start() {
@@ -112,7 +176,7 @@ export class StoryWeek2Day1 {
     this.clock = 0;
     this.state = 'intro';
     this.midwayDone = false;
-    this.board = null;
+    this.walk = null;
     this.input.cutscene = true;
     this.phone?.reset();
     this.hud.card(null);
@@ -205,46 +269,25 @@ export class StoryWeek2Day1 {
     if (this.pickupRing) this.pickupRing.visible = false;
     const door = this.frontDoorAt();
     const lx = STADIUM.lobby520.x, lz = STADIUM.lobby520.z;
-    for (let i = 0; i < this.fans.length; i++) {
-      const f = this.fans[i];
-      const zOff = (i - (this.fans.length - 1) / 2) * 0.5;
-      const path = [
-        [lx - 1.1, lz + zOff * 0.8], // inside the lobby
-        [lx + 0.35, lz + zOff * 0.9], // through the doorway
-        [Math.min(door.x - 2.2, this.pickup.x - 4.5), door.z + zOff], // out on the sidewalk
-        [door.x - 0.55, door.z + zOff * 0.18], // at the bus door
-      ];
-      const cum = [0];
-      for (let k = 1; k < path.length; k++) cum.push(cum[k - 1] + Math.hypot(path[k][0] - path[k - 1][0], path[k][1] - path[k - 1][1]));
-      f.path = path; f.cum = cum; f.len = cum[cum.length - 1]; f.done = false;
-      f.group.visible = false;
-    }
-    this.board = { t: 0 };
+    const walkOutX = Math.min(door.x - 2.2, this.pickup.x - 4.5);
+    const rng = this.rng;
+    this.startWalk(
+      (f) => [
+        [f.homeX, f.homeZ], // inside the lobby, from their own spot in the crowd
+        [lx + 0.4 + rng() * 0.9, lz + (rng() - 0.5) * 2.5], // through the doorway, loosely
+        [walkOutX - 2.0 + rng() * 4.0, lz + (rng() - 0.5) * 5.0], // scattered across the sidewalk
+        [door.x - 1.5 - rng() * 2.5, door.z + (rng() - 0.5) * 4.5], // milling around near the coach
+        [door.x - 1.1 + (rng() - 0.5) * 0.8, door.z + (rng() - 0.5) * 1.4], // closing in on the bus door
+        [door.x - 0.5 + (rng() - 0.5) * 0.3, door.z + (rng() - 0.5) * 0.4], // at the bus door
+      ],
+      (f) => f.delay,
+      (f) => f.speed,
+    );
     this.hudUpdate();
   }
 
   updateBoarding(dt) {
-    const b = this.board;
-    if (!b || !this.fans.length) { this.board = null; this.beginDriving(); return; }
-    b.t += dt;
-    let done = 0;
-    for (const f of this.fans) {
-      if (f.done) { done++; continue; }
-      const elapsed = b.t - f.delay;
-      if (elapsed < 0) continue;
-      f.group.visible = true;
-      const s = Math.min(f.len, elapsed * WALK_SPEED);
-      const p = samplePath(f.path, f.cum, s);
-      const x = p.x, z = p.z;
-      f.group.position.set(x, surfaceY(this.city, x, z), z);
-      f.group.rotation.y = Math.atan2(p.dx, p.dz);
-      f.rig.stride(s, 0.42, 0.34);
-      if (s >= f.len) { f.done = true; f.group.visible = false; done++; }
-    }
-    if (done >= this.fans.length) {
-      this.board = null;
-      this.beginDriving();
-    }
+    this.advanceWalk(dt, true, () => this.beginDriving());
   }
 
   beginDriving() {
@@ -255,10 +298,37 @@ export class StoryWeek2Day1 {
   }
 
   beginDropoff() {
-    this.state = 'dropoffMsg';
+    this.state = 'dropoff';
     this.input.cutscene = true;
     this.player.vel.set(0, 0);
     if (this.dropRing) this.dropRing.visible = false;
+    // fans leave the coach in four groups and walk to different parts of the tailgate
+    const door = this.frontDoorAt();
+    const rng = this.rng;
+    const perGroup = Math.ceil(this.fans.length / DROP_GROUPS.length);
+    this.startWalk(
+      (f, i) => {
+        const t = DROP_GROUPS[i % DROP_GROUPS.length];
+        return [
+          [door.x - 0.5 + (rng() - 0.5) * 0.4, door.z + (rng() - 0.5) * 0.5], // off the coach
+          [door.x - 2.0 - rng() * 2.5, door.z + (rng() - 0.5) * 3.5], // onto the kerb
+          [729 + rng() * 5, 2040 + (rng() - 0.5) * 4], // down S Special Olympics Dr to the ramp
+          [750 + rng() * 9, 2040 + (rng() - 0.5) * 8], // through the lot entrance
+          [t.x + (rng() - 0.5) * 3.0, t.z + (rng() - 0.5) * 3.0], // their part of the tailgate
+        ];
+      },
+      (f, i) => Math.floor(i / perGroup) * 1.8 + rng() * 0.5, // groups leave one after another
+      (f) => 2.9 + rng() * 1.0,
+    );
+    this.hudUpdate();
+  }
+
+  updateDropoffWalk(dt) {
+    this.advanceWalk(dt, false, () => this.showDropoffMessage());
+  }
+
+  showDropoffMessage() {
+    this.state = 'dropoffMsg';
     this.hudUpdate();
     this.phoneTrigger('end', {
       onContinue: () => {
@@ -296,6 +366,8 @@ export class StoryWeek2Day1 {
       if (Math.hypot(P.pos.x - this.pickup.x, P.pos.z - this.pickup.z) < PICKUP_R && speed < SLOW) this.beginBoarding();
     } else if (this.state === 'boarding') {
       this.updateBoarding(dt);
+    } else if (this.state === 'dropoff') {
+      this.updateDropoffWalk(dt);
     } else if (this.state === 'driving') {
       if (!this.midwayDone && Math.hypot(P.pos.x - this.dest.x, P.pos.z - this.dest.z) < MIDWAY_DIST) {
         this.midwayDone = true;
@@ -309,7 +381,7 @@ export class StoryWeek2Day1 {
   gps() {
     if (!this.active) return null;
     if (this.state === 'intro' || this.state === 'waiting' || this.state === 'boarding') return { x: this.pickup.x, z: this.pickup.z };
-    if (this.state === 'driving' || this.state === 'dropoffMsg') return { x: this.dest.x, z: this.dest.z };
+    if (this.state === 'driving' || this.state === 'dropoff' || this.state === 'dropoffMsg') return { x: this.dest.x, z: this.dest.z };
     return null;
   }
 
@@ -320,7 +392,7 @@ export class StoryWeek2Day1 {
   target() {
     if (!this.active) return null;
     if (this.state === 'intro' || this.state === 'waiting') return { x: this.pickup.x, z: this.pickup.z, kind: 'fare' };
-    if (this.state === 'boarding' || this.state === 'driving' || this.state === 'dropoffMsg') return { x: this.dest.x, z: this.dest.z, kind: 'dropoff' };
+    if (this.state === 'boarding' || this.state === 'driving' || this.state === 'dropoff' || this.state === 'dropoffMsg') return { x: this.dest.x, z: this.dest.z, kind: 'dropoff' };
     return null;
   }
 

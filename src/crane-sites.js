@@ -43,6 +43,7 @@ import { ontarioBlockInfo } from './mission-block.js';
 
 export const MAX_POOL = 50; // up to 50 valid building frontages across the city
 export const PER_LAUNCH = 8; // construction sites standing at any one launch
+export const WEEK2_E11TH_CRANE = Object.freeze({ x: 130, z: 1827 }); // fixed Week 2 Day 3 set-piece on E 11th St (north kerb, westbound lanes)
 
 // testing flags: ?cranes=N sites per launch, ?snap=P chance a pass drops the block
 const params = new URLSearchParams(typeof location !== 'undefined' ? location.search : '');
@@ -434,7 +435,85 @@ export function planCraneSites(map, ctx, rng = Math.random) {
   const egg = ctx.eggScaffold;
   const usable = pool.filter((p) => !p.eggOnly && !(egg && Math.hypot(p.scafX - egg.scafX, p.scafZ - egg.scafZ) < POOL_SPACING) && !coversSidewalkAct(ctx, p)); // (never over the State St preacher)
   const sites = pickSites(usable, rng);
+  // Week 2 Day 3 needs a construction crane on E 11th St for the scripted concrete-block drop.
+  const storySite = week2E11thSite(map, ctx);
+  if (storySite) {
+    const has = sites.some((s) => s.edge === storySite.edge && Math.hypot(s.blockX - storySite.blockX, s.blockZ - storySite.blockZ) < 10);
+    if (!has) {
+      const inPool = usable.find((s) => s.edge === storySite.edge && Math.hypot(s.blockX - storySite.blockX, s.blockZ - storySite.blockZ) < 10);
+      const chosen = inPool ?? storySite;
+      if (sites.length < SITES_PER_LAUNCH) sites.push(chosen);
+      else sites[sites.length - 1] = chosen;
+    }
+  }
   return { pool, sites, candidates: cands.length };
+}
+
+/**
+ * The fixed E 11th St crane for Week 2 Day 3: north kerb (westbound lanes) near x = 130, opposite the
+ * buildings on the north side. E 11th St's sidewalk is narrower than the usual construction-site rule,
+ * so this site is placed by hand on the existing crane rig and concrete-block prop.
+ */
+function week2E11thSite(map, ctx) {
+  const wallOf = wallIndex(map);
+  const side = -1; // north kerb = the westbound lane
+  for (const e of map.edges) {
+    if (e.name !== 'E 11th St' || !e.ai || e.minor || e.br || e.prof || e.closed || (e.lvl ?? 0) !== 0 || e.w < MIN_W) continue;
+    if (ctx.decks?.byEdge?.get(e)) continue;
+    const xs = e.pts.map((p) => p[0]);
+    if (Math.min(...xs) > WEEK2_E11TH_CRANE.x || Math.max(...xs) < WEEK2_E11TH_CRANE.x) continue;
+    const pl = new Polyline(e.pts.flat());
+    const m = {};
+    let bestS = 0, bestDx = Infinity;
+    for (let s = 4; s <= e.len - 4; s += 1) {
+      pl.sample(s, m);
+      const d = Math.abs(m.x - WEEK2_E11TH_CRANE.x);
+      if (d < bestDx) { bestDx = d; bestS = s; }
+    }
+    pl.sample(bestS, m);
+    const len = Math.hypot(m.dx, m.dz) || 1, dx = m.dx / len, dz = m.dz / len;
+    const ux = side * dz, uz = -side * dx;
+    const curb = map.curbAt ? map.curbAt(e, side, m.x, m.z) : e.w / 2;
+    const wall = wallProbe(ctx, m.x, m.z, ux, uz, curb);
+    if (!wall) continue;
+    const walk = wall.d - curb;
+    if (walk < 2.6) continue;
+    const seg = wallOf(wall.x, wall.z);
+    if (!seg || (seg.H ?? 12) < 10) continue;
+    if (distToL(map.elevated, wall.x, wall.z) < 12) continue;
+    const width = 14, depth = Math.min(SCAFFOLD_MAX, walk - 0.4), height = Math.min((seg.H ?? 12) - 1, 15);
+    const scafX = m.x + ux * wall.d, scafZ = m.z + uz * wall.d;
+    const lanes = e.lanes ?? Math.round(e.w / 3.2);
+    const laneW = Math.min(3.7, e.w / Math.max(1, lanes));
+    const blockLen = 2 * laneW - BLOCK_NEAR - 0.25 - BLOCK.GAP;
+    if (blockLen < BLOCK_MIN) continue;
+    const blockIn = BLOCK_NEAR + blockLen / 2 + BLOCK.GAP / 2;
+    const reach = TRUCK_INSET + blockIn;
+    const truckLat = wall.d - TRUCK_W / 2 - 0.28; // on the walk, close to the wall
+    if (truckLat < curb + TRUCK_W / 2 + 0.08) continue;
+    const xNear = reach - (blockLen + BLOCK.GAP) / 2;
+    const overhead = CLEARANCE + BLOCK.H + SAFE_LIFT + BOOM_MARGIN;
+    const tipY = Math.max(12.3, BOOM_PIVOT.y + (overhead - BOOM_PIVOT.y) * (reach - BOOM_PIVOT.x) / Math.max(0.2, xNear - BOOM_PIVOT.x));
+    const truckOff = width / 2 + TRUCK_L / 2 + 0.8;
+    const tm = {};
+    pl.sample(Math.max(2, bestS + truckOff), tm);
+    const east = { x: tm.x + ux * truckLat, z: tm.z + uz * truckLat };
+    pl.sample(Math.min(e.len - 2, bestS - truckOff), tm);
+    const west = { x: tm.x + ux * truckLat, z: tm.z + uz * truckLat };
+    const truck = truckOff <= bestS ? west : east; // the truck on the longer side of the scaffold
+    return {
+      edge: e, side, s: bestS, dx, dz, ux, uz,
+      curb, walk, width, depth, height,
+      scafX, scafZ, rot: Math.atan2(-ux, -uz),
+      truckX: truck.x, truckZ: truck.z, truckLat, reach, tipY,
+      rigRot: Math.atan2(dx, dz) + (side > 0 ? Math.PI : 0),
+      // the block hangs under the boom head: aligned with the truck along the street, `reach` out over the road
+      blockX: truck.x - ux * reach,
+      blockZ: truck.z - uz * reach,
+      blockLen,
+    };
+  }
+  return null;
 }
 
 // --- the sites -----------------------------------------------------------------------------------
@@ -543,6 +622,7 @@ function resetSite(ctx, rt, host) {
   }
   rt.state = 'IDLE';
   rt.hasRolledForApproach = false;
+  rt.scriptedHold = false;
   rt.landed = false;
   rt.lift = 0;
   rt.approach = 0;
@@ -587,7 +667,7 @@ export function updateCraneSites(ctx, group, dt, player, host = {}) {
       rt.snapTime = 0.25 + Math.random() * 0.15; // a short lift, then the cable lets go
     }
     if (rt.state === 'IDLE') {
-      if (!rt.hasRolledForApproach && speed > 1) {
+      if (!rt.hasRolledForApproach && !rt.scriptedHold && speed > 1) {
         const triggerDist = BASE_DIST + speed * LEAD_TIME;
         const ahead = dx * Math.sin(player.heading) + dz * Math.cos(player.heading) > 0;
         if (dist < triggerDist && ahead) {
