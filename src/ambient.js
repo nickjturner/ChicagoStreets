@@ -1309,7 +1309,8 @@ export class AmbientEvents {
    * off, by day as well as by night.
    */
   lightbar(model, kind, strong = false) {
-    const B = BARS[kind] ?? BARS.police, [w, h, d] = B.size;
+    // (a high-detail cruiser says where its own bar is: car-hq.js, half a metre lower than the toy one's)
+    const B = model.bar && kind === 'police' ? { ...BARS.police, ...model.bar } : BARS[kind] ?? BARS.police, [w, h, d] = B.size;
     const other = kind === 'police' ? this.blue : this.white, otherHalo = kind === 'police' ? this.haloBlue : this.haloWhite;
     const lamp = (x, y, z, sx, sy, sz, mat) => {
       const m = new THREE.Mesh(this.barGeo, mat);

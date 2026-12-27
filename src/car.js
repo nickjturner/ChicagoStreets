@@ -7,6 +7,7 @@ import { angleDiff } from './path.js';
 import { groundAt, groundSlope } from './terrain.js';
 import { SLAB_H, WATER_Y } from './mapData.js';
 import { addTourCoach, TOUR_COACH } from './tour-coach.js';
+import { isHQ, buildHQModel } from './car-hq.js';
 
 // --- Vertex-coloured part builder (one draw call per vehicle body) -----------------------
 const HEX_FACES = [
@@ -353,6 +354,45 @@ export function buildParkedLod(kind, color) {
 }
 
 /**
+ * A vehicle's headlights: on a player model two SpotLights at its lens centres `lenses` ([{x, y, z}] model space) and
+ * a glow sprite at each; on anything else the soft wash on the road ahead (beamGeometry). Shared by the low-poly
+ * models and car-hq.js.
+ */
+function attachLamps(root, { steerable, lenses, length, width }) {
+  let beam = null;
+  const headlights = [], headGlows = [];
+  if (steerable) {
+    for (const lens of lenses) {
+      const side = lens.x < 0 ? -1 : 1;
+      const spot = new THREE.SpotLight(HEADLIGHT.color, 0, HEADLIGHT.distance, HEADLIGHT.angle, HEADLIGHT.penumbra, HEADLIGHT.decay);
+      spot.position.set(lens.x, lens.y + 0.06, lens.z + 0.1);
+      // low beam: aimed slightly forward and only a touch downward, splayed outward from its own lamp
+      spot.target.position.set(lens.x + side * HEADLIGHT.splay, HEADLIGHT.targetY, lens.z + HEADLIGHT.reach);
+      spot.castShadow = false;
+      spot.name = 'headlight-spot';
+      root.add(spot, spot.target);
+      headlights.push(spot);
+      const glow = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: headlightGlowTexture(), color: '#ffefc4', transparent: true, opacity: 0,
+        blending: THREE.AdditiveBlending, depthWrite: false,
+      }));
+      glow.position.set(lens.x, lens.y, lens.z + 0.12);
+      glow.scale.set(1.35, 1.35, 1);
+      glow.renderOrder = 3;
+      glow.name = 'headlight-glow';
+      root.add(glow);
+      headGlows.push(glow);
+    }
+  } else {
+    beam = new THREE.Mesh(beamGeometry(length, width), headlightBeamMaterial());
+    beam.renderOrder = 2;
+    beam.name = 'headlight-beam';
+    root.add(beam);
+  }
+  return { beam, headlights, headGlows };
+}
+
+/**
  * Vehicle factory. Local +Z is forward, y = 0 is the road.
  * kinds: 'sport' (player), 'police' (player, pursuit mode), 'sedan', 'suv', 'pickup', 'taxi', 'van', 'bus'
  */
@@ -506,6 +546,8 @@ function taxiLettering(pb, cy, cz, half) {
 }
 
 export function buildCarModel(kind, color, { steerable = false, variant = 0 } = {}) {
+  // the photoreal test's high-detail cars (car-hq.js; ?hq=0 for these low-poly ones)
+  if (isHQ(kind)) return buildHQModel(kind, color, { steerable, variant }, { contactShadow, attachLamps, brakeMaterial });
   const pb = new PartBuilder();
   const root = new THREE.Group();
   root.name = `car-${kind}`;
@@ -1098,36 +1140,7 @@ export function buildCarModel(kind, color, { steerable = false, variant = 0 } = 
   // Headlights. Player models (steerable): exactly two real SpotLights at the lamp housings (castShadow off: no
   // extra shadow pass) and a soft radial glow sprite at each lens — no beams, fans or cones. All other vehicles
   // (AI traffic, buses, parked alarms) get one shared soft elliptical ground pool instead (night only).
-  let beam = null;
-  const headlights = [], headGlows = [];
-  if (steerable) {
-    for (const lens of frontLenses(built, length, width)) {
-      const side = lens.x < 0 ? -1 : 1;
-      const spot = new THREE.SpotLight(HEADLIGHT.color, 0, HEADLIGHT.distance, HEADLIGHT.angle, HEADLIGHT.penumbra, HEADLIGHT.decay);
-      spot.position.set(lens.x, lens.y + 0.06, lens.z + 0.1);
-      // low beam: aimed slightly forward and only a touch downward, splayed outward from its own lamp
-      spot.target.position.set(lens.x + side * HEADLIGHT.splay, HEADLIGHT.targetY, lens.z + HEADLIGHT.reach);
-      spot.castShadow = false;
-      spot.name = 'headlight-spot';
-      root.add(spot, spot.target);
-      headlights.push(spot);
-      const glow = new THREE.Sprite(new THREE.SpriteMaterial({
-        map: headlightGlowTexture(), color: '#ffefc4', transparent: true, opacity: 0,
-        blending: THREE.AdditiveBlending, depthWrite: false,
-      }));
-      glow.position.set(lens.x, lens.y, lens.z + 0.12);
-      glow.scale.set(1.35, 1.35, 1);
-      glow.renderOrder = 3;
-      glow.name = 'headlight-glow';
-      root.add(glow);
-      headGlows.push(glow);
-    }
-  } else {
-    beam = new THREE.Mesh(beamGeometry(length, width), headlightBeamMaterial());
-    beam.renderOrder = 2;
-    beam.name = 'headlight-beam';
-    root.add(beam);
-  }
+  const { beam, headlights, headGlows } = attachLamps(root, { steerable, lenses: steerable ? frontLenses(built, length, width) : null, length, width });
   // street tuners: a soft emissive underglow on the road beneath them (an additive plane, no lights)
   if (kind === 'import' || kind === 'tuner') {
     const col = kind === 'import' ? '#36c8ff' : ['#3a7dff', '#ff3b4a', '#b45cff'][variant % 3];
@@ -1407,7 +1420,8 @@ export class PlayerCar {
   }
 
   update(dt, input, traffic) {
-    if (this.locked) { this.hold(dt); return; }
+    this._input = input; // (updateVisual turns the wheels from it: a burnout spins the rears, the handbrake locks them)
+    if (this.locked) { this._input = null; this.hold(dt); return; }
     const steps = Math.max(1, Math.ceil(dt / (1 / 120)));
     const h = dt / steps;
     this.impact = 0;
@@ -1828,12 +1842,30 @@ export class PlayerCar {
     this.pitch += (pitchT - this.pitch) * Math.min(1, dt * 16);
     this.model.body.rotation.z = this.roll;
     this.model.body.rotation.x = this.pitch;
-    for (const w of this.model.frontWheels) w.rotation.y = this.steer * 0.45;
+    if (this.model.setWheels) this.turnWheels(dt);
+    else for (const w of this.model.frontWheels) w.rotation.y = this.steer * 0.45;
     // headlights follow the night: intensity 0 by day, full after dark (lights stay visible so the shader
     // never recompiles at dusk)
     const lit = lampLevels.head.value;
     for (const s of this.model.headlights) s.intensity = HEADLIGHT.intensity * lit;
     for (const g of this.model.headGlows) g.material.opacity = 0.45 * lit;
+  }
+
+  /**
+   * The high-detail models' wheels (car-hq.js): the fronts steer as the old ones did (±0.45 rad at full lock) and
+   * roll with the car's speed along its nose. The rears follow the drive: locked on the handbrake, spinning up well
+   * past the road speed in a burnout (the same test as emitEffects' smoke), turning a little faster than the road in
+   * a power slide.
+   */
+  turnWheels(dt) {
+    const R = this.model.wheelR, inp = this._input, v = this.speed, TAU = Math.PI * 2;
+    let vr = v;
+    if (inp?.handbrake && Math.abs(v) > 0.5) vr = 0;
+    else if (inp?.throttle && v >= 0 && v < 7 && !this.flying) vr = Math.max(v, 17);
+    else if (this.drifting && inp?.throttle) vr = v * 1.12 + 2;
+    this.wheelSpinF = ((this.wheelSpinF ?? 0) + (v * dt) / R) % TAU;
+    this.wheelSpinR = ((this.wheelSpinR ?? 0) + (vr * dt) / R) % TAU;
+    this.model.setWheels(this.steer * 0.45, this.wheelSpinF, this.wheelSpinR);
   }
 
   emitEffects(dt, input) {

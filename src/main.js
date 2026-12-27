@@ -7,7 +7,8 @@ import { setChunkSize } from './mesh-work.js';
 import { Occlusion } from './occlusion.js';
 import { buildCity } from './city.js';
 import { clearBeefSite } from './easter-eggs.js';
-import { updateBeacons, SKY, skyDome, surfaceTime } from './materials.js';
+import { updateBeacons, SKY, skyDome, surfaceTime, nightLevel } from './materials.js';
+import { initVehicleEnv, updateVehicleEnv, setCarGlass, HQ_ON } from './car-hq.js';
 import { TimeOfDay, chicagoDate } from './time-of-day.js';
 import { PlayerCar } from './car.js';
 import { TrafficSystem, Signals } from './traffic.js';
@@ -118,6 +119,13 @@ async function start() {
   renderer.shadowMap.enabled = !noShadows;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   document.getElementById('app').appendChild(renderer.domElement);
+  // the photoreal test's cars (car-hq.js): their reflections' sky, and the glass's see-through pass drawn at a
+  // reduced size (it re-draws the opaque scene behind the glass once a frame, so its pixels are kept down)
+  if (HQ_ON) {
+    initVehicleEnv(renderer);
+    renderer.transmissionResolutionScale = mobile ? 0.5 : 0.75;
+    setCarGlass(mobile ? 'blend' : 'transmission'); // (phones: no extra pass; ?carglass= overrides)
+  }
 
   const scene = new THREE.Scene();
   // hazy toy-diorama atmosphere: gradient sky, fog matched to the horizon so far blocks recede
@@ -729,6 +737,7 @@ void RE_IndirectDiffuse_Toon(`,
     const tDraw = performance.now();
     renderer.info.reset();
     perf.frameShadow = 0;
+    updateVehicleEnv(sky, hemi, nightLevel.value, dt); // (re-bakes the cars' reflections when the sky has changed)
     comic.render(scene, camera); // (plain renderer.render when the comic filter is off)
     perf.prep = Math.max(perf.prep, tDraw - tPrep);
     perf.draw = Math.max(perf.draw, performance.now() - tDraw);

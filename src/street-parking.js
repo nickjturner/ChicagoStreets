@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildCarModel, buildParkedLod, PartBuilder, LAMP, beamGeometry } from './car.js';
 import { vehicleMaterial, parkedCarMaterial, parkedHazard, parkedHead, lampLevels, parkedBeamMaterial } from './materials.js';
+import { HQ_ON, isHQ, hqParkedGeometry, parkedHQMaterial, packParked } from './car-hq.js';
 import { groundAt } from './terrain.js';
 import { mulberry32, SLAB_H } from './mapData.js';
 import { Polyline } from './path.js';
@@ -34,7 +35,9 @@ const DIMS = { sedan: { length: 4.8, width: 2.3 }, van: { length: 5.6, width: 2.
 /** A parked kind's length, bumpers included (m): for fitting it into a stall. */
 export const parkedLength = (kind) => (DIMS[kind] ?? DIMS.sedan).length;
 const CELL = 400; // m: one BatchedMesh per square
-const LOD_NEAR = 115, LOD_FAR = 135; // m: back to the full model inside NEAR, the stand-in past FAR
+// m: back to the full model inside NEAR, the stand-in past FAR (the high-detail cars swap nearer: car-hq.js's stand-in is
+// a whole car in its own right, ~2.3k triangles against the old one's ~70, and the full one ~9k against ~470–750)
+const LOD_NEAR = HQ_ON ? 55 : 115, LOD_FAR = HQ_ON ? 70 : 135;
 const SEEN = 1.5; // m, about a car's height: once that's under a pixel the car isn't drawn (update)
 
 // --- the bays ----------------------------------------------------------------------------------------------
@@ -188,6 +191,13 @@ function fullGeometry(kind) {
   });
   return mergeGeometries(parts);
 }
+/** A low-poly model among the high-detail ones (a van): its own roughness / metalness / clearcoat per vertex, paint glossy. */
+function withPbr(geo) {
+  const paint = geo.getAttribute('paint').array, pbr = new Float32Array(paint.length * 3);
+  for (let i = 0; i < paint.length; i++) pbr.set(paint[i] ? [0.4, 0.45, 1] : [0.6, 0, 0], i * 3);
+  geo.setAttribute('pbr', new THREE.BufferAttribute(pbr, 3));
+  return geo;
+}
 /** Tag the paintwork: the body panels are the pure greys (white, shaded) — everything else keeps its colour. */
 function paintable(geo) {
   const c = geo.getAttribute('color'), paint = new Float32Array(c.count);
@@ -207,6 +217,8 @@ function withPatch(geo, kind) {
   quad.setAttribute('normal', new THREE.Float32BufferAttribute(Array.from({ length: 6 }, () => [0, 1, 0]).flat(), 3));
   quad.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: 6 }, () => [c.r, c.g, c.b]).flat(), 3));
   quad.setAttribute('lamp', new THREE.Float32BufferAttribute(new Array(6).fill(0), 1));
+  if (geo.getAttribute('paint')) quad.setAttribute('paint', new THREE.Float32BufferAttribute(new Array(6).fill(0), 1)); // (car-hq.js's own)
+  if (geo.getAttribute('pbr')) quad.setAttribute('pbr', new THREE.Float32BufferAttribute(Array.from({ length: 6 }, () => [1, 0, 0]).flat(), 3)); // (matte, no clearcoat)
   const out = mergeGeometries([geo, quad]);
   geo.dispose();
   quad.dispose();
@@ -347,17 +359,23 @@ export class ParkedCars {
   build(ctx) {
     if (!this.cars.length) return this;
     const kinds = [...new Set(this.cars.map((c) => c.kind))];
-    const geos = Object.fromEntries(kinds.map((k) => [k, { full: paintable(withHazards(withPatch(fullGeometry(k), k), k)), lod: paintable(withHazards(withPatch(buildParkedLod(k, '#ffffff'), k), k, true)) }]));
+    // (the high-detail kinds bring their own hazard lenses and paint tags; a low-poly kind among them gets per-vertex pbr)
+    // (with them every kind is welded and packed into bytes: each square's batch keeps its own copy of every kind in it)
+    const low = (g) => (HQ_ON ? packParked(withPbr(g)) : g);
+    const geos = Object.fromEntries(kinds.map((k) => [k, isHQ(k)
+      ? { full: packParked(withPatch(hqParkedGeometry(k, false), k)), lod: packParked(withPatch(hqParkedGeometry(k, true), k)) }
+      : { full: low(paintable(withHazards(withPatch(fullGeometry(k), k), k))), lod: low(paintable(withHazards(withPatch(buildParkedLod(k, '#ffffff'), k), k, true))) }]));
     const vertsOf = (ks) => ks.reduce((n, k) => n + geos[k].full.getAttribute('position').count + geos[k].lod.getAttribute('position').count, 0);
+    const indicesOf = (ks) => (HQ_ON ? ks.reduce((n, k) => n + geos[k].full.index.count + geos[k].lod.index.count, 0) : 0);
     const squares = new Map();
     for (const c of this.cars) {
       const k = `${Math.floor(c.x / CELL)},${Math.floor(c.z / CELL)}`;
       (squares.get(k) ?? squares.set(k, []).get(k)).push(c);
     }
-    const mat = parkedCarMaterial(), col = new THREE.Color();
+    const mat = HQ_ON ? parkedHQMaterial() : parkedCarMaterial(), col = new THREE.Color();
     for (const cars of squares.values()) {
       const here = [...new Set(cars.map((c) => c.kind))]; // (only the kinds parked in this square: a car never changes kind or square)
-      const bm = new THREE.BatchedMesh(cars.length, vertsOf(here), 0, mat);
+      const bm = new THREE.BatchedMesh(cars.length, vertsOf(here), indicesOf(here), mat);
       const ids = Object.fromEntries(here.map((k) => [k, { full: bm.addGeometry(geos[k].full), lod: bm.addGeometry(geos[k].lod) }]));
       const cell = { bm, ids, cars, cx: 0, cy: 0, cz: 0, r: 0, far: true };
       for (const c of cars) {
