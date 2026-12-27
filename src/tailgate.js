@@ -545,6 +545,8 @@ export class TailgateEvent {
     this.seatSpots = seatedSpots;
     this._standFans = this.fans.filter((f) => f.kind === 'stand');
     this.pedestrians = null;
+    this._fanHome = null; // story override: each fan's tailgate spot (x, z, yaw), saved on first use
+    this._tossOff = new Set(); // football tosses paused because one of the pair stepped back from the fire
 
     // --- footballs for the toss animation (one per pair) ------------------------------------------------
     const balls = Math.max(1, this.tosses.length);
@@ -596,6 +598,84 @@ export class TailgateEvent {
   attachPedestrians(ped) {
     this.pedestrians = ped;
     for (const f of this.fans) ped.add({ obj: f.proxy, x: f.x, z: f.z, yaw: f.yaw });
+  }
+
+  /** Is (x, z) on or right beside a parked car in the lot? */
+  fanOnCar(x, z, pad = 0.45) {
+    for (const c of this.lotCars ?? []) {
+      const hl = (c.kind === 'sedan' ? 4.8 : c.kind === 'suv' ? 5.0 : 5.5) / 2;
+      const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw), dx = x - c.x, dz = z - c.z;
+      if (Math.abs(dx * fx + dz * fz) < hl + pad + 0.5 && Math.abs(-dx * fz + dz * fx) < 1.2 + pad + 0.35) return true;
+    }
+    return false;
+  }
+
+  /** Move one fan (its home spot, proxy and pedestrian slot) to (x, z) facing yaw. */
+  placeFan(f, x, z, yaw) {
+    f.x = x; f.z = z; f.yaw = yaw;
+    f.proxy.position.set(x, this.gy, z);
+    f.proxy.rotation.y = yaw;
+    this.pedestrians?.add({ obj: f.proxy, x, z, yaw });
+  }
+
+  /**
+   * Story override (Days 2 & 3): fans near the fire spots stand well back on the far side of the lot,
+   * watching the fire; fans elsewhere keep at their tailgates. Pass null to restore everyone.
+   */
+  setFireSafeZone(points, clearR = 26) {
+    if (!this._fanHome) this._fanHome = this.fans.map((f) => ({ x: f.x, z: f.z, yaw: f.yaw }));
+    this._tossOff.clear();
+    // start from every fan's own tailgate spot
+    this.fans.forEach((f, i) => {
+      const h = this._fanHome[i];
+      f.away = false;
+      f.standing = f.kind === 'stand';
+      this.placeFan(f, h.x, h.z, h.yaw);
+    });
+    const pts = points?.length ? points : null;
+    if (!pts) return;
+    const near = (x, z) => pts.some((p) => Math.hypot(x - p.x, z - p.z) < clearR);
+    const moved = new Set(), fixed = [];
+    this.fans.forEach((f, i) => {
+      const h = this._fanHome[i];
+      if (near(h.x, h.z)) moved.add(f); else fixed.push(h);
+    });
+    if (!moved.size) return;
+    // pause football tosses to or from a fan who has stepped back
+    this.tosses.forEach((to, t) => {
+      if (moved.has(this._standFans[to.a]) || moved.has(this._standFans[to.b])) this._tossOff.add(t);
+    });
+    let ax = 0, az = 0;
+    for (const p of pts) { ax += p.x; az += p.z; }
+    ax /= pts.length; az /= pts.length;
+    // clear spots on the far (east) side of the lot, away from the fire and the parked cars
+    const spots = [];
+    const free = (x, z) => {
+      if (!inOval(x, z, 0.84)) return false;
+      if (pts.some((p) => Math.hypot(x - p.x, z - p.z) < clearR + 1.5)) return false;
+      if (this.fanOnCar(x, z, 0.45)) return false;
+      for (const pr of this.props) if (!pr.smashed && Math.hypot(pr.x - x, pr.z - z) < 0.85) return false;
+      for (const h of fixed) if (Math.hypot(h.x - x, h.z - z) < 1.2) return false;
+      for (const s of spots) if (Math.hypot(s.x - x, s.z - z) < 1.15) return false;
+      return true;
+    };
+    const rng = mulberry32(0x5afe20);
+    for (let r = clearR + 4; r <= 100 && spots.length < moved.size; r += 2.3) {
+      const step = 1.35 / r;
+      for (let a = -Math.PI / 2; a <= Math.PI / 2 && spots.length < moved.size; a += step) {
+        const jr = r + (rng() - 0.5) * 1.6, ja = a + (rng() - 0.5) * step * 0.6;
+        const x = ax + Math.cos(ja) * jr, z = az + Math.sin(ja) * jr;
+        if (free(x, z)) spots.push({ x, z, yaw: Math.atan2(ax - x, az - z) });
+      }
+    }
+    let k = 0;
+    for (const f of moved) {
+      const s = spots[k++];
+      if (!s) break;
+      f.away = true;
+      f.standing = true;
+      this.placeFan(f, s.x, s.z, s.yaw);
+    }
   }
 
   propKey(x, z) {
@@ -761,7 +841,7 @@ export class TailgateEvent {
     const sm = this.stand.meshes, tm = this.seat.meshes;
     for (const f of this.fans) {
       const o = f.proxy;
-      if (f.kind === 'seat') {
+      if (f.kind === 'seat' && !f.away) {
         if (f.chair?.smashed) {
           f.standing = true; // the chair is wrecked: stay on their feet (no sitting back down)
         } else {
@@ -803,6 +883,7 @@ export class TailgateEvent {
       const to = this.tosses[t];
       const A = this._standFans[to.a], B = this._standFans[to.b];
       if (!A || !B) continue;
+      if (this._tossOff.has(t)) { A.armR = 0; B.armR = 0; continue; }
       const cyc = ((this.time / to.period + to.phase) % 1 + 1) % 1;
       const half = cyc < 0.5 ? 0 : 1; // first half A → B, second half B → A
       const tl = (cyc < 0.5 ? cyc : cyc - 0.5) * 2 * to.period; // seconds into this half (0 … period)

@@ -23,7 +23,7 @@ import { WEEK2_E11TH_CRANE } from '../../crane-sites.js';
 import { CellPhone } from '../cell-phone.js';
 import { WEEK2_DAY3_PHONE_SCRIPT } from './day3-phone-script.js';
 import { loadWeekDayProgress, storeWeekDayProgress, completeWeekDay } from '../story-progress.js';
-import { STADIUM, surfaceY } from './stadium.js';
+import { STADIUM, TAILGATE_FIRE_ZONE, surfaceY } from './stadium.js';
 import { clamp, laneSpotNear, racerRouteFromWaypoints, previewCard } from './common.js';
 
 const DAY_ID = 'w2-d3';
@@ -188,6 +188,8 @@ export class StoryWeek2Day3 extends PolicePursuit {
     // the existing stadium tailgate props/scene stay ON for every Week 2 day; smoke is active at the start of Day 3
     this.city.tailgate?.setForce?.(true);
     this.city.tailgate?.setSmoke?.(true);
+    // fans near the fires stand well back on the far side of the lot; the rest keep tailgating
+    this.city.tailgate?.setFireSafeZone?.(TAILGATE_FIRE_ZONE);
     this.clear();
     this.clearStage();
 
@@ -219,6 +221,7 @@ export class StoryWeek2Day3 extends PolicePursuit {
     this.clearStage();
     if (this.crane) this.crane.scriptedHold = false;
     this.crane = null;
+    this.city.tailgate?.setFireSafeZone?.(null);
     this.city.tailgate?.setSmoke?.(true);
     this.city.tailgate?.setForce?.(null);
     lampLevels.polR.value = lampLevels.polB.value = 0;
@@ -250,7 +253,7 @@ export class StoryWeek2Day3 extends PolicePursuit {
     }
     this.phone.receive({
       sender, message, messages, mode: trig.mode, ms: trig.ms, button: trig.button ?? 'CONTINUE',
-      card, onContinue, thread: trig.thread ?? null, revealMs: trig.revealMs,
+      card, onContinue, thread: trig.thread ?? null, revealMs: trig.revealMs, outbound: trig.outbound ?? false,
     });
   }
 
@@ -291,8 +294,8 @@ export class StoryWeek2Day3 extends PolicePursuit {
     S.flames.push(f1a, f1b);
     S.smokes.push(s1a, s1b);
 
-    // AI CFD fire engine spraying the first fire (visual model + water stream)
-    const engineX = lotX - 19, engineZ = lotZ - 3;
+    // AI CFD fire engine spraying the first fire (visual model + water stream), parked east of the exit aisle
+    const engineX = lotX + 4.5, engineZ = lotZ + 1.5;
     const engine = buildCarModel('fire', '#c8202a');
     if (engine.beam) engine.beam.visible = false;
     engine.root.position.set(engineX, lotY(engineX, engineZ) + 0.08, engineZ);
@@ -311,17 +314,18 @@ export class StoryWeek2Day3 extends PolicePursuit {
     S.streamTo = { x: firstCarX, y: lotY(firstCarX, firstCarZ) + 1.3, z: firstCarZ };
     aimStream(stream, S.streamFrom, S.streamTo);
 
-    // second fire props (unburned tailgate grill + parked car; they ignite when the suspect hits them)
-    const secondCarX = lotX + 7, secondCarZ = lotZ - 10;
+    // second fire props (unburned tailgate grill + parked car by the lot exit; they ignite when the suspect hits them)
+    const sc = STADIUM.rivalCrashCar, sg = STADIUM.rivalCrashGrill;
+    const secondCarX = sc.x, secondCarZ = sc.z;
     const secondCar = buildCarModel('sedan', '#556b8a');
     secondCar.beam.visible = false;
     secondCar.root.position.set(secondCarX, lotY(secondCarX, secondCarZ) + 0.08, secondCarZ);
-    secondCar.root.rotation.y = 0.35;
+    secondCar.root.rotation.y = sc.yaw;
     group.add(secondCar.root);
     addCol(secondCarX, secondCarZ, 1.6);
 
-    const secondGrillX = lotX + 12, secondGrillZ = lotZ - 6;
-    group.add(buildGrill(secondGrillX, secondGrillZ, lotY(secondGrillX, secondGrillZ), -0.4));
+    const secondGrillX = sg.x, secondGrillZ = sg.z;
+    group.add(buildGrill(secondGrillX, secondGrillZ, lotY(secondGrillX, secondGrillZ), sg.yaw));
     addCol(secondGrillX, secondGrillZ, 0.55);
 
     const f2a = makeFlames(secondCarX, secondCarZ, lotY(secondCarX, secondCarZ) + 0.25, 1.2, 10);
@@ -333,12 +337,12 @@ export class StoryWeek2Day3 extends PolicePursuit {
     s2a.group.visible = s2b.group.visible = false;
     S.second = { flames: [f2a, f2b], smokes: [s2a, s2b] };
 
-    // the rival fan's muscle car, idle in the lot until Officer Lawson sees the lot
-    const idleX = lotX + 28, idleZ = lotZ + 10;
+    // the rival fan's muscle car, idling near the west exit until Officer Lawson sees the lot
+    const idleX = STADIUM.rivalIdle.x, idleZ = STADIUM.rivalIdle.z;
     const suspect = buildCarModel(SUSPECT_KIND, SUSPECT_COLOR);
     if (suspect.beam) suspect.beam.visible = false;
     suspect.root.position.set(idleX, lotY(idleX, idleZ) + 0.08, idleZ);
-    suspect.root.rotation.y = Math.atan2((lotX + 24) - idleX, (lotZ + 4) - idleZ);
+    suspect.root.rotation.y = Math.atan2((lotX - 23.5) - idleX, (lotZ + 1) - idleZ);
     group.add(suspect.root);
     S.suspect = { model: suspect, x: idleX, z: idleZ };
 
@@ -379,13 +383,14 @@ export class StoryWeek2Day3 extends PolicePursuit {
     const S = this.stage;
     if (!S?.suspect) { this.beginOpening(); return; }
     const lotX = STADIUM.tailgateFire.x, lotZ = STADIUM.tailgateFire.z;
+    const idle = STADIUM.rivalIdle;
+    // mirrors Day 2: clear exit aisle, one tailgate grill + parked car clipped before the ramp
     const path = [
-      { x: lotX + 28, z: lotZ + 10, v: 0 },
-      { x: lotX + 24, z: lotZ + 4, v: 18 },
-      { x: lotX + 11, z: lotZ - 8, v: 23, crash: true },
-      { x: lotX + 4, z: lotZ - 16, v: 25 },
-      { x: lotX - 16, z: lotZ - 13, v: 26 },
-      { x: lotX - 28, z: lotZ, v: 27 }, // lot exit onto S Special Olympics Dr
+      { x: idle.x, z: idle.z, v: 0 },
+      { x: lotX - 23.5, z: lotZ + 1, v: 18 },
+      { x: lotX - 26.8, z: lotZ - 1.4, v: 23, crash: true },
+      { x: lotX - 31, z: lotZ, v: 25 },
+      { x: lotX - 40, z: lotZ, v: 27 }, // lot exit onto S Special Olympics Dr
       { x: this.suspectStart.x + 44, z: this.suspectStart.z + 5, v: 27 },
       { x: this.suspectStart.x + 22, z: this.suspectStart.z + 2, v: 26 },
       { x: this.suspectStart.x, z: this.suspectStart.z, v: 24 },

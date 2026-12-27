@@ -11,7 +11,7 @@ import { lampLevels, vehicleMaterial } from '../../materials.js';
 import { CellPhone } from '../cell-phone.js';
 import { WEEK2_DAY2_PHONE_SCRIPT } from './day2-phone-script.js';
 import { loadWeekDayProgress, storeWeekDayProgress, completeWeekDay } from '../story-progress.js';
-import { STADIUM, surfaceY } from './stadium.js';
+import { STADIUM, TAILGATE_FIRE_ZONE, surfaceY } from './stadium.js';
 import { previewCard } from './common.js';
 
 const DAY_ID = 'w2-d2';
@@ -105,6 +105,8 @@ export class StoryWeek2Day2 extends FireDispatch {
     // force the Sunday tailgate props, parked cars, canopies, grills and fans ON for the story call
     this.city.tailgate?.setForce?.(true);
     this.city.tailgate?.setSmoke?.(true); // fire/smoke effects are active on Day 2 only
+    // fans near the fires stand well back on the far side of the lot; the rest keep tailgating
+    this.city.tailgate?.setFireSafeZone?.(TAILGATE_FIRE_ZONE);
     // move an existing hydrant close to the tailgate lot entrance so the engine can hook up near the blaze
     this.moveHydrantNearLot();
 
@@ -143,6 +145,7 @@ export class StoryWeek2Day2 extends FireDispatch {
     this.restoreHydrant();
     this.input.cutscene = false;
     this.phone?.reset();
+    this.city.tailgate?.setFireSafeZone?.(null);
     this.city.tailgate?.setSmoke?.(true);
     this.city.tailgate?.setForce?.(null);
   }
@@ -230,14 +233,16 @@ export class StoryWeek2Day2 extends FireDispatch {
     const car = buildCarModel('sport', '#c8323c');
     car.beam.visible = false;
     const lotY = (x, z) => surfaceY(this.city, x, z);
+    const idle = STADIUM.rivalIdle;
+    // idles by the west lot exit, clips the one tailgate grill and parked car in the clear exit aisle,
+    // then drives straight out down the ramp (no other parked cars on the line)
     const path = [
-      { x: cx + 28, z: cz + 10, v: 0 },
-      { x: cx + 24, z: cz + 4, v: 18 },
-      { x: cx + 11, z: cz - 8, v: 23, crash: true },
-      { x: cx + 4, z: cz - 16, v: 25 },
-      { x: cx - 16, z: cz - 13, v: 26 },
-      { x: cx - 28, z: cz, v: 27 },
-      { x: cx - 48, z: cz - 1, v: 28 },
+      { x: idle.x, z: idle.z, v: 0 },
+      { x: cx - 23.5, z: cz + 1, v: 18 },
+      { x: cx - 26.8, z: cz - 1.4, v: 23, crash: true },
+      { x: cx - 31, z: cz, v: 25 },
+      { x: cx - 40, z: cz, v: 27 },
+      { x: cx - 48, z: cz - 0.5, v: 28 },
       { x: cx - 72, z: cz - 5, v: 29 },
       { x: cx - 102, z: cz - 8, v: 29 },
     ];
@@ -264,16 +269,18 @@ export class StoryWeek2Day2 extends FireDispatch {
     if (!f) return;
     const cx = STADIUM.tailgateFire.x, cz = STADIUM.tailgateFire.z;
     const lotY = (x, z) => surfaceY(this.city, x, z);
-    const carX = cx + 7, carZ = cz - 10;
+    const cc = STADIUM.rivalCrashCar;
+    const carX = cc.x, carZ = cc.z;
     const car = buildCarModel('sedan', '#556b8a');
     car.beam.visible = false;
     car.root.position.set(carX, lotY(carX, carZ) + 0.08, carZ);
-    car.root.rotation.y = 0.35;
+    car.root.rotation.y = cc.yaw;
     this.scene.add(car.root);
     const carCol = this.city.world?.addCircle ? this.city.world.addCircle(carX, carZ, 1.6) : { off: true };
 
-    const grillX = cx + 12, grillZ = cz - 6;
-    const grill = this.buildGrill(grillX, grillZ, -0.4);
+    const gg = STADIUM.rivalCrashGrill;
+    const grillX = gg.x, grillZ = gg.z;
+    const grill = this.buildGrill(grillX, grillZ, gg.yaw);
     this.scene.add(grill);
     const grillCol = this.city.world?.addCircle ? this.city.world.addCircle(grillX, grillZ, 0.55) : { off: true };
 

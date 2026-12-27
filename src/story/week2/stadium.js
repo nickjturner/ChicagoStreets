@@ -17,6 +17,9 @@ export const STADIUM = Object.freeze({
   medicalBay: Object.freeze({ x: 792, z: 1898 }), // flush Stadium Medical Bay on the south wall
   patient: Object.freeze({ x: 792, z: 1908 }), // Dwayne's stretcher spot at the medical bay doorway (hidden until loading)
   tailgateFire: Object.freeze({ x: 792, z: 2040 }), // centre of the south tailgate lot
+  rivalIdle: Object.freeze({ x: 771.5, z: 2043 }), // rival fan's muscle car idling near the west lot exit (Days 2 & 3)
+  rivalCrashCar: Object.freeze({ x: 764.5, z: 2036.8, yaw: 0.45 }), // parked car the rival clips on the way out
+  rivalCrashGrill: Object.freeze({ x: 767.8, z: 2040.4, yaw: 0.3 }), // tailgate grill the rival clips before the car
   pursuitStart: Object.freeze({ x: 690, z: 2032 }), // suspect on S Special Olympics Dr, stadium perimeter
   playerPursuitStart: Object.freeze({ x: 1535, z: 1461 }), // Officer Lawson starts on Solidarity Dr beside the Adler Planetarium, heading west toward the Shedd Aquarium
   escapePoint: Object.freeze({ x: -1125, z: 1133 }), // Eisenhower Expressway westbound escape trigger
@@ -28,6 +31,13 @@ export const STADIUM = Object.freeze({
   busStart: Object.freeze({ x: 153.5, z: 1080.1 }), // S Michigan Ave north of the 520 stop, facing south
   taxiStart: Object.freeze({ x: 153.9, z: 1101.3 }), // S Michigan Ave north of the 520 stop, facing south
 });
+
+/** The tailgate fire spots (first fire + the rival's crash car and grill) that fans must stand well back from. */
+export const TAILGATE_FIRE_ZONE = Object.freeze([
+  Object.freeze({ x: STADIUM.tailgateFire.x, z: STADIUM.tailgateFire.z }),
+  Object.freeze({ x: STADIUM.rivalCrashCar.x, z: STADIUM.rivalCrashCar.z }),
+  Object.freeze({ x: STADIUM.rivalCrashGrill.x, z: STADIUM.rivalCrashGrill.z }),
+]);
 
 /** World height at (x, z) including the campus slab / lot surface. */
 export function surfaceY(city, x, z) {
