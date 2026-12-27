@@ -430,6 +430,26 @@ function buildInterior(kit) {
   const ws = (y) => gh.zAt(y, true) - 0.035, y1 = floor + I.dashH;
   const dash = shapeOf([[ws(floor), floor, 0], [ws(y1 - 0.01), y1 - 0.01, 0.03], [I.dashZ, y1, 0.04], [I.dashZ - 0.06, floor + 0.04, 0.04], [I.dashZ - 0.06, floor, 0]]);
   kit.part(extrudeAcross(dash, -(glassHW(s, y1) - 0.06), glassHW(s, y1) - 0.06, 0.02, d, 1), FIN.dash, { warp: false, crease: 0.6 });
+  // the steering wheel, on the driver's side (+x is the car's left): rim, boss, spokes and the column into the dash, its
+  // top leaning towards the windscreen as a real one's does. The cabin floor here is the body's top (the sill line), so
+  // the wheel stands low, its lower half down in the body as a real one's is below the sill, and then it moves back
+  // until everything of it that shows above the floor is 5 cm inside the windscreen (these windscreens are raked).
+  const R = 0.16, tilt = 0.5, sw = [
+    new THREE.TorusGeometry(R, 0.02, d.fine ? 8 : 5, d.fine ? 28 : 14),
+    new THREE.CylinderGeometry(0.055, 0.055, 0.05, d.fine ? 12 : 6).rotateX(Math.PI / 2), // the boss
+    new THREE.BoxGeometry(2 * R, 0.035, 0.016), // the spokes: across, and down
+    new THREE.BoxGeometry(0.035, R, 0.016).translate(0, -R / 2, 0),
+    new THREE.CylinderGeometry(0.03, 0.035, 0.32, 6).translate(0, 0.16, 0).rotateX(Math.PI / 2), // the column, forward
+  ];
+  const wheel = mergeGeometries(sw).rotateX(tilt).translate(I.driverX, floor + 0.03, I.wheelZ);
+  for (const g of sw) g.dispose();
+  const wa = wheel.getAttribute('position').array;
+  let push = 0;
+  for (let i = 0; i < wa.length; i += 3) if (wa[i + 1] > floor - 0.03) push = Math.max(push, wa[i + 2] + 0.05 - gh.zAt(wa[i + 1], true));
+  wheel.translate(0, 0, -push);
+  let wheelBack = Infinity; // its rearmost point above the seat cushions' bottom: the driver's cushion stops short of it
+  for (let i = 0; i < wa.length; i += 3) if (wa[i + 1] > floor - 0.06) wheelBack = Math.min(wheelBack, wa[i + 2]);
+  kit.raw(wheel, FIN.dash, 0.8);
   // seats: buckets in front, a bench behind; each back leaning, headrests clear of the roof
   const lean = 0.22;
   for (const row of I.rows) {
@@ -441,19 +461,21 @@ function buildInterior(kit) {
       const back = new RoundedBoxGeometry(w, hb, 0.14, d.fine ? 2 : 1, 0.05).rotateX(-lean).translate(x, yb, zb);
       kit.raw(back, FIN.seat, 0.7);
       if (hh > 0.06) for (const hx of row.heads ?? [x]) box(0.26, hh, 0.1, hx, floor + hb + hh / 2 + 0.02, row.z - Math.sin(lean) * hb - 0.02, FIN.seat, 0.04);
-      if (row.cushion) box(w, 0.12, 0.42, x, floor + 0.0, row.z + 0.25, FIN.seat, 0.04);
+      if (row.cushion) {
+        const z0 = row.z + 0.04, z1 = Math.abs(x - I.driverX) < 0.05 ? Math.min(row.z + 0.46, wheelBack - 0.03) : row.z + 0.46;
+        if (z1 - z0 > 0.12) box(w, 0.12, z1 - z0, x, floor + 0.0, (z0 + z1) / 2, FIN.seat, 0.04);
+      }
     }
   }
-  // the steering wheel, on the driver's side (+x is the car's left), and the mirror under the windscreen's top
-  const sw = new THREE.TorusGeometry(0.16, 0.02, d.fine ? 8 : 5, d.fine ? 28 : 14).rotateX(0.45).translate(I.driverX, floor + 0.2, I.wheelZ);
-  kit.raw(sw, FIN.dash, 0.8);
-  box(0.06, 0.06, 0.2, I.driverX, floor + 0.17, I.wheelZ + 0.1, FIN.dash);
+  // the mirror under the windscreen's top
   const mz = gh.zAt(s.roof - 0.1, true) - 0.06;
   box(0.24, 0.07, 0.03, 0, s.roof - 0.13, mz, FIN.dash, 0.015);
   if (d.fine) {
     box(0.2, 0.12, 0.4, 0, floor + 0.05, I.dashZ - 0.35, FIN.dash, 0.03); // the console between the front seats
-    const head = (glassHW(s, s.roof) - 0.04) * 2; // the headliner under the roof panel
-    box(head, 0.015, Math.abs(s.roofZ[0] - s.roofZ[1]) * 0.9, 0, gh.yAt((s.roofZ[0] + s.roofZ[1]) / 2, true) - 0.05, (s.roofZ[0] + s.roofZ[1]) / 2, { color: '#8a8780', rough: 0.95, metal: 0 });
+    // the headliner under the roof panel, following the roof's curve
+    const [r0, r1] = [s.roofZ[0] - 0.03, s.roofZ[1] + 0.03], n = Math.max(4, d.curve * 3), top = [], bot = [], hx = glassHW(s, s.roof) - 0.06;
+    for (let i = 0; i <= n; i++) { const z = r0 + ((r1 - r0) * i) / n, y = gh.yAt(z, true); top.push([z, y - 0.05, 0]); bot.push([z, y - 0.065, 0]); }
+    kit.part(extrudeAcross(shapeOf([...top, ...bot.reverse()]), -hx, hx, 0.005, d, 1, 1, 1), { color: '#8a8780', rough: 0.95, metal: 0 }, { warp: false, crease: 0.6 });
   }
 }
 
