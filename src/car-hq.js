@@ -52,8 +52,9 @@ const FIN = {
   seat: { color: '#2d2c32', rough: 0.92, metal: 0 },
   dash: { color: '#19191d', rough: 0.7, metal: 0 },
   head: { color: '#eef2f6', rough: 0.04, metal: 0, lamp: TAG.head, clear: 1 },
+  drl: { color: '#fbfdff', rough: 0.04, metal: 0, lamp: TAG.head, clear: 1 }, // (a modern car's LED running-light strip)
   bowl: { color: '#cdd2da', rough: 0.12, metal: 1 },
-  tail: { color: '#a50f1c', rough: 0.06, metal: 0, lamp: TAG.tail, clear: 1 },
+  tail: { color: '#d92b1d', rough: 0.06, metal: 0, lamp: TAG.tail, clear: 1 }, // (the icon's red-orange, on every car)
   tailDark: { color: '#3d070c', rough: 0.08, metal: 0, clear: 1 },
   tailHero: { color: '#e2321d', rough: 0.06, metal: 0, lamp: TAG.tail, clear: 1 }, // (the icon's glowing red-orange bars)
   tailCore: { color: '#ff7a3a', rough: 0.06, metal: 0, lamp: TAG.tail, clear: 1 },
@@ -564,7 +565,7 @@ function buildHardware(s, d) {
 
 // --- the kinds ------------------------------------------------------------------------------------------------------------
 const SEDAN = {
-  L: 4.8, W: 2.3, hw: 1.02, yB: 0.2, wheelR: 0.36, wheelZ: 1.45, wheelX: 0.85, tyreW: 0.25, rimFrac: 0.64, archR: 0.445,
+  L: 4.8, W: 2.3, hw: 1.02, yB: 0.2, wheelR: 0.38, wheelZ: 1.45, wheelX: 0.85, tyreW: 0.29, rimFrac: 0.62, archR: 0.435,
   body: [[2.22, 0.2, 0.03], [2.37, 0.29, 0.08], [2.42, 0.5, 0.12], [2.36, 0.71, 0.1], [2.08, 0.81, 0.3], [0.8, 0.93, 0.1],
     [-1.3, 0.975, 0.25], [-2.18, 0.995, 0.1], [-2.37, 0.86, 0.1], [-2.42, 0.52, 0.1], [-2.3, 0.2, 0.03]],
   belt: 0.95, roof: 1.46, th: 0.27, endK: 0.11, pinch: 0, endLen: 1.0, tuck: 0, sill: 0.42,
@@ -590,7 +591,7 @@ const SPORT = {
   mirror: { z: 0.5, y: 1.04 }, handles: [-0.44], doors: [0.92, -0.84],
 };
 const SUV = {
-  L: 5.0, W: 2.35, hw: 1.06, yB: 0.25, wheelR: 0.4, wheelZ: 1.55, wheelX: 0.88, tyreW: 0.27, rimFrac: 0.6, archR: 0.49,
+  L: 5.0, W: 2.35, hw: 1.06, yB: 0.25, wheelR: 0.42, wheelZ: 1.55, wheelX: 0.88, tyreW: 0.3, rimFrac: 0.6, archR: 0.5,
   body: [[2.32, 0.25, 0.03], [2.46, 0.36, 0.08], [2.5, 0.62, 0.12], [2.46, 0.95, 0.1], [2.26, 1.04, 0.25], [0.98, 1.13, 0.1],
     [-2.36, 1.17, 0.07], [-2.47, 1.06, 0.07], [-2.5, 0.62, 0.1], [-2.4, 0.25, 0.03]],
   belt: 1.14, roof: 1.76, th: 0.2, endK: 0.1, pinch: 0, endLen: 1.0, tuck: 0, sill: 0.55,
@@ -602,7 +603,7 @@ const SUV = {
   mirror: { z: 0.9, y: 1.22 }, handles: [0.36, -0.68], doors: [1.03, -0.36, -1.08],
 };
 const PICKUP = {
-  L: 5.5, W: 2.35, hw: 1.08, yB: 0.28, wheelR: 0.41, wheelZ: 1.75, wheelX: 0.9, tyreW: 0.28, rimFrac: 0.6, archR: 0.5,
+  L: 5.5, W: 2.35, hw: 1.08, yB: 0.28, wheelR: 0.43, wheelZ: 1.75, wheelX: 0.9, tyreW: 0.31, rimFrac: 0.6, archR: 0.51,
   body: [[2.62, 0.28, 0.03], [2.74, 0.4, 0.06], [2.76, 0.7, 0.05], [2.74, 1.12, 0.06], [2.58, 1.19, 0.12], [1.1, 1.25, 0.08],
     [-0.8, 1.27, 0.03], [-0.82, 0.97, 0], [-2.74, 0.97, 0], [-2.76, 0.28, 0.02]],
   belt: 1.25, roof: 1.9, th: 0.17, endK: 0.07, pinch: 0, endLen: 0.9, tuck: 0, sill: 0.55, rearEnd: { endK: 0.015, pinch: 0 },
@@ -632,7 +633,7 @@ function roundLamp(kit, x, y, r, fin, { rear = false, both = true, lift = 0 } = 
   put(ring, 0.022, FIN.chrome, { inset: 0.012 - lift, both, holes: [lens] });
   put(lens, 0.016, fin, { inset: 0.012 - lift, both });
 }
-function plate(kit, y, { rear = false, w = 0.33, h = 0.165, inset = 0.006, dark = false } = {}) {
+function plate(kit, y, { rear = false, w = 0.33, h = 0.165, inset = 0.006, dark = true } = {}) { // (dark, as on the icon)
   if (kit.d.bare) return;
   const put = rear ? kit.rear.bind(kit) : kit.front.bind(kit);
   put(rect(-w / 2 - 0.01, y - h / 2 - 0.01, w / 2 + 0.01, y + h / 2 + 0.01, 0.012), 0.012, FIN.black, { inset, both: false });
@@ -685,29 +686,37 @@ function exhaust(kit, xs, y, r = 0.034) {
 }
 
 /** The sedan family's nose and tail (sedan, police cruiser, cab). */
+/**
+ * The game icon's graphic language on a modern car: bold lamps on gloss black. A tail band in gloss black right across
+ * the car with the wraparound lamps joined by a full-width light bar (the icon's glowing bars, done the modern way);
+ * slim LED headlamps, a running-light strip over each lens, in black housings; a wide black grille under a silver
+ * line; a silver lip; the dark plate.
+ */
 function sedanEnds(kit) {
-  // headlamps: a swept shape at each corner, a black housing, a clear lens, a chrome projector and the indicator
-  const head = [[0.5, 0.62, 0.03], [0.9, 0.645, 0.04], [0.91, 0.72, 0.03], [0.55, 0.71, 0.03]];
-  kit.front(offsetPoly(head, 0.012), 0.016, FIN.gloss, { inset: 0.008 });
+  const min = kit.d.min;
+  const head = [[0.5, 0.63, 0.03], [0.91, 0.655, 0.04], [0.92, 0.72, 0.03], [0.55, 0.712, 0.03]];
+  kit.front(offsetPoly(head, 0.014), 0.016, FIN.gloss, { inset: 0.008 });
   kit.front(head, 0.014, FIN.head, { inset: 0.004 });
-  roundLamp(kit, 0.62, 0.668, 0.03, FIN.bowl, { lift: 0.008 });
-  kit.front([[0.86, 0.65, 0.01], [0.9, 0.652, 0.01], [0.905, 0.71, 0.01], [0.86, 0.708, 0.01]], 0.01, FIN.ind, { inset: -0.01 });
-  // grille between them, a chrome bar over it, the lower intake with fog lamps, the plate
-  kit.front(rect(-0.44, 0.5, 0.44, 0.63, 0.05), 0.012, FIN.gloss, { inset: 0.006, both: false });
-  if (!kit.d.min) for (let i = 0; i < 3; i++) kit.front(rect(-0.4, 0.525 + i * 0.033, 0.4, 0.535 + i * 0.033, 0.004), 0.008, FIN.darkAlloy, { inset: -0.005, both: false });
-  kit.front(rect(-0.45, 0.632, 0.45, 0.648, 0.006), 0.012, FIN.chrome, { inset: 0.004, both: false });
+  if (!min) kit.front([[0.55, 0.694, 0.004], [0.9, 0.705, 0.004], [0.905, 0.716, 0.004], [0.56, 0.707, 0.004]], 0.006, FIN.drl, { inset: -0.006 });
+  roundLamp(kit, 0.64, 0.668, 0.026, FIN.bowl, { lift: 0.008 });
+  kit.front([[0.87, 0.655, 0.01], [0.91, 0.658, 0.01], [0.912, 0.69, 0.01], [0.87, 0.688, 0.01]], 0.01, FIN.ind, { inset: -0.01 });
+  kit.front(rect(-0.48, 0.47, 0.48, 0.628, 0.05), 0.012, FIN.gloss, { inset: 0.006, both: false });
+  if (!min) for (let i = 0; i < 3; i++) kit.front(rect(-0.44, 0.5 + i * 0.038, 0.44, 0.51 + i * 0.038, 0.004), 0.008, FIN.darkAlloy, { inset: -0.005, both: false });
+  kit.front(rect(-0.49, 0.632, 0.49, 0.646, 0.006), 0.012, FIN.chrome, { inset: 0.004, both: false });
   kit.front(rect(-0.62, 0.27, 0.62, 0.38, 0.04), 0.012, FIN.black, { inset: 0.008, both: false });
-  if (!kit.d.min) roundLamp(kit, 0.76, 0.33, 0.035, FIN.reverse);
+  kit.front(rect(-0.56, 0.255, 0.56, 0.27, 0.006), 0.01, FIN.chrome, { inset: 0.004, both: false });
+  if (!min) roundLamp(kit, 0.76, 0.33, 0.035, FIN.reverse);
   plate(kit, 0.4);
-  // tail: wraparound lamps with a dark inner band and the reversing lamp, the amber flasher under them
+  // the tail: the gloss-black band, the lamps, the bar between them and a hot core in each, the flashers under them
+  kit.rear(rect(-0.93, 0.785, 0.93, 0.925, 0.04), 0.012, FIN.gloss, { inset: 0.008, both: false });
   const tail = [[0.44, 0.8, 0.03], [0.92, 0.79, 0.05], [0.93, 0.91, 0.04], [0.48, 0.92, 0.03]];
-  kit.rear(offsetPoly(tail, 0.01), 0.014, FIN.gloss, { inset: 0.008 });
   kit.rear(tail, 0.014, FIN.tail, { inset: 0.004 });
-  if (!kit.d.min) kit.rear(rect(0.5, 0.835, 0.88, 0.86, 0.008), 0.006, FIN.tailDark, { inset: -0.01 });
-  kit.rear(rect(0.46, 0.81, 0.56, 0.9, 0.01), 0.006, FIN.reverse, { inset: -0.012 });
-  kit.rear(rect(0.62, 0.7, 0.86, 0.745, 0.01), 0.012, FIN.ind, { inset: 0.004 });
+  kit.rear(rect(-0.46, 0.84, 0.46, 0.868, 0.01), 0.012, FIN.tail, { inset: 0.004, both: false });
+  if (!min) kit.rear(rect(0.5, 0.842, 0.88, 0.866, 0.008), 0.006, FIN.tailCore, { inset: -0.008 });
+  kit.rear(rect(0.62, 0.7, 0.86, 0.735, 0.01), 0.012, FIN.ind, { inset: 0.004 });
   kit.rear(rect(-0.9, 0.2, 0.9, 0.33, 0.03), 0.012, FIN.black, { inset: 0.008, both: false });
-  plate(kit, 0.64, { rear: true });
+  kit.rear(rect(-0.7, 0.33, 0.7, 0.345, 0.006), 0.01, FIN.chrome, { inset: 0.004, both: false });
+  plate(kit, 0.6, { rear: true });
   exhaust(kit, [-0.6], 0.28);
 }
 
@@ -802,20 +811,25 @@ function dressSuv(kit) {
   const head = [[0.52, 0.86, 0.03], [0.92, 0.84, 0.04], [0.92, 0.97, 0.03], [0.55, 0.97, 0.03]];
   kit.front(offsetPoly(head, 0.012), 0.016, FIN.gloss, { inset: 0.008 });
   kit.front(head, 0.014, FIN.head, { inset: 0.004 });
-  roundLamp(kit, 0.66, 0.905, 0.035, FIN.bowl, { lift: 0.008 });
+  if (!d.min) kit.front([[0.56, 0.945, 0.004], [0.9, 0.94, 0.004], [0.9, 0.955, 0.004], [0.57, 0.958, 0.004]], 0.006, FIN.drl, { inset: -0.006 });
+  roundLamp(kit, 0.66, 0.895, 0.035, FIN.bowl, { lift: 0.008 });
   kit.front([[0.86, 0.86, 0.01], [0.91, 0.86, 0.01], [0.91, 0.95, 0.01], [0.86, 0.95, 0.01]], 0.01, FIN.ind, { inset: -0.01 });
   kit.front(rect(-0.46, 0.6, 0.46, 0.9, 0.05), 0.012, FIN.gloss, { inset: 0.006, both: false });
   if (!d.min) for (let i = 0; i < 4; i++) kit.front(rect(-0.42, 0.635 + i * 0.065, 0.42, 0.65 + i * 0.065, 0.005), 0.008, FIN.chrome, { inset: -0.005, both: false });
   kit.front(rect(-0.75, 0.3, 0.75, 0.46, 0.04), 0.012, FIN.black, { inset: 0.008, both: false });
   kit.front(rect(-0.4, 0.28, 0.4, 0.33, 0.02), 0.012, FIN.alloy, { inset: 0.0, both: false });
   plate(kit, 0.505);
-  // tail: tall lamps up the rear corners, the flasher under them, a black lower bumper, the plate
+  // tail: tall lamps up the rear corners joined by a light bar across the tailgate on a gloss-black band (the icon's
+  // glowing bars, modern), a hot core in each lamp, the flasher under them, a black lower bumper with a silver plate
   const tail = [[0.7, 0.86, 0.03], [0.95, 0.84, 0.04], [0.96, 1.12, 0.04], [0.82, 1.13, 0.03]];
   kit.rear(offsetPoly(tail, 0.01), 0.014, FIN.gloss, { inset: 0.008 });
+  kit.rear(rect(-0.82, 1.025, 0.82, 1.1, 0.03), 0.012, FIN.gloss, { inset: 0.008, both: false });
   kit.rear(tail, 0.014, FIN.tail, { inset: 0.004 });
-  kit.rear(rect(0.74, 0.9, 0.82, 0.97, 0.01), 0.006, FIN.reverse, { inset: -0.012 });
+  kit.rear(rect(-0.72, 1.05, 0.72, 1.075, 0.01), 0.012, FIN.tail, { inset: 0.004, both: false });
+  if (!d.min) kit.rear([[0.77, 0.9, 0.006], [0.89, 0.89, 0.006], [0.9, 1.08, 0.006], [0.84, 1.09, 0.006]], 0.006, FIN.tailCore, { inset: -0.008 });
   kit.rear(rect(0.72, 0.68, 0.94, 0.73, 0.01), 0.012, FIN.ind, { inset: 0.004 });
   kit.rear(rect(-1.0, 0.26, 1.0, 0.46, 0.04), 0.014, FIN.black, { inset: 0.008, both: false });
+  kit.rear(rect(-0.4, 0.27, 0.4, 0.31, 0.015), 0.012, FIN.alloy, { inset: 0.0, both: false });
   plate(kit, 0.86, { rear: true });
   exhaust(kit, [-0.62], 0.33);
   // black cladding: arch flares and the lower doors, roof rails, a spoiler over the tailgate glass
@@ -851,6 +865,11 @@ function dressPickup(kit) {
   const head = [[0.66, 0.86, 0.02], [0.98, 0.86, 0.03], [0.98, 1.06, 0.02], [0.66, 1.06, 0.02]];
   kit.front(offsetPoly(head, 0.012), 0.016, FIN.chrome, { inset: 0.008 });
   kit.front(head, 0.014, FIN.head, { inset: 0.004 });
+  if (!d.min) { // the C of LED running light round each lamp's outer side
+    kit.front(rect(0.69, 1.03, 0.96, 1.045, 0.004), 0.006, FIN.drl, { inset: -0.006 });
+    kit.front(rect(0.69, 0.875, 0.96, 0.89, 0.004), 0.006, FIN.drl, { inset: -0.006 });
+    kit.front(rect(0.945, 0.875, 0.96, 1.045, 0.004), 0.006, FIN.drl, { inset: -0.006 });
+  }
   roundLamp(kit, 0.78, 0.96, 0.04, FIN.bowl, { lift: 0.008 });
   kit.front(rect(0.86, 0.75, 0.98, 0.82, 0.01), 0.012, FIN.ind, { inset: 0.004 });
   kit.front(rect(-0.62, 0.66, 0.62, 1.1, 0.05), 0.016, FIN.chrome, { inset: 0.01, both: false });
@@ -861,6 +880,7 @@ function dressPickup(kit) {
   // the tail: lamps up the bed's rear corners, a chrome step bumper, the plate in it
   for (const sx of [-1, 1]) {
     kit.raw(new THREE.BoxGeometry(0.11, 0.4, 0.03).translate(sx * (s.hw - 0.05), 1.05, bed0 - 0.016), FIN.tail);
+    if (!d.min) kit.raw(new THREE.BoxGeometry(0.05, 0.32, 0.012).translate(sx * (s.hw - 0.05), 1.06, bed0 - 0.034), FIN.tailCore);
     kit.raw(new THREE.BoxGeometry(0.1, 0.07, 0.03).translate(sx * (s.hw - 0.05), 0.82, bed0 - 0.016), FIN.ind);
     kit.raw(new THREE.BoxGeometry(0.1, 0.06, 0.03).translate(sx * (s.hw - 0.05), 0.91, bed0 - 0.016), FIN.reverse);
   }
