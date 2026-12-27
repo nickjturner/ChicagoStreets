@@ -8,7 +8,6 @@ import { Occlusion } from './occlusion.js';
 import { buildCity } from './city.js';
 import { clearBeefSite } from './easter-eggs.js';
 import { updateBeacons, SKY, skyDome, surfaceTime, nightLevel } from './materials.js';
-import { initVehicleEnv, updateVehicleEnv, setCarGlass, HQ_ON } from './car-hq.js';
 import { TimeOfDay, chicagoDate } from './time-of-day.js';
 import { PlayerCar } from './car.js';
 import { TrafficSystem, Signals } from './traffic.js';
@@ -119,13 +118,6 @@ async function start() {
   renderer.shadowMap.enabled = !noShadows;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   document.getElementById('app').appendChild(renderer.domElement);
-  // the photoreal test's cars (car-hq.js): their reflections' sky, and the glass's see-through pass drawn at a
-  // reduced size (it re-draws the opaque scene behind the glass once a frame, so its pixels are kept down)
-  if (HQ_ON) {
-    initVehicleEnv(renderer);
-    renderer.transmissionResolutionScale = mobile ? 0.5 : 0.75;
-    setCarGlass(mobile ? 'blend' : 'transmission'); // (phones: no extra pass; ?carglass= overrides)
-  }
 
   const scene = new THREE.Scene();
   // hazy toy-diorama atmosphere: gradient sky, fog matched to the horizon so far blocks recede
@@ -160,13 +152,14 @@ async function start() {
   scene.add(hemi);
   const sun = new THREE.DirectionalLight('#fffee6', 2.2);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(mobile ? 2048 : 4096, mobile ? 2048 : 4096);
-  // A wide orthographic frustum, 420 m (phones 190 m) each way, pushed a fixed 130 m ahead of the car along its
-  // heading (updateSun), so forward shadow reach is about 550 m and rear reach 290 m and neither depends on
-  // speed. The 4k map keeps 20 cm texels over that span on a desktop. Shadows fade out smoothly over the box's
-  // outer fifth (patched in below), so its edge never shows as a line where they pop in.
-  const SHADOW_HALF = mobile ? (perfTest === 'short' ? 120 : 190) : 420;
-  const SHADOW_AHEAD = mobile ? (perfTest === 'short' ? 40 : 60) : 130; // m: constant forward offset along the car's heading
+  sun.shadow.mapSize.set(2048, 2048);
+  // A tight orthographic frustum round the player's car, 200 m (phones 190 m) each way, pushed a fixed 70 m ahead of
+  // the car along its heading (updateSun), so forward shadow reach is about 270 m and rear reach 130 m and neither
+  // depends on speed. The 2k map keeps ~20 cm texels over that span (a quarter of the old 4k / 420 m box's pixels
+  // and far fewer casters: Safari ran the old one at a third of the frame). Shadows fade out smoothly over the
+  // box's outer fifth (patched in below), so its edge never shows as a line where they pop in.
+  const SHADOW_HALF = mobile ? (perfTest === 'short' ? 120 : 190) : 200;
+  const SHADOW_AHEAD = mobile ? (perfTest === 'short' ? 40 : 60) : 70; // m: constant forward offset along the car's heading
   const CASTER_MAX_H = 450; // m: tallest caster (Willis Tower); lets updateSun size the light distance to fit its long shadow
   // The shadow camera sits back along the light far enough (updateSun) that its near plane never cuts off a tall
   // building up-sun: at low sun such a tower throws a shadow across the whole view, and cutting it out makes that
@@ -737,7 +730,6 @@ void RE_IndirectDiffuse_Toon(`,
     const tDraw = performance.now();
     renderer.info.reset();
     perf.frameShadow = 0;
-    updateVehicleEnv(sky, hemi, nightLevel.value, dt); // (re-bakes the cars' reflections when the sky has changed)
     comic.render(scene, camera); // (plain renderer.render when the comic filter is off)
     perf.prep = Math.max(perf.prep, tDraw - tPrep);
     perf.draw = Math.max(perf.draw, performance.now() - tDraw);

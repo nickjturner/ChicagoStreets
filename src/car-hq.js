@@ -1,21 +1,20 @@
-// car-hq.js — the photoreal test, phase 1: the street cars rebuilt from code in high detail. No modelling software
+// car-hq.js — the street cars rebuilt from code in high detail. No modelling software
 // and no imported meshes. Each body is a side profile extruded across the car (ExtrudeGeometry, beveled so its edges
 // round over), then bent into shape: the nose and tail curve back in plan, the sides tuck under, the glasshouse leans
 // in. Tyres are LatheGeometry; rims are extruded spoke faces in a lathed barrel; brake discs and calipers sit behind
 // them; the cabin is glass you can see into (seats, dash, wheel); lamp lenses light after dark as the old models' do.
 // `?hq=0` brings back the old low-poly cars.
 //
-// Materials: clearcoat metallic paint (MeshPhysicalMaterial, clearcoat 1), transmission glass (0.9, ior 1.5) and one
-// vertex-coloured standard material for everything else (rubber, chrome, alloy, plastic, lenses, the cabin), with its
-// roughness and metalness set per vertex. Reflections come from a small procedural sky (initVehicleEnv) built from the
-// time of day's own sky colours and used for specular only, so the cars sit in the same light as the city.
+// Materials: cel-shaded like the rest of the city (the classic cars' 3-step toon ramp), with no reflections on any
+// surface: flat toon paint, a dark tinted glass, and one vertex-coloured toon material for everything else (rubber,
+// chrome, alloy, plastic, lenses, the cabin). Every part is tagged Tier 1 for the comic filter's crisp vehicle line.
 //
 // Every kind's geometry is built once per detail level and shared by every car of that kind: 'hero' (the player's
 // car), 'traffic', 'parked' (street-parking.js's batches, glass opaque) and 'lod' (a parked car down the street).
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { lampLevels, parkedHazard, parkedHead } from './materials.js';
+import { lampLevels, parkedHazard, parkedHead, getGradientMap } from './materials.js';
 
 const params = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null;
 /** The high-detail cars are on unless the address says ?hq=0. */
@@ -23,13 +22,6 @@ export const HQ_ON = params?.get('hq') !== '0';
 const HQ_KINDS = new Set(['sport', 'police', 'sedan', 'taxi', 'suv', 'pickup']);
 /** Is this vehicle kind built by car-hq.js? */
 export const isHQ = (kind) => HQ_ON && HQ_KINDS.has(kind);
-/**
- * The glass: 'transmission' (MeshPhysicalMaterial transmission 0.9, ior 1.5: three re-draws the opaque scene behind it
- * once a frame) or 'blend' (the same glass alpha-blended: no extra pass). ?carglass= picks; main.js sets the default
- * (phones: blend) through setCarGlass before the first car is built.
- */
-let GLASS_MODE = params?.get('carglass') ?? null;
-export function setCarGlass(mode) { GLASS_MODE ??= mode; }
 
 // lamp tags: car.js LAMP's values, plus 9 = an amber indicator (dark on the road; a parked car's hazard lamp)
 const TAG = { none: 0, head: 1, tail: 2, sign: 3, policeR: 4, policeB: 5, topper: 7, amber: 8, ind: 9 };
@@ -46,7 +38,7 @@ const DETAIL = {
 
 // finishes for the vertex-coloured parts material: colour, roughness, metalness (clear: a parked car's clearcoat)
 const FIN = {
-  chrome: { color: '#eceef2', rough: 0.06, metal: 1 },
+  chrome: { color: '#c3c8d0', rough: 0.06, metal: 1 }, // (cel-shaded: a light silver, so it reads as metal, not white)
   alloy: { color: '#c9ced6', rough: 0.2, metal: 1 },
   darkAlloy: { color: '#3c3f47', rough: 0.28, metal: 1 },
   barrel: { color: '#8d9198', rough: 0.35, metal: 1 },
@@ -63,11 +55,14 @@ const FIN = {
   bowl: { color: '#cdd2da', rough: 0.12, metal: 1 },
   tail: { color: '#a50f1c', rough: 0.06, metal: 0, lamp: TAG.tail, clear: 1 },
   tailDark: { color: '#3d070c', rough: 0.08, metal: 0, clear: 1 },
+  tailHero: { color: '#e2321d', rough: 0.06, metal: 0, lamp: TAG.tail, clear: 1 }, // (the icon's glowing red-orange bars)
+  tailCore: { color: '#ff7a3a', rough: 0.06, metal: 0, lamp: TAG.tail, clear: 1 },
   reverse: { color: '#e4e6ec', rough: 0.05, metal: 0, clear: 1 },
   ind: { color: '#e08a1c', rough: 0.06, metal: 0, lamp: TAG.ind, clear: 1 },
   marker: { color: '#d26a12', rough: 0.08, metal: 0, clear: 1 },
   plate: { color: '#efede6', rough: 0.4, metal: 0.15 },
   plateInk: { color: '#1d2a52', rough: 0.5, metal: 0 },
+  plateDark: { color: '#1c1e25', rough: 0.5, metal: 0 },
   disc: { color: '#8a8c92', rough: 0.32, metal: 0.95 },
   mirror: { color: '#b7c1cb', rough: 0.02, metal: 1 },
   exhaust: { color: '#d3d5da', rough: 0.14, metal: 1 },
@@ -580,17 +575,19 @@ const SEDAN = {
     rows: [{ z: -0.12, xs: [-0.4, 0.4], back: 0.36, head: 0.13, cushion: true }, { z: -0.98, xs: [0], w: 1.45, back: 0.26, head: 0.1, heads: [-0.48, 0, 0.48] }] },
   mirror: { z: 0.72, y: 1.04 }, handles: [0.24, -0.74], doors: [0.97, -0.4, -0.97],
 };
+// The hero: the game icon's late-'60s muscle coupe — a blunt grille face and a long, nearly flat hood, a short roof, the
+// rear glass sloping down to a short flat trunk deck that kicks up in a ducktail, and big, fat wheels under the haunches.
 const SPORT = {
-  L: 5.0, W: 2.4, hw: 1.06, yB: 0.18, wheelR: 0.37, wheelZ: 1.55, wheelX: 0.89, tyreW: 0.28, rimFrac: 0.62, archR: 0.455,
-  body: [[2.36, 0.18, 0.03], [2.47, 0.27, 0.05], [2.5, 0.48, 0.03], [2.49, 0.79, 0.04], [2.37, 0.85, 0.1], [0.62, 0.93, 0.12],
-    [-2.05, 0.94, 0.1], [-2.38, 0.99, 0.03], [-2.47, 0.955, 0.03], [-2.5, 0.62, 0.05], [-2.48, 0.32, 0.05], [-2.38, 0.18, 0.03]],
-  belt: 0.92, roof: 1.33, th: 0.26, endK: 0.08, pinch: 0, endLen: 1.1, tuck: 0, sill: 0.4,
-  gh: [[0.78, 0.84, 0], [-0.08, 1.31, 0.15], [-0.62, 1.34, 0.32], [-2.0, 0.945, 0.06], [-2.0, 0.84, 0]],
-  ghHW: 0.9, windows: [[0.9, -0.75], [-0.83, -1.7]], fw: 0.058, yb: 0.95, roofZ: [-0.02, -0.86],
+  L: 5.0, W: 2.4, hw: 1.08, yB: 0.2, wheelR: 0.41, wheelZ: 1.55, wheelX: 0.9, tyreW: 0.33, rimFrac: 0.6, archR: 0.5,
+  body: [[2.38, 0.2, 0.03], [2.48, 0.3, 0.05], [2.5, 0.5, 0.03], [2.5, 0.86, 0.03], [2.42, 0.93, 0.07], [0.62, 0.97, 0.14],
+    [-1.6, 0.98, 0.1], [-2.32, 1.04, 0.03], [-2.46, 1.0, 0.03], [-2.5, 0.64, 0.04], [-2.48, 0.34, 0.05], [-2.36, 0.2, 0.05]], // (that last corner kept wide: tighter, earcut bridged the rear arch)
+  belt: 0.96, roof: 1.37, th: 0.24, endK: 0.06, pinch: 0, endLen: 1.0, tuck: 0, sill: 0.42,
+  gh: [[0.72, 0.88, 0], [-0.12, 1.35, 0.14], [-0.72, 1.37, 0.26], [-1.62, 0.99, 0.06], [-1.62, 0.88, 0]],
+  ghHW: 0.88, windows: [[0.84, -0.78], [-0.86, -1.36]], fw: 0.058, yb: 0.99, roofZ: [-0.06, -0.94],
   rim: 'mag5', rimFin: 'alloy', caliper: 'red', dish: 0.03,
-  cabin: { floor: 0.96, z0: 0.48, z1: -1.7, dashZ: 0.3, dashH: 0.12, driverX: 0.4, wheelZ: 0.22,
-    rows: [{ z: -0.32, xs: [-0.4, 0.4], back: 0.32, head: 0.12, cushion: true }, { z: -1.12, xs: [0], w: 1.3, back: 0.18, head: 0, heads: [] }] },
-  mirror: { z: 0.55, y: 1.0 }, handles: [-0.42], doors: [0.95, -0.82],
+  cabin: { floor: 1.0, z0: 0.44, z1: -1.4, dashZ: 0.26, dashH: 0.12, driverX: 0.4, wheelZ: 0.18,
+    rows: [{ z: -0.34, xs: [-0.4, 0.4], back: 0.32, head: 0.12, cushion: true }, { z: -1.06, xs: [0], w: 1.3, back: 0.18, head: 0, heads: [] }] },
+  mirror: { z: 0.5, y: 1.04 }, handles: [-0.44], doors: [0.92, -0.84],
 };
 const SUV = {
   L: 5.0, W: 2.35, hw: 1.06, yB: 0.25, wheelR: 0.4, wheelZ: 1.55, wheelX: 0.88, tyreW: 0.27, rimFrac: 0.6, archR: 0.49,
@@ -635,14 +632,14 @@ function roundLamp(kit, x, y, r, fin, { rear = false, both = true, lift = 0 } = 
   put(ring, 0.022, FIN.chrome, { inset: 0.012 - lift, both, holes: [lens] });
   put(lens, 0.016, fin, { inset: 0.012 - lift, both });
 }
-function plate(kit, y, { rear = false, w = 0.33, h = 0.165, inset = 0.006 } = {}) {
+function plate(kit, y, { rear = false, w = 0.33, h = 0.165, inset = 0.006, dark = false } = {}) {
   if (kit.d.bare) return;
   const put = rear ? kit.rear.bind(kit) : kit.front.bind(kit);
   put(rect(-w / 2 - 0.01, y - h / 2 - 0.01, w / 2 + 0.01, y + h / 2 + 0.01, 0.012), 0.012, FIN.black, { inset, both: false });
-  put(rect(-w / 2, y - h / 2, w / 2, y + h / 2, 0.01), 0.008, FIN.plate, { inset: inset - 0.008, both: false });
+  put(rect(-w / 2, y - h / 2, w / 2, y + h / 2, 0.01), 0.008, dark ? FIN.plateDark : FIN.plate, { inset: inset - 0.008, both: false });
   if (kit.d.fine) for (let i = 0; i < 6; i++) { // its characters, as blocks (no real registration)
     const cx = -w / 2 + 0.045 + i * ((w - 0.09) / 5) + (i > 2 ? 0.012 : 0);
-    put(rect(cx - 0.016, y - 0.036, cx + 0.016, y + 0.036, 0.004), 0.004, FIN.plateInk, { inset: inset - 0.014, both: false });
+    put(rect(cx - 0.016, y - 0.036, cx + 0.016, y + 0.036, 0.004), 0.004, dark ? FIN.plate : FIN.plateInk, { inset: inset - 0.014, both: false });
   }
 }
 function mirrors(kit, color = 'body') {
@@ -778,13 +775,13 @@ function dressSport(kit) {
   bumperBlade(kit, 0.36, 0.5, 1.07, true);
   plate(kit, 0.27);
   kit.front(rect(0.87, 0.53, 0.94, 0.6, 0.01), 0.01, FIN.ind, { inset: -0.004 });
-  // the tail: a black panel, two wide light bars, a chrome blade, the plate under it, twin pipes
-  kit.rear(rect(-0.98, 0.64, 0.98, 0.9, 0.04), 0.012, FIN.gloss, { inset: 0.006, both: false });
-  kit.rear(rect(0.2, 0.7, 0.92, 0.83, 0.03), 0.012, FIN.tail, { inset: 0.0 });
-  if (!d.min) for (let i = 0; i < 3; i++) kit.rear(rect(0.24 + i * 0.235, 0.705, 0.25 + i * 0.235, 0.825, 0), 0.004, FIN.chrome, { inset: -0.012 });
-  kit.rear(rect(0.04, 0.72, 0.16, 0.81, 0.01), 0.01, FIN.reverse, { inset: 0.0 });
-  bumperBlade(kit, 0.42, 0.56, 1.07, false);
-  plate(kit, 0.31, { rear: true, inset: 0.0 });
+  // the tail, as on the icon: a black panel, two wide solid lamps with a hot core, a silver bumper blade, a dark plate
+  // under it, twin pipes
+  kit.rear(rect(-0.98, 0.66, 0.98, 0.94, 0.04), 0.012, FIN.gloss, { inset: 0.006, both: false });
+  kit.rear(rect(0.12, 0.71, 0.9, 0.89, 0.03), 0.012, FIN.tailHero, { inset: 0.0 });
+  if (!d.min) kit.rear(rect(0.2, 0.765, 0.82, 0.835, 0.02), 0.006, FIN.tailCore, { inset: -0.008 });
+  bumperBlade(kit, 0.44, 0.6, 1.08, false);
+  plate(kit, 0.33, { rear: true, inset: 0.0, dark: true });
   exhaust(kit, [-0.62, 0.62], 0.23, 0.04);
   flanks(kit, { handle: FIN.chrome, skirtTop: 0.27 });
   mirrors(kit, FIN.chrome);
@@ -941,47 +938,50 @@ function lensCentres(heads, s) {
 const wheelSpots = (s) => [[1, 1], [-1, 1], [1, -1], [-1, -1]].map(([sx, sz]) => ({ x: sx * s.wheelX, z: sz * s.wheelZ, front: sz > 0, flip: sx < 0 }));
 
 // --- materials ------------------------------------------------------------------------------------------------------------
+// Cel-shaded, like the rest of the city: the same 3-step toon ramp as the classic cars (materials.js), no reflections
+// of any kind (no env map, no clearcoat, no metal), and every opaque part tagged Tier 1 in the colour target's alpha so
+// the comic filter gives the cars their full, crisp vehicle line. The finishes' roughness / metalness / clearcoat
+// (the `pbr` attribute) are no longer read.
+const ENV_MATS = new Set(); // (kept for withStudioEnv: with no env map it has nothing to swap)
 let ENV = null;
-const ENV_MATS = new Set();
-const ENV_DIFFUSE = { value: 0 }; // the env lights reflections only: the hemisphere light already fills the shade, as in the city
-/** Patch a vehicle material: the env for specular only, plus `extra` (shader edits), under its own program key. */
-function vehiclePatch(m, key, extra = null) {
-  m.envMap = ENV;
-  ENV_MATS.add(m);
+const TIER1 = 'gl_FragColor.a = 0.94; // (comic.js: Tier 1, the full crisp vehicle line)';
+/** Patch a vehicle material: the Tier 1 tag, plus `extra` (shader edits), under its own program key. */
+function vehiclePatch(m, key, extra = null, { tag = true } = {}) {
+  if (tag && !m.transparent) m.blending = THREE.NoBlending; // (the tier tag in the alpha lands as written)
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.uEnvDiffuse = ENV_DIFFUSE;
-    sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uEnvDiffuse;')
-      .replace('#include <lights_fragment_maps>', THREE.ShaderChunk.lights_fragment_maps.replace('iblIrradiance += getIBLIrradiance( geometryNormal );', 'iblIrradiance += getIBLIrradiance( geometryNormal ) * uEnvDiffuse;'));
+    if (tag) sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `#include <opaque_fragment>\n\t${TIER1}`);
     extra?.(sh);
   };
   m.customProgramCacheKey = () => key;
   return m;
 }
+const toonOf = (params) => new THREE.MeshToonMaterial({ gradientMap: getGradientMap(), ...params });
 const paintMats = new Map();
-/** Car paint: clearcoat 1.0 over a metallic base (whites a pearl, police and cab colours a solid). */
+/** Car paint: flat cel-shaded colour (the finish argument is kept for callers; it no longer changes the look). */
 export function paintMaterial(color, finish = 'metallic') {
   const key = `${color}|${finish}`;
   if (paintMats.has(key)) return paintMats.get(key);
-  const c = new THREE.Color(color), lum = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
-  const solid = finish === 'solid', pearl = !solid && lum > 0.6;
-  const m = vehiclePatch(new THREE.MeshPhysicalMaterial({
-    color, metalness: solid ? 0.02 : pearl ? 0.16 : 0.45, roughness: solid ? 0.3 : pearl ? 0.28 : 0.34,
-    clearcoat: 1.0, clearcoatRoughness: 0.03, envMapIntensity: 1,
-  }), 'hq-paint');
+  const m = vehiclePatch(toonOf({ color }), 'hq-paint-toon');
   m.name = `hq-paint-${color}`;
   paintMats.set(key, m);
   return m;
 }
 const glassMats = new Map();
-/** Car glass: transmission 0.9, ior 1.5, a faint green-grey tint (or, in 'blend' mode, the same glass alpha-blended). */
+const GLASS_TINT = '#1b2029', GLASS_OPACITY = 0.8;
+/**
+ * Car glass: a dark tint you see the cabin faintly through, cel-shaded, no reflections. Blended by a constant (its
+ * opacity), so the alpha channel can still carry the Tier 1 tag: the glass outlines with the body.
+ */
 export function glassMaterial(key = 'clear') {
   if (glassMats.has(key)) return glassMats.get(key);
-  const blend = GLASS_MODE === 'blend';
-  const m = vehiclePatch(new THREE.MeshPhysicalMaterial({
-    color: key === 'clear' ? '#dbe6e2' : key, metalness: 0, roughness: 0.035, ior: 1.5, specularIntensity: 1, envMapIntensity: 1.15,
-    ...(blend ? { transparent: true, opacity: 0.22, color: '#33403d' } : { transmission: 0.9, thickness: 0.006 }),
-  }), blend ? 'hq-glass-blend' : 'hq-glass');
+  const m = vehiclePatch(toonOf({ color: key === 'clear' ? GLASS_TINT : key, transparent: true }), 'hq-glass-toon');
+  m.blending = THREE.CustomBlending;
+  m.blendEquation = THREE.AddEquation;
+  m.blendSrc = THREE.ConstantAlphaFactor;
+  m.blendDst = THREE.OneMinusConstantAlphaFactor;
+  m.blendSrcAlpha = THREE.OneFactor;
+  m.blendDstAlpha = THREE.ZeroFactor;
+  m.blendAlpha = GLASS_OPACITY;
   m.name = `hq-glass-${key}`;
   glassMats.set(key, m);
   return m;
@@ -991,27 +991,25 @@ const LAMP_GLSL = `
   float isSign = 1.0 - step( 0.5, abs( vLamp - 3.0 ) );
   float isPolR = 1.0 - step( 0.5, abs( vLamp - 4.0 ) ), isPolB = 1.0 - step( 0.5, abs( vLamp - 5.0 ) ), isPolW = 1.0 - step( 0.5, abs( vLamp - 6.0 ) );
   float isTop = 1.0 - step( 0.5, abs( vLamp - 7.0 ) ), isAmber = 1.0 - step( 0.5, abs( vLamp - 8.0 ) );
-  totalEmissiveRadiance += isHead * uHead * vec3( 1.3, 1.22, 1.0 ) + isTail * uTail * vec3( 1.25, 0.08, 0.1 )
+  totalEmissiveRadiance += isHead * uHead * vec3( 1.0, 0.93, 0.72 ) + isTail * uTail * vec3( 0.95, 0.1, 0.14 )
     + isSign * uHead * vec3( 1.0, 0.66, 0.22 )
-    + isPolR * uPolR * vec3( 1.8, 0.1, 0.12 ) + isPolB * uPolB * vec3( 0.15, 0.4, 2.0 ) + isPolW * uPolW * vec3( 1.5, 1.45, 1.35 )
+    + isPolR * uPolR * vec3( 1.6, 0.12, 0.14 ) + isPolB * uPolB * vec3( 0.2, 0.45, 1.8 ) + isPolW * uPolW * vec3( 1.5, 1.45, 1.35 )
     + isTop * uTop * vec3( 1.0, 0.78, 0.22 ) + isAmber * uAmber * vec3( 1.7, 0.85, 0.12 );`;
-const LAMP_UNIFORMS = 'uniform float uHead;\nuniform float uTail;\nuniform float uPolR;\nuniform float uPolB;\nuniform float uPolW;\nuniform float uTop;\nuniform float uAmber;\nvarying float vLamp;\nvarying vec3 vPbr;';
-function pbrLampShader(sh, { head = lampLevels.head, amber = lampLevels.amber, parked = false } = {}) {
+const LAMP_UNIFORMS = 'uniform float uHead;\nuniform float uTail;\nuniform float uPolR;\nuniform float uPolB;\nuniform float uPolW;\nuniform float uTop;\nuniform float uAmber;\nvarying float vLamp;';
+/** The lamp lenses' glow (the `lamp` attribute, as car.js's classic cars), and for parked cars the batch colour on `paint`. */
+function lampShader(sh, { head = lampLevels.head, amber = lampLevels.amber, parked = false } = {}) {
   Object.assign(sh.uniforms, { uHead: head, uTail: parked ? { value: 0 } : lampLevels.tail, uPolR: lampLevels.polR, uPolB: lampLevels.polB, uPolW: lampLevels.polW, uTop: lampLevels.top, uAmber: amber });
   sh.vertexShader = sh.vertexShader
-    .replace('#include <common>', `#include <common>\nattribute vec3 pbr;\nattribute float lamp;\nvarying vec3 vPbr;\nvarying float vLamp;${parked ? '\nattribute float paint;' : ''}`)
-    .replace('#include <begin_vertex>', `#include <begin_vertex>\nvPbr = pbr;\n${parked ? `#ifdef USE_BATCHING_COLOR
+    .replace('#include <common>', `#include <common>\nattribute float lamp;\nvarying float vLamp;${parked ? '\nattribute float paint;' : ''}`)
+    .replace('#include <begin_vertex>', `#include <begin_vertex>\n${parked ? `#ifdef USE_BATCHING_COLOR
       vLamp = lamp * step( 0.5, getBatchingColor( getIndirectIndex( gl_DrawID ) ).a );
     #else
       vLamp = lamp;
     #endif` : 'vLamp = lamp;'}`);
   sh.fragmentShader = sh.fragmentShader
     .replace('#include <common>', `#include <common>\n${LAMP_UNIFORMS}`)
-    .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = vPbr.x;')
-    .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = vPbr.y;')
     .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${LAMP_GLSL}`);
   if (parked) {
-    sh.fragmentShader = sh.fragmentShader.replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\n\tmaterial.clearcoat *= vPbr.z;\n#endif');
     sh.vertexShader = sh.vertexShader.replace('#include <color_vertex>', `
       #if defined( USE_COLOR ) || defined( USE_BATCHING_COLOR )
         vColor = vec4( 1.0 );
@@ -1025,18 +1023,18 @@ function pbrLampShader(sh, { head = lampLevels.head, amber = lampLevels.amber, p
   }
 }
 let partsMat = null;
-/** Everything that isn't paint or glass, in one draw: colour, roughness and metalness per vertex; lamp lenses glow. */
+/** Everything that isn't paint or glass, in one draw: colour per vertex; lamp lenses glow. */
 export function partsMaterial() {
-  return (partsMat ??= vehiclePatch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1, envMapIntensity: 1 }), 'hq-parts-v1', (sh) => pbrLampShader(sh)));
+  return (partsMat ??= vehiclePatch(toonOf({ vertexColors: true }), 'hq-parts-toon', (sh) => lampShader(sh)));
 }
 let parkedMat = null;
 /**
- * Parked cars (street-parking.js's BatchedMeshes) in the same finish: one physical material, paint taken from the batch
- * colour on the `paint` vertices, roughness / metalness / clearcoat per vertex, glass opaque and dark (no cabin), the
- * hazards and (after dark) headlights flashing with an alarm (the batch colour's alpha, as parkedCarMaterial).
+ * Parked cars (street-parking.js's BatchedMeshes) in the same finish: one toon material, paint taken from the batch
+ * colour on the `paint` vertices, glass dark (no cabin), the hazards and (after dark) headlights flashing with an
+ * alarm (the batch colour's alpha, as parkedCarMaterial).
  */
 export function parkedHQMaterial() {
-  return (parkedMat ??= vehiclePatch(new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 1, metalness: 1, clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: 1 }), 'hq-parked-v1', (sh) => pbrLampShader(sh, { head: parkedHead, amber: parkedHazard, parked: true })));
+  return (parkedMat ??= vehiclePatch(toonOf({ vertexColors: true }), 'hq-parked-toon', (sh) => lampShader(sh, { head: parkedHead, amber: parkedHazard, parked: true })));
 }
 
 // --- a car, put together -----------------------------------------------------------------------------------------------------
