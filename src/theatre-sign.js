@@ -25,8 +25,8 @@ const GLYPH = {
   },
 };
 /** One channel letter `h` m tall, `depth` deep: [face, returns] geometries (x centred, y 0 … h, out along +z). */
-function letter(ch, h, depth) {
-  const G = GLYPH[ch], v = (p) => p.map(([x, y]) => new THREE.Vector2(x * h, y * h));
+function letter(ch, h, depth, wide = 1) { // (wide: the letter drawn out sideways)
+  const G = GLYPH[ch], v = (p) => p.map(([x, y]) => new THREE.Vector2(x * h * wide, y * h));
   const shape = new THREE.Shape(v(G.o));
   for (const hole of G.h ?? []) shape.holes.push(new THREE.Path(v(hole)));
   const g = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.018, bevelSegments: 1, curveSegments: 4 });
@@ -70,11 +70,11 @@ const canvasTex = (cv, repeat = 0) => {
   return t;
 };
 /** A tile of bulbs (one to a tile, on the letter's face colour), and its glow. */
-function bulbTiles(face, ring) {
+function bulbTiles(face, ring, glowFace = '#7a4512') {
   const make = (emit) => {
     const cv = document.createElement('canvas'); cv.width = cv.height = 64;
     const g = cv.getContext('2d');
-    g.fillStyle = emit ? '#7a4512' : face; g.fillRect(0, 0, 64, 64);
+    g.fillStyle = emit ? glowFace : face; g.fillRect(0, 0, 64, 64);
     g.beginPath(); g.arc(32, 32, 21, 0, Math.PI * 2);
     g.fillStyle = emit ? '#fff3d2' : '#fffbf1'; g.fill();
     if (!emit) { g.lineWidth = 5; g.strokeStyle = ring; g.stroke(); }
@@ -218,7 +218,7 @@ function paintMedallion(emit) {
  * the wall's outward normal (State St). `logoAt` (m along the wall, +t, from the sign): the name's centre on the
  * marquee's crest. `crest`: { y, x } the medallion's foot and how far out it stands.
  */
-export function theatreSign(at, { logoAt = 0, crest = { y: 6.5, x: 4.3 } } = {}) {
+export function theatreSign(at, { logoAt = 0, crest = { y: 6.5, x: 4.3 }, swirlHalf = 0 } = {}) {
   const group = new THREE.Group();
   group.name = 'theatre-sign';
   if (typeof document === 'undefined') return group; // (a headless build: no canvas to paint on)
@@ -248,15 +248,97 @@ export function theatreSign(at, { logoAt = 0, crest = { y: 6.5, x: 4.3 } } = {})
   const disc = new THREE.CylinderGeometry(mr, mr, 0.35, 48).rotateZ(Math.PI / 2).translate(crest.x, my, logoAt);
   const medal = glowToon(paintMedallion(false), paintMedallion(true), { floor: 0.3, key: 'medallion' });
   add(disc, [toonLit('#e2a33a', '#4a3008'), medal, medal]);
-  const [wtile, wtileE] = bulbTiles('#fff3dc', '#e8743a');
-  const lf = [], ls = [], lh = 1.3, pitch = 1.12, RY = new THREE.Matrix4().makeRotationY(Math.PI / 2); // (the name ~8 m across, as the real one)
+  const [wtile, wtileE] = bulbTiles('#fff3dc', '#e8743a', '#d9b27c'); // (the name's faces lit right across after dark)
+  const lf = [], ls = [], lh = 1.3, pitch = 1.42, RY = new THREE.Matrix4().makeRotationY(Math.PI / 2); // (the name ~9.5 m across, wide letters, as the real one)
   'THEATRE'.split('').forEach((ch, i) => {
-    const [f, r] = letter(ch, lh, 0.26), off = (i - 3) * pitch; // (off: to the viewer's right, which is −z here)
+    const [f, r] = letter(ch, lh, 0.26, 1.3), off = (i - 3) * pitch; // (off: to the viewer's right, which is −z here)
     M.makeTranslation(crest.x + 0.2, my - lh / 2 - 0.1, logoAt - off).multiply(RY);
     lf.push(f.applyMatrix4(M)); ls.push(r.applyMatrix4(M));
   });
   add(mergeGeometries(lf), glowToon(wtile, wtileE, { floor: 0.35, key: 'logo' }));
   add(mergeGeometries(ls), toonLit('#d0222a', '#5a0a0a'));
+  // the marquee's crest: its red-and-gold swirls along the canopy's top, behind the medallion and the name
+  if (swirlHalf > 0) {
+    const M2 = new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, 1, 0), new THREE.Vector3(1, 0, 0)).setPosition(crest.x - 0.36, crest.y - 0.05, logoAt);
+    add(swirlBand(swirlHalf).applyMatrix4(M2), glowToon(paintSwirls(swirlHalf, false), paintSwirls(swirlHalf, true), { floor: 0.3, key: 'swirls' }));
+  }
   group.updateMatrixWorld(true);
   return group;
+}
+
+// --- the marquee's crest (after the user's photo of the marquee straight on, ~/Downloads/t.jpeg): low behind the
+// medallion, a scroll lobe either side, rising at each end into a great curl; red, its rim and its scrolls gold and
+// lined with bulbs. In its own plane: u across (the viewer's right), v up from the canopy's top. ---
+const SW_U = 8.8, SW_V = 2.2; // (the painting's half-width and height, m)
+/** The crest's top edge, one side (sx = +1: the right), from its foot at the end in to the middle: [[ctrl, end], …]. */
+function swirlEdge(half, sx) {
+  const f = half / 8.4, p = (u, v) => [sx * u * f, v];
+  return { foot: p(8.4, 0), start: p(8.4, 0.55), segs: [
+    [p(8.7, 0.9), p(8.55, 1.35)], [p(8.3, 2.0), p(7.2, 1.55)], [p(6.4, 1.2), p(5.5, 0.75)],
+    [p(4.8, 0.5), p(4.2, 0.8)], [p(3.0, 1.25), p(1.9, 0.75)], [p(0.9, 0.55), p(0, 0.55)],
+  ] };
+}
+function swirlPath(path, half) {
+  const R = swirlEdge(half, 1), L = swirlEdge(half, -1);
+  path.moveTo(...L.foot); path.lineTo(...R.foot); path.lineTo(...R.start);
+  for (const [c, e] of R.segs) path.quadraticCurveTo(...c, ...e);
+  const back = [...L.segs].reverse(); // (the left side, from the middle out: each curve run backwards)
+  for (let i = 0; i < back.length; i++) { const [c] = back[i], e = i + 1 < back.length ? back[i + 1][1] : L.start; path.quadraticCurveTo(...c, ...e); }
+  path.closePath();
+  return path;
+}
+/** Points every `step` m along the crest's top edge (both sides). */
+function swirlEdgePoints(half, step) {
+  const out = [];
+  for (const sx of [1, -1]) {
+    const E = swirlEdge(half, sx);
+    let a = E.start;
+    for (const [c, e] of E.segs) {
+      const len = Math.hypot(c[0] - a[0], c[1] - a[1]) + Math.hypot(e[0] - c[0], e[1] - c[1]);
+      for (let d = 0; d < len; d += step) { const t = d / len, q = (k) => (1 - t) ** 2 * a[k] + 2 * (1 - t) * t * c[k] + t * t * e[k]; out.push([q(0), q(1)]); }
+      a = e;
+    }
+  }
+  return out;
+}
+function swirlBand(half) {
+  const g = new THREE.ExtrudeGeometry(swirlPath(new THREE.Shape(), half), { depth: 0.14, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.02, bevelSegments: 1, curveSegments: 10 });
+  const pos = g.getAttribute('position'), uv = g.getAttribute('uv'), lid = new Uint8Array(pos.count);
+  for (const r of g.groups) if (r.materialIndex === 0) lid.fill(1, r.start, r.start + r.count);
+  for (let i = 0; i < pos.count; i++) {
+    if (lid[i]) uv.setXY(i, (pos.getX(i) + SW_U) / (2 * SW_U), pos.getY(i) / SW_V);
+    else uv.setXY(i, 0.5, 0.03); // (its edges: the gold band along the painting's foot)
+  }
+  g.clearGroups();
+  return g;
+}
+function paintSwirls(half, emit) {
+  const cv = document.createElement('canvas'); cv.width = 2048; cv.height = 256;
+  const g = cv.getContext('2d'), k = cv.width / (2 * SW_U);
+  const C = emit ? { red: '#3c0505', gold: '#3e2a08', bulb: '#fff1c8' } : { red: '#c21f2a', gold: '#efb53c', bulb: '#fff4d2' };
+  g.fillStyle = C.gold; g.fillRect(0, 0, cv.width, cv.height);
+  g.setTransform(k, 0, 0, -k, SW_U * k, SW_V * k); // (metres: u across, v up)
+  const bulb = (u, v, r = 0.05) => { g.beginPath(); g.arc(u, v, r, 0, Math.PI * 2); g.fillStyle = C.bulb; g.fill(); if (!emit) { g.lineWidth = 0.014; g.strokeStyle = '#c8661a'; g.stroke(); } };
+  g.beginPath(); swirlPath(g, half); g.fillStyle = C.red; g.fill();
+  g.lineWidth = 0.18; g.strokeStyle = C.gold; g.stroke();
+  g.fillStyle = C.gold; g.fillRect(-SW_U, 0, 2 * SW_U, 0.14); // (the gold foot)
+  for (const [u, v] of swirlEdgePoints(half, 0.17)) bulb(u, v - 0.07);
+  for (let u = -half + 0.1; u <= half - 0.1; u += 0.2) bulb(u, 0.07, 0.04);
+  const f = half / 8.4;
+  for (const sx of [-1, 1]) {
+    // a C-scroll in the lobe, bulbs along it
+    const cu = sx * 3.05 * f, cv0 = 0.62;
+    g.beginPath(); g.arc(cu, cv0, 0.3, 0.25 * Math.PI, 1.75 * Math.PI, sx < 0); g.lineWidth = 0.09; g.strokeStyle = C.gold; g.stroke();
+    for (let a = 0.3; a < 1.72; a += 0.16) { const t = (sx < 0 ? Math.PI - a * Math.PI : a * Math.PI); bulb(cu + Math.cos(t) * 0.3, cv0 + Math.sin(t) * 0.3, 0.04); }
+    // the end's great curl: a spiral in to its eye
+    const su = sx * 7.75 * f, sv = 1.12;
+    g.beginPath();
+    for (let t = 0; t <= 1; t += 0.02) { const a = t * Math.PI * 3, r = 0.52 * (1 - t * 0.85), u = su + sx * Math.cos(a) * r, v = sv + Math.sin(a) * r; if (t === 0) g.moveTo(u, v); else g.lineTo(u, v); }
+    g.lineWidth = 0.1; g.strokeStyle = C.gold; g.stroke();
+    for (let t = 0; t <= 1; t += 0.06) { const a = t * Math.PI * 3, r = 0.52 * (1 - t * 0.85); bulb(su + sx * Math.cos(a) * r, sv + Math.sin(a) * r, 0.04); }
+    // a fan of leaves where the lobes meet
+    const lu = sx * 5.35 * f;
+    for (let i = -2; i <= 2; i++) { g.save(); g.translate(lu, 0.35); g.rotate((i * Math.PI) / 10); g.beginPath(); g.ellipse(0, 0.2, 0.06, 0.2, 0, 0, Math.PI * 2); g.fillStyle = C.gold; g.fill(); g.restore(); }
+  }
+  return canvasTex(cv);
 }
