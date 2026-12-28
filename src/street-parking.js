@@ -18,15 +18,15 @@ import { Polyline } from './path.js';
 /** Parked paints (the lots' and the gas stations' cars): the street fleet's toy colours plus the everyday ones
  * (charcoal, silver, white, black) — about 45 % sedans, 30 % SUVs, 15 % vans and 15 % pickups. */
 export const PARKED = [
-  ['sedan', '#21b864'], ['sedan', '#3a74ff'], ['sedan', '#f7f4fb'], ['sedan', '#9c4dff'], ['sedan', '#ff3f7f'],
+  ['sedan', '#21b864'], ['sedan', '#3a74ff'], ['sedan', '#f7f4fb'], ['sedan', '#2b2d38'], ['sedan', '#7d8496'],
   ['sedan', '#14c4e8'], ['sedan', '#3b3f52'], ['sedan', '#c9ccd8'], ['sedan', '#b8323f'], ['van', '#ff8414'],
   ['van', '#f4f1f6'], ['van', '#3a68ff'],
   ['suv', '#3b3f52'], ['suv', '#c9ccd8'], ['suv', '#f7f4fb'], ['suv', '#1fae9c'], ['suv', '#e5483d'], ['suv', '#2b2d38'],
   ['pickup', '#c8323c'], ['pickup', '#2d6fd6'], ['pickup', '#f7f4fb'],
 ];
-const STREET_SEDANS = ['#3b3f52', '#c9ccd8', '#f7f4fb', '#2b2d38', '#3a74ff', '#b8323f', '#21b864', '#14c4e8', '#9c4dff', '#ff3f7f', '#7d8496', '#c9ccd8', '#3b3f52'];
+const STREET_SEDANS = ['#3b3f52', '#c9ccd8', '#f7f4fb', '#2b2d38', '#3a74ff', '#b8323f', '#21b864', '#14c4e8', '#2b2d38', '#7d8496', '#7d8496', '#c9ccd8', '#3b3f52'];
 const STREET_VANS = ['#f4f1f6', '#ff8414', '#3a68ff'];
-const STREET_SUVS = ['#3b3f52', '#c9ccd8', '#f7f4fb', '#2b2d38', '#7d8496', '#1fae9c', '#e5483d', '#5b6cff'];
+const STREET_SUVS = ['#3b3f52', '#c9ccd8', '#f7f4fb', '#2b2d38', '#7d8496', '#1fae9c', '#e5483d', '#2d6fd6'];
 const STREET_PICKUPS = ['#c8323c', '#2d6fd6', '#f7f4fb', '#3b3f52', '#1f9e5a', '#c9ccd8'];
 const STREET_PAINT = { sedan: STREET_SEDANS, van: STREET_VANS, suv: STREET_SUVS, pickup: STREET_PICKUPS };
 // the kerb's mix, by share: vans, SUVs, pickups, and sedans for the rest

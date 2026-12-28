@@ -63,7 +63,7 @@ const pressure = (ramp, streak) => ({
 const EYE = 1.3, ROOF = 1.3; // m over the road: the cruiser driver's eye, and the suspect's roof (what's sighted)
 const SIGHT_NEAR = 4; // m: building squares this close to either car don't cut the line (a car hugging a wall still sees past it)
 const _pv = new THREE.Matrix4(), _frustum = new THREE.Frustum(), _sphere = new THREE.Sphere();
-const COLORS = [['Red', '#d8343a'], ['Blue', '#2f6fd6'], ['Green', '#2f9a4a'], ['Yellow', '#f2c14e'], ['Orange', '#f07a2a'], ['Purple', '#7b3fa0'], ['Silver', '#b9bfcc'], ['Teal', '#1fa39a']];
+const COLORS = [['Red', '#d8343a'], ['Blue', '#2f6fd6'], ['Green', '#2f9a4a'], ['Yellow', '#f2c14e'], ['Orange', '#f07a2a'], ['White', '#f2f0ea'], ['Silver', '#b9bfcc'], ['Teal', '#1fa39a']];
 
 /** "W Van Buren St" → "Van Buren" */
 const baseName = (name) => (name ?? '')

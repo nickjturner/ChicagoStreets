@@ -438,7 +438,7 @@ function attachLamps(root, { steerable, lenses, length, width }) {
 /** Street tuners: a soft emissive underglow on the road beneath them (an additive plane, no lights). */
 function underglow(root, kind, variant, width, length, wheelX = width / 2 - 0.3, wheelZ = length / 2 - 0.95) {
   if (kind !== 'import' && kind !== 'tuner') return;
-  const col = kind === 'import' ? '#36c8ff' : ['#3a7dff', '#ff3b4a', '#b45cff'][variant % 3];
+  const col = kind === 'import' ? '#36c8ff' : ['#3a7dff', '#ff3b4a', '#3dff7a'][variant % 3];
   const hw = width / 2 - 0.1, hl = length / 2 - 0.08, M = 1.7; // (the footprint; the light reaches M m past it at most)
   const g = new THREE.PlaneGeometry(2 * (hw + M), 2 * (hl + M)).rotateX(-Math.PI / 2);
   g.setAttribute('dims', new THREE.Float32BufferAttribute(Array.from({ length: 4 }, () => [hw, hl, wheelX, wheelZ]).flat(), 4));
@@ -928,7 +928,7 @@ export function buildCarModel(kind, color, { steerable = false, variant = 0 } = 
     wheelZ = 1.5;
     wheelX = 1.04;
     const bodyTop = v === 'boxy' ? 1.12 : 1.02, cabTop = v === 'boxy' ? 1.66 : 1.56, TINT = '#262c3a';
-    const graphic = v === 'hero' ? '#8fe23a' : v === 'winged' ? '#6a2fb0' : '#1d1d24'; // (the hero's lime green flames)
+    const graphic = v === 'hero' ? '#8fe23a' : v === 'winged' ? '#e8b21f' : '#1d1d24'; // (the hero's lime green flames)
     const zRear = tunerBody(pb, { L: length, W: width, bodyTop, wheelZ, wheelR, color, flareColor: darker(color, 0.78) });
     pb.taper(bodyTop, cabTop,
       { x: width / 2 - 0.12, z0: v === 'boxy' ? -1.5 : -1.35, z1: 0.75 },

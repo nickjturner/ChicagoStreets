@@ -46,8 +46,8 @@ export const PADDOCK = {
     { maxRank: 15, spectators: [8, 15], cars: [1, 2], carType: 'civilian', armsUp: 0.42, idle: { bounce: 0.12, sway: 0.09, freq: 0.95 }, cheerMul: 1.0 },
     { maxRank: 25, spectators: [4, 8], cars: [0, 0], carType: null, armsUp: 0.22, idle: { bounce: 0.09, sway: 0.07, freq: 0.86 }, cheerMul: 0.88 },
   ],
-  civilianColors: ['#c8433a', '#3a74ff', '#3b3f52', '#c9ccd8', '#f4f2ec', '#21b864', '#9c4dff', '#14c4e8', '#d4a017'],
-  tunerColors: ['#3f6fe0', '#e5283a', '#34cf6a', '#ff7a1a', '#b45cff', '#14c4e8', '#ffd23f'],
+  civilianColors: ['#c8433a', '#3a74ff', '#3b3f52', '#c9ccd8', '#f4f2ec', '#21b864', '#2b2d38', '#14c4e8', '#d4a017'],
+  tunerColors: ['#3f6fe0', '#e5283a', '#34cf6a', '#ff7a1a', '#f2f2ee', '#14c4e8', '#ffd23f'],
   tunerVariants: 3,
 };
 

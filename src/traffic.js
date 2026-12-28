@@ -54,13 +54,13 @@ export const BOUNDARY_CLEAR = 120; // m (a Chicago block is ~100 m)
 // more, Lake Shore Drive and the big boulevards the most (× `density`: phones run fewer). The pool is listed in the
 // order it comes out — the side-street mix first, then the downtown extras, then the arteries' commuters — so
 // whatever the count, the mix holds (and the ambulance is always among the first out).
-// Saturated toy paints: they pop against the lavender asphalt and pastel blocks.
+// Saturated toy paints: they pop against the lavender asphalt and pastel blocks (but car colours: no purples or pinks).
 export const ZONE_CARS = { side: 16, downtown: 30, artery: 45 };
 const ZONES = ['side', 'downtown', 'artery']; // by road tier (tierOf)
 const TAXI = { kind: 'taxi', color: '#ffcc12' }, BUS = { kind: 'bus', color: '#f4f6fa' };
-const SEDAN = ['#21b864', '#3a74ff', '#f7f4fb', '#9c4dff', '#ff3f7f', '#14c4e8'].map((color) => ({ kind: 'sedan', color }));
+const SEDAN = ['#21b864', '#3a74ff', '#f7f4fb', '#b8323f', '#2b2d38', '#14c4e8'].map((color) => ({ kind: 'sedan', color }));
 const VAN = ['#ff8414', '#3a68ff', '#d0462f'].map((color) => ({ kind: 'van', color }));
-const SUV = ['#e5483d', '#1fae9c', '#f2f0f6', '#5b6cff'].map((color) => ({ kind: 'suv', color }));
+const SUV = ['#e5483d', '#1fae9c', '#f2f0f6', '#2d6fd6'].map((color) => ({ kind: 'suv', color }));
 const PICKUP = ['#c8323c', '#1f9e5a', '#2d6fd6'].map((color) => ({ kind: 'pickup', color }));
 // a CFD ambulance going about the city between calls (no lights): ambulances are regulars on the streets
 const AMBULANCE = { kind: 'ambulance', color: '#f4f4f0' };
