@@ -2,5 +2,5 @@
 export const CFD_DISPATCH_PROFILE = Object.freeze({
   id: 'cfd-dispatch',
   name: 'CFD Dispatch',
-  portrait: new URL('./cfd-dispatch-portrait.svg', import.meta.url).href,
+  portrait: new URL('./cfd-dispatch-portrait.png', import.meta.url).href,
 });

@@ -117,7 +117,7 @@ const LINES = {
   fringe: [[0, 1.642], [0.72, 1.64], [0.98, 1.5], [1.57, 1.45], [2.2, 1.39], [Math.PI, 1.35]],
   bob: [[0, 1.646], [0.72, 1.644], [0.98, 1.52], [1.57, 1.49], [Math.PI, 1.49]],
   cap: [[0, 1.652], [1.57, 1.642], [Math.PI, 1.628]],
-  beanie: [[0, 1.636], [Math.PI, 1.618]],
+  beanie: [[0, 1.646], [Math.PI, 1.62]],
   hood: [[0, 1.672], [0.78, 1.664], [1.0, 1.5], [1.4, 1.44], [Math.PI, 1.42]],
 };
 const lineAt = (K, psi) => {
@@ -162,11 +162,11 @@ function shellRings(N, K, t, top, { drop = null, flare = 0, quiff = false, far =
   return Array.from({ length: steps + 1 }, (_, k) => cols.map((col) => col[k]));
 }
 /** A baseball cap's peak (unscaled y): curved across, out from the crown's front (dir 1; −1: worn backwards). */
-function capPeak(pb, P, c, dir = 1, t = 0.02) {
-  const K = 6, y0 = 1.652, H = at(HEAD, y0), pts = [], th = 0.008;
+function capPeak(pb, P, c, dir = 1, t = 0.02, { y0 = 1.652, len: L = 0.074, droop = 0.01 } = {}) {
+  const K = 6, H = at(HEAD, y0), pts = [], th = 0.008;
   for (let i = 0; i <= K; i++) {
     const u = (i / K) * 2 - 1, x = u * 0.088, f = Math.max(0, 1 - Math.abs(x / (H.a + t)) ** 2.25) ** (1 / 2.25);
-    const zi = H.cz + dir * (H.b + t) * f, len = 0.074 * (1 - 0.45 * u * u), yo = y0 - 0.01 - 0.014 * u * u;
+    const zi = H.cz + dir * (H.b + t) * f, len = L * (1 - 0.45 * u * u), yo = y0 - droop - 0.014 * u * u;
     pts.push([[x, y0, zi], [x * 1.06, yo, zi + dir * len]]);
   }
   const up = (q) => [q[0], P(q[1]), q[2]], dn = (q) => [q[0], P(q[1]) - th, q[2]], under = shade(c, 0.72);
@@ -224,12 +224,12 @@ function outfit(o) {
   const MEN = darkSkin ? ['short', 'crop', 'buzz', 'afro', 'bald', 'side', 'crop'] : ['short', 'short', 'crop', 'side', 'side', 'buzz', 'bald'];
   let hairStyle = o.hairStyle ?? pick(17, fem ? WOMEN : MEN);
   const hoodUp = o.hoodUp ?? (top === 'hoodie' && r(21) < 0.4);
-  const head = o.cap || o.trapper || hoodUp ? null : r(18) < 0.07 ? 'beanie' : r(19) < 0.2 ? 'cap' : null;
+  const head = o.beanie ? 'beanie' : o.cap || o.trapper || hoodUp || o.hat === false ? null : r(18) < 0.07 ? 'beanie' : r(19) < 0.2 ? 'cap' : null;
   if ((head || o.cap) && hairStyle === 'afro') hairStyle = 'crop';
   if ((head || o.cap) && hairStyle === 'bun') hairStyle = 'ponytail';
   return {
     fem, top, coat, accent, under, bottomKind, bottom, tights, shoeKind, shoes, sole: o.sole ?? (shoeKind === 'trainer' ? '#ecebe5' : '#1e1c1a'),
-    hairStyle, head, headCol: pick(20, ['#24242c', '#d8392e', '#2f6fd6', '#e0b33a', '#2f9a4a', '#8a8f9c', '#f2f0ea', '#7a1f2b']), hoodUp, backCap: r(33) < 0.22,
+    hairStyle, head, headCol: o.beanie ?? pick(20, ['#24242c', '#d8392e', '#2f6fd6', '#e0b33a', '#2f9a4a', '#8a8f9c', '#f2f0ea', '#7a1f2b']), hoodUp, backCap: r(33) < 0.22,
     girth: o.girth ?? (o.wide ? 1.4 : fem ? 0.92 + r(25) * 0.16 : 0.94 + r(25) * 0.18), tall: 1 + (r(26) - 0.5) * 0.035,
   };
 }
@@ -394,14 +394,19 @@ export function buildPerson(o = {}) {
   }
   // headwear: a baseball cap (the caller's, or theirs: some worn backwards), a beanie, a trapper hat; a hood up
   const H0 = headAt(P(1.64)), capC = o.cap ?? (W.head === 'cap' ? W.headCol : null);
-  if (capC) {
+  if (capC && (o.capStyle === 'police' || o.capBand)) { // a police officer's peaked cap: the checkered band, a crown flaring to a flat top, a short black visor, the badge
+    const Hc = headAt(P(1.65)), band = o.capBand ?? '#f2f2ee';
+    loft(pb, [1.648, 1.668, 1.688].map((y) => ring(NH, P(y), Hc.a + 0.022, Hc.b + 0.022, 0, Hc.cz, 2.25)), (r, i) => ((i + r) % 2 ? band : o.capChecks ?? '#15171d'));
+    loft(pb, [ring(NH, P(1.688), Hc.a + 0.022, Hc.b + 0.022, 0, Hc.cz, 2.25), ring(NH, P(1.738), Hc.a + 0.036, Hc.b + 0.042, 0, Hc.cz - 0.006, 2.4), ring(NH, P(1.756), Hc.a + 0.04, Hc.b + 0.047, 0, Hc.cz - 0.008, 2.4)], capC, { capEnd: true });
+    capPeak(pb, P, '#101116', 1, 0.022, { y0: 1.65, len: 0.055, droop: 0.012 }); // (the visor over the brow, the eyes clear under it)
+    if (!far) pb.box(0, P(1.714), Hc.cz + Hc.b + 0.034, 0.028, 0.03, 0.008, '#d9b24a');
+  } else if (capC) {
     shell(LINES.cap, 0.02, 0.03, capC);
     capPeak(pb, P, capC, W.backCap && !o.cap ? -1 : 1);
-    if (o.capBand) loft(pb, [ring(NH, P(1.65), H0.a + 0.022, H0.b + 0.022, 0, H0.cz, 2.25), ring(NH, P(1.672), H0.a + 0.021, H0.b + 0.021, 0, H0.cz, 2.25)], o.capBand);
   }
   if (W.head === 'beanie') {
     shell(LINES.beanie, 0.018, 0.045, W.headCol);
-    if (!far) loft(pb, [ring(NH, P(1.616), H0.a + 0.024, H0.b + 0.024, 0, H0.cz - 0.004, 2.3), ring(NH, P(1.654), H0.a + 0.024, H0.b + 0.024, 0, H0.cz - 0.004, 2.3)], shade(W.headCol, 0.8)); // its turn-up
+    if (!far) loft(pb, [ring(NH, P(1.638), H0.a + 0.024, H0.b + 0.024, 0, H0.cz - 0.004, 2.3), ring(NH, P(1.672), H0.a + 0.024, H0.b + 0.024, 0, H0.cz - 0.004, 2.3)], shade(W.headCol, 0.8)); // its turn-up, above the eyes
   }
   if (o.trapper) {
     const fur = o.fur ?? '#8a6a48';
@@ -413,7 +418,7 @@ export function buildPerson(o = {}) {
   // --- the measurements callers dress by (person()'s pb.fig) ---
   const T3 = [0.9, 1.24, 1.44].map((y) => { const T = torsoAt(P(y)); return { y: P(y), w: 2 * T.a, d: 2 * T.b, z: T.cz }; });
   const TD = ys.map((y) => { const T = torsoAt(y); return { y, w: 2 * T.a, d: 2 * T.b, z: T.cz }; });
-  const sleeve = top === 'tank' || top === 'tee' || top === 'dress' || o.sleeve === 'short' ? 'short' : top === 'shirt' ? 'rolled' : 'long';
+  const sleeve = o.sleeve === 'long' ? 'long' : top === 'tank' || top === 'tee' || top === 'dress' || o.sleeve === 'short' ? 'short' : top === 'shirt' ? 'rolled' : 'long';
   const fig = pb.fig = {
     v2: true, k: 0.86 * s, g, df: gd, am: 1, sh: P(1.395), hip: P(0.9), T: T3, TD, coat: col, sleeve: sleeve === 'long' ? col : skin, sleeveKind: sleeve,
     handColor: o.gloves ?? skin, skin, cuff: ribbed ? (top === 'tracksuit' ? acc : shade(col, 0.82)) : top === 'suit' || top === 'coat' ? (o.shirt ?? '#f2f0ea') : shade(col, 0.85),
@@ -449,6 +454,13 @@ export function buildPerson(o = {}) {
   return pb;
 }
 
+/** Where a hanging ('down') arm of a buildPerson() figure runs, about its shoulder pivot (a walker's arm part): the
+ *  shoulder S, elbow E and wrist W — for dressing the arm (bands on a sleeve). */
+export function armDown(fig, sx) {
+  const out = fig.armOut ?? 0, [e, w] = POSES.down;
+  const E = [sx * (e[0] + out * 0.6), e[1], e[2]];
+  return { S: [0, 0, 0], E, W: [E[0] + sx * (w[0] + out * 0.4), E[1] + w[1], E[2] + w[2]] };
+}
 /**
  * One arm of a buildPerson() figure, posed (POSES), on side sx (±1): from under the shoulder line down — the sleeve
  * (long with its cuff, short and loose, rolled to the elbow, or none) over the upper arm, elbow and forearm, then the

@@ -7,7 +7,7 @@
 import { walkingPerson } from '../../easter-eggs.js';
 import { vehicleMaterial } from '../../materials.js';
 
-export const LAWSON_PORTRAIT = new URL('./lawson-portrait.svg', import.meta.url).href;
+export const LAWSON_PORTRAIT = new URL('./lawson-portrait.png', import.meta.url).href;
 
 export const LAWSON_PROFILE = Object.freeze({
   id: 'lawson',
@@ -33,6 +33,7 @@ const LOOK = {
   skin: LAWSON_PROFILE.outfit.skin,
   shoes: LAWSON_PROFILE.outfit.shoes,
   arms: 'down',
+  sex: 'm', hairStyle: 'crop', capStyle: 'police', // (always the same officer, in a peaked police cap)
 };
 
 /**

@@ -7,13 +7,14 @@
 //
 // createDwayne({ variant }) returns { profile, variant, group, rig, state, setState(name), update(dt, speed) }.
 // `group` stands at Dwayne's feet, facing +z (the game's figure convention). No mission logic lives here.
-import { walkingPerson, torsoBand, limb, frustum, onTorso } from '../../easter-eggs.js';
+import { walkingPerson, torsoBand, limb, onTorso } from '../../easter-eggs.js';
+import { armDown } from '../../people.js';
 import { vehicleMaterial } from '../../materials.js';
 
 export const DWAYNE_STATES = Object.freeze(['idleWalk', 'knockedDown']);
 export const DWAYNE_VARIANTS = Object.freeze(['casual', 'jersey']);
 
-export const DWAYNE_PORTRAIT = new URL('./dwayne-portrait.svg', import.meta.url).href;
+export const DWAYNE_PORTRAIT = new URL('./dwayne-portrait.png', import.meta.url).href;
 
 export const DWAYNE_PROFILE = Object.freeze({
   id: 'dwayne',
@@ -68,9 +69,7 @@ function dressArms(pb, k, am, bands) {
   for (const s of [-1, 1]) {
     const arm = pb.rig?.arms?.[s];
     if (!arm) continue;
-    const S = [0, 0, 0];
-    const E = [0, -0.3 * k, -0.01 * k]; // ARM_POSES.down
-    const W = [-s * 0.005 * k, -0.55 * k, 0.02 * k];
+    const { S, E, W } = armDown(pb.fig, s); // (where the arm really hangs)
     for (const [a, b, t0, t1, sa, sb, color] of bands(S, E, W)) limbBand(arm, a, b, t0, t1, sa, sb, color);
   }
 }
@@ -82,21 +81,11 @@ function dressCasual(pb) {
 
   torsoBand(pb, f, yc - 0.08 * k, 0.07 * k, o.trim, 0.014 * k); // orange athletic chest stripe
   torsoBand(pb, f, yc - 0.16 * k, 0.018 * k, '#141a24', 0.016 * k); // seam under the stripe
-  // kangaroo pocket on the front of the hoodie
-  onTorso(pb, f, hip + 0.12 * k, hip + 0.42 * k, 0, 0.27 * k, '#1c2029', { lift: 0.012 * k });
-  onTorso(pb, f, hip + 0.42 * k, hip + 0.455 * k, 0, 0.3 * k, '#11151c', { lift: 0.014 * k }); // pocket lip
-  // hoodie drawstrings hanging from the collar
-  for (const sx of [-1, 1]) {
-    frustum(pb,
-      yc - 0.02 * k, yc + 0.24 * k,
-      { x: sx * 0.06 * k, w: 0.016 * k, d: 0.016 * k, z: f.T[1].d / 2 + 0.012 * k },
-      { x: sx * 0.055 * k, w: 0.016 * k, d: 0.016 * k, z: f.T[1].d / 2 + 0.014 * k },
-      o.drawstring);
-  }
+  // (the hoodie's pouch and drawstrings are the rig's own)
   dressArms(pb, k, f.am, (S, E, W) => [
     // upper-arm stripe and cuff in orange
-    [S, E, 0.68, 0.92, [0.15 * k * f.am, 0.16 * k * f.am], [0.13 * k * f.am, 0.14 * k * f.am], o.trim],
-    [E, W, 0.76, 0.96, [0.13 * k * f.am, 0.14 * k * f.am], [0.11 * k * f.am, 0.115 * k * f.am], o.trim],
+    [S, E, 0.68, 0.92, [0.112, 0.118], [0.098, 0.104], o.trim],
+    [E, W, 0.76, 0.96, [0.094, 0.098], [0.07, 0.074], o.trim],
   ]);
   // small orange hoodie tab at the back of the collar
   onTorso(pb, f, sh - 0.06 * k, sh + 0.02 * k, 0, 0.12 * k, o.trim, { back: true, lift: 0.014 * k });
@@ -127,9 +116,9 @@ function dressJersey(pb) {
     }
   }
   // orange sleeve stripes and cuffs
-  dressArms(pb, k, f.am, (S, E, W) => [
-    [S, E, 0.78, 0.94, [0.15 * k * f.am, 0.16 * k * f.am], [0.13 * k * f.am, 0.14 * k * f.am], o.trim],
-    [E, W, 0.82, 0.98, [0.13 * k * f.am, 0.14 * k * f.am], [0.11 * k * f.am, 0.115 * k * f.am], o.trim],
+  dressArms(pb, k, f.am, (S, E) => [
+    // the short sleeves' orange edge (the forearms are bare)
+    [S, E, 0.32, 0.44, [0.136, 0.142], [0.132, 0.138], o.trim],
   ]);
 }
 
@@ -149,6 +138,8 @@ export function createDwayne({ variant = 'casual', material = vehicleMaterial() 
     hair: HAIR,
     hood: !isJersey,
     arms: 'down',
+    // always the same Dwayne: a man with short black hair, the hood down; the jersey short-sleeved
+    sex: 'm', hairStyle: 'short', hoodUp: false, hat: false, style: isJersey ? 'tee' : 'hoodie',
     decorate: isJersey ? dressJersey : dressCasual,
   }, material);
   const root = rig.group.children[0];
