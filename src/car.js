@@ -243,12 +243,44 @@ const TYRE = '#26233a';
 const BUMPER = '#e1dfea';
 const HUB = '#d8d6e4';
 const glowMats = new Map();
-/** Underglow: additive planes on the road (cached per colour / strength). */
+/**
+ * Underglow: one quad on the road per car, its light worked out per pixel (no texture, no hard edge): brightest in a
+ * band along the car's outline (the neon tubes under its sills), falling away smoothly out across the road and more
+ * faintly in towards the middle under the car, thinning round each tyre so the wheels stand on the ground, and gone well
+ * inside the quad's border. The car's footprint and wheels ride in a `dims` attribute (half width, half length, wheel
+ * x, wheel z); cached per colour / strength. Added onto the picture, the alpha tags under it left as they are (comic.js).
+ */
 function underglowMaterial(color, opacity) {
   const key = `${color}|${opacity}`;
   let m = glowMats.get(key);
   if (m) return m;
-  m = new THREE.MeshBasicMaterial({ color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+  m = new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, blending: THREE.CustomBlending });
+  m.blendEquation = THREE.AddEquation;
+  m.blendSrc = THREE.SrcAlphaFactor;
+  m.blendDst = THREE.OneFactor;
+  m.blendSrcAlpha = THREE.ZeroFactor;
+  m.blendDstAlpha = THREE.OneFactor;
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec4 dims;\nvarying vec4 vDims;\nvarying vec2 vP;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvDims = dims;\nvP = position.xz;')
+      // pulled 0.2 m toward the eye along its own line of sight (it lands on the same pixels): never cut off where the
+      // road's crown or a manhole rises past the flat quad
+      .replace('#include <project_vertex>', '#include <project_vertex>\nmvPosition.xyz *= max( 0.0, 1.0 - 0.2 / length( mvPosition.xyz ) );\ngl_Position = projectionMatrix * mvPosition;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec4 vDims;\nvarying vec2 vP;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        // signed distance to the car's footprint, well rounded (negative under the car); brightest just inside its
+        // edge, under the sills, so what shows round the car is already the falloff
+        vec2 q = abs( vP ) - ( vDims.xy - 0.85 );
+        float d = length( max( q, 0.0 ) ) + min( max( q.x, q.y ), 0.0 ) - 0.85 + 0.12;
+        float glow = d > 0.0 ? exp( -d * 3.0 ) * ( 1.0 - smoothstep( 0.8, 1.5, d ) ) : mix( 0.35, 1.0, exp( d * 3.0 ) );
+        // the tyres on the ground: the light thins round each contact patch
+        vec2 w = ( abs( vP ) - vDims.zw ) * vec2( 1.5, 1.0 );
+        glow *= mix( 0.1, 1.0, smoothstep( 0.2, 0.95, length( w ) ) );
+        diffuseColor.a *= glow;`);
+  };
+  m.customProgramCacheKey = () => 'underglow-soft-v2';
   m.userData.base = opacity;
   glowMats.set(key, m);
   return m;
@@ -404,16 +436,17 @@ function attachLamps(root, { steerable, lenses, length, width }) {
 }
 
 /** Street tuners: a soft emissive underglow on the road beneath them (an additive plane, no lights). */
-function underglow(root, kind, variant, width, length) {
+function underglow(root, kind, variant, width, length, wheelX = width / 2 - 0.3, wheelZ = length / 2 - 0.95) {
   if (kind !== 'import' && kind !== 'tuner') return;
   const col = kind === 'import' ? '#36c8ff' : ['#3a7dff', '#ff3b4a', '#b45cff'][variant % 3];
-  for (const [grow, op] of [[0.4, 0.4], [1.3, 0.2]]) { // a bright core and a fainter halo: a soft edge without textures
-    const glow = new THREE.Mesh(new THREE.PlaneGeometry(width + grow, length + grow).rotateX(-Math.PI / 2), underglowMaterial(col, op));
-    glow.position.y = 0.07;
-    glow.renderOrder = 2;
-    glow.name = 'underglow';
-    root.add(glow);
-  }
+  const hw = width / 2 - 0.1, hl = length / 2 - 0.08, M = 1.7; // (the footprint; the light reaches M m past it at most)
+  const g = new THREE.PlaneGeometry(2 * (hw + M), 2 * (hl + M)).rotateX(-Math.PI / 2);
+  g.setAttribute('dims', new THREE.Float32BufferAttribute(Array.from({ length: 4 }, () => [hw, hl, wheelX, wheelZ]).flat(), 4));
+  const glow = new THREE.Mesh(g, underglowMaterial(col, 0.62));
+  glow.position.y = 0.04;
+  glow.renderOrder = 2;
+  glow.name = 'underglow';
+  root.add(glow);
 }
 
 /**
@@ -573,7 +606,7 @@ export function buildCarModel(kind, color, { steerable = false, variant = 0 } = 
   // the photoreal test's high-detail cars (car-hq.js; ?hq=0 for these low-poly ones)
   if (isHQ(kind)) {
     const m = buildHQModel(kind, color, { steerable, variant }, { contactShadow, attachLamps, brakeMaterial });
-    underglow(m.root, kind, variant, m.width, m.length);
+    underglow(m.root, kind, variant, m.width, m.length, m.wheelX, m.wheelZ);
     return m;
   }
   const pb = new PartBuilder();
