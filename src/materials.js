@@ -1,6 +1,7 @@
 // materials.js — the CJS2 "toy diorama" look: flat pastel colours, MeshToonMaterial with a hard
 // 3-step ramp, and cool violet shadows. No textures but one (the shop windows / blade signs: shop-atlas.js), no outlines.
 import * as THREE from 'three';
+import { noiseTexture } from './noise-tex.js';
 import { shopAtlas, ROOMS, ROOM_DEPTH, CUTOUT_DEPTH, SHOW_DEPTH, FLOOR_DEPTH, ATLAS_W, ATLAS_H, TILE } from './shop-atlas.js';
 
 // Palette k-means-sampled from Car Jack Streets 2 footage (~/Desktop/CJS): pastel facades, lavender-grey asphalt,
@@ -736,6 +737,16 @@ varying vec3 vFacadeW;
 varying vec3 vFacadeN;
 uniform float uNight;
 uniform sampler2D uShopAtlas;
+uniform sampler2D uNoise;
+/** The wall's own grain (noise-tex.js, u along the wall and h up it, in m): broad weathered patches, soft vertical
+ *  run-off streaks, a fine grain in the stone or render, and a little grime toward the street. No joints, no grid. */
+vec3 wallGrain( vec3 wall, float u, float h ) {
+  float broad = texture2D( uNoise, vec2( u / 31.0, h / 43.0 ) + 0.17 ).b;
+  float streak = texture2D( uNoise, vec2( u / 6.5, h / 58.0 ) + 0.53 ).g;
+  float fine = texture2D( uNoise, vec2( u, h ) / 5.5 + 0.31 ).r;
+  float grime = 1.0 - 0.07 * ( 1.0 - smoothstep( 0.0, 8.0, h ) );
+  return wall * ( 0.94 + broad * 0.08 + ( streak - 0.5 ) * 0.07 + ( fine - 0.5 ) * 0.07 ) * grime;
+}
 ${SHOP_GLSL}
 /** A point (0–1 across, 0–1 up) in the 256 px atlas cell at o (px, from the top left) as a texture uv. */
 vec2 shopUV( vec2 o, vec2 q ) {
@@ -984,7 +995,7 @@ const FACADE_APPLY = /* glsl */ `
     float u = dot( vFacadeW.xz, tang );
     float h = vFacadeW.y - vFacade.z;
     float top = vFacade.y - vFacade.z;
-    vec3 wall = diffuseColor.rgb;
+    vec3 wall = wallGrain( diffuseColor.rgb, u, h );
     // cell size (m) and glazed fraction per style
     vec2 cell = vFacade.x < 1.5 ? vec2( 3.6, 3.9 ) : vFacade.x < 2.5 ? vec2( 4.0, 3.9 ) : vec2( 3.0, 3.9 );
     vec2 glaze = vFacade.x < 1.5 ? vec2( 0.46, 0.55 ) : vFacade.x < 2.5 ? vec2( 0.9, 0.5 ) : vec2( 0.88, 0.78 );
@@ -1062,8 +1073,9 @@ export function toonFacade() {
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += facadeGlow;');
     shader.uniforms.uNight = nightLevel;
     shader.uniforms.uShopAtlas = { value: shopAtlas() };
+    shader.uniforms.uNoise = { value: noiseTexture() };
   };
-  m.customProgramCacheKey = () => 'cjs2-facade-v8-vc';
+  m.customProgramCacheKey = () => 'cjs2-facade-v9-vc';
   return m;
 }
 
@@ -1077,6 +1089,8 @@ const SURFACE_COMMON = /* glsl */ `
 varying vec3 vSurfW;
 varying vec3 vSurfN;
 uniform float uTime;
+uniform sampler2D uNoise; // (noise-tex.js: R fine grain, G mid detail, B / A broad patches; tiles that never line up)
+vec4 sTex( vec2 p ) { return texture2D( uNoise, p ); }
 float sHash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
 float sNoise( vec2 p ) {
   vec2 i = floor( p ), f = fract( p );
@@ -1085,23 +1099,37 @@ float sNoise( vec2 p ) {
 }
 `;
 const SURFACE_APPLY = {
-  // winter: matte packed snow, soft drifts (low-frequency light / shade, the hollows a touch bluer)
+  // winter: matte packed snow — soft drifts (broad light / shade, the hollows bluer) and a fine packed grain
   snow: /* glsl */ `
     if ( vSurfN.y > 0.5 ) {
       vec2 p = vSurfW.xz;
-      float drift = sNoise( p / 16.0 ) * 0.6 + sNoise( p / 4.5 ) * 0.4;
-      diffuseColor.rgb *= 0.955 + drift * 0.06;
-      diffuseColor.b *= 1.0 + ( 1.0 - drift ) * 0.035;
+      vec4 a = sTex( p / 59.0 ), b = sTex( p / 13.3 + 0.37 ), c = sTex( p / 6.1 + 0.71 ), d = sTex( p / 2.3 + 0.13 );
+      float drift = a.b * 0.6 + b.g * 0.4;
+      float grain = ( c.r - 0.5 ) * 0.5 + ( d.r - 0.5 ) * 0.3 + ( c.g - 0.5 ) * 0.2;
+      diffuseColor.rgb *= 0.92 + drift * 0.11 + grain * 0.09;
+      diffuseColor.rgb *= vec3( 1.0 - ( 1.0 - drift ) * 0.025, 1.0 - ( 1.0 - drift ) * 0.012, 1.0 + ( 1.0 - drift ) * 0.04 );
     }
   `,
+  // asphalt: broad patching, mid-scale wear and a coarse aggregate grain (settling to its average far away)
   asphalt: /* glsl */ `
     if ( vSurfN.y > 0.5 ) {
       vec2 p = vSurfW.xz;
-      float patchy = sNoise( p / 23.0 ) * 0.6 + sNoise( p / 7.0 ) * 0.4;
-      float grain = sNoise( p * 1.7 );
-      float fw = fwidth( p.x * 1.7 );
-      float g = mix( grain, 0.5, smoothstep( 0.3, 0.9, fw ) );
-      diffuseColor.rgb *= 0.95 + patchy * 0.08 + ( g - 0.5 ) * 0.05;
+      vec4 a = sTex( p / 47.0 ), b = sTex( p / 9.3 + 0.21 ), c = sTex( p / 5.7 + 0.4 ), d = sTex( p / 2.2 + 0.13 );
+      float patchy = a.b * 0.55 + b.g * 0.45;
+      float grain = ( c.r - 0.5 ) * 0.45 + ( d.r - 0.5 ) * 0.3 + ( c.g - 0.5 ) * 0.25;
+      diffuseColor.rgb *= 0.91 + patchy * 0.14 + grain * 0.16;
+    }
+  `,
+  // winter streets: plowed, wet and salted — the dark charcoal asphalt with whitish salt blooms drying on it
+  wetAsphalt: /* glsl */ `
+    if ( vSurfN.y > 0.5 ) {
+      vec2 p = vSurfW.xz;
+      vec4 a = sTex( p / 53.0 ), b = sTex( p / 11.0 + 0.3 ), c = sTex( p / 5.7 + 0.6 ), d = sTex( p / 2.2 + 0.15 );
+      float patchy = a.b * 0.55 + b.g * 0.45;
+      float grain = ( c.r - 0.5 ) * 0.45 + ( d.r - 0.5 ) * 0.3 + ( c.g - 0.5 ) * 0.25;
+      diffuseColor.rgb *= 0.9 + patchy * 0.15 + grain * 0.16;
+      float salt = smoothstep( 0.58, 0.82, a.a * 0.65 + b.b * 0.35 ) * ( 0.75 + c.g * 0.5 );
+      diffuseColor.rgb = mix( diffuseColor.rgb, diffuseColor.rgb * 1.2 + vec3( 0.045, 0.045, 0.055 ), clamp( salt, 0.0, 1.0 ) * 0.5 );
     }
   `,
   paving: /* glsl */ `
@@ -1114,6 +1142,8 @@ const SURFACE_APPLY = {
       float settle = smoothstep( 0.12, 0.4, max( fw.x, fw.y ) );
       float slab = sHash( floor( q ) );
       diffuseColor.rgb *= mix( ( 0.97 + slab * 0.05 ) * ( 1.0 - joint * 0.1 ), 0.985, settle );
+      vec2 p = vSurfW.xz;
+      diffuseColor.rgb *= 0.95 + sTex( p / 21.0 ).b * 0.06 + ( sTex( p / 5.0 + 0.5 ).r - 0.5 ) * 0.09; // weathering, grain
     }
   `,
   lawn: /* glsl */ `
@@ -1160,6 +1190,7 @@ export function toonSurface(kind, { offset = 0 } = {}) {
   m.onBeforeCompile = (shader) => {
     srgbVertexColors(shader);
     shader.uniforms.uTime = surfaceTime;
+    shader.uniforms.uNoise = { value: noiseTexture() };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vSurfW;\nvarying vec3 vSurfN;')
       .replace('#include <project_vertex>', `#include <project_vertex>
@@ -1170,7 +1201,7 @@ export function toonSurface(kind, { offset = 0 } = {}) {
       .replace('#include <color_fragment>', '#include <color_fragment>\n' + SURFACE_APPLY[kind])
       .replace('#include <opaque_fragment>', `#include <opaque_fragment>\n\t${NATURAL_MARK}`);
   };
-  m.customProgramCacheKey = () => `cjs2-surface-vc-${kind}`;
+  m.customProgramCacheKey = () => `cjs2-surface-vc2-${kind}`;
   surfaceCache.set(key, m);
   return m;
 }

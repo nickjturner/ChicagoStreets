@@ -77,6 +77,10 @@ const LOOKS = {
   dusk: { hemiSky: '#c39ad8', hemiGround: '#7f5f96', hemi: 1.15, sun: '#ff9d5c', sunI: 1.6, fog: '#cfa1c4', near: 230, far: 1350, horizon: '#ffae7e', zenith: '#6b5cb1' },
   night: { hemiSky: '#5a6cc8', hemiGround: '#3a3a6e', hemi: 1.55, sun: '#b4c6ff', sunI: 1.05, fog: '#2f3a78', near: 170, far: 1150, horizon: '#46529a', zenith: '#1a2148' },
 };
+// The exposure (the renderer runs without tone mapping, so it's the lights): a touch under the CJS2 calibration so lit
+// snow stays off-white instead of blowing out, and the fill under that again, so shade on the snow is a soft blue-grey
+// and the wet asphalt a darker charcoal. (Lamps, lit windows and signs are emissive: they keep their full glow.)
+const EXPOSURE = 0.9, FILL = 0.88;
 const COLOR_KEYS = ['hemiSky', 'hemiGround', 'sun', 'fog', 'horizon', 'zenith'];
 const NUM_KEYS = ['hemi', 'sunI', 'near', 'far'];
 for (const look of Object.values(LOOKS)) for (const k of COLOR_KEYS) look[k] = new THREE.Color(look[k]);
@@ -178,9 +182,9 @@ export class TimeOfDay {
     // --- lights, sky, fog ---
     this.hemi.color.copy(L.hemiSky);
     this.hemi.groundColor.copy(L.hemiGround);
-    this.hemi.intensity = L.hemi;
+    this.hemi.intensity = L.hemi * EXPOSURE * FILL;
     this.sun.color.copy(L.sun);
-    this.sun.intensity = L.sunI;
+    this.sun.intensity = L.sunI * EXPOSURE;
     const fog = this.scene.fog;
     fog.color.copy(L.fog);
     fog.near = L.near;

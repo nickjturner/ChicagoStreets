@@ -388,16 +388,16 @@ export const PROFILES = {
     uInkColor: '#101322',           // near-black ink for the Tier 2 lines, a touch cool
     uSat: 1.08, uContrast: 1.03,    // same grade as semi-cel
     ...SEMI_TONE,                   // Filter 2's cel, contact darkening and detail ink (Tier 1 only)
-    // Tier 1: vehicles, pedestrians, boats, movable river bridges, active props (hydrants, barriers, beacons).
-    // These values equal Filter 2's (uInk 0.72, ink colour #1a2030, uLine 0.75 via uTier1Line) so vehicles
-    // read the same in Filter 2 and Filter 3.
-    uTier1Ink: 0.72, uTier1Width: 1, uTier1Color: '#1a2030',
+    // Tier 1: vehicles, pedestrians, boats, movable river bridges, active props (hydrants, barriers, beacons) and the
+    // landmark details that should pop (Macy's clocks, the holiday horns). Filter 2's colour and reach (#1a2030,
+    // uLine 0.75 via uTier1Line), a little heavier than its 0.72 so the silhouettes stand out on the snow.
+    uTier1Ink: 0.84, uTier1Width: 1.08, uTier1Color: '#1a2030',
     // Tier 1 on phones: a thinner line, capped so a tall phone target cannot make vehicles, bridges or
     // active props look over-inked. Desktop keeps uTier1Width / the unclamped Filter 2 reach.
     uTier1WidthMobile: 0.62, uTier1LineMaxMobile: 0.55,
-    // Tier 2: lamp posts, signals, signs, close building edges: thinner, softer, and gone by 70 m
-    uTier2Ink: 0.45, uTier2Width: 0.6, uTier2Soft: 0.03,
-    uTier2FadeNear: 45, uTier2FadeFar: 70,
+    // Tier 2: lamp posts, signals, signs, building corners: thinner than Tier 1, a clean narrow step, gone by 100 m
+    uTier2Ink: 0.58, uTier2Width: 0.7, uTier2Soft: 0.022,
+    uTier2FadeNear: 60, uTier2FadeFar: 100,
     // Foliage (trees, bushes): a light, soft charcoal edge — much softer and thinner than Tier 1 and Tier 2
     uFoliageInk: 0.34, uFoliageWidth: 0.58, uFoliageSoft: 0.045,
     uFoliageFadeNear: 60, uFoliageFadeFar: 140,
