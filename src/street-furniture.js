@@ -154,7 +154,10 @@ export function signalHalos({ x = 0, y = 0, z = 0, face = 0 } = {}) {
 // over the junction, and the pedestrian signals under those. (city.js keeps the mast arms for the big junctions.) Same
 // frame as the mast-arm pole: the junction lies towards local −x and +z; the head for the street along z faces +z, the
 // one for the street along x faces −x.
-export const POST = { y: 3.6, ns: { x: -0.34, z: 0.04, face: 0 }, ew: { x: 0.04, z: 0.34, face: -Math.PI / 2 } };
+// each head on the post's face toward the traffic it faces (the NS head out along +z, the EW head out along −x), its
+// brackets straight back to the post, the two set a little apart across the corner so neither's visors run into the
+// other's housing
+export const POST = { y: 3.6, ns: { x: 0.09, z: 0.33, face: 0 }, ew: { x: -0.33, z: -0.09, face: -Math.PI / 2 } };
 // the blades, crossed under the heads: one out along −x (spanning the street along x), one out along +z, a hand apart
 const POST_BLADES = [new THREE.Matrix4().makeRotationY(Math.PI).setPosition(0, 2.86, 0), new THREE.Matrix4().makeRotationY(-Math.PI / 2).setPosition(0, 2.54, 0)];
 /** A short street-name blade from the post out along +x (its faces, border and name: postNames). */
@@ -171,7 +174,7 @@ export function signalPost() {
   for (const h of [POST.ns, POST.ew]) {
     const M = new THREE.Matrix4().makeRotationY(h.face).setPosition(h.x, y, h.z);
     head(pb, M, { plate: false });
-    for (const dy of [0.36, -0.36]) put(pb, new THREE.BoxGeometry(0.06, 0.06, 0.26).translate(0, dy, -0.3).applyMatrix4(M), P, 0, 0); // the brackets back to the post
+    for (const dy of [0.36, -0.36]) put(pb, new THREE.BoxGeometry(0.06, 0.06, 0.22).translate(0, dy, -0.24).applyMatrix4(M), P, 0, 0); // the brackets back to the post
     // the pedestrian signal under it: a small black box, its hand lens unlit
     const Q = new THREE.Matrix4().makeRotationY(h.face).setPosition(h.x * 0.85, 2.12, h.z * 0.85);
     put(pb, new RoundedBoxGeometry(0.3, 0.32, 0.24, 1, 0.03).applyMatrix4(Q), '#2b2e36', 0, 0.85);
