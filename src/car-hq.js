@@ -22,6 +22,9 @@ export const HQ_ON = params?.get('hq') !== '0';
 const HQ_KINDS = new Set(['sport', 'police', 'sedan', 'taxi', 'suv', 'pickup', 'import', 'tuner']);
 /** Is this vehicle kind built by car-hq.js? */
 export const isHQ = (kind) => HQ_ON && HQ_KINDS.has(kind);
+/** A kind's hood panel, for a breakdown's raised hood (ambient.js): its hinge at the windscreen's foot (z0, y0), its
+ *  front edge at the nose (z1, y1), its half-width across the bay; null for a kind without one here. */
+export const hoodOf = (kind) => (isHQ(kind) ? SPECS[kind]?.hood ?? null : null);
 
 // lamp tags: car.js LAMP's values, plus 9 = an amber indicator (dark on the road; a parked car's hazard lamp)
 const TAG = { none: 0, head: 1, tail: 2, sign: 3, policeR: 4, policeB: 5, topper: 7, amber: 8, ind: 9 };
@@ -602,6 +605,7 @@ const SEDAN = {
   cabin: { floor: 1.04, z0: 0.88, z1: -1.42, dashZ: 0.5, dashH: 0.12, driverX: 0.4, wheelZ: 0.4,
     rows: [{ z: -0.12, xs: [-0.4, 0.4], back: 0.36, head: 0.13, cushion: true }, { z: -0.98, xs: [0], w: 1.45, back: 0.26, head: 0.1, heads: [-0.48, 0, 0.48] }] },
   mirror: { z: 0.98, y: 1.05 }, handles: [0.24, -0.74], doors: [1.0, -0.4, -1.02],
+  hood: { z0: 1.18, y0: 1.03, z1: 2.15, y1: 0.97, hw: 0.85 }, // (its panel on the body above, for a breakdown's raised hood: hoodOf)
 };
 // The hero: the game icon's late-'60s muscle coupe — a blunt grille face and a long, nearly flat hood, a short roof, the
 // rear glass sloping down to a short flat trunk deck that kicks up in a ducktail, and big, fat wheels under the haunches.
@@ -1317,7 +1321,27 @@ export function buildHQModel(kind, color, { steerable = false, variant = 0 } = {
     root, body, shell, built: { geometry: kitFor(key, 'lod').silhouette, shellCount: kitFor(key, 'lod').silhouette.getAttribute('position').count },
     frontWheels: [], length: s.L, width: s.W, wheelX: s.wheelX, wheelZ: s.wheelZ, wheelR: s.wheelR,
     brake, beam, headlights, headGlows, turret: null, nozzle: null, doors: null, seats: null, setWheels, hq: true, bar: k.bar,
+    hazards: hazardSpots(k),
   };
+}
+/**
+ * Where a kit's own amber indicators are, for a stopped car's blinking hazards (ambient.js hazardLights): the box round
+ * each corner's indicator lamp ({ x, y, z, w, h, d, sz }), the flank markers left out; cached on the kit. A corner with
+ * none is missing from the list.
+ */
+function hazardSpots(k) {
+  if (k.hazardSpots) return k.hazardSpots;
+  const pos = k.parts.getAttribute('position').array, lamp = k.parts.getAttribute('lamp')?.array, edge = k.spec.hw - 0.05, box = new Map();
+  if (lamp) for (let i = 0; i < lamp.length; i++) {
+    const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2];
+    if (lamp[i] !== TAG.ind || Math.abs(x) > edge) continue;
+    const key = `${Math.sign(x)},${Math.sign(z)}`, b = box.get(key) ?? { lo: [x, y, z], hi: [x, y, z], sz: Math.sign(z) };
+    for (const [j, v] of [x, y, z].entries()) { b.lo[j] = Math.min(b.lo[j], v); b.hi[j] = Math.max(b.hi[j], v); }
+    box.set(key, b);
+  }
+  return (k.hazardSpots = [...box.values()].map(({ lo, hi, sz }) => ({
+    x: (lo[0] + hi[0]) / 2, y: (lo[1] + hi[1]) / 2, z: (lo[2] + hi[2]) / 2, w: hi[0] - lo[0], h: hi[1] - lo[1], d: hi[2] - lo[2], sz,
+  })));
 }
 /**
  * The wheels of a car the physics doesn't drive wheel by wheel (traffic, parked wrecks, mission cars): before each
