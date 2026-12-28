@@ -23,6 +23,7 @@
 // own timing per person); stages are merged vertex-coloured toon; screens are unlit vertex colour. No lights.
 // Crowded events are fenced with steel barriers (crowdBarrier) so a car cannot drive through the people.
 import { crowdBody as crowdFigureBody, crowdHead as crowdFigureHead } from './people.js';
+import { Crowd } from './crowd.js';
 import * as THREE from 'three';
 import { vehicleMaterial, dancerMaterial } from './materials.js';
 import { drapeY, groundAt } from './terrain.js';
@@ -204,7 +205,7 @@ export class ParkEvents {
     // the standing ones bob about a little (the dancer shader): paddlers, swimmers (only their heads and shoulders
     // above the water), and the volleyball players on their toes
     for (const [spots, o] of [[paddlers, { bounce: 0.025, sway: 0.05, freq: 0.45, armsUp: 0.08 }], [swimmers, { bounce: 0.07, sway: 0.05, freq: 0.4, armsUp: 0.3 }], [players, { bounce: 0.14, sway: 0.12, freq: 0.9, armsUp: 0.5 }]]) {
-      if (spots.length) group.add(...standingCrowd(spots, rng, o).meshes);
+      if (spots.length) group.add(...bobbingCrowd(spots, rng, o).meshes); // (heads in the water: the old bob)
     }
     (ctx.dynamic ??= []).push(group);
     const people = lying.length + sitting.length + paddlers.length + swimmers.length + players.length + (oak ? 2 : 1);
@@ -456,7 +457,13 @@ export class ParkEvents {
         spots.push({ x: px, y: groundAt(px, pz) + surface.heightAt(px, pz), z: pz, rot: t.rot + Math.PI + (rng() - 0.5) * 0.6 });
       }
     }
-    const people = standingCrowd(spots, rng, { bounce: 0.035, sway: 0.05, freq: 0.75, armsUp: 0 });
+    // the visitors: queueing at the hatches, then wandering the court between the stalls and the tables, stopping at a
+    // stall to look, stepping round each other (crowd.js)
+    const hatches = tents.map((t) => { const c = Math.cos(t.rot), s2 = Math.sin(t.rot); return { x: t.x + 2.9 * s2, z: t.z + 2.9 * c, rot: t.rot + Math.PI, spread: 1.5 }; });
+    const people = new Crowd(spots, rng, {
+      mode: 'wander', season: 'summer', area: [[X0 + 0.6, Z0 + 0.6], [X1 - 0.6, Z0 + 0.6], [X1 - 0.6, Z1 - 0.6], [X0 + 0.6, Z1 - 0.6]],
+      blocked: (x, z) => world.hits(x, z, 0.28), attractions: hatches, yAt: (x, z) => groundAt(x, z) + surface.heightAt(x, z), name: 'taste-visitors',
+    });
     // people sitting at the tables, two to a bench
     const laps = [];
     for (const t of tables) {
@@ -488,6 +495,7 @@ export class ParkEvents {
       hours: TASTE_HOURS,
       stats: { tents: tents.length, visitors: spots.length, tables: tables.length, seated: laps.length, barriers: fence.panels },
       show(on) { people.show(on); seated.show(on); fence.show(on); },
+      update(dt, night, on) { if (on) people.update(dt); }, // (the visitors walk about)
       sound(x, z, out, on) {
         if (!on) return;
         out.chatter = Math.max(out.chatter, 0.6 * near(x, z, CX, CZ, 30, 120));
@@ -716,7 +724,16 @@ function finishInstanced(m, shadow) {
  * and heads, each person bobbing and swaying on their own beat (per-instance timing for the dancer shader).
  * show(on) brings them out / sends them home.
  */
-export function standingCrowd(spots, rng, { bounce = 0.14, sway = 0.1, freq = 1, armsUp = 0.35 } = {}) {
+/**
+ * A standing crowd at `spots` ({ x, y, z, rot }), facing their way (a stage): crowd.js's people, each on their own beat —
+ * a share of them cheer now and then (`armsUp`), the livelier the crowd (`bounce`) the more of them dance.
+ */
+export function standingCrowd(spots, rng, { bounce = 0.14, armsUp = 0.35 } = {}) {
+  const dance = Math.min(0.6, Math.max(0, (bounce - 0.03) * 3)), cheer = armsUp * 0.7, wave = armsUp * 0.3;
+  return new Crowd(spots, rng, { mode: 'stand', season: 'summer', dance, cheer, wave, name: 'crowd' });
+}
+/** The old bobbing crowd (the dancer shader): the beach's paddlers, swimmers and players. */
+function bobbingCrowd(spots, rng, { bounce = 0.14, sway = 0.1, freq = 1, armsUp = 0.35 } = {}) {
   const down = crowdBody(false), up = crowdBody(true), head = crowdHead();
   const cheering = spots.map(() => rng() < armsUp);
   const groups = [spots.filter((_, i) => !cheering[i]), spots.filter((_, i) => cheering[i])];
@@ -745,40 +762,10 @@ export function standingCrowd(spots, rng, { bounce = 0.14, sway = 0.1, freq = 1,
   return { meshes, show(on) { for (const m of meshes) m.visible = on; } };
 }
 
-/**
- * People sitting on picnic-table benches (`spots` = { x, y, z, rot }, rot facing the table): instanced bodies
- * (thighs under the table, arms out) and heads, each rocking on the seat and shifting about a little.
- */
+/** People sitting on picnic-table benches (`spots` = { x, y, z, rot }, rot facing the table): crowd.js's people, seated,
+ *  their forearms on the table. */
 function seatedCrowd(spots, rng) {
-  const body = boxGeo([
-    [0, 0.57, 0.2, 0.36, 0.16, 0.46], // thighs, forward under the table
-    [-0.1, 0.3, 0.42, 0.14, 0.55, 0.14], [0.1, 0.3, 0.42, 0.14, 0.55, 0.14], // shins
-    [0, 0.85, 0, 0.44, 0.54, 0.26], // torso
-    [-0.29, 0.88, 0.08, 0.12, 0.46, 0.15], [0.29, 0.88, 0.08, 0.12, 0.46, 0.15], // arms
-  ]);
-  const head = boxGeo([[0, 1.26, 0, 0.28, 0.3, 0.27], [0, 1.44, -0.02, 0.3, 0.08, 0.29]]);
-  const n = spots.length, meshes = [];
-  if (!n) return { meshes, show() {} };
-  const A = new Float32Array(n * 4), X = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) {
-    A[i * 4] = rng() * 6.28; A[i * 4 + 1] = 0.012 * (0.5 + rng()); A[i * 4 + 2] = 0.05 * (0.6 + rng());
-    A[i * 4 + 3] = 0.45; // the lean pivots at the seat
-    X[i * 3] = 1; X[i * 3 + 1] = 0; X[i * 3 + 2] = 0.35 * (0.9 + rng() * 0.2);
-  }
-  const mat = dancerMaterial(), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), upV = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1), p3 = new THREE.Vector3(), c = new THREE.Color();
-  for (const [g, isBody] of [[body, true], [head, false]]) {
-    const geo = g.clone();
-    geo.setAttribute('anim', new THREE.InstancedBufferAttribute(A, 4));
-    geo.setAttribute('animAxis', new THREE.InstancedBufferAttribute(X, 3));
-    const m = new THREE.InstancedMesh(geo, mat, n);
-    spots.forEach((s, i) => {
-      m.setMatrixAt(i, m4.compose(p3.set(s.x, s.y, s.z), q.setFromAxisAngle(upV, s.rot), one));
-      m.setColorAt(i, c.set(isBody ? OUTFITS[Math.floor(rng() * OUTFITS.length)] : pickSkin(rng)));
-    });
-    finishInstanced(m, false);
-    meshes.push(m);
-  }
-  return { meshes, show(on) { for (const m of meshes) m.visible = on; } };
+  return new Crowd(spots, rng, { mode: 'sit', pose: 'bench', season: 'summer', name: 'crowd-seated' });
 }
 
 /** A musician (facing +z) with their instrument, merged into `pb` at (x, z) — dancing in time. */

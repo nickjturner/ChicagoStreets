@@ -436,3 +436,112 @@ export function crowdHead(pb, skin, { hair = null, beanie = null, sit = false, c
   const cap = beanie ?? hair;
   if (cap) loft(pb, [ring(6, (beanie ? 1.6 : 1.62) + dy, 0.086, 0.108, 0, 0, 2.3), ring(6, (beanie ? 1.74 : 1.72) + dy, 0.054, 0.07, 0, -0.01, 2.3)], cap, { capEnd: true });
 }
+
+// --- the crowds' cuts (crowd.js): the crowd build, better made — eight-sided torso and head, a painted face, hair —
+// in a handful of cuts (a zip jacket, a hoodie, a long coat, a puffer and beanie; a tee, a tank top and shorts), each
+// vertex marked with its colour slot (0 the top, 1 the trousers, 2 the skin, 3 the hair or hat, 4 its own colour: the
+// vertex colour then only shades the slot's) and its part (0 the body, 1 / 2 the legs, 3 / 4 the arms: the crowd
+// shader swings them), so one instanced mesh per cut dresses and moves every person in it their own way ---
+class SlotBuilder extends PartBuilder {
+  constructor() { super(); this.slots = []; this.parts = []; }
+  as(slot, part, fn) { const n0 = this.pos.length / 3; fn(this); for (let i = n0; i < this.pos.length / 3; i++) { this.slots.push(slot); this.parts.push(part); } }
+  build() {
+    const r = super.build();
+    r.geometry.setAttribute('slot', new THREE.Float32BufferAttribute(this.slots, 1));
+    r.geometry.setAttribute('part', new THREE.Float32BufferAttribute(this.parts, 1));
+    return r;
+  }
+}
+const CUT_TORSO = [[0.78, 0.15, 0.11, 0], [0.88, 0.185, 0.125, -0.005], [1.0, 0.172, 0.12, 0.004], [1.12, 0.178, 0.125, 0.01], [1.24, 0.192, 0.132, 0.016], [1.33, 0.205, 0.122, 0.01], [1.395, 0.205, 0.1, 0], [1.44, 0.14, 0.082, -0.006], [1.475, 0.066, 0.06, 0]];
+const cutCache = new Map();
+/** One crowd cut's geometry ('jacket', 'hoodie', 'coat', 'puffer', 'tee', 'tank'), standing or seated ('chair', 'bench':
+ *  on a seat ~0.47 m up, forearms on a table; 'ground': on the ground, legs out). Cached: clone it to instance it. */
+export function crowdCut(cut, pose = 'stand') {
+  const key = `${cut}|${pose}`;
+  if (cutCache.has(key)) return cutCache.get(key);
+  const b = new SlotBuilder(), TOP = 0, BOT = 1, SKIN = 2, HAIR = 3, FIX = 4, W = '#ffffff', N = 8, NL = 6;
+  const stand = pose === 'stand', seat = pose === 'chair' || pose === 'bench', dy = pose === 'ground' ? -0.68 : seat ? -0.3 : 0;
+  const hem = { jacket: 0.86, hoodie: 0.86, coat: 0.5, puffer: 0.86, tee: 0.95, tank: 0.95 }[cut] ?? 0.9;
+  const shoeC = cut === 'coat' ? '#2a2420' : cut === 'tank' ? '#3a3632' : '#2c2c30', soleC = cut === 'coat' ? '#1e1c1a' : '#e8e6e0';
+  // the legs (swinging when standing), trousers to the shoe, or shorts over bare shins
+  for (const sx of [-1, 1]) {
+    const part = stand ? (sx < 0 ? 1 : 2) : 0;
+    let A, Kn, Hp;
+    if (stand) { A = [sx * 0.105, 0.06, 0.01]; Kn = [sx * 0.1, 0.48, 0.018]; Hp = [sx * 0.095, 0.9, 0]; }
+    else if (seat) { Hp = [sx * 0.095, 0.56, -0.02]; Kn = [sx * 0.105, 0.53, 0.42]; A = [sx * 0.105, 0.07, 0.46]; }
+    else { Hp = [sx * 0.095, 0.14, 0]; Kn = [sx * 0.105, 0.1, 0.45]; A = [sx * 0.105, 0.08, 0.85]; }
+    const thigh = stand ? [Kn, Hp] : [Hp, Kn], shin = stand ? [A, Kn] : [Kn, A];
+    const ts = stand ? [[0.075, 0.08], [0.1, 0.105]] : [[0.1, 0.105], [0.077, 0.082]], ss = stand ? [[0.07, 0.075], [0.075, 0.08]] : [[0.075, 0.08], [0.07, 0.075]];
+    b.as(BOT, part, () => tube(b, thigh, ts, W, NL, { capStart: true, capEnd: false }));
+    if (cut === 'tank') b.as(SKIN, part, () => tube(b, shin, ss.map(([a, c]) => [a * 0.62, c * 0.62]), W, NL, { capStart: false, capEnd: false }));
+    else b.as(BOT, part, () => tube(b, shin, ss, W, NL, { capStart: false, capEnd: false }));
+    const fz = stand ? 0.06 : seat ? 0.53 : 0.95, fy = stand ? 0 : seat ? 0 : 0.0;
+    if (pose === 'ground') { b.as(FIX, part, () => b.box(sx * 0.105, 0.1, 0.92, 0.1, 0.14, 0.08, shoeC)); continue; }
+    b.as(FIX, part, () => b.box(sx * 0.105, fy + 0.014, fz + 0.005, 0.12, 0.028, 0.28, soleC));
+    b.as(FIX, part, () => b.box(sx * 0.105, fy + 0.06, fz - 0.005, 0.105, 0.065, 0.26, shoeC));
+  }
+  // the torso: trousers to the hem, a ribbed hem band, the top (a tank top bare above the chest)
+  const tor = CUT_TORSO.map(([y, a, c, cz]) => [y + dy, a, c, cz]), Y = (y) => y + dy;
+  const seg = (y0, y1, slot, col, capStart = false) => {
+    const ys = [Y(y0), ...tor.map((t) => t[0]).filter((y) => y > Y(y0) + 1e-4 && y < Y(y1) - 1e-4), Y(y1)];
+    b.as(slot, 0, () => loft(b, ys.map((y) => { const T = at(tor, y); return ring(N, y, T.a, T.b, 0, T.cz, 2.6); }), col, { capStart }));
+  };
+  const ribbed = cut === 'jacket' || cut === 'hoodie' || cut === 'puffer';
+  const h0 = Math.max(0.78, hem);
+  if (h0 > 0.781) seg(0.78, h0, BOT, W, true);
+  const top0 = ribbed ? h0 + 0.05 : h0;
+  if (ribbed) seg(h0, top0, TOP, '#c4c4c4', h0 <= 0.781);
+  if (cut === 'tank') { seg(top0, 1.34, TOP, W); seg(1.34, 1.475, SKIN, W); } else seg(top0, 1.475, TOP, W, cut === 'coat');
+  // the front's cut and the collar
+  const front = (y, x, lift) => { const T = at(tor, Y(y)); const f = Math.max(0, 1 - Math.abs(x / T.a) ** 2.6) ** (1 / 2.6); return T.cz + T.b * f + lift; };
+  const plate = (pts, slot, col, lift = 0.005) => b.as(slot, 0, () => {
+    let q = pts.map(([x, y]) => [x, Y(y), front(y, x, lift)]);
+    if (cross(sub(q[1], q[0]), sub(q[2], q[0]))[2] < 0) q = q.reverse();
+    if (q.length === 4) b.quad(q[0], q[1], q[2], q[3], col); else b.tri(q[0], q[1], q[2], col);
+  });
+  if (cut === 'jacket') plate([[-0.006, hem + 0.05], [0.006, hem + 0.05], [0.006, 1.43], [-0.006, 1.43]], FIX, '#cfcdc6');
+  if (cut === 'hoodie') { plate([[-0.12, 0.9], [0.12, 0.9], [0.1, 1.06], [-0.1, 1.06]], TOP, '#d4d4d4', 0.007); for (const sx of [-1, 1]) plate([[sx * 0.035, 1.25], [sx * 0.046, 1.25], [sx * 0.044, 1.43], [sx * 0.033, 1.43]], FIX, '#eeece6', 0.008); }
+  if (cut === 'coat') { plate([[-0.07, 1.44], [0.07, 1.44], [0, 1.22]], FIX, '#e6e3dc'); for (const y of [1.12, 0.95, 0.75]) plate([[0.03, y], [0.046, y], [0.046, y + 0.016], [0.03, y + 0.016]], TOP, '#6a6a6a', 0.012); }
+  if (cut === 'tee') plate([[-0.055, 1.455], [0.055, 1.455], [0, 1.4]], SKIN, W);
+  if (cut === 'tank') for (const sx of [-1, 1]) plate([[sx * 0.08, 1.34], [sx * 0.11, 1.34], [sx * 0.11, 1.44], [sx * 0.08, 1.44]], TOP, W);
+  if (cut === 'coat') b.as(TOP, 0, () => loft(b, [ring(N, Y(0.5), 0.22, 0.15, 0, 0, 2.4), ring(N, Y(0.88), 0.19, 0.13, 0, -0.005, 2.6)], W, { capStart: true }));
+  if (cut === 'puffer') for (const y of [1.0, 1.12, 1.24]) { const T = at(tor, Y(y)); b.as(TOP, 0, () => loft(b, [ring(N, Y(y) - 0.014, T.a + 0.014, T.b + 0.014, 0, T.cz, 2.6), ring(N, Y(y) + 0.014, T.a + 0.014, T.b + 0.014, 0, T.cz, 2.6)], '#cfcfcf')); }
+  if (cut !== 'tank') b.as(TOP, 0, () => loft(b, [ring(N, Y(1.43), 0.095, 0.076, 0, -0.004, 2.4), ring(N, Y(cut === 'coat' || cut === 'puffer' ? 1.5 : 1.48), 0.075, 0.068, 0, -0.008, 2.4)], '#d0d0d0'));
+  if (cut === 'hoodie') b.as(TOP, 0, () => loft(b, [ring(N, Y(1.39), 0.13, 0.065, 0, -0.09, 2.4), ring(N, Y(1.5), 0.11, 0.058, 0, -0.105, 2.4)], W, { capEnd: true }));
+  // the neck, the head, the face painted on it, the hair (a beanie with the puffer)
+  b.as(SKIN, 0, () => loft(b, [ring(NL, Y(1.45), 0.058, 0.056, 0, 0.002), ring(NL, Y(1.54), 0.052, 0.05, 0, 0.008)], W));
+  const hp = HEAD.filter((_, i) => i !== 2 && i !== 5).map(([y, a, c, cz]) => [Y(y), a, c, cz]);
+  b.as(SKIN, 0, () => loft(b, hp.map(([y, a, c, cz]) => ring(N, y, a, c, 0, cz, 2.25)), W, { capStart: true, capEnd: true }));
+  const face = (x, y) => { const T = at(hp, Y(y)), f = Math.max(0, 1 - Math.abs(x / T.a) ** 2.25) ** (1 / 2.25); return [x, Y(y), T.cz + T.b * f + 0.002]; };
+  const paint = (slot, corners, col) => b.as(slot, 0, () => { const q = corners.map(([x, y]) => face(x, y)); if (cross(sub(q[1], q[0]), sub(q[2], q[0]))[2] >= 0) b.quad(q[0], q[1], q[2], q[3], col); else b.quad(q[3], q[2], q[1], q[0], col); });
+  for (const sx of [-1, 1]) {
+    paint(SKIN, [[sx * 0.021, 1.604], [sx * 0.04, 1.604], [sx * 0.039, 1.611], [sx * 0.022, 1.611]], '#141414'); // (small, apart: no blindfold)
+    paint(HAIR, [[sx * 0.018, 1.625], [sx * 0.046, 1.627], [sx * 0.046, 1.631], [sx * 0.018, 1.629]], '#8c8c8c');
+  }
+  paint(SKIN, [[-0.02, 1.547], [0.02, 1.547], [0.018, 1.553], [-0.018, 1.553]], '#b07a70');
+  const beanie = cut === 'puffer';
+  const hy = beanie ? [1.625, 1.7, 1.745] : [1.565, 1.64, 1.718];
+  b.as(HAIR, 0, () => loft(b, hy.map((y, i) => { const T = at(hp, Y(Math.min(y, 1.703))), last = i === hy.length - 1, k = beanie ? 0.014 : 0.008; return ring(N, Y(y), last ? T.a * 0.35 : T.a + k, last ? T.b * 0.35 : T.b + k, 0, T.cz - 0.004, 2.25).map(([x, yy, z]) => (!beanie && i === 0 && z > T.cz + T.b * 0.25 ? [x * 0.97, Y(1.637), z * 0.98] : [x, yy, z])); }), W, { capEnd: true }));
+  // the arms: hanging and swinging when standing (on the table when seated): sleeve and cuff, or bare, the hand
+  for (const sx of [-1, 1]) {
+    const part = stand ? (sx < 0 ? 3 : 4) : 0;
+    const S = [sx * 0.19, Y(1.36), 0], S0 = [S[0] - sx * 0.025, S[1] + 0.012, 0];
+    const E = stand || pose === 'ground' ? [S[0] + sx * 0.04, S[1] - 0.29, -0.01] : [sx * 0.23, 0.85, 0.06];
+    const Wr = stand || pose === 'ground' ? [E[0] + sx * 0.02, E[1] - 0.25, E[2] + 0.035] : [sx * 0.2, 0.8, 0.32];
+    const Sd = midp(S, E, 0.15), Mid = midp(S, E, 0.6), Cf = midp(E, Wr, 0.82);
+    const secs = { S0: [0.05, 0.05], Sd: [0.062, 0.066], Mid: [0.056, 0.059], E: [0.05, 0.053], Cf: [0.046, 0.047], W: [0.03, 0.032] };
+    if (cut === 'tank') b.as(SKIN, part, () => tube(b, [S0, Sd, E, Wr], [secs.S0, [0.05, 0.053], [0.042, 0.044], [0.03, 0.032]], W, NL, { capStart: true, capEnd: false }));
+    else if (cut === 'tee') {
+      b.as(TOP, part, () => tube(b, [S0, Sd, Mid], [secs.S0, [0.068, 0.072], [0.066, 0.07]], W, NL, { capStart: true, capEnd: true }));
+      b.as(SKIN, part, () => tube(b, [Mid, E, Wr], [[0.045, 0.047], [0.042, 0.044], [0.03, 0.032]], W, NL, { capStart: false, capEnd: false }));
+    } else {
+      b.as(TOP, part, () => tube(b, [S0, Sd, E, Cf], [secs.S0, secs.Sd, secs.E, secs.Cf], W, NL, { capStart: true, capEnd: false }));
+      b.as(TOP, part, () => tube(b, [Cf, Wr], [secs.Cf, [0.044, 0.045]], ribbed ? '#c4c4c4' : W, NL, { capStart: false, capEnd: true }));
+    }
+    const d = norm(sub(Wr, E)), Hd = [Wr[0] + d[0] * 0.14, Wr[1] + d[1] * 0.14, Wr[2] + d[2] * 0.14];
+    b.as(SKIN, part, () => tube(b, [Wr, Hd], [[0.026, 0.044], [0.018, 0.036]], W, 4, { capStart: true, capEnd: true, p: 3 }));
+  }
+  const g = b.build().geometry;
+  cutCache.set(key, g);
+  return g;
+}

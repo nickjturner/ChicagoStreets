@@ -1,0 +1,180 @@
+// crowd.js — the city's crowds (the Christkindlmarket, the Taste of Chicago, the concerts, the parade's kerbs): people.js's
+// crowd cuts, one instanced mesh per cut, every person their own colours and their own movement (crowdMaterial swings
+// their limbs: a real stride, an idle sway, a wave or a cheer), and behaving as people do in such a place —
+//   • 'wander': walking between the stalls (stopping in front of one to browse) and points about the place, on their
+//     own pace, stepping round each other, turning as they go; standing a while, then off again;
+//   • 'stand': at ease where they are, facing their way (a stage), each on their own beat — some wave or cheer now and
+//     then, the dancers bounce;
+//   • 'sit': seated (on a bench, a chair, the ground), at ease.
+// Only a wandering crowd costs anything per frame (its people's places and strides); the rest move on the crowd clock.
+import * as THREE from 'three';
+import { crowdCut } from './people.js';
+import { crowdMaterial } from './materials.js';
+
+const SUMMER_TOPS = ['#c8323c', '#2f6fd6', '#2f7a4a', '#e0b33a', '#d86a2c', '#f4f2ec', '#1f4f7a', '#3fae6b', '#24242c', '#8a8f9c', '#4fb3bf', '#efe3c8', '#e85a8a', '#3a3b44'];
+const WINTER_TOPS = ['#24242c', '#2f3d5c', '#7a1f2b', '#3a5a40', '#5a5f6e', '#8a6a48', '#c8323c', '#2f6fd6', '#e0b33a', '#3a3b44', '#6b4a32', '#d86a2c', '#1f4f7a'];
+const BOTTOMS = ['#3d5a8c', '#2e4470', '#56709e', '#2a2d38', '#2c2f3c', '#3a3b44', '#6b5a44', '#4a4f57', '#24242c', '#8a7a62', '#3d5a8c'];
+const SHORTS = ['#3d5a8c', '#8a7a62', '#2c2f3c', '#6b8a5a', '#efe3c8', '#24242c'];
+const HATS = ['#c8323c', '#2f6fd6', '#24242c', '#e0b33a', '#2f9a4a', '#f2f0ea', '#7a1f2b', '#d86a2c'];
+const SKIN = ['#f7dcc8', '#f0c6a2', '#e7b48f', '#dda77c', '#d29b72', '#c98d63', '#bd7f57', '#ad7149', '#9c6440', '#8a5a3c', '#7a4c31', '#6a4029', '#573322', '#42251a'];
+const HAIR = ['#141110', '#1f1815', '#2a1d16', '#3b2a1e', '#4a3426', '#5a4030', '#6b4a32', '#8a6a48', '#b08a58', '#c9a35a', '#a34e2a', '#8f887f', '#b9b4ad', '#e4e1dc'];
+const CUTS = { summer: ['tee', 'tee', 'tank', 'hoodie', 'jacket'], winter: ['jacket', 'hoodie', 'coat', 'puffer'] };
+const SEATED = { summer: ['tee', 'jacket', 'hoodie'], winter: ['jacket', 'coat', 'puffer'] };
+
+const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1), _up = new THREE.Vector3(0, 1, 0), _c = new THREE.Color();
+const inRing = (x, z, ring) => {
+  let s = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, zi] = ring[i], [xj, zj] = ring[j];
+    if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) s = !s;
+  }
+  return s;
+};
+const turnToward = (a, b, max) => { let d = b - a; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return a + Math.max(-max, Math.min(max, d)); };
+
+export class Crowd {
+  /**
+   * `spots` [{ x, y, z, rot }] — where each starts (rot: the way they face). Options: mode ('wander', 'stand', 'sit'),
+   * season ('summer' / 'winter': their clothes), pose for 'sit' ('bench', 'chair', 'ground'), shares of temperament
+   * (wave, cheer, dance), and for 'wander': `area` (a ring they stay in), `blocked(x, z)`, `attractions` [{ x, z, rot,
+   * spread }] (a stall's front: rot is the way they face it), `yAt(x, z)` (the ground under them).
+   */
+  constructor(spots, rng, { mode = 'stand', season = 'summer', pose = 'bench', wave = 0, cheer = 0, dance = 0, area = null, blocked = () => false, attractions = [], yAt = null, name = 'crowd' } = {}) {
+    this.mode = mode; this.rng = rng; this.area = area; this.blocked = blocked; this.attractions = attractions; this.yAt = yAt;
+    const cuts = mode === 'sit' ? SEATED[season] : CUTS[season];
+    const tops = season === 'winter' ? WINTER_TOPS : SUMMER_TOPS, pick = (a) => a[Math.floor(rng() * a.length) % a.length];
+    this.people = spots.map((s) => {
+      const cut = Math.floor(rng() * cuts.length) % cuts.length, cn = cuts[cut], r = rng();
+      return {
+        x: s.x, y: s.y, z: s.z, yaw: s.rot, face: s.rot, cut,
+        top: pick(tops), bot: cn === 'tank' ? pick(SHORTS) : pick(BOTTOMS), skin: pick(SKIN), hair: cn === 'puffer' ? pick(HATS) : pick(HAIR),
+        off: rng() * 6.283, kind: r < dance ? 3 : r < dance + cheer ? 2 : r < dance + cheer + wave ? 1 : 0,
+        phase: rng() * 6.283, amp: 0, state: 'idle', t: rng() * 6, speed: 1.0 + rng() * 0.4, tx: s.x, tz: s.z, stuck: 0,
+      };
+    });
+    const geoPose = mode === 'sit' ? pose : 'stand', mat = crowdMaterial();
+    this.meshes = [];
+    cuts.forEach((cn, ci) => {
+      const list = this.people.filter((p) => p.cut === ci);
+      if (!list.length) return;
+      const geo = crowdCut(cn, geoPose).clone(), n = list.length;
+      const attr = (k) => new THREE.InstancedBufferAttribute(new Float32Array(n * k), k);
+      const A = { iTop: attr(3), iBot: attr(3), iSkin: attr(3), iHair: attr(3), iAnim: attr(4) };
+      for (const [k, a] of Object.entries(A)) geo.setAttribute(k, a);
+      const m = new THREE.InstancedMesh(geo, mat, n);
+      m.name = name;
+      m.castShadow = false;
+      m.receiveShadow = true;
+      list.forEach((p, i) => {
+        p.mesh = m; p.i = i;
+        for (const [k, c] of [['iTop', p.top], ['iBot', p.bot], ['iSkin', p.skin], ['iHair', p.hair]]) { _c.set(c); A[k].setXYZ(i, _c.r, _c.g, _c.b); }
+        A.iAnim.setXYZW(i, p.phase, 0, p.off, p.kind);
+        this.place(p);
+      });
+      m.instanceMatrix.needsUpdate = true;
+      this.meshes.push(m);
+    });
+    // (one bounding sphere round the whole place, as its people move about in it)
+    const xs = (area ?? spots.map((s) => [s.x, s.z])).map((p) => p[0]), zs = (area ?? spots.map((s) => [s.x, s.z])).map((p) => p[1]);
+    if (xs.length) {
+      const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cz = (Math.min(...zs) + Math.max(...zs)) / 2, cy = spots[0]?.y ?? 0;
+      const r = Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs)) / 2 + 3;
+      for (const m of this.meshes) m.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, cy + 1, cz), r);
+    }
+    if (mode === 'wander') for (const p of this.people) { p.state = 'idle'; p.t = rng() * 5; }
+  }
+  place(p) {
+    p.mesh.setMatrixAt(p.i, _m.compose(_p.set(p.x, p.y, p.z), _q.setFromAxisAngle(_up, p.yaw), _s));
+  }
+  show(on) { for (const m of this.meshes) m.visible = on; }
+  get visible() { return this.meshes.some((m) => m.visible); }
+  /** Off to somewhere new: a stall's front (to browse it) or a free spot about the place. */
+  pick(p) {
+    const r = this.rng;
+    if (this.attractions.length && r() < 0.55) {
+      const a = this.attractions[Math.floor(r() * this.attractions.length) % this.attractions.length], sp = a.spread ?? 1.6;
+      p.tx = a.x + (r() - 0.5) * sp * Math.cos(a.rot) * 2; p.tz = a.z - (r() - 0.5) * sp * Math.sin(a.rot) * 2; p.face = a.rot;
+    } else {
+      const ring = this.area;
+      if (!ring) { p.state = 'idle'; p.t = 3 + r() * 6; return; }
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      for (const [x, z] of ring) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+      for (let k = 0; k < 12; k++) {
+        const x = x0 + r() * (x1 - x0), z = z0 + r() * (z1 - z0);
+        if (inRing(x, z, ring) && !this.blocked(x, z)) { p.tx = x; p.tz = z; p.face = r() * Math.PI * 2; break; }
+      }
+    }
+    p.state = 'walk'; p.stuck = 0;
+  }
+  /** Per frame (while it's shown): a wandering crowd walks; the others need nothing (the crowd clock moves them). */
+  update(dt, from = null) {
+    if (this.mode !== 'wander' || !this.visible || dt <= 0) return;
+    const c = this.meshes[0]?.boundingSphere?.center; // (far off, they keep their places)
+    if (from && c && Math.hypot(from.x - c.x, from.z - c.z) > 320) return;
+    dt = Math.min(dt, 0.1);
+    const P = this.people, grid = new Map(), key = (x, z) => `${Math.floor(x / 1.2)},${Math.floor(z / 1.2)}`;
+    for (const p of P) { const k = key(p.x, p.z); let c = grid.get(k); if (!c) grid.set(k, (c = [])); c.push(p); }
+    const touched = new Set();
+    for (const p of P) {
+      if (p.state === 'idle') {
+        p.t -= dt;
+        const amp = Math.max(0, p.amp - dt * 3), yaw = turnToward(p.yaw, p.face, dt * 2);
+        if (amp !== p.amp || yaw !== p.yaw) { p.amp = amp; p.yaw = yaw; touched.add(p); }
+        if (p.t <= 0) this.pick(p);
+        continue;
+      }
+      let dx = p.tx - p.x, dz = p.tz - p.z;
+      const d = Math.hypot(dx, dz);
+      if (d < 0.4) { p.state = 'idle'; p.t = 2 + this.rng() * 8; continue; }
+      dx /= d; dz /= d;
+      // stepping round the people about them
+      let sx = 0, sz = 0;
+      const gx = Math.floor(p.x / 1.2), gz = Math.floor(p.z / 1.2);
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const q of grid.get(`${gx + i},${gz + j}`) ?? []) {
+        if (q === p) continue;
+        const ex = p.x - q.x, ez = p.z - q.z, e = Math.hypot(ex, ez);
+        if (e < 0.75 && e > 1e-4) { const f = (0.75 - e) / e; sx += ex * f; sz += ez * f; }
+      }
+      let vx = dx * p.speed + sx * 2.2, vz = dz * p.speed + sz * 2.2;
+      const v = Math.hypot(vx, vz);
+      if (v > p.speed) { vx *= p.speed / v; vz *= p.speed / v; }
+      const nx = p.x + vx * dt, nz = p.z + vz * dt;
+      if (this.blocked(nx, nz) || (this.area && !inRing(nx, nz, this.area))) { if ((p.stuck += dt) > 0.6) this.pick(p); continue; }
+      const step = Math.hypot(nx - p.x, nz - p.z);
+      p.stuck = step < p.speed * dt * 0.25 ? p.stuck + dt : 0;
+      if (p.stuck > 3) { p.state = 'idle'; p.t = 1 + this.rng() * 3; } // (hemmed in: wait a moment, then choose again)
+      p.x = nx; p.z = nz;
+      if (this.yAt) p.y = this.yAt(nx, nz);
+      p.phase += (step / 0.72) * Math.PI;
+      p.amp = Math.min(1, p.amp + dt * 3);
+      if (v > 0.05) p.yaw = turnToward(p.yaw, Math.atan2(vx, vz), dt * 5);
+      touched.add(p);
+    }
+    const dirty = new Set();
+    for (const p of touched) {
+      this.place(p);
+      p.mesh.geometry.getAttribute('iAnim').setXYZW(p.i, p.phase, p.amp, p.off, p.kind);
+      dirty.add(p.mesh);
+    }
+    for (const m of dirty) { m.instanceMatrix.needsUpdate = true; m.geometry.getAttribute('iAnim').needsUpdate = true; }
+  }
+}
+
+/**
+ * Where a crowd may walk, sampled once on a grid of `cell` m over `area`'s bounds (as the place stands when it's built —
+ * before its own fences and colliders go up round it): `open(x, z)` → true for ground they can stand on. Returns the
+ * `blocked(x, z)` test a wandering crowd steers by.
+ */
+export function walkGrid(area, open, cell = 0.5) {
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (const [x, z] of area) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+  const nx = Math.max(1, Math.ceil((x1 - x0) / cell)), nz = Math.max(1, Math.ceil((z1 - z0) / cell)), ok = new Uint8Array(nx * nz);
+  for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
+    const x = x0 + (i + 0.5) * cell, z = z0 + (j + 0.5) * cell;
+    ok[i * nz + j] = inRing(x, z, area) && open(x, z) ? 1 : 0;
+  }
+  return (x, z) => {
+    const i = Math.floor((x - x0) / cell), j = Math.floor((z - z0) / cell);
+    return i < 0 || j < 0 || i >= nx || j >= nz || !ok[i * nz + j];
+  };
+}

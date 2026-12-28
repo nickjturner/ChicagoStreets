@@ -30,6 +30,7 @@
 import * as THREE from 'three';
 import { PartBuilder, LAMP, assembleVehicle } from './car.js';
 import { buildPerson, personArmV2, crowdBody as crowdFigureBody, crowdHead as crowdFigureHead } from './people.js';
+import { Crowd, walkGrid } from './crowd.js';
 import { addTourCoach } from './tour-coach.js';
 import { macysBays } from './macys.js';
 import { vehicleMaterial, dancerMaterial, crowdTime, PALETTE, getGradientMap } from './materials.js';
@@ -2126,6 +2127,7 @@ export class EasterEggs {
   update(dt, player, hour = this.hour) {
     this.hour = hour;
     crowdTime.value = (crowdTime.value + dt) % 3600; // the parade crowd's dance (vertex shader)
+    this.marketCrowd?.update(dt, player?.pos); // (the market's shoppers walk about)
     this.orleans?.update(dt, player); // the bridge egg keeps its own frame clock
     // a pop-up's extra pieces: the parade column marches slowly south, through the blockade
     for (const p of this.pops) {
@@ -2223,13 +2225,24 @@ export class EasterEggs {
     for (const h of stalls) merge(pb, stall(h.style, rng), h.x - pic.x, 0, h.z - pic.z, h.rot);
     for (const t of trees) merge(pb, lightTree(rng), t.x - pic.x, 0, t.z - pic.z, rng() * 6);
     if (big) merge(pb, tree(), big.x - pic.x, 0, big.z - pic.z);
-    // the shoppers bob and shift on their own beat (the dancers' vertex shader, as at the Taste of Chicago),
-    // so the market moves like a crowd and not a row of statues
+    // the shoppers (crowd.js): wandering the aisles in their winter clothes, stopping at a stall to look, stepping round
+    // each other and the trees, never past the railing. (The old figures' draws are still drawn, so everything after
+    // them falls as it always did.)
+    const plazaY = groundAt(pic.x, pic.z) + SLAB_H, spots = [];
     for (const p of people) {
-      dance(pb, spectator(rng), p.x - pic.x, 0, p.z - pic.z, rng() * Math.PI * 2, {
-        phase: rng() * 6.28, bounce: 0.02 + rng() * 0.035, sway: 0.03 + rng() * 0.04, freq: 0.55 + rng() * 0.35,
-      });
+      spectator(rng);
+      const rot = rng() * Math.PI * 2;
+      rng(); rng(); rng(); rng();
+      spots.push({ x: p.x, y: plazaY, z: p.z, rot });
     }
+    const fronts = stalls.map((h) => ({ x: h.x + Math.sin(h.rot) * 2.7, z: h.z + Math.cos(h.rot) * 2.7, rot: h.rot + Math.PI, spread: 1.6 }));
+    let area = visitorRing;
+    if (!area) { const xs = stalls.map((h) => h.x), zs = stalls.map((h) => h.z); area = [[Math.min(...xs) - 5, Math.min(...zs) - 5], [Math.max(...xs) + 5, Math.min(...zs) - 5], [Math.max(...xs) + 5, Math.max(...zs) + 5], [Math.min(...xs) - 5, Math.max(...zs) + 5]]; }
+    this.marketCrowd = new Crowd(spots, mulberry32(1226), {
+      mode: 'wander', season: 'winter', area, attractions: fronts, yAt: () => plazaY, name: 'christkindlmarket-shoppers',
+      // (sampled now, before the market's own colliders go up round it)
+      blocked: walkGrid(area, (x, z) => !inStall(x, z, 0.25) && Math.hypot(x - pic.x, z - pic.z) >= 5.5 && !trees.some((t) => Math.hypot(t.x - x, t.z - z) < 1.0) && !(big && Math.hypot(big.x - x, big.z - z) < 2.3) && free(x, z, 0.25)),
+    });
     // crowd barriers just inside the block's curb edge: one unbroken ring, panels end to end (no gaps, mitered corners)
     const fence = [];
     const ring = fenceRing ?? [];
@@ -2245,6 +2258,7 @@ export class EasterEggs {
       }
     }
     this.group.add(mesh(pb, pic.x, pic.z, 0, SLAB_H, 'egg-christkindlmarket'));
+    this.group.add(...this.marketCrowd.meshes);
     const W = this.ctx.world;
     for (const h of stalls) W.addPolygon(rectRing(h.x, h.z, h.rot, 2.25, 1.55));
     for (const t of trees) W.addCircle(t.x, t.z, 0.4);

@@ -232,6 +232,59 @@ export function dancerMaterial() {
   }));
 }
 
+let crowdMat = null;
+/**
+ * The crowds (crowd.js): people.js's crowd cuts, instanced, every person their own colours and their own movement. Each
+ * vertex's `slot` picks the person's colour it wears (iTop, iBot, iSkin, iHair; slot 4 its own), the vertex colour
+ * shading it; its `part` says which limb it is on (1 / 2 legs, 3 / 4 arms), swung about the hip / shoulder by iAnim =
+ * (stride phase, stride: 0 standing … 1 walking, the person's own beat offset, temperament: 0 at ease, 1 a waver, 2 a
+ * cheerer, 3 a dancer) — a walker's real stride with a bob; at rest a slight sway; a waver's arm up now and then, a
+ * cheerer's both, a dancer bouncing with fists pumping. All on the crowd clock: nothing per frame for a crowd at rest.
+ */
+export function crowdMaterial() {
+  return (crowdMat ??= lampToonMaterial('cjs2-crowd-v1', (sh) => {
+    sh.uniforms.uTime = crowdTime;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', `#include <common>
+uniform float uTime;
+attribute float slot;
+attribute float part;
+attribute vec3 iTop;
+attribute vec3 iBot;
+attribute vec3 iSkin;
+attribute vec3 iHair;
+attribute vec4 iAnim;
+vec3 crowdTurn( vec3 p, float a ) { float c = cos( a ), s = sin( a ); return vec3( p.x, p.y * c - p.z * s, p.y * s + p.z * c ); }
+float crowdAngle( float pt, vec4 an, float t ) {
+  float sw = sin( an.x ), off = an.z, kind = an.w;
+  if ( pt > 0.5 && pt < 2.5 ) return ( pt < 1.5 ? 1.0 : -1.0 ) * an.y * 0.42 * sw;
+  if ( pt > 2.5 ) {
+    float right = step( 3.5, pt ), side = right > 0.5 ? 1.0 : -1.0;
+    float rest = side * ( -an.y * 0.34 * sw ) + 0.05 * sin( t * 1.1 + off + pt );
+    float up = smoothstep( 0.55, 0.8, sin( t * 0.33 + off * 1.7 ) ) * ( 1.0 - an.y );
+    float raised = -2.7 + 0.18 * sin( t * 5.0 + off );
+    if ( kind > 2.5 ) return mix( -0.35 - 0.45 * abs( sin( t * 3.3 + off ) ), -2.4 - 0.3 * abs( sin( t * 3.3 + off ) ), up );
+    if ( kind > 1.5 ) return mix( rest, raised, up );
+    if ( kind > 0.5 ) return mix( rest, raised, up * right );
+    return rest;
+  }
+  return 0.0;
+}`)
+      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+  float cAng = crowdAngle( part, iAnim, uTime );
+  objectNormal = crowdTurn( objectNormal, cAng );`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+  vec3 cPiv = part > 2.5 ? vec3( 0.0, 1.36, 0.0 ) : vec3( 0.0, 0.88, 0.0 );
+  if ( part > 0.5 ) transformed = crowdTurn( transformed - cPiv, cAng ) + cPiv;
+  float cBob = iAnim.y * 0.025 * abs( cos( iAnim.x ) );
+  if ( iAnim.w > 2.5 ) cBob += 0.045 * abs( sin( uTime * 3.3 + iAnim.z ) ) * ( 1.0 - iAnim.y );
+  transformed.y += cBob;
+  transformed.x += ( 1.0 - iAnim.y ) * 0.014 * sin( uTime * 0.7 + iAnim.z ) * clamp( transformed.y / 1.7, 0.0, 1.0 );`)
+      .replace('#include <color_vertex>', `#include <color_vertex>
+  vColor.rgb *= slot < 0.5 ? iTop : slot < 1.5 ? iBot : slot < 2.5 ? iSkin : slot < 3.5 ? iHair : vec3( 1.0 );`);
+  }));
+}
+
 let parkedMat = null;
 /** The parked cars' hazard blink (0 / 1) and their headlights flashing with it after dark (0 … the night's
  *  headlight level), both driven by street-parking.js while any alarm is going. */
