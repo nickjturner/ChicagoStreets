@@ -47,6 +47,7 @@ const LOOK = {
   skin: ROB_PROFILE.outfit.skin,
   hair: ROB_PROFILE.outfit.hair,
   arms: 'down',
+  neck: 'round', // (his top's: round, not a V)
   // always the same Rob: a man, cropped hair under a black beanie, a long-sleeved striped top
   sex: 'm', hairStyle: 'crop', style: 'tee', sleeve: 'long', beanie: ROB_PROFILE.outfit.beanie,
   stripes: { color: ROB_PROFILE.outfit.stripe }, // (black stripes woven into the white top, the sleeves too)
