@@ -605,9 +605,9 @@ const SPORT = {
   L: 5.0, W: 2.4, hw: 1.08, yB: 0.2, wheelR: 0.41, wheelZ: 1.55, wheelX: 0.9, tyreW: 0.33, rimFrac: 0.6, archR: 0.5,
   body: [[2.38, 0.2, 0.03], [2.48, 0.3, 0.05], [2.5, 0.5, 0.03], [2.5, 0.86, 0.03], [2.42, 0.93, 0.07], [0.62, 0.97, 0.14],
     [-1.6, 0.98, 0.1], [-2.32, 1.04, 0.03], [-2.46, 1.0, 0.03], [-2.5, 0.64, 0.04], [-2.48, 0.34, 0.05], [-2.36, 0.2, 0.05]], // (that last corner kept wide: tighter, earcut bridged the rear arch)
-  belt: 0.96, roof: 1.37, th: 0.24, endK: 0.06, pinch: 0, endLen: 1.0, tuck: 0, sill: 0.42,
+  belt: 0.96, roof: 1.37, th: 0.09, endK: 0.06, pinch: 0, endLen: 1.0, tuck: 0, sill: 0.42, // (the cabin wide on the shoulders, little tumblehome: no bubble)
   gh: [[0.72, 0.88, 0], [-0.12, 1.35, 0.14], [-0.72, 1.37, 0.26], [-1.62, 0.99, 0.06], [-1.62, 0.88, 0]],
-  ghHW: 0.88, windows: [[0.84, -0.78], [-0.86, -1.36]], fw: 0.058, yb: 0.99, roofZ: [-0.06, -0.94],
+  ghHW: 1.01, windows: [[0.84, -0.78], [-0.86, -1.36]], fw: 0.058, yb: 0.99, roofZ: [-0.06, -0.94],
   rim: 'mag5', rimFin: 'alloy', caliper: 'red', dish: 0.03,
   cabin: { floor: 1.0, z0: 0.44, z1: -1.4, dashZ: 0.26, dashH: 0.12, driverX: 0.4, wheelZ: 0.18,
     rows: [{ z: -0.34, xs: [-0.4, 0.4], back: 0.32, head: 0.12, cushion: true }, { z: -1.06, xs: [0], w: 1.3, back: 0.18, head: 0, heads: [] }] },
