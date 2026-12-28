@@ -20,6 +20,7 @@ import { RIVER_NORTH_BUILDERS } from './river-north.js';
 import { pritzkerBowl } from './millennium.js';
 import { buildLaSallePlaza } from './lasalle.js';
 import { buildChasePlaza } from './chase-plaza.js';
+import { theatreSign } from './theatre-sign.js';
 
 const UP = [0, 1, 0];
 
@@ -670,7 +671,8 @@ const BUILDERS = {
   // standing on the marquee's canopy, bulbs along its fascia and the name in bulbs on its crest. The real sign and
   // marquee read CHICAGO and carry the shows and a sponsor: here the name is THEATRE (the real one is the theatre's
   // mark) and the show boards are left off. (State St is the frame's −n side: t runs north, the viewer's left.)
-  theatre({ B, occluders }, lm) {
+  theatre(ctx, lm) {
+    const { B, occluders } = ctx;
     const H = Math.max(24, (lm.H ?? 24) * HEIGHT_SCALE);
     const wall = '#ecdfc3', orn = '#dcc9a0', deep = '#c4ad84', red = '#d8343a', gold = '#f2c14e', glass = '#2f3a4b';
     const wallLit = { lit: '#8a6f4c' }, ornLit = { lit: '#97795a' }; // (floodlit after dark, warm, as the photo's)
@@ -683,9 +685,11 @@ const BUILDERS = {
       return { x, z, nx: q.nx, nz: q.nz, tx: q.tx, tz: q.tz, half: q.half };
     })();
     const W = Math.min(F.half ?? 9, 9.5);
-    // one face's frame: (t along it, n out of it) → world; a flat quad on it; a matrix on it (local x along, z out)
+    // one face's frame: (t along it, n out of it) → world; a flat quad on it; a matrix on it (local x along t — or against
+    // it, `sx`: faceMatrix keeps its basis right-handed — y up, z out)
     const on = (E) => ({
       ...E, // (faceBox reads the frame itself)
+      sx: -E.tz * E.nx + E.tx * E.nz < 0 ? -1 : 1,
       P: (t, n) => [E.x + E.tx * t + E.nx * n, E.z + E.tz * t + E.nz * n],
       quad(t0, t1, y0, y1, n, color, opts) {
         const [ax, az] = this.P(t0, n), [bx, bz] = this.P(t1, n);
@@ -694,33 +698,48 @@ const BUILDERS = {
       M(t, y, n, sx = 1, sy = 1, sz = 1) { const [x, z] = this.P(t, n); return faceMatrix(x, y, z, E.tx, E.tz, E.nx, E.nz).multiply(new THREE.Matrix4().makeScale(sx, sy, sz)); },
     });
     const S = on(F);
-    const archShape = (w, legs, hole = 0) => { // a round-headed arch w wide, its straight legs `legs` tall, from y 0
-      const sh = (hw) => { const p = new THREE.Shape(); p.moveTo(-hw, 0); p.lineTo(hw, 0); p.lineTo(hw, legs); p.absarc(0, legs, hw, 0, Math.PI, false); p.closePath(); return p; };
-      const p = sh(w / 2);
-      if (hole) { const h = sh(w / 2 - hole); p.holes.push(new THREE.Path(h.getPoints(12).reverse())); }
-      return new THREE.ShapeGeometry(p, 12);
+    // shapes on a face (local x, y in metres), extruded out of it; round bosses (medallions, rosettes, the rose window's hub)
+    const rectP = (p, x0, y0, x1, y1) => { p.moveTo(x0, y0); p.lineTo(x1, y0); p.lineTo(x1, y1); p.lineTo(x0, y1); p.closePath(); return p; };
+    const archP = (p, cx, hw, y0, legs) => { p.moveTo(cx - hw, y0); p.lineTo(cx + hw, y0); p.lineTo(cx + hw, y0 + legs); p.absarc(cx, y0 + legs, hw, 0, Math.PI, false); p.closePath(); return p; };
+    const ext = (shape, d) => new THREE.ExtrudeGeometry(shape, { depth: d, bevelEnabled: false, curveSegments: 12 });
+    const solid = (E, t, n, d, shape, color, opts) => B.geometry(ext(shape, d), E.M(t, 0, n), color, { cast: false, ...opts });
+    const ringOf = (outer, inner) => { const s = outer(new THREE.Shape()); s.holes.push(inner(new THREE.Path())); return s; };
+    const boss = (E, t, y, n, rx, ry, h, color, opts) => B.geometry(new THREE.CylinderGeometry(1, 1, h, 18).rotateX(Math.PI / 2).translate(0, 0, h / 2), E.M(t, y, n, rx, ry, 1), color, { cast: false, ...opts });
+    const glassArch = (E, t, hw, y0, legs, n, lit) => solid(E, t, n, 0.02, archP(new THREE.Shape(), 0, hw, y0, legs), glass, { lit });
+    // the terracotta skin over the upper storeys, D deep off the wall: its attic windows, the arch and the panels sunk
+    // into it (`holes`, given the face's t → local x), the ornament standing on it; below the canopy line, the wall itself
+    const D = 0.5;
+    const skin = (E, t0, t1, holes = []) => {
+      const mid = (t0 + t1) / 2, hl = (t1 - t0) / 2, lx = (t) => E.sx * (t - mid);
+      const s = rectP(new THREE.Shape(), -hl, 6.4, hl, H - 0.45), nw = Math.max(1, Math.round((t1 - t0) / 2.3)), attic = [];
+      for (let i = 0; i < nw; i++) attic.push(t0 + ((t1 - t0) * (i + 0.5)) / nw);
+      for (const c of attic) s.holes.push(rectP(new THREE.Path(), lx(c) - 0.42, 21.4, lx(c) + 0.42, 22.6));
+      for (const h of holes) s.holes.push(h(new THREE.Path(), lx));
+      solid(E, mid, 0, D, s, wall, wallLit);
+      for (const c of attic) { E.quad(c - 0.42, c + 0.42, 21.4, 22.6, 0.15, glass, { lit: '#d9b475' }); faceBox(B, E, c, 21.32, D + 0.06, 1.0, 0.12, 0.18, orn, ornLit); }
+      E.quad(t0, t1, 0, 6.45, 0.05, wall, wallLit); // (over the generic window grid)
+      faceBox(B, E, mid, 6.5, D / 2 + 0.06, t1 - t0 + 0.2, 0.28, D + 0.12, orn, ornLit); // the belt course on the canopy line
+      return mid;
     };
-    const disc = (E, t, y, n, rx, ry, color, opts) => B.geometry(DISC16, E.M(t, y, n, rx, ry, 1), color, { cast: false, ...opts });
-    // the entablature, attic and crested cornice along a face from t0 to t1 (the front's, and the bay round the corner)
-    const crown = (E, t0, t1, crest = true) => {
+    // the entablature and crested cornice along a face from t0 to t1, standing out from the skin
+    const crown = (E, t0, t1) => {
       const mid = (t0 + t1) / 2, len = t1 - t0;
-      E.quad(t0, t1, 19.4, 20.4, 0.1, orn, ornLit); // the frieze
-      for (let t = t0 + 0.45; t < t1 - 0.3; t += 0.85) E.quad(t - 0.2, t + 0.2, 19.6, 20.2, 0.14, deep); // its carved blocks
-      faceBox(B, E, mid, 20.65, 0.25, len + 0.3, 0.5, 0.5, orn, ornLit); // the dentil cornice
-      for (let t = t0 + 0.2; t < t1 - 0.1; t += 0.3) E.quad(t - 0.07, t + 0.07, 20.45, 20.62, 0.52, deep);
-      const nw = Math.max(1, Math.round(len / 2.3)); // the attic's small windows between pilasters
-      for (let i = 0; i < nw; i++) {
-        const c = t0 + (len * (i + 0.5)) / nw;
-        E.quad(c - 0.5, c + 0.5, 21.35, 22.65, 0.1, deep);
-        E.quad(c - 0.4, c + 0.4, 21.45, 22.55, 0.13, glass, { lit: '#d9b475' });
-      }
-      faceBox(B, E, mid, H - 0.1, 0.4, len + 0.8, 0.7, 0.8, orn, ornLit); // the top cornice
-      if (!crest) return;
-      faceBox(B, E, mid, H + 0.45, 0.45, len + 0.5, 0.4, 0.3, orn, ornLit); // its cresting: a low carved band, finials along it
-      for (let t = t0 + 0.6; t < t1 - 0.4; t += 1.2) { const [x, z] = E.P(t, 0.45); B.geometry(GEO.ico, place(x, H + 0.86, z, 0.16, 0.22, 0.16), orn); }
+      faceBox(B, E, mid, 19.9, D + 0.06, len, 1.0, 0.12, orn, ornLit); // the frieze
+      for (let t = t0 + 0.45; t < t1 - 0.3; t += 0.85) faceBox(B, E, t, 19.9, D + 0.15, 0.36, 0.6, 0.08, deep); // its carved blocks
+      faceBox(B, E, mid, 20.65, D + 0.25, len + 0.3, 0.5, 0.5, orn, ornLit); // the dentil cornice
+      for (let t = t0 + 0.2; t < t1 - 0.1; t += 0.3) E.quad(t - 0.07, t + 0.07, 20.45, 20.62, D + 0.52, deep);
+      faceBox(B, E, mid, H - 0.6, D + 0.15, len + 0.4, 0.3, 0.3, orn, ornLit); // the top cornice, stepping out
+      faceBox(B, E, mid, H - 0.1, D + 0.4, len + 0.8, 0.7, 0.8, orn, ornLit);
+      for (let t = t0 + 0.15; t < t1 - 0.05; t += 0.45) faceBox(B, E, t, H - 0.5, D + 0.62, 0.16, 0.2, 0.16, deep); // its modillions
+      faceBox(B, E, mid, H + 0.45, D + 0.45, len + 0.5, 0.4, 0.3, orn, ornLit); // its cresting: a low carved band, finials along it
+      for (let t = t0 + 0.6; t < t1 - 0.4; t += 1.2) { const [x, z] = E.P(t, D + 0.45); B.geometry(GEO.ico, place(x, H + 0.86, z, 0.16, 0.22, 0.16), orn); }
     };
     // --- the State St front ---
-    S.quad(-W, W, 0, H, 0.05, wall, wallLit); // (over the generic window grid)
+    const PIER = (4.55 + W) / 2;
+    skin(S, -W, W, [
+      (p, lx) => archP(p, lx(0), 3.3, 7.0, 7.2), // the great arch
+      ...[-1, 1].map((sx) => (p, lx) => rectP(p, lx(sx * PIER) - 0.85, 8.25, lx(sx * PIER) + 0.85, 17.05)), // the piers' panels
+    ]);
     S.quad(-W, W, 0, 0.9, 0.08, '#b9a98a'); // the granite plinth
     // street level: the doors and their transom under the canopy, the poster cases on the piers (no shows on them)
     for (let i = 0; i < 6; i++) {
@@ -734,87 +753,62 @@ const BUILDERS = {
       S.quad(c - 0.62, c + 0.62, 1.0, 3.2, 0.09, '#4a3b28');
       S.quad(c - 0.5, c + 0.5, 1.12, 3.08, 0.12, c > 0 ? '#b8574a' : '#4d6a8f', { lit: '#e8c890' });
     }
-    // the great arch: its carved archivolt and keystone, the arched window (lit warm after dark), its mullions, the rose
-    // window in its head, a rosette in each spandrel, the bay's framing pilasters
-    B.geometry(archShape(8.2, 7.2, 0.8), S.M(0, 7, 0.3), orn, { cast: false, ...ornLit });
-    faceBox(B, S, 0, 18.05, 0.4, 0.9, 1.3, 0.3, deep);
-    B.geometry(archShape(6.6, 7.2), S.M(0, 7, 0.12), glass, { cast: false, lit: '#e3a95e' });
-    for (const t of [-2.2, -1.1, 0, 1.1, 2.2]) S.quad(t - 0.07, t + 0.07, 7.1, 13.5, 0.17, '#eadcc0');
-    for (const y of [9.6, 11.7, 13.5]) S.quad(-3.3, 3.3, y - 0.07, y + 0.07, 0.17, '#eadcc0');
-    disc(S, 0, 15.5, 0.18, 1.85, 1.85, orn, ornLit);
-    disc(S, 0, 15.5, 0.21, 1.6, 1.6, '#7a4a26', { lit: '#ffc56a' });
-    for (let k = 0; k < 8; k++) B.geometry(PLANE1, S.M(0, 15.5, 0.23).multiply(new THREE.Matrix4().makeRotationZ((k * Math.PI) / 8)).multiply(new THREE.Matrix4().makeScale(3.2, 0.09, 1)), '#eadcc0', { cast: false });
-    disc(S, 0, 15.5, 0.25, 0.5, 0.5, orn);
+    // the great arch, sunk the skin's depth: the arched window (lit warm after dark) and its mullions, the rose window in
+    // its head; round it the carved archivolt standing out from the skin, the keystone, a rosette in each spandrel, the
+    // bay's pilasters
+    glassArch(S, 0, 3.3, 7.0, 7.2, 0.08, '#e3a95e');
+    for (const t of [-2.2, -1.1, 0, 1.1, 2.2]) faceBox(B, S, t, 10.3, 0.14, 0.14, 6.4, 0.1, '#eadcc0');
+    for (const y of [9.6, 11.7, 13.5]) faceBox(B, S, 0, y, 0.14, 6.6, 0.14, 0.1, '#eadcc0');
+    solid(S, 0, 0.1, 0.14, ringOf((p) => p.absarc(0, 15.5, 1.85, 0, Math.PI * 2, false), (p) => p.absarc(0, 15.5, 1.6, 0, Math.PI * 2, true)), orn, ornLit);
+    boss(S, 0, 15.5, 0.1, 1.6, 1.6, 0.03, '#7a4a26', { lit: '#ffc56a' });
+    for (let k = 0; k < 8; k++) B.geometry(PLANE1, S.M(0, 15.5, 0.15).multiply(new THREE.Matrix4().makeRotationZ((k * Math.PI) / 8)).multiply(new THREE.Matrix4().makeScale(3.2, 0.1, 1)), '#eadcc0', { cast: false });
+    boss(S, 0, 15.5, 0.1, 0.5, 0.5, 0.16, orn, ornLit);
+    solid(S, 0, D, 0.24, ringOf((p) => archP(p, 0, 4.1, 7.0, 7.2), (p) => archP(p, 0, 3.3, 7.0, 7.2)), orn, ornLit);
+    solid(S, 0, D + 0.24, 0.08, ringOf((p) => archP(p, 0, 3.75, 7.0, 7.2), (p) => archP(p, 0, 3.5, 7.0, 7.2)), deep); // (a carved bead round it)
+    faceBox(B, S, 0, 18.1, D + 0.3, 0.95, 1.4, 0.6, deep); // the keystone
     for (const sx of [-1, 1]) {
-      disc(S, sx * 3.55, 18.7, 0.12, 0.45, 0.45, deep);
-      S.quad(sx * 4.35 - 0.18, sx * 4.35 + 0.18, 6.6, 19.4, 0.12, orn, ornLit);
+      boss(S, sx * 3.6, 18.7, D, 0.5, 0.5, 0.14, deep);
+      boss(S, sx * 3.6, 18.7, D + 0.14, 0.24, 0.24, 0.08, orn);
+      faceBox(B, S, sx * 4.35, 12.9, D + 0.12, 0.42, 12.6, 0.24, orn, ornLit); // the pilaster
+      faceBox(B, S, sx * 4.35, 19.15, D + 0.18, 0.6, 0.4, 0.36, orn, ornLit); // its capital
     }
-    // the piers: a tall carved panel each, an oval cartouche over it
+    // the piers: a tall carved panel each, sunk in a framed recess, an oval cartouche over it
     for (const sx of [-1, 1]) {
-      const c = sx * ((4.55 + W) / 2);
-      S.quad(c - 1.1, c + 1.1, 8.0, 17.3, 0.1, orn, ornLit);
-      S.quad(c - 0.85, c + 0.85, 8.25, 17.05, 0.14, wall, wallLit);
-      S.quad(c - 0.3, c + 0.3, 8.6, 16.5, 0.17, deep);
-      disc(S, c, 18.35, 0.14, 0.85, 1.05, orn, ornLit);
-      disc(S, c, 18.35, 0.17, 0.58, 0.78, deep);
+      const c = sx * PIER;
+      solid(S, c, D, 0.1, ringOf((p) => rectP(p, -1.1, 8.0, 1.1, 17.3), (p) => rectP(p, -0.85, 8.25, 0.85, 17.05)), orn, ornLit);
+      S.quad(c - 0.85, c + 0.85, 8.25, 17.05, 0.22, wall, wallLit);
+      faceBox(B, S, c, 12.55, 0.3, 0.6, 7.9, 0.16, deep); // its carved upright
+      boss(S, c, 18.35, D, 0.85, 1.05, 0.2, orn, ornLit);
+      boss(S, c, 18.35, D + 0.2, 0.58, 0.78, 0.08, deep);
     }
     crown(S, -W, W);
-    faceBox(B, S, 0, H + 1.2, 0.5, 3.4, 1.7, 0.3, orn); // the cartouche crowning the arch, scrolls either side
-    disc(S, 0, H + 1.2, 0.67, 0.7, 0.7, deep);
-    for (const sx of [-1, 1]) faceBox(B, S, sx * 2.05, H + 0.75, 0.5, 0.7, 0.8, 0.26, orn);
-    // --- one bay round the corner on the south side: the same crown, its tall arched window ---
+    faceBox(B, S, 0, H + 1.2, D + 0.5, 3.4, 1.7, 0.3, orn); // the cartouche crowning the arch, scrolls either side
+    boss(S, 0, H + 1.2, D + 0.65, 0.7, 0.7, 0.1, deep);
+    for (const sx of [-1, 1]) faceBox(B, S, sx * 2.05, H + 0.75, D + 0.5, 0.7, 0.8, 0.26, orn);
+    // --- one bay round the corner on the south side: the same skin and crown, its tall arched window ---
     const se = lm.outlines.map((o) => frontEdge(o, 0, 1)).filter(Boolean).sort((a, b) => b.reach - a.reach)[0];
     if (se) {
       const C = on(se), sign = se.tx * F.nx + se.tz * F.nz > 0 ? 1 : -1; // (+sign·t runs toward the State St corner)
       const end = sign * se.half, from = end - sign * Math.min(10, se.half);
-      const [t0, t1] = [Math.min(from, end), Math.max(from, end)], mid = end - sign * 4.6;
-      C.quad(t0, t1, 0, H, 0.05, wall, wallLit);
+      const [t0, t1] = [Math.min(from, end), Math.max(from, end)], mw = end - sign * 4.6;
+      skin(C, t0, t1, [(p, lx) => archP(p, lx(mw), 1.15, 7.4, 5.2)]);
       C.quad(t0, t1, 0, 0.9, 0.08, '#b9a98a');
-      B.geometry(archShape(3.2, 6.0, 0.45), C.M(mid, 4.2, 0.12), orn, { cast: false, ...ornLit });
-      B.geometry(archShape(2.3, 6.0), C.M(mid, 4.2, 0.1), glass, { cast: false, lit: '#d9a560' });
-      C.quad(mid - 0.05, mid + 0.05, 4.3, 10.2, 0.16, '#eadcc0');
-      for (const y of [6.2, 8.2, 10.2]) C.quad(mid - 1.15, mid + 1.15, y - 0.05, y + 0.05, 0.16, '#eadcc0');
-      faceBox(B, C, mid, 12.4, 0.25, 3.6, 0.35, 0.4, orn); // its hood
-      disc(C, mid, 15.6, 0.14, 0.75, 0.95, orn, ornLit);
+      glassArch(C, mw, 1.15, 7.4, 5.2, 0.08, '#d9a560');
+      faceBox(B, C, mw, 10.0, 0.14, 0.1, 5.2, 0.1, '#eadcc0');
+      for (const y of [9.1, 10.8, 12.6]) faceBox(B, C, mw, y, 0.14, 2.3, 0.1, 0.1, '#eadcc0');
+      solid(C, mw, D, 0.2, ringOf((p) => archP(p, 0, 1.6, 7.4, 5.2), (p) => archP(p, 0, 1.15, 7.4, 5.2)), orn, ornLit);
+      faceBox(B, C, mw, 14.55, D + 0.2, 3.8, 0.35, 0.45, orn, ornLit); // its hood
+      boss(C, mw, 16.8, D, 0.75, 0.95, 0.18, orn, ornLit);
+      boss(C, mw, 16.8, D + 0.18, 0.5, 0.68, 0.07, deep);
       crown(C, t0, t1);
     }
-    // --- the vertical sign, over the north pier: red, bulb-lettered on both faces, chaser bulbs down its edges and its
-    // street edge, its gold crown and pointed red cap; at its foot, the name across the marquee's crest ---
-    const redLit = { lit: '#b81e28' }, goldLit = { cast: false, lit: '#c8912a' };
-    const tc = W - 2.6, top = 27.6, pitch = 2.75, depth = 3.2, thick = 1.2, n0 = 0.4, nC = n0 + depth / 2, y0 = 6.8; // (its foot on the canopy)
-    const T = on({ ...F, x: F.x + F.tx * tc, z: F.z + F.tz * tc });
-    faceBox(B, T, 0, (top + y0) / 2, nC, thick, top - y0, depth, red, redLit);
-    for (const side of [-1, 1]) {
-      faceBox(B, T, side * (thick / 2 + 0.03), (top + y0) / 2, nC, 0.06, top - y0 + 0.4, depth + 0.4, gold, goldLit);
-      faceBox(B, T, side * (thick / 2 + 0.05), (top + y0) / 2, nC, 0.05, top - y0 - 0.6, depth - 0.4, red, { cast: false, lit: '#b81e28' });
-      const nx = F.tx * side, nz = F.tz * side; // this face looks up / down State St
-      const [px, pz] = T.P(side * (thick / 2 + 0.09), nC);
-      'THEATRE'.split('').forEach((ch, k) => {
-        glyph(B, ch, px, top - 1.55 - k * pitch, pz, nx, nz, 0.46, BULB, { glow: true });
-        glyphHalo(B, ch, px - nx * 0.02, top - 1.55 - k * pitch, pz - nz * 0.02, nx, nz, 0.46, 0.2);
-      });
-      for (let y = y0 + 0.4; y <= top - 0.4; y += 0.9) // chaser bulbs down both edges
-        for (const e of [-1, 1]) {
-          const [ox, oz] = T.P(side * (thick / 2 + 0.09), nC + e * (depth / 2 - 0.25));
-          B.face([ox - nz * 0.1, y - 0.1, oz + nx * 0.1], [ox + nz * 0.1, y - 0.1, oz - nx * 0.1], [ox + nz * 0.1, y + 0.1, oz - nx * 0.1], [ox - nz * 0.1, y + 0.1, oz + nx * 0.1], [nx, 0, nz], BULB, { glow: true });
-        }
-    }
-    for (let y = y0 + 0.5; y <= top - 0.4; y += 0.6) T.quad(-0.11, 0.11, y - 0.11, y + 0.11, n0 + depth + 0.21, BULB, { glow: true }); // the street edge's bulbs
-    for (const y of [12, 22]) faceBox(B, T, 0, y, n0 / 2, 0.3, 0.3, n0 + 0.1, '#3b3839'); // its brackets off the wall
-    faceBox(B, T, 0, y0 - 0.2, nC, thick + 0.3, 0.4, depth + 0.3, gold, goldLit); // its foot
-    faceBox(B, T, 0, top + 0.45, nC, thick + 0.5, 0.9, depth + 0.8, gold, goldLit); // the crown's gold capital
-    const capM = (scale, w) => { // the pointed cap, in the sign's own plane (local x out from the wall, z across it)
-      const [x, z] = T.P(0, nC);
-      return new THREE.Matrix4().makeBasis(new THREE.Vector3(F.nx, 0, F.nz), new THREE.Vector3(0, 1, 0), new THREE.Vector3(-F.nz, 0, F.nx))
-        .setPosition(x, top + 0.9, z).multiply(new THREE.Matrix4().makeScale(scale, scale, 1)).multiply(new THREE.Matrix4().makeTranslation(0, 0, -w / 2));
-    };
-    const cap = new THREE.Shape(), D = depth / 2 + 0.2;
-    cap.moveTo(-D, 0); cap.lineTo(D, 0); cap.lineTo(D, 1.1); cap.quadraticCurveTo(D * 0.35, 1.5, 0, 3.0); cap.quadraticCurveTo(-D * 0.35, 1.5, -D, 1.1); cap.closePath();
-    B.geometry(new THREE.ExtrudeGeometry(cap, { depth: thick + 0.3, bevelEnabled: false, curveSegments: 6 }), capM(1.0, thick + 0.3), gold, goldLit);
-    B.geometry(new THREE.ExtrudeGeometry(cap, { depth: thick + 0.5, bevelEnabled: false, curveSegments: 6 }), capM(0.82, thick + 0.5), red, { cast: false, ...redLit });
-    { const [x, z] = T.P(0, nC); B.geometry(GEO.ico, place(x, top + 0.9 + 3.15, z, 0.3, 0.3, 0.3), gold, goldLit); }
-    // the marquee's canopy over the sidewalk: its lit fascia, bulbs along it, gold edges and cresting; on its crest,
-    // under the sign, the name in bulbs on a red band before a gold medallion (no show boards, no sponsor)
+    // --- the vertical sign over the north pier, and the medallion at its foot on the marquee's crest: their own meshes,
+    // shaped and painted as the real ones are (theatre-sign.js); here only its brackets off the wall ---
+    const goldLit = { cast: false, lit: '#c8912a' };
+    const tc = W - 2.6, T = on({ ...F, x: F.x + F.tx * tc, z: F.z + F.tz * tc });
+    for (const y of [12, 22]) faceBox(B, T, 0, y, 0.25, 0.3, 0.3, 0.5, '#3b3839');
+    // the marquee's canopy over the sidewalk: its lit fascia, bulbs along it and under it, gold edges and cresting (no
+    // show boards, no sponsor); the medallion and the name on its crest come with the sign
     const cy = 5.9, cd = 4.6;
     faceBox(B, S, 0, cy, cd / 2, 2 * W - 0.6, 1.0, cd, '#f4ecda', { lit: '#c9b58a' });
     for (const dy of [0.55, -0.55]) faceBox(B, S, 0, cy + dy, cd - 0.03, 2 * W - 0.5, 0.12, 0.12, gold, goldLit); // (gold edges along its fascia)
@@ -825,16 +819,8 @@ const BUILDERS = {
     }
     faceBox(B, S, 0, cy + 0.66, cd - 0.12, 2 * W - 0.6, 0.24, 0.1, gold, goldLit); // its gilded crest, knobs along it
     for (let t = -W + 0.7; t <= W - 0.7; t += 0.9) { const [x, z] = S.P(t, cd - 0.12); B.geometry(GEO.ico, place(x, cy + 0.9, z, 0.11, 0.13, 0.11), gold, goldLit); }
-    const lt = Math.min(tc, W - 3.3), L = on({ ...F, x: F.x + F.tx * lt, z: F.z + F.tz * lt }), ly = cy + 1.35, lc = 0.15, lp = 0.84;
-    disc(L, 0, ly + 0.15, cd - 0.32, 1.25, 1.25, gold, goldLit);
-    disc(L, 0, ly + 0.15, cd - 0.29, 1.02, 1.02, red, redLit);
-    faceBox(B, L, 0, ly, cd - 0.25, 7 * lp + 0.4, 1.15, 0.14, red, redLit);
-    const right = [F.nz, -F.nx], [mx, mz] = L.P(0, cd - 0.16);
-    'THEATRE'.split('').forEach((ch, i) => {
-      const off = (i - 3) * lp;
-      glyph(B, ch, mx + right[0] * off, ly, mz + right[1] * off, F.nx, F.nz, lc, BULB, { glow: true });
-      glyphHalo(B, ch, mx + right[0] * off - F.nx * 0.015, ly, mz + right[1] * off - F.nz * 0.015, F.nx, F.nz, lc, 0.08);
-    });
+    const lt = Math.min(tc, W - 2.9);
+    (ctx.dynamic ??= []).push(theatreSign({ x: T.x, z: T.z, nx: F.nx, nz: F.nz }, { logoAt: lt - tc, crest: { y: cy + 0.55, x: cd - 0.35 } }));
     occlude(occluders, lm.outlines, H + 1);
   },
 
