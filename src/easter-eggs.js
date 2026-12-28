@@ -1097,6 +1097,7 @@ function streetFloat(rng) {
  * float, flag bearers) on its own, so the column can march south while the crowd stays put.
  */
 function streetParade(L, w, onWalk, rng, floatAt = null) {
+  const fans = []; // the spectators' spots (block-local), for their crowd
   const pb = new PartBuilder();
   // police sawhorses across both ends of the block
   for (const z of [-L / 2, L / 2]) for (let x = -w / 2 + 1.1; x <= w / 2 - 1.0; x += 2.4) sawhorse(pb, x, z);
@@ -1108,8 +1109,10 @@ function streetParade(L, w, onWalk, rng, floatAt = null) {
       for (let z = -L / 2 + 0.5; z < L / 2 - 0.5; z += gap * (0.8 + rng() * 0.45)) {
         const x = s * (w / 2 + off) + (rng() - 0.5) * 0.25;
         if (!onWalk(x, z)) continue;
-        const fan = { phase: rng() * 6.28, bounce: 0.06 + rng() * 0.16, sway: 0.07 + rng() * 0.1, freq: 0.8 + rng() * 0.6 };
-        dance(pb, spectator(rng, { flag: rng() < 0.2 }), x, SLAB_H, z, s > 0 ? -Math.PI / 2 + (rng() - 0.5) * 0.6 : Math.PI / 2 + (rng() - 0.5) * 0.6, fan);
+        rng(); rng(); rng(); rng(); // (the old figures' beat: drawn still, so the column after falls as it always did)
+        const flag = rng() < 0.2;
+        spectator(rng, { flag });
+        fans.push({ x, z, rot: s > 0 ? -Math.PI / 2 + (rng() - 0.5) * 0.6 : Math.PI / 2 + (rng() - 0.5) * 0.6 }); // (crowd.js: watching, waving)
       }
     }
   }
@@ -1133,7 +1136,7 @@ function streetParade(L, w, onWalk, rng, floatAt = null) {
     fb.box(px + 0.33, 3.25, pz + 0.01, 0.6, 0.48, 0.04, '#2a3f8f');
     dance(column, fb, (c - 1.5) * 1.8, 0, fz - 9.5, 0, { phase: Math.PI / 2, bounce: 0.16, sway: 0.05, freq: 1 });
   }
-  return { still: pb, column, front };
+  return { still: pb, column, front, fans };
 }
 
 /** Christkindlmarket stalls: 'hut' = timber with a red-and-white striped roof, 'tent' = white chalet tent. */
@@ -1879,6 +1882,12 @@ export class EasterEggs {
     // the column marches south (the block's local +z) and stops short of the sawhorses at the south end
     const drift = { speed: 0.4, limit: Math.max(0, L / 2 - parade.front - 2), dir: [Math.sin(rot), Math.cos(rot)] };
     const spot = { x: m.x, z: m.z, rot, y: 0, colliders: cols, edges: [e], extras: [{ name: 'column', build: () => parade.column, drift }] };
+    { // the spectators: crowd.js people, standing behind the barriers watching the column, some waving or cheering
+      const y = groundAt(m.x, m.z) + SLAB_H;
+      spot.crowd = new Crowd(parade.fans.map((p) => { const [x, z] = world(p.x, p.z); return { x, y, z, rot: rot + p.rot }; }), mulberry32(1987), { mode: 'stand', season: 'winter', wave: 0.35, cheer: 0.12, name: 'parade-spectators' });
+      spot.crowd.show(false);
+      this.group.add(...spot.crowd.meshes);
+    }
     this.addPop('parade', () => parade.still, [spot]);
     // the Federal Plaza block and the closed street: mission targets keep out of it while the parade is out
     this.paradeZone = { x: m.x, z: m.z, r: Math.max(75, L / 2 + 40) };
@@ -2075,6 +2084,7 @@ export class EasterEggs {
     pop.alive = 0;
     spot.mesh.visible = true;
     for (const x of spot.extras ?? []) { x.moved = 0; x.mesh.position.set(spot.x, x.mesh.position.y, spot.z); x.mesh.updateMatrix(); x.mesh.visible = true; }
+    spot.crowd?.show(true);
     for (const c of spot.cols) c.off = false;
     if (spot.edges) { // close the street: no cars routed in, any already there recycled elsewhere
       for (const e of spot.edges) e.closed = true;
@@ -2087,6 +2097,7 @@ export class EasterEggs {
     if (!s) return;
     s.mesh.visible = false;
     for (const x of s.extras ?? []) x.mesh.visible = false;
+    s.crowd?.show(false);
     for (const c of s.cols) c.off = true;
     for (const e of s.edges ?? []) e.closed = false;
     pop.active = null;
