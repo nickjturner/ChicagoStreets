@@ -242,7 +242,7 @@ let crowdMat = null;
  * cheerer's both, a dancer bouncing with fists pumping. All on the crowd clock: nothing per frame for a crowd at rest.
  */
 export function crowdMaterial() {
-  return (crowdMat ??= lampToonMaterial('cjs2-crowd-v3', (sh) => {
+  return (crowdMat ??= lampToonMaterial('cjs2-crowd-v4', (sh) => {
     sh.uniforms.uTime = crowdTime;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
@@ -283,7 +283,7 @@ float crowdAngle( float pt, vec4 an, float t ) {
   float cAng = crowdAngle( part, iAnim, uTime );
   objectNormal = iAnim.w > 3.5 ? crowdSkate( objectNormal, part, iAnim.x ) : crowdTurn( objectNormal, cAng );`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-  vec3 cPiv = part > 2.5 && part < 4.5 ? vec3( 0.0, 1.36, 0.0 ) : vec3( 0.0, 0.88, 0.0 );
+  vec3 cPiv = part > 2.5 && part < 4.5 ? vec3( 0.0, 1.385, 0.0 ) : vec3( 0.0, 0.88, 0.0 );
   if ( iAnim.w > 3.5 ) transformed = crowdSkate( transformed - cPiv, part, iAnim.x ) + cPiv;
   else if ( part > 0.5 ) transformed = crowdTurn( transformed - cPiv, cAng ) + cPiv;
   float cBob = iAnim.y * 0.025 * abs( cos( iAnim.x ) );

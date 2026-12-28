@@ -20,7 +20,7 @@ const SKIN = ['#f7dcc8', '#f0c6a2', '#e7b48f', '#dda77c', '#d29b72', '#c98d63', 
 const HAIR = ['#141110', '#1f1815', '#2a1d16', '#3b2a1e', '#4a3426', '#5a4030', '#6b4a32', '#8a6a48', '#b08a58', '#c9a35a', '#a34e2a', '#8f887f', '#b9b4ad', '#e4e1dc'];
 const SKIRTS = ['#24242c', '#3d5a8c', '#c8323c', '#2f6fd6', '#efe3c8', '#3a5a40', '#e0b33a', '#7a1f2b', '#8a8f9c'];
 // the cuts (people.js crowdCut): men's, women's (':f': her build and hair, a skirt with the summer tee) and baseball caps
-const CUTS = { summer: ['tee', 'tee:cap', 'tee:f', 'tank', 'tank:f', 'hoodie:f', 'jacket:cap'], winter: ['jacket', 'jacket:cap', 'jacket:f', 'hoodie', 'hoodie:f', 'coat', 'coat:f', 'puffer'] };
+const CUTS = { summer: ['tee', 'tee:cap', 'tee:f', 'tank', 'tee:f', 'hoodie:f', 'jacket:cap'], winter: ['jacket', 'jacket:cap', 'jacket:f', 'hoodie', 'hoodie:f', 'coat', 'coat:f', 'puffer'] };
 const SEATED = { summer: ['tee', 'tee:f', 'jacket:cap', 'hoodie:f'], winter: ['jacket', 'jacket:f', 'coat:f', 'puffer'] };
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1), _up = new THREE.Vector3(0, 1, 0), _c = new THREE.Color();

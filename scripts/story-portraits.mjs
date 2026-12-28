@@ -39,24 +39,24 @@ const SETUP = `
     if (boards) for (const sx of [-1, 1]) pb.box(sx * (f.shoulder[0] - 0.01), f.sh + 0.012, 0, 0.07, 0.014, 0.1, boards);
   };
   const looks = {
-    rob: { bg: '#66507f', make: () => createRob().group },
-    lawson: { bg: '#3f5a70', make: () => createLawson().group },
-    dwayne: { bg: '#4a6496', make: () => createDwayne({ variant: 'casual' }).group },
-    jewel: { bg: '#66507f', make: () => walkingPerson({ sex: 'f', hairStyle: 'long', hat: false, hair: '#5a3a24', skin: '#e7b48f', coat: '#f4f2ec', style: 'tee', sleeve: 'long', legs: '#2c3a5a', arms: 'down', stripes: { color: '#17171c' } }, vehicleMaterial()).group },
-    dispatch: { bg: '#66507f', make: () => walkingPerson({ sex: 'm', hairStyle: 'short', hat: false, hair: '#2a1d16', skin: '#d29b72', coat: '#26355f', legs: '#26355f', shirt: '#dbe4f5', tie: '#121725', arms: 'down', decorate: uniform({ badge: '#ffd84a', patch: '#2c55c4' }) }, vehicleMaterial()).group },
-    'cfd-dispatch': { bg: '#7a3d2e', make: () => walkingPerson({ sex: 'm', hairStyle: 'crop', hat: false, hair: '#3a2a20', skin: '#e0aa85', coat: '#262b33', legs: '#262b33', shirt: '#dfe5ee', tie: '#c8202a', arms: 'down', decorate: uniform({ badge: '#c8202a', boards: '#ffd84a', stripe: '#c9ced6' }) }, vehicleMaterial()).group },
-    'ems-dispatch': { bg: '#356f72', make: () => walkingPerson({ sex: 'f', hairStyle: 'ponytail', hat: false, hair: '#2a1d16', skin: '#c98d63', coat: '#1d4e57', legs: '#1d4e57', style: 'jacket', shirt: '#f2f6f7', arms: 'down', decorate: uniform({ badge: '#2c55c4', boards: '#dfe8ec', stripe: '#dfe8ec' }) }, vehicleMaterial()).group },
-    'transit-dispatch': { bg: '#123240', make: () => walkingPerson({ sex: 'm', hairStyle: 'crop', hair: '#1f1815', skin: '#c98e69', coat: '#2a6c8a', legs: '#1f5670', style: 'jacket', shirt: '#f7f4e8', cap: '#1f5670', capStyle: 'police', capBand: '#1f5670', capChecks: '#1f5670', arms: 'down', decorate: uniform({ badge: '#ffd23f', boards: '#f7f4e8', capped: true }) }, vehicleMaterial()).group },
+    rob: { bg: '#66507f', make: () => createRob() },
+    lawson: { bg: '#3f5a70', make: () => createLawson() },
+    dwayne: { bg: '#4a6496', make: () => createDwayne({ variant: 'casual' }) },
+    jewel: { bg: '#66507f', make: () => walkingPerson({ sex: 'f', hairStyle: 'long', hat: false, hair: '#5a3a24', skin: '#e7b48f', coat: '#f4f2ec', style: 'tee', sleeve: 'long', legs: '#2c3a5a', arms: 'down', stripes: { color: '#17171c' } }, vehicleMaterial()) },
+    dispatch: { bg: '#66507f', make: () => walkingPerson({ sex: 'm', hairStyle: 'short', hat: false, hair: '#2a1d16', skin: '#d29b72', coat: '#26355f', legs: '#26355f', shirt: '#dbe4f5', tie: '#121725', arms: 'down', decorate: uniform({ badge: '#ffd84a', patch: '#2c55c4' }) }, vehicleMaterial()) },
+    'cfd-dispatch': { bg: '#7a3d2e', make: () => walkingPerson({ sex: 'm', hairStyle: 'crop', hat: false, hair: '#3a2a20', skin: '#e0aa85', coat: '#262b33', legs: '#262b33', shirt: '#dfe5ee', tie: '#c8202a', arms: 'down', decorate: uniform({ badge: '#c8202a', boards: '#ffd84a', stripe: '#c9ced6' }) }, vehicleMaterial()) },
+    'ems-dispatch': { bg: '#356f72', make: () => walkingPerson({ sex: 'f', hairStyle: 'ponytail', hat: false, hair: '#2a1d16', skin: '#c98d63', coat: '#1d4e57', legs: '#1d4e57', style: 'jacket', shirt: '#f2f6f7', arms: 'down', decorate: uniform({ badge: '#2c55c4', boards: '#dfe8ec', stripe: '#dfe8ec' }) }, vehicleMaterial()) },
+    'transit-dispatch': { bg: '#123240', make: () => walkingPerson({ sex: 'm', hairStyle: 'crop', hair: '#1f1815', skin: '#c98e69', coat: '#2a6c8a', legs: '#1f5670', style: 'jacket', shirt: '#f7f4e8', cap: '#1f5670', capStyle: 'police', capBand: '#1f5670', capChecks: '#1f5670', arms: 'down', decorate: uniform({ badge: '#ffd23f', boards: '#f7f4e8', capped: true }) }, vehicleMaterial()) },
   };
   const sun = (() => { let s = null; c.scene.traverse((o) => { if (o.isDirectionalLight && !s) s = o; }); return s; })();
   const toSun = new THREE.Vector3().subVectors(sun.position, sun.target.position); toSun.y = 0; toSun.normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.5);
   const base = c.player.pos.clone().add(new THREE.Vector3(0, 40, 0));
   window.__shoot = (name) => {
     window.__cur?.forEach((o) => c.scene.remove(o));
-    const L = looks[name], g = L.make(); g.position.copy(base); g.rotation.y = Math.atan2(toSun.x, toSun.z) + 0.24; g.traverse((o) => { o.frustumCulled = false; });
+    const L = looks[name], made = L.make(), g = made.group, ey = made.fig?.head?.eye ?? 1.613; g.position.copy(base); g.rotation.y = Math.atan2(toSun.x, toSun.z) + 0.24; g.traverse((o) => { o.frustumCulled = false; });
     const wall = new THREE.Mesh(new THREE.PlaneGeometry(4, 4), new THREE.MeshBasicMaterial({ color: L.bg })); wall.position.copy(base).addScaledVector(toSun, -1.4).add(new THREE.Vector3(0, 1.5, 0)); wall.lookAt(base.clone().addScaledVector(toSun, 5).add(new THREE.Vector3(0, 1.5, 0)));
     c.scene.add(g, wall); window.__cur = [g, wall];
-    const eye = base.clone().addScaledVector(toSun, 2.5).add(new THREE.Vector3(0, 1.64, 0)), look = base.clone().add(new THREE.Vector3(0, 1.57, 0));
+    const eye = base.clone().addScaledVector(toSun, 2.5).add(new THREE.Vector3(0, ey + 0.027, 0)), look = base.clone().add(new THREE.Vector3(0, ey - 0.043, 0));
     c.rig.update = function () { const cm = this.camera; cm.position.copy(eye); cm.lookAt(look); cm.fov = 10.5; cm.updateProjectionMatrix(); cm.updateMatrixWorld(); };
   };`;
 
