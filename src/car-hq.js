@@ -28,12 +28,12 @@ const TAG = { none: 0, head: 1, tail: 2, sign: 3, policeR: 4, policeB: 5, topper
 
 // curve / bevel / steps: the body's rounding (segments per rounded corner, bevel rings, divisions across the car);
 // pc / pb: the same for the small parts (lamps, plates, trim); tess: how finely a part laid on a curved panel is cut
-// to follow it. Budgets (triangles): hero ~60k, traffic ~12k, parked ~5k, lod ~1.5k.
+// to follow it; body: how finely the body is cut so it bends round its section (makeWarp). Budgets (triangles): hero ~60k, traffic ~12k, parked ~5k, lod ~1.5k.
 const DETAIL = {
-  hero: { name: 'hero', curve: 8, bevel: 3, steps: 10, arch: 24, lathe: 40, rim: 36, pc: 3, pb: 2, tess: 0.1, inside: true, fine: true, seals: true },
-  traffic: { name: 'traffic', curve: 4, bevel: 2, steps: 5, arch: 12, lathe: 22, rim: 18, pc: 1, pb: 1, tess: 0.22, inside: true, fine: false, seals: true },
-  parked: { name: 'parked', curve: 2, bevel: 1, steps: 3, arch: 8, lathe: 14, rim: 12, pc: 1, pb: 1, tess: 0.3, inside: false, fine: false, seals: false, min: true },
-  lod: { name: 'lod', curve: 1, bevel: 0, steps: 1, arch: 5, lathe: 8, rim: 6, pc: 1, pb: 0, tess: 0, inside: false, fine: false, seals: false, min: true, bare: true },
+  hero: { name: 'hero', curve: 8, bevel: 3, steps: 10, arch: 24, lathe: 40, rim: 36, pc: 3, pb: 2, tess: 0.1, body: 0.16, inside: true, fine: true, seals: true },
+  traffic: { name: 'traffic', curve: 4, bevel: 2, steps: 5, arch: 12, lathe: 22, rim: 18, pc: 1, pb: 1, tess: 0.22, body: 0.3, inside: true, fine: false, seals: true },
+  parked: { name: 'parked', curve: 2, bevel: 1, steps: 3, arch: 8, lathe: 14, rim: 12, pc: 1, pb: 1, tess: 0.3, body: 0.4, inside: false, fine: false, seals: false, min: true },
+  lod: { name: 'lod', curve: 1, bevel: 0, steps: 1, arch: 5, lathe: 8, rim: 6, pc: 1, pb: 0, tess: 0, body: 0.6, inside: false, fine: false, seals: false, min: true, bare: true },
 };
 
 // finishes for the vertex-coloured parts material: colour, roughness, metalness (clear: a parked car's clearcoat)
@@ -321,9 +321,13 @@ class Kit {
   /** A plate on both flanks: outline [[z, y, r]…], from x0 to x1 outside the body's side (hw). */
   side(pts, x0, x1, fin, { bevel = 0.004, holes = [], key = null, crease = 0.6, warp = true, both = true } = {}) {
     for (const sx of both ? [-1, 1] : [1]) {
-      const g = extrudeAcross(shapeOf(pts, holes), this.s.hw + x0, this.s.hw + x1, bevel, this.d, 1, this.d.pc, this.d.pb); // (the flanks are flat)
+      const g = extrudeAcross(shapeOf(pts, holes), this.s.hw + x0, this.s.hw + x1, bevel, this.d, 1, this.d.pc, this.d.pb);
       if (sx < 0) mirrorX(g);
-      if (key) this.paint(g, key, { crease, warp }); else this.part(g, fin, { crease, warp });
+      // (a tall plate is cut fine, so it bends with the flank's rolled section: flat, its middle sank inside the door; a
+      // small one, or any on a parked car, stays as it is)
+      const ys = pts.map((p) => p[1]), tall = Math.max(...ys) - Math.min(...ys) > 0.2;
+      const tess = warp && tall && !this.d.min ? Math.min(this.d.body ?? 0.3, 0.15) : 0;
+      if (key) this.paint(g, key, { crease, warp, tess }); else this.part(g, fin, { crease, warp, tess });
     }
   }
   /** A part lying on the body's top: profile [[z, y, r]…] (y up from the panel), across x ∈ ±hx. */
@@ -344,7 +348,7 @@ class Kit {
 function makeWarp(s) {
   const zs = s.L / 2 - s.endLen;
   // the flanks' section: full width at the shoulder line, rolling in below it to the sills (a slab side reads as a toy's)
-  const sh = s.shoulder ?? s.belt - 0.12, roll = s.roll ?? 0.07;
+  const sh = s.shoulder ?? s.belt - 0.12, roll = s.roll ?? 0.07, lean = s.lean ?? 0.035;
   return (g) => {
     const a = g.getAttribute('position').array;
     for (let i = 0; i < a.length; i += 3) {
@@ -355,6 +359,7 @@ function makeWarp(s) {
       if (y > s.belt) k *= 1 - s.th * Math.min(1, (y - s.belt) / (s.roof - s.belt));
       if (y < s.sill) k *= 1 - s.tuck * Math.min(1, (s.sill - y) / (s.sill - s.yB));
       if (y < sh) k *= 1 - roll * (1 - Math.max(0, (y - s.yB) / (sh - s.yB))) ** 2;
+      else if (lean) k *= 1 - lean * Math.min(1, (y - sh) / (s.belt - sh)); // (over the shoulder line the flank leans in: it catches the light)
       a[i] = x * k;
       a[i + 2] = z - Math.sign(z) * R.endK * f2 * Math.min(1.5, u * u);
     }
@@ -372,8 +377,9 @@ function buildShell(kit) {
   const bodyShape = shapeOf(outline);
   kit.body = new Outline(bodyShape);
   kit.arches = arches;
-  // (its flanks cut fine, so they can bend round the rolled section without streaking: makeWarp)
-  kit.paint(extrudeAcross(bodyShape, -s.hw, s.hw, s.bevel ?? 0.06, d, d.steps, d.curve, d.bevel, d.tess || 0.45), 'body', { crease: 0.7 });
+  // (cut fine all over — flanks, rounded edges and walls alike, by the one conforming rule — so it bends round the
+  // section without streaks or cracks where a fine flank meets its coarser edge: makeWarp)
+  kit.paint(extrudeAcross(bodyShape, -s.hw, s.hw, s.bevel ?? 0.06, d, d.steps), 'body', { crease: 0.7, tess: d.body });
   // the glasshouse: one closed glass shell, its roof and pillars covered by painted panels
   const ghShape = shapeOf(s.gh);
   kit.gh = new Outline(ghShape);
@@ -577,17 +583,21 @@ function buildHardware(s, d) {
 }
 
 // --- the kinds ------------------------------------------------------------------------------------------------------------
+// A modern sedan (after a reference photo of today's family sedans): a low nose under a hood that slopes down to it, the
+// beltline rising to a short high trunk, one arched roofline flowing into a long back screen, big rims filling the
+// arches; the flanks lean in over a crisp shoulder line and roll in under it (roll / lean: makeWarp), so they read lit
+// above it and in shade below, and don't look like a slab.
 const SEDAN = {
-  L: 4.8, W: 2.3, hw: 1.02, yB: 0.2, wheelR: 0.38, wheelZ: 1.45, wheelX: 0.85, tyreW: 0.29, rimFrac: 0.62, archR: 0.435, bevel: 0.035, // (a tighter edge: the front arch runs close under the hood line)
-  body: [[2.22, 0.2, 0.03], [2.37, 0.29, 0.08], [2.42, 0.5, 0.12], [2.36, 0.71, 0.1], [2.08, 0.81, 0.3], [0.8, 0.93, 0.1],
-    [-1.3, 0.975, 0.25], [-2.18, 0.995, 0.1], [-2.37, 0.86, 0.1], [-2.42, 0.52, 0.1], [-2.3, 0.2, 0.03]],
-  belt: 0.95, roof: 1.46, th: 0.27, endK: 0.11, pinch: 0, endLen: 1.0, tuck: 0, sill: 0.42,
-  gh: [[0.97, 0.86, 0], [0.02, 1.43, 0.16], [-0.86, 1.465, 0.32], [-1.56, 0.965, 0.05], [-1.56, 0.86, 0]],
-  ghHW: 0.9, windows: [[1.0, -0.36], [-0.46, -1.04], [-1.11, -1.6]], fw: 0.065, yb: 0.975, roofZ: [0.06, -0.93],
+  L: 4.85, W: 2.3, hw: 1.02, yB: 0.2, wheelR: 0.36, wheelZ: 1.45, wheelX: 0.82, tyreW: 0.29, rimFrac: 0.68, archR: 0.415, bevel: 0.035, // (the arch's top well under the low hood: closer, the flank folds there)
+  body: [[2.24, 0.2, 0.03], [2.39, 0.29, 0.08], [2.44, 0.46, 0.12], [2.39, 0.66, 0.12], [2.2, 0.765, 0.22], [0.95, 0.95, 0.12],
+    [-1.45, 0.995, 0.2], [-2.22, 1.02, 0.08], [-2.4, 0.94, 0.08], [-2.44, 0.56, 0.1], [-2.32, 0.2, 0.03]],
+  belt: 0.95, roof: 1.47, th: 0.3, endK: 0.11, pinch: 0, endLen: 1.0, tuck: 0, sill: 0.42, shoulder: 0.83, roll: 0.12, lean: 0.04,
+  gh: [[0.97, 0.88, 0], [0.2, 1.35, 0.22], [-0.4, 1.47, 0.45], [-1.15, 1.38, 0.3], [-1.66, 1.0, 0.06], [-1.66, 0.88, 0]],
+  ghHW: 0.9, windows: [[1.0, -0.32], [-0.4, -1.02], [-1.08, -1.62]], fw: 0.05, yb: 0.97, roofZ: [0.12, -1.05],
   rim: 'split10', rimFin: 'alloy', caliper: 'grey',
   cabin: { floor: 0.99, z0: 0.62, z1: -1.42, dashZ: 0.42, dashH: 0.12, driverX: 0.4, wheelZ: 0.36,
     rows: [{ z: -0.12, xs: [-0.4, 0.4], back: 0.36, head: 0.13, cushion: true }, { z: -0.98, xs: [0], w: 1.45, back: 0.26, head: 0.1, heads: [-0.48, 0, 0.48] }] },
-  mirror: { z: 0.72, y: 1.04 }, handles: [0.24, -0.74], doors: [0.97, -0.4, -0.97],
+  mirror: { z: 0.78, y: 1.0 }, handles: [0.24, -0.74], doors: [0.97, -0.4, -1.02],
 };
 // The hero: the game icon's late-'60s muscle coupe — a blunt grille face and a long, nearly flat hood, a short roof, the
 // rear glass sloping down to a short flat trunk deck that kicks up in a ducktail, and big, fat wheels under the haunches.
@@ -744,38 +754,39 @@ function exhaust(kit, xs, y, r = 0.034) {
  */
 function sedanEnds(kit) {
   const min = kit.d.min;
-  // the nose: big swept LED clusters in gloss-black housings (two projectors, a running-light brow, the flasher at the
-  // outer corner), wrapping round onto the wings; the wide black grille between them, a silver line over it
-  const head = [[0.4, 0.6, 0.03], [0.93, 0.615, 0.05], [0.955, 0.775, 0.04], [0.48, 0.755, 0.04]];
+  // the nose: slim LED clusters low at the hood's front edge, swept back and up into the wings, in gloss-black
+  // housings (two projectors, a running-light brow along the top, the flasher at the outer corner); the grille between
+  // and under them, a silver line over it; the lower intake, its silver lip
+  const head = [[0.36, 0.5, 0.03], [0.88, 0.535, 0.05], [0.955, 0.645, 0.04], [0.44, 0.6, 0.04]];
   kit.front(offsetPoly(head, 0.016), 0.016, FIN.gloss, { inset: 0.008 });
   kit.front(head, 0.014, FIN.head, { inset: 0.004 });
-  for (const x of [0.56, 0.76]) roundLamp(kit, x, 0.675, 0.045, FIN.bowl, { lift: 0.008 });
-  if (!min) kit.front([[0.46, 0.73, 0.004], [0.93, 0.748, 0.004], [0.935, 0.762, 0.004], [0.47, 0.744, 0.004]], 0.006, FIN.drl, { inset: -0.006 });
-  kit.front([[0.86, 0.62, 0.01], [0.93, 0.622, 0.01], [0.935, 0.66, 0.01], [0.86, 0.658, 0.01]], 0.01, FIN.ind, { inset: -0.01 });
-  kit.side(rect(2.02, 0.63, 2.2, 0.67, 0.015), -0.004, 0.012, FIN.ind, { bevel: 0.003 }); // the amber side marker
-  kit.front(rect(-0.38, 0.44, 0.38, 0.62, 0.05), 0.012, FIN.gloss, { inset: 0.006, both: false });
-  if (!min) for (let i = 0; i < 3; i++) kit.front(rect(-0.34, 0.48 + i * 0.045, 0.34, 0.492 + i * 0.045, 0.004), 0.008, FIN.darkAlloy, { inset: -0.005, both: false });
-  kit.front(rect(-0.39, 0.625, 0.39, 0.64, 0.006), 0.012, FIN.chrome, { inset: 0.004, both: false });
-  kit.front(rect(-0.66, 0.27, 0.66, 0.4, 0.04), 0.012, FIN.black, { inset: 0.008, both: false });
-  kit.front(rect(-0.56, 0.255, 0.56, 0.27, 0.006), 0.01, FIN.chrome, { inset: 0.004, both: false });
-  plate(kit, 0.34);
+  for (const x of [0.52, 0.7]) roundLamp(kit, x, 0.552, 0.04, FIN.bowl, { lift: 0.008 });
+  if (!min) kit.front([[0.44, 0.585, 0.004], [0.94, 0.63, 0.004], [0.945, 0.642, 0.004], [0.45, 0.597, 0.004]], 0.006, FIN.drl, { inset: -0.006 });
+  kit.front([[0.84, 0.53, 0.01], [0.9, 0.54, 0.01], [0.905, 0.575, 0.01], [0.845, 0.565, 0.01]], 0.01, FIN.ind, { inset: -0.01 });
+  kit.side(rect(2.05, 0.55, 2.25, 0.59, 0.015), -0.004, 0.012, FIN.ind, { bevel: 0.003 }); // the amber side marker
+  kit.front(rect(-0.34, 0.36, 0.34, 0.55, 0.05), 0.012, FIN.gloss, { inset: 0.006, both: false });
+  if (!min) for (let i = 0; i < 3; i++) kit.front(rect(-0.3, 0.4 + i * 0.045, 0.3, 0.412 + i * 0.045, 0.004), 0.008, FIN.darkAlloy, { inset: -0.005, both: false });
+  kit.front(rect(-0.35, 0.555, 0.35, 0.57, 0.006), 0.012, FIN.chrome, { inset: 0.004, both: false });
+  kit.front(rect(-0.66, 0.25, 0.66, 0.34, 0.04), 0.012, FIN.black, { inset: 0.008, both: false });
+  kit.front(rect(-0.56, 0.235, 0.56, 0.25, 0.006), 0.01, FIN.chrome, { inset: 0.004, both: false });
+  plate(kit, 0.3);
   // the tail: a deep gloss-black band right across, big lamps at its ends wrapping onto the flanks, the full-width light
   // bar between them, an L of hot core in each lamp, the flashers and reversing lamps under them
-  kit.rear(rect(-0.96, 0.68, 0.96, 0.945, 0.05), 0.012, FIN.gloss, { inset: 0.008, both: false });
-  const tail = [[0.36, 0.7, 0.03], [0.95, 0.69, 0.05], [0.965, 0.93, 0.05], [0.4, 0.935, 0.03]];
+  kit.rear(rect(-0.96, 0.72, 0.96, 0.95, 0.05), 0.012, FIN.gloss, { inset: 0.008, both: false });
+  const tail = [[0.36, 0.74, 0.03], [0.95, 0.73, 0.05], [0.965, 0.925, 0.05], [0.4, 0.93, 0.03]];
   kit.rear(tail, 0.014, FIN.tail, { inset: 0.004 });
-  kit.rear(rect(-0.38, 0.79, 0.38, 0.84, 0.012), 0.012, FIN.tail, { inset: 0.004, both: false });
+  kit.rear(rect(-0.38, 0.81, 0.38, 0.86, 0.012), 0.012, FIN.tail, { inset: 0.004, both: false });
   if (!min) {
-    kit.rear(rect(0.42, 0.795, 0.9, 0.835, 0.008), 0.006, FIN.tailCore, { inset: -0.008 });
-    kit.rear(rect(0.86, 0.73, 0.9, 0.9, 0.008), 0.006, FIN.tailCore, { inset: -0.008 });
+    kit.rear(rect(0.42, 0.815, 0.9, 0.855, 0.008), 0.006, FIN.tailCore, { inset: -0.008 });
+    kit.rear(rect(0.86, 0.76, 0.9, 0.9, 0.008), 0.006, FIN.tailCore, { inset: -0.008 });
   }
-  kit.side(rect(-2.3, 0.7, -2.02, 0.92, 0.03), -0.004, 0.012, FIN.gloss, { bevel: 0.004 }); // the wrap onto each flank
-  kit.side(rect(-2.28, 0.72, -2.06, 0.9, 0.02), -0.004, 0.018, FIN.tail, { bevel: 0.004 });
-  kit.rear(rect(0.62, 0.6, 0.9, 0.66, 0.01), 0.012, FIN.ind, { inset: 0.004 });
-  if (!min) kit.rear(rect(0.42, 0.6, 0.58, 0.66, 0.01), 0.012, FIN.reverse, { inset: 0.004 });
+  kit.side(rect(-2.38, 0.74, -2.1, 0.92, 0.03), -0.004, 0.012, FIN.gloss, { bevel: 0.004 }); // the wrap onto each flank
+  kit.side(rect(-2.36, 0.76, -2.14, 0.9, 0.02), -0.004, 0.018, FIN.tail, { bevel: 0.004 });
+  kit.rear(rect(0.62, 0.63, 0.9, 0.69, 0.01), 0.012, FIN.ind, { inset: 0.004 });
+  if (!min) kit.rear(rect(0.42, 0.63, 0.58, 0.69, 0.01), 0.012, FIN.reverse, { inset: 0.004 });
   kit.rear(rect(-0.9, 0.2, 0.9, 0.33, 0.03), 0.012, FIN.black, { inset: 0.008, both: false });
   kit.rear(rect(-0.7, 0.33, 0.7, 0.345, 0.006), 0.01, FIN.chrome, { inset: 0.004, both: false });
-  plate(kit, 0.5, { rear: true });
+  plate(kit, 0.52, { rear: true });
   exhaust(kit, [-0.6], 0.28);
 }
 
@@ -788,7 +799,7 @@ function dressSedan(kit, kind) {
   if (kind !== 'taxi') antenna(kit, -0.78);
   if (kind === 'police') {
     // black-and-white: white doors (and the white roof: SPECS.police.roofKey), the lightbar, a push bar, a spotlight
-    kit.side(rect(-0.96, 0.33, 0.96, 0.86, 0.04), -0.0015, 0.0025, null, { key: '#f2f2ee', bevel: 0.001 });
+    kit.side(rect(-0.96, 0.33, 0.96, 0.86, 0.04), -0.0015, 0.008, null, { key: '#f2f2ee', bevel: 0.002 });
     const zb = -0.32, yb = kit.roofAt(zb);
     kit.raw(new THREE.BoxGeometry(0.06, 0.05, 0.22).translate(-0.5, yb + 0.02, zb), FIN.black);
     kit.raw(new THREE.BoxGeometry(0.06, 0.05, 0.22).translate(0.5, yb + 0.02, zb), FIN.black);
@@ -1111,7 +1122,7 @@ const paintMats = new Map();
 export function paintMaterial(color, finish = 'metallic') {
   const key = `${color}|${finish}`;
   if (paintMats.has(key)) return paintMats.get(key);
-  const m = vehiclePatch(toonOf({ color }), 'hq-paint-toon');
+  const m = vehiclePatch(toonOf({ color }), 'hq-paint-toon-2t', (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <lights_toon_fragment>', twoTone()); });
   m.name = `hq-paint-${color}`;
   paintMats.set(key, m);
   return m;
@@ -1147,6 +1158,16 @@ const LAMP_GLSL = `
     + isTop * uTop * vec3( 1.0, 0.78, 0.22 ) + isAmber * uAmber * vec3( 1.7, 0.85, 0.12 );`;
 const LAMP_UNIFORMS = 'uniform float uHead;\nuniform float uTail;\nuniform float uPolR;\nuniform float uPolB;\nuniform float uPolW;\nuniform float uTop;\nuniform float uAmber;\nvarying float vLamp;';
 /** The lamp lenses' glow (the `lamp` attribute, as car.js's classic cars), and for parked cars the batch colour on `paint`. */
+// The paint's comic two-tone: a panel turned from the sky (the lower doors under the shoulder line, the nose and the tail)
+// takes a crisp darker tone, while the hood, the roof and the band over the shoulder (makeWarp's lean) stay bright — the
+// cel ramp alone gives a low sun across a car's side one tone from sill to window, and it reads as a flat slab.
+const PAINT_SHADE = 0.76;
+const twoTone = (only = '') => `{
+    vec3 wn = inverseTransformDirection( normal, viewMatrix );
+    float up = smoothstep( 0.07, 0.15, wn.y );
+    diffuseColor.rgb *= mix( 1.0, mix( ${PAINT_SHADE.toFixed(2)}, 1.0, up ), ${only || '1.0'} );
+  }
+  #include <lights_toon_fragment>`;
 function lampShader(sh, { head = lampLevels.head, amber = lampLevels.amber, parked = false } = {}) {
   Object.assign(sh.uniforms, { uHead: head, uTail: parked ? { value: 0 } : lampLevels.tail, uPolR: lampLevels.polR, uPolB: lampLevels.polB, uPolW: lampLevels.polW, uTop: lampLevels.top, uAmber: amber });
   sh.vertexShader = sh.vertexShader
@@ -1159,7 +1180,9 @@ function lampShader(sh, { head = lampLevels.head, amber = lampLevels.amber, park
   sh.fragmentShader = sh.fragmentShader
     .replace('#include <common>', `#include <common>\n${LAMP_UNIFORMS}`)
     .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${LAMP_GLSL}`);
-  if (parked) {
+  if (parked) { // (a parked car's paint is its `paint` vertices: they take the two-tone)
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vPaint;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvPaint = paint;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vPaint;').replace('#include <lights_toon_fragment>', twoTone('vPaint'));
     sh.vertexShader = sh.vertexShader.replace('#include <color_vertex>', `
       #if defined( USE_COLOR ) || defined( USE_BATCHING_COLOR )
         vColor = vec4( 1.0 );
@@ -1184,7 +1207,7 @@ let parkedMat = null;
  * alarm (the batch colour's alpha, as parkedCarMaterial).
  */
 export function parkedHQMaterial() {
-  return (parkedMat ??= vehiclePatch(toonOf({ vertexColors: true }), 'hq-parked-toon', (sh) => lampShader(sh, { head: parkedHead, amber: parkedHazard, parked: true })));
+  return (parkedMat ??= vehiclePatch(toonOf({ vertexColors: true }), 'hq-parked-toon-2t', (sh) => lampShader(sh, { head: parkedHead, amber: parkedHazard, parked: true })));
 }
 
 // --- a car, put together -----------------------------------------------------------------------------------------------------

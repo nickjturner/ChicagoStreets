@@ -318,15 +318,16 @@ function frontLenses(built, length, width) {
  */
 export function buildParkedLod(kind, color) {
   const pb = new PartBuilder();
-  if (kind === 'van' && HQ_ON) { // (car-heavy.js's high-roof van)
+  if (kind === 'van' && HQ_ON) { // (car-heavy.js's box truck)
     const G = '#222b38', K = '#0d0d11';
     pb.box(0, 0.3, 0, 2.2, 0.6, 4.5, TYRE); // wheels + underbody
-    pb.box(0, 0.5, 0, 2.34, 0.28, 5.64, K); // cladding and bumpers
-    pb.box(0, 0.93, 0.02, 2.34, 0.58, 5.56, color); // the body up to the hood
-    pb.box(0, 1.29, 2.3, 2.3, 0.14, 0.64, color); // the hood
-    pb.box(0, 1.9, -0.98, 2.34, 1.32, 3.64, color); // the high body behind the cab
-    pb.taper(1.36, 2.26, { x: 1.12, z0: 0.84, z1: 2.02 }, { x: 1.08, z0: 0.84, z1: 1.18 }, G); // the cab's glass
-    pb.box(0, 2.41, 1.0, 2.3, 0.3, 0.34, color); // the roof over the windscreen
+    pb.box(0, 0.5, 1.75, 2.24, 0.28, 2.1, K); // the cab's cladding and bumper
+    pb.box(0, 0.93, 1.75, 2.24, 0.58, 2.1, color); // the cab up to the hood
+    pb.box(0, 1.29, 2.3, 2.2, 0.14, 0.64, color); // the hood
+    pb.taper(1.36, 2.22, { x: 1.08, z0: 0.7, z1: 2.02 }, { x: 1.04, z0: 0.7, z1: 1.16 }, G); // the cab's glass and roof
+    pb.box(0, 2.2, 0.9, 2.2, 0.06, 0.44, color);
+    pb.box(0, 1.74, -1.09, 2.4, 2.32, 3.42, '#f3f2ee'); // the white cargo box
+    pb.box(0, 1.31, -1.09, 2.42, 0.5, 3.3, color); // its band of the paint
   } else if (kind === 'van') {
     pb.box(0, 0.32, -0.1, 2.2, 0.62, 4.6, TYRE); // wheels + underbody
     pb.box(0, 0.85, 1.95, 2.3, 0.9, 1.6, color); // cab

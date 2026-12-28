@@ -363,55 +363,60 @@ function bus(pb, color, { LAMP }) {
 }
 
 /**
- * A modern high-roof panel van: a short sloping hood, a raked windscreen under a roof that rises over it, black
- * cladding along its foot with flares round the arches, a black grille with a silver bar, swept LED headlamps, tall
- * tail lamps up the rear pillars, split rear doors with their windows and a sliding door on the kerb side.
+ * A small box truck (a delivery van): a cab in the paint — a short sloping hood, a raked windscreen, black cladding along
+ * its foot and round its arch, a black grille, swept LED headlamps — and behind it, on its own frame, the taller,
+ * wider cargo box in white with a band of the paint along it, amber markers along its top front, a roll-up door at the
+ * back between tall tail lamps up the box's rear posts, a step bumper under it.
  */
 function van(pb, color, { LAMP }) {
-  const L = 5.6, W = 2.34, hw = W / 2, wz = 1.8, R = 0.42, AR = 0.5, yB = 0.36, fz = 2.8, BV = 0.07, CL = 0.62;
-  const arches = [{ z: -wz, y: R, r: AR }, { z: wz, y: R, r: AR }];
-  const outline = [[fz, yB, 0.08], [fz + 0.02, CL, 0], [fz + 0.02, 0.95, 0.04], [fz - 0.18, 1.2, 0.2], [2.02, 1.36, 0.1], [1.18, 2.26, 0.14], [0.86, 2.56, 0.3], [-fz + 0.06, 2.56, 0.12], [-fz, 2.36, 0], [-fz, CL, 0], [-fz, yB + 0.06, 0.08], ...archPts(-wz, R, AR, yB, 12), ...archPts(wz, R, AR, yB, 12)];
-  const O = new Outline(outline), front = (y) => O.zAt(y, true), back = (y) => O.zAt(y, false);
-  body(pb, outline, -hw, hw, (cx, cy, cz, nx) => (Math.abs(nx) < 0.97 && cy < CL ? HV.black : color), { bevel: BV, segs: 2, curve: 5, arches });
-  for (const p of band(-fz + BV, fz - BV, yB + BV, CL, arches, BV)) flank(pb, p, hw, -0.004, 0.006, HV.black);
-  for (const a of arches) flank(pb, flare(a, 0.07, CL - 0.02, BV - 0.01), hw, -0.004, 0.02, HV.black);
-  // the cab's glass: the windscreen, door windows, the B-pillar
-  face(pb, [[-1.07, 1.38, 0.04], [1.07, 1.38, 0.04], [1.0, 2.3, 0.05], [-1.0, 2.3, 0.05]], front, 0.02, HV.gloss);
-  face(pb, [[-1.02, 1.43, 0.04], [1.02, 1.43, 0.04], [0.96, 2.24, 0.05], [-0.96, 2.24, 0.05]], front, 0.028, HV.glass, { bevel: 0.006 });
-  sideGlass(pb, [[0.14, 1.44, 0.03], [1.78, 1.44, 0.03], [1.12, 2.18, 0.05], [0.14, 2.18, 0.04]], hw);
-  flank(pb, rect(-0.02, 1.38, 0.12, 2.24, 0.02), hw, -0.004, 0.01, HV.gloss);
-  // the kerb side's sliding door: its seams, its track, its handle; door handles on the cab
-  for (const [z, y, w, h] of [[-1.08, 1.5, 0.02, 1.68], [-0.53, 2.33, 1.12, 0.02], [-1.85, 1.62, 1.5, 0.03]]) pb.box(-(hw + 0.003), y, z, 0.012, h, w, HV.black);
-  pb.box(-(hw + 0.008), 1.3, -0.82, 0.02, 0.05, 0.22, HV.black);
-  for (const sx of [-1, 1]) pb.box(sx * (hw + 0.008), 1.3, 0.45, 0.02, 0.05, 0.2, HV.black);
+  const L = 5.6, W = 2.4, hw = W / 2, cw = 1.12, wz = 1.8, R = 0.42, AR = 0.5, yB = 0.36, fz = 2.8, BV = 0.07, CL = 0.62;
+  const BOX = '#f3f2ee', BY = 0.58, TOP = 2.9, Z0 = 0.62; // (the box: not a pure grey, so a parked one keeps it white)
+  const fa = { z: wz, y: R, r: AR }, ra = { z: -wz, y: R, r: AR };
+  // the frame under the box, a mudguard over the rear wheels
+  rbox(pb, 0, BY - 0.1, -1.0, 1.5, 0.2, 3.6, 0.04, HV.black);
+  for (const sx of [-1, 1]) body(pb, flare({ z: -wz, y: R, r: R }, 0.05, R + 0.06, 0.06, 10), sx < 0 ? -hw + 0.02 : hw - 0.4, sx < 0 ? -hw + 0.4 : hw - 0.02, HV.black, { bevel: 0.01, segs: 1, curve: 1 });
+  // the cab
+  const cab = [[fz, yB, 0.08], [fz + 0.02, CL, 0], [fz + 0.02, 0.95, 0.04], [fz - 0.18, 1.2, 0.2], [2.02, 1.36, 0.1], [1.25, 2.14, 0.14], [1.02, 2.22, 0.1], [0.7, 2.22, 0.04], [0.7, 0.44, 0], ...archPts(wz, R, AR, yB, 12)];
+  const C = new Outline(cab), front = (y) => C.zAt(y, true);
+  body(pb, cab, -cw, cw, (cx, cy, cz, nx) => (Math.abs(nx) < 0.97 && cy < CL ? HV.black : color), { bevel: BV, segs: 2, curve: 5, arches: [fa] });
+  for (const p of band(0.72, fz - BV, yB + BV, CL, [fa], BV)) flank(pb, p, cw, -0.004, 0.006, HV.black);
+  flank(pb, flare(fa, 0.07, CL - 0.02, BV - 0.01), cw, -0.004, 0.02, HV.black);
+  face(pb, [[-1.02, 1.38, 0.04], [1.02, 1.38, 0.04], [0.97, 2.18, 0.05], [-0.97, 2.18, 0.05]], front, 0.02, HV.gloss);
+  face(pb, [[-0.97, 1.43, 0.04], [0.97, 1.43, 0.04], [0.92, 2.12, 0.05], [-0.92, 2.12, 0.05]], front, 0.028, HV.glass, { bevel: 0.006 });
+  sideGlass(pb, [[0.86, 1.44, 0.03], [1.78, 1.44, 0.03], [1.16, 2.1, 0.05], [0.86, 2.1, 0.04]], cw);
+  for (const sx of [-1, 1]) pb.box(sx * (cw + 0.008), 1.3, 1.2, 0.02, 0.05, 0.2, HV.black);
   // the nose: grille, lamps, bumper, plate, mirrors
-  face(pb, rect(-0.6, 0.66, 0.6, 0.96, 0.05), front, 0.02, HV.gloss);
-  face(pb, rect(-0.52, 0.79, 0.52, 0.825, 0.01), front, 0.03, HV.silver);
-  headLamp(pb, LAMP, front, 0.62, 0.9, 1.06, 1.12, { lenses: 2 });
-  face(pb, rect(0.98, 0.94, 1.06, 1.06, 0.015), front, 0.044, HV.amber, { mirror: true });
-  face(pb, rect(-hw + 0.04, yB + 0.02, hw - 0.04, 0.64, 0.05), front, 0.07, HV.gloss);
-  face(pb, rect(-0.46, 0.4, 0.46, 0.45, 0.01), front, 0.08, HV.silver);
+  face(pb, rect(-0.58, 0.66, 0.58, 0.96, 0.05), front, 0.02, HV.gloss);
+  face(pb, rect(-0.5, 0.79, 0.5, 0.825, 0.01), front, 0.03, HV.silver);
+  headLamp(pb, LAMP, front, 0.6, 0.9, 1.04, 1.12, { lenses: 2 });
+  face(pb, rect(0.96, 0.94, 1.04, 1.06, 0.015), front, 0.044, HV.amber, { mirror: true });
+  face(pb, rect(-cw + 0.04, yB + 0.02, cw - 0.04, 0.64, 0.05), front, 0.07, HV.gloss);
+  face(pb, rect(-0.44, 0.4, 0.44, 0.45, 0.01), front, 0.08, HV.silver);
   plateOn(pb, front, 0.54, 1, 0.34, 0.15);
   for (const sx of [-1, 1]) {
-    rbox(pb, sx * (hw + 0.08), 1.62, 1.8, 0.18, 0.05, 0.07, 0.02, HV.black);
-    rbox(pb, sx * (hw + 0.17), 1.74, 1.78, 0.07, 0.36, 0.2, 0.03, HV.gloss);
+    rbox(pb, sx * (cw + 0.09), 1.62, 1.82, 0.2, 0.05, 0.07, 0.02, HV.black);
+    rbox(pb, sx * (cw + 0.2), 1.76, 1.8, 0.07, 0.4, 0.22, 0.03, HV.gloss);
   }
-  // the tail: split doors and their windows, tall pillar lamps, a high brake light, bumper and step, plate
-  face(pb, rect(-0.008, 0.66, 0.008, 2.36), back, 0.012, HV.black, { end: -1 });
+  // the cargo box: square-cut, its edges rounded, a dark gap to the cab, the paint's band along it, markers
+  const box = [[Z0, BY, 0.04], [Z0, TOP, 0.08], [-fz, TOP, 0.08], [-fz, BY, 0.04]];
+  body(pb, box, -hw, hw, BOX, { bevel: 0.05, segs: 2, curve: 3 });
+  rbox(pb, 0, 1.4, Z0 + 0.06, 2 * cw - 0.1, 1.6, 0.12, 0.02, HV.black);
+  flank(pb, rect(-fz + 0.1, 1.06, Z0 - 0.08, 1.56, 0.03), hw, -0.004, 0.008, color);
+  flank(pb, rect(-fz + 0.1, 1.62, Z0 - 0.08, 1.67, 0.01), hw, -0.004, 0.008, color);
   for (const sx of [-1, 1]) {
-    const x0 = sx < 0 ? -0.84 : 0.08, x1 = sx < 0 ? -0.08 : 0.84;
-    face(pb, rect(x0 - 0.03, 1.6, x1 + 0.03, 2.26, 0.05), back, 0.02, HV.gloss, { end: -1 });
-    face(pb, rect(x0, 1.64, x1, 2.22, 0.04), back, 0.026, HV.glass, { end: -1, bevel: 0.006 });
+    for (const z of [Z0 - 0.12, -fz + 0.12]) rbox(pb, sx * (hw - 0.1), TOP + 0.03, z, 0.12, 0.06, 0.08, 0.02, z > 0 ? HV.amber : HV.tail);
+    rbox(pb, sx * (hw + 0.004), BY + 0.04, -1.0, 0.02, 0.08, 3.4, 0.01, HV.black); // the box's rub rail
   }
-  pb.box(-0.16, 1.32, -fz - 0.02, 0.18, 0.05, 0.04, HV.black);
-  const brakes = tailLamp(pb, LAMP, back, 0.9, 0.7, 1.1, 1.72, { pad: 0.03 });
-  face(pb, rect(0.94, 0.74, 1.06, 0.95, 0.02), back, 0.046, HV.amber, { end: -1, mirror: true });
-  face(pb, rect(-0.24, 2.4, 0.24, 2.47, 0.02), back, 0.03, HV.tail, { end: -1, lamp: LAMP.tail });
-  brakes.push([0, 2.435, -fz, 0.48, 0.07]);
-  face(pb, rect(-hw + 0.04, yB + 0.02, hw - 0.04, 0.64, 0.05), back, 0.08, HV.gloss, { end: -1 });
-  face(pb, rect(-0.42, 0.5, 0.42, 0.56, 0.01), back, 0.13, HV.silver, { end: -1 });
-  plateOn(pb, back, 0.76, -1, 0.34, 0.15);
-  return { length: L, width: 2.4, wheelZ: wz, wheelX: 0.97, wheelR: R, tyreW: 0.34, brakes, wheel: { rimFrac: 0.62, holes: 6, dish: 0.04 } };
+  // the back: the roll-up door between the rear posts, its handle, the tall lamps, step bumper, plate
+  face(pb, rect(-hw + 0.16, BY + 0.06, hw - 0.16, TOP - 0.14, 0.02), -fz, 0.012, '#dcdbd6', { end: -1 });
+  for (let y = BY + 0.26; y < TOP - 0.2; y += 0.2) pb.box(0, y, -fz - 0.016, 2 * hw - 0.36, 0.02, 0.01, '#bdbcb7');
+  pb.box(0, BY + 0.26, -fz - 0.03, 0.3, 0.05, 0.03, HV.black);
+  const brakes = tailLamp(pb, LAMP, -fz, 1.0, 0.74, 1.16, 1.6, { pad: 0.025 });
+  face(pb, rect(1.02, 0.62, 1.14, 0.72, 0.015), -fz, 0.046, HV.amber, { end: -1, mirror: true });
+  rbox(pb, 0, 0.46, -fz - 0.1, 2 * hw - 0.2, 0.14, 0.24, 0.03, HV.gloss);
+  rbox(pb, 0, 0.54, -fz - 0.16, 0.9, 0.04, 0.16, 0.01, HV.silver);
+  face(pb, rect(-0.17, 0.3, 0.17, 0.43, 0.01), (y) => -fz - 0.22, 0.02, HV.plate, { end: -1 });
+  return { length: L, width: W, wheelZ: wz, wheelX: 0.95, wheelR: R, tyreW: 0.34, brakes, wheel: { rimFrac: 0.62, holes: 6, dish: 0.04 } };
 }
 
 const darker = (hex, k) => '#' + new THREE.Color(hex).multiplyScalar(k).getHexString();

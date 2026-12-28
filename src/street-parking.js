@@ -233,9 +233,9 @@ function withHazards(geo, kind, standIn = false) {
   const pb = new PartBuilder(), AMBER = '#e89a2c', HEAD = '#fffbe6';
   if (kind === 'van' && HQ_ON) { // (car-heavy.js's van: over its amber lenses)
     for (const s of [-1, 1]) {
-      pb.box(s * 1.02, 1.0, 2.86, 0.1, 0.14, 0.06, AMBER, LAMP.amber);
-      pb.box(s * 1.0, 0.845, -2.87, 0.14, 0.23, 0.04, AMBER, LAMP.amber);
-      if (standIn) pb.box(s * 0.84, 1.01, 2.84, 0.42, 0.2, 0.06, HEAD, LAMP.head);
+      pb.box(s * 1.0, 1.0, 2.86, 0.1, 0.14, 0.06, AMBER, LAMP.amber);
+      pb.box(s * 1.08, 0.67, -2.87, 0.14, 0.12, 0.04, AMBER, LAMP.amber);
+      if (standIn) pb.box(s * 0.82, 1.01, 2.84, 0.42, 0.2, 0.06, HEAD, LAMP.head);
     }
   } else if (kind === 'van') {
     for (const s of [-1, 1]) {
