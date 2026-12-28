@@ -22,6 +22,7 @@
 // Crowds are instanced (blankets, bodies, heads; standing crowds bounce in the vertex shader with their
 // own timing per person); stages are merged vertex-coloured toon; screens are unlit vertex colour. No lights.
 // Crowded events are fenced with steel barriers (crowdBarrier) so a car cannot drive through the people.
+import { crowdBody as crowdFigureBody, crowdHead as crowdFigureHead } from './people.js';
 import * as THREE from 'three';
 import { vehicleMaterial, dancerMaterial } from './materials.js';
 import { drapeY, groundAt } from './terrain.js';
@@ -638,26 +639,14 @@ function shapeGeo(draw) {
   draw(pb);
   return pb.build().geometry;
 }
-// The crowds' cut-down people, in person()'s proportions (easter-eggs.js) but fewer, tapered blocks: a body
-// (legs, torso, arms: 6 blocks) in the outfit colour, and a head (jaw + cranium) in the skin colour.
+// The crowds' people: people.js's crowd figure (an adult of ~1.70 m in few rings), the body in the outfit colour and
+// the head apart in the skin colour (each instanced, coloured per person).
 const WHITE = '#ffffff';
-const crowdArm = (pb, s, up) => limb(pb, [s * 0.245, 1.4, 0], up ? [s * 0.33, 1.98, 0.05] : [s * 0.25, 0.82, 0.04], [0.14, 0.15], [0.11, 0.11], WHITE);
-const crowdBody = (up) => shapeGeo((pb) => {
-  for (const s of [-1, 1]) frustum(pb, 0, 0.9, { x: s * 0.11, w: 0.14, d: 0.15, z: 0.01 }, { x: s * 0.1, w: 0.2, d: 0.24 }, WHITE); // legs
-  frustum(pb, 0.83, 1.5, { w: 0.44, d: 0.27 }, { w: 0.34, d: 0.21, z: -0.01 }, WHITE); // torso, shoulders sloping in
-  crowdArm(pb, -1, false);
-  crowdArm(pb, 1, up);
-});
+const crowdBody = (up) => shapeGeo((pb) => crowdFigureBody(pb, WHITE, { up }));
 /** Sitting on the ground (a blanket, the sand), legs out in front: body, then head. */
-const sittingBody = () => shapeGeo((pb) => {
-  frustum(pb, 0.12, 0.68, { w: 0.44, d: 0.27 }, { w: 0.34, d: 0.21, z: -0.01 }, WHITE);
-  for (const s of [-1, 1]) frustum(pb, 0.02, 0.2, { x: s * 0.105, w: 0.19, d: 0.52, z: 0.3 }, { x: s * 0.1, w: 0.17, d: 0.48, z: 0.3 }, WHITE); // legs out in front
-});
-const sittingHead = () => shapeGeo((pb) => frustum(pb, 0.69, 0.97, { w: 0.17, d: 0.19, z: 0.02 }, { w: 0.22, d: 0.26 }, WHITE)); // narrower at the jaw
-const crowdHead = () => shapeGeo((pb) => {
-  frustum(pb, 1.48, 1.6, { w: 0.155, d: 0.18, z: 0.035 }, { w: 0.24, d: 0.27, z: 0.005 }, WHITE); // jaw
-  frustum(pb, 1.6, 1.76, { w: 0.24, d: 0.27, z: 0.005 }, { w: 0.21, d: 0.24, z: -0.005 }, WHITE); // cranium
-});
+const sittingBody = () => shapeGeo((pb) => crowdFigureBody(pb, WHITE, { sit: true }));
+const sittingHead = () => shapeGeo((pb) => crowdFigureHead(pb, WHITE, { sit: true }));
+const crowdHead = () => shapeGeo((pb) => crowdFigureHead(pb, WHITE));
 
 /** A box turned about Y: centre (x, y, z), size (sx across local x, sy, sz along local z), `rot` as in a car. */
 function rotBox(pb, x, y, z, sx, sy, sz, rot, color) {

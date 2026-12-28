@@ -29,6 +29,7 @@
 // Preview: ?month=3 or ?month=12 forces a season; ?eggs=all spawns every pop-up straight away.
 import * as THREE from 'three';
 import { PartBuilder, LAMP, assembleVehicle } from './car.js';
+import { buildPerson, personArmV2, crowdBody as crowdFigureBody, crowdHead as crowdFigureHead } from './people.js';
 import { addTourCoach } from './tour-coach.js';
 import { macysBays } from './macys.js';
 import { vehicleMaterial, dancerMaterial, crowdTime, PALETTE, getGradientMap } from './materials.js';
@@ -256,6 +257,7 @@ const ARM_POSES = {
  * (taxi.js's waving fare). Returns the hand's centre [x, y, z].
  */
 export function personArm(pb, fig, s, pose = 'down', { origin = false } = {}) {
+  if (fig.v2) return personArmV2(pb, fig, s, pose, { origin });
   const { k, am } = fig, P = ARM_POSES[pose] ?? ARM_POSES.down;
   const S = origin ? [0, 0, 0] : [s * fig.shoulder[0], fig.shoulder[1], fig.shoulder[2]];
   const E = [S[0] + s * P[0][0] * k, S[1] + P[0][1] * k, S[2] + P[0][2] * k];
@@ -291,6 +293,7 @@ export function torsoAt(fig, y) {
 }
 /** A band round a person()'s torso, centred at height y, h tall, just proud of the cloth (hi-vis stripes, seams). */
 export function torsoBand(pb, fig, y, h, color, grow = 0.012 * fig.k) {
+  if (fig.ring) { const A = fig.ring(y - h / 2, grow), B = fig.ring(y + h / 2, grow); for (let i = 0; i < A.length; i++) { const j = (i + 1) % A.length; pb.quad(A[i], B[i], B[j], A[j], color); } return; } // (turned outward)
   const a = torsoAt(fig, y - h / 2), b = torsoAt(fig, y + h / 2);
   (fig.detail ? frustum8 : frustum)(pb, y - h / 2, y + h / 2, { ...a, w: a.w + grow, d: a.d + grow }, { ...b, w: b.w + grow, d: b.d + grow }, color);
 }
@@ -317,6 +320,11 @@ export function onTorso(pb, fig, y0, y1, x, w, color, { lift = 0.01 * fig.k, bac
  * go into their own builders instead, each about its hip / shoulder pivot, in `pb.rig` (see walkingPerson).
  */
 export function person(o = {}) {
+  // every figure is people.js's now: an adult of ~1.70 m, the reference's shapes (lod: 0 near, 1 everyday, 2 far)
+  return buildPerson({ ...o, lod: o.lod ?? (o.detail === true ? 0 : o.detail === false ? 2 : 1) });
+}
+/** The old blocky figure (the toy-proportioned one before people.js), kept for nothing but comparison. */
+export function personBlocky(o = {}) {
   const pb = new PartBuilder();
   const k = o.scale ?? 1.12, g = o.girth ?? (o.wide ? 1.48 : 1), df = 1 + (g - 1) * 0.6; // girth: width multiplier
   const skin = o.skin ?? pickSkin(), coat = o.coat ?? '#3a3f55', legs = o.legs ?? '#2c2f3c', shoes = o.shoes ?? '#24222c';
@@ -977,25 +985,19 @@ export function scaffold(width, height, depth) {
 /** A spectator / shopper in winter clothes; some wave, some are kids, a few hold little flags. */
 function spectator(rng, { flag = false } = {}) {
   const pb = new PartBuilder();
-  const kid = rng() < 0.16, k = kid ? 0.7 : 1.05 + rng() * 0.12, coat = OUTFITS[Math.floor(rng() * OUTFITS.length)];
+  // (the draws as they always were, so the rest of the crowd falls the same: but no children now, everyone an adult
+  // of ~1.70 m — people.js's crowd figure)
+  const kid = rng() < 0.16, k = kid ? 0.7 : 1.05 + rng() * 0.12, coat = OUTFITS[Math.floor(rng() * OUTFITS.length)]; // eslint-disable-line no-unused-vars
   const skin = pickSkin(rng), legs = rng() < 0.6 ? '#2e3a5c' : '#24242c';
-  // person()'s proportions in seven tapered blocks (84 triangles): two legs, the torso, two arms, the head and its
-  // hair or beanie — crowds are seen packed and from a distance
-  const hip = 0.92 * k, sh = 1.55 * k, w = (0.46 + rng() * 0.1) * k; // w: across the chest
-  for (const s of [-1, 1]) frustum(pb, 0, hip + 0.06 * k, { x: s * 0.1 * k, w: 0.14 * k, d: 0.17 * k, z: 0.02 * k }, { x: s * w * 0.215, w: w * 0.43, d: 0.25 * k }, legs); // legs
-  frustum(pb, hip - 0.03 * k, sh + 0.03 * k, { w: w * 0.96, d: 0.27 * k }, { w: w * 0.74, d: 0.21 * k, z: -0.01 * k }, coat); // shoulders sloping in
-  const wave = rng() < 0.3, ax = w / 2 + 0.03 * k, hand = [ax + 0.1 * k, sh + 0.5 * k, 0.04 * k];
-  for (const s of [-1, 1]) {
-    const tip = wave && s > 0 ? hand : [s * ax, sh - 0.66 * k, 0.04 * k]; // (an arm up, waving)
-    limb(pb, [s * ax, sh - 0.06 * k, 0], tip, [0.14 * k, 0.15 * k], [0.11 * k, 0.11 * k], coat);
-  }
-  frustum(pb, sh + 0.05 * k, sh + 0.32 * k, { w: 0.17 * k, d: 0.19 * k, z: 0.02 * k }, { w: 0.21 * k, d: 0.24 * k }, skin); // head, narrower at the jaw
-  if (rng() < 0.35) frustum(pb, sh + 0.21 * k, sh + 0.42 * k, { w: 0.24 * k, d: 0.265 * k }, { w: 0.2 * k, d: 0.23 * k }, OUTFITS[Math.floor(rng() * OUTFITS.length)]); // beanie
-  else frustum(pb, sh + 0.22 * k, sh + 0.36 * k, { w: 0.235 * k, d: 0.26 * k }, { w: 0.205 * k, d: 0.245 * k, z: -0.01 * k }, HAIR[Math.floor(rng() * HAIR.length)]);
+  rng(); // (the old blocks' chest width)
+  const wave = rng() < 0.3, hand = [0.3, 1.88, 0.05];
+  crowdFigureBody(pb, coat, { legs, up: wave });
+  if (rng() < 0.35) crowdFigureHead(pb, skin, { beanie: OUTFITS[Math.floor(rng() * OUTFITS.length)] });
+  else crowdFigureHead(pb, skin, { hair: HAIR[Math.floor(rng() * HAIR.length)] });
   if (flag && wave) { // a little stars-and-stripes on a stick
-    beam(pb, [hand[0], hand[1] - 0.05, hand[2]], [hand[0], hand[1] + 0.5 * k, hand[2]], 0.03, '#d9d4c8');
-    pb.box(hand[0] + 0.2, hand[1] + 0.38 * k, hand[2], 0.36, 0.22, 0.02, '#c8323c');
-    pb.box(hand[0] + 0.11, hand[1] + 0.44 * k, hand[2] + 0.01, 0.16, 0.1, 0.02, '#2a3f8f');
+    beam(pb, [hand[0], hand[1] - 0.05, hand[2]], [hand[0], hand[1] + 0.5, hand[2]], 0.03, '#d9d4c8');
+    pb.box(hand[0] + 0.2, hand[1] + 0.38, hand[2], 0.36, 0.22, 0.02, '#c8323c');
+    pb.box(hand[0] + 0.11, hand[1] + 0.44, hand[2] + 0.01, 0.16, 0.1, 0.02, '#2a3f8f');
   }
   return pb;
 }
