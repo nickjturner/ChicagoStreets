@@ -39,7 +39,7 @@ export class Crowd {
    * (wave, cheer, dance), and for 'wander': `area` (a ring they stay in), `blocked(x, z)`, `attractions` [{ x, z, rot,
    * spread }] (a stall's front: rot is the way they face it), `yAt(x, z)` (the ground under them).
    */
-  constructor(spots, rng, { mode = 'stand', season = 'summer', pose = 'bench', wave = 0, cheer = 0, dance = 0, area = null, blocked = () => false, attractions = [], yAt = null, name = 'crowd' } = {}) {
+  constructor(spots, rng, { mode = 'stand', season = 'summer', pose = 'bench', geo = null, kind = null, wave = 0, cheer = 0, dance = 0, area = null, blocked = () => false, attractions = [], yAt = null, name = 'crowd' } = {}) {
     this.mode = mode; this.rng = rng; this.area = area; this.blocked = blocked; this.attractions = attractions; this.yAt = yAt;
     const cuts = mode === 'sit' ? SEATED[season] : CUTS[season];
     const tops = season === 'winter' ? WINTER_TOPS : SUMMER_TOPS, pick = (a) => a[Math.floor(rng() * a.length) % a.length];
@@ -48,11 +48,11 @@ export class Crowd {
       return {
         x: s.x, y: s.y, z: s.z, yaw: s.rot, face: s.rot, cut,
         top: pick(tops), bot: cn === 'tank' ? pick(SHORTS) : pick(BOTTOMS), skin: pick(SKIN), hair: cn === 'puffer' ? pick(HATS) : pick(HAIR),
-        off: rng() * 6.283, kind: r < dance ? 3 : r < dance + cheer ? 2 : r < dance + cheer + wave ? 1 : 0,
+        off: rng() * 6.283, kind: kind ?? (r < dance ? 3 : r < dance + cheer ? 2 : r < dance + cheer + wave ? 1 : 0),
         phase: rng() * 6.283, amp: 0, state: 'idle', t: rng() * 6, speed: 1.0 + rng() * 0.4, tx: s.x, tz: s.z, stuck: 0,
       };
     });
-    const geoPose = mode === 'sit' ? pose : 'stand', mat = crowdMaterial();
+    const geoPose = geo ?? (mode === 'sit' ? pose : 'stand'), mat = crowdMaterial(); // (geo 'skate': on blades, temperament 4)
     this.meshes = [];
     cuts.forEach((cn, ci) => {
       const list = this.people.filter((p) => p.cut === ci);

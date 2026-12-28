@@ -460,7 +460,7 @@ export function crowdCut(cut, pose = 'stand') {
   const key = `${cut}|${pose}`;
   if (cutCache.has(key)) return cutCache.get(key);
   const b = new SlotBuilder(), TOP = 0, BOT = 1, SKIN = 2, HAIR = 3, FIX = 4, W = '#ffffff', N = 8, NL = 6;
-  const stand = pose === 'stand', seat = pose === 'chair' || pose === 'bench', dy = pose === 'ground' ? -0.68 : seat ? -0.3 : 0;
+  const skate = pose === 'skate', stand = pose === 'stand' || skate, seat = pose === 'chair' || pose === 'bench', dy = pose === 'ground' ? -0.68 : seat ? -0.3 : 0;
   const hem = { jacket: 0.86, hoodie: 0.86, coat: 0.5, puffer: 0.86, tee: 0.95, tank: 0.95 }[cut] ?? 0.9;
   const shoeC = cut === 'coat' ? '#2a2420' : cut === 'tank' ? '#3a3632' : '#2c2c30', soleC = cut === 'coat' ? '#1e1c1a' : '#e8e6e0';
   // the legs (swinging when standing), trousers to the shoe, or shorts over bare shins
@@ -478,7 +478,8 @@ export function crowdCut(cut, pose = 'stand') {
     const fz = stand ? 0.06 : seat ? 0.53 : 0.95, fy = stand ? 0 : seat ? 0 : 0.0;
     if (pose === 'ground') { b.as(FIX, part, () => b.box(sx * 0.105, 0.1, 0.92, 0.1, 0.14, 0.08, shoeC)); continue; }
     b.as(FIX, part, () => b.box(sx * 0.105, fy + 0.014, fz + 0.005, 0.12, 0.028, 0.28, soleC));
-    b.as(FIX, part, () => b.box(sx * 0.105, fy + 0.06, fz - 0.005, 0.105, 0.065, 0.26, shoeC));
+    b.as(FIX, part, () => b.box(sx * 0.105, fy + 0.06, fz - 0.005, 0.105, skate ? 0.14 : 0.065, 0.26, skate ? '#f2f0ea' : shoeC)); // (a skater's white boots)
+    if (skate) b.as(FIX, part, () => b.box(sx * 0.105, -0.035, 0.065, 0.025, 0.07, 0.36, '#d9dce6')); // the blade, under the boot
   }
   // the torso: trousers to the hem, a ribbed hem band, the top (a tank top bare above the chest)
   const tor = CUT_TORSO.map(([y, a, c, cz]) => [y + dy, a, c, cz]), Y = (y) => y + dy;
