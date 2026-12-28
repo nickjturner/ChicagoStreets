@@ -43,7 +43,7 @@ export const PALETTE = {
   waterTowerRoof: '#7f5a50',
   lampPost: '#f6dfe2',
   lampHead: '#fff4ea',
-  signalPole: '#4d4870',
+  signalPole: '#3b3839', // Chicago's signal poles, mast arms and sign posts: painted near-black, not the old lavender
   // Chicago street furniture
   curb: '#ddd8ea',
   sawhorseWood: '#b88a5c',

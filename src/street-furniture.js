@@ -62,9 +62,10 @@ export function twinLamp() {
 
 // --- traffic signals -----------------------------------------------------------------------------------------------
 // The pole stands on its corner, the mast arm reaching out over the road along local −x; the head on the pole (for the
-// cross street) faces local −x, out at x = +0.5; the head at the arm's end faces local +z. (city.js's corner (1, −1); the
+// cross street) faces local −x, on that face of the pole at x = −0.42 (between the pole and the traffic it faces, as a
+// side-mounted head is: never behind the pole, looking into it); the head at the arm's end faces local +z. (city.js's corner (1, −1); the
 // other corner is the same turned half round.) Heights are over the sidewalk.
-export const SIGNAL = { armY: 5.73, poleHead: { x: 0.5, y: 3.78, face: -Math.PI / 2 }, armHead: { y: 4.8 } };
+export const SIGNAL = { armY: 5.73, poleHead: { x: -0.42, y: 3.78, face: -Math.PI / 2 }, armHead: { y: 4.8 } };
 const HOUSING = '#2b2e36', PLATE = '#111216';
 const LENS_Y = [0.33, 0, -0.33], LENS_R = 0.125, LENS_Z = 0.165; // red, amber, green: over the head's centre, on its face
 /** A signal head facing +z, centred on the origin (through M): the black backplate (`plate`), housing and three hooded visors. */
@@ -85,7 +86,7 @@ export function signalPole() {
   put(pb, new THREE.SphereGeometry(0.1, 10, 6).translate(0, 6.08, 0), P, 0, 0.9);
   put(pb, new THREE.CylinderGeometry(0.17, 0.17, 0.3, 12).translate(0, SIGNAL.armY, 0), P, 0, 0.7); // the arm's collar
   const { x, y, face } = SIGNAL.poleHead;
-  for (const dy of [0.3, -0.3]) pb.box(x / 2, y + dy, 0, x - 0.1, 0.07, 0.07, P); // the brackets out to its head
+  for (const dy of [0.3, -0.3]) pb.box(x / 2, y + dy, 0, Math.abs(x) - 0.1, 0.07, 0.07, P); // the brackets out to its head
   head(pb, new THREE.Matrix4().makeRotationY(face).setPosition(x, y, 0));
   return pb.build().geometry;
 }
