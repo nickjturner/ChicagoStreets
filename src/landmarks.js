@@ -6,6 +6,7 @@
 // Colliders: big bases (buildings, fountain basins, stage, tower blocks, Chagall's wall) collide;
 // plaza sculptures only collide where their feet / pedestal actually touch the ground.
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { GEO, place } from './builder.js';
 import { PALETTE, toon } from './materials.js';
 import { groundAt } from './terrain.js';
@@ -21,6 +22,61 @@ import { buildLaSallePlaza } from './lasalle.js';
 import { buildChasePlaza } from './chase-plaza.js';
 
 const UP = [0, 1, 0];
+
+/**
+ * One of Macy's (Marshall Field's) great bronze clocks over a State Street corner at (x, z): a scrolled bracket out
+ * of the corner, the clock hung under its end on a rod — a square case with corner pilasters, a moulded base and
+ * cornice, a domed top with an urn finial and a pendant drop below — and a dial on each side (gilt bezel, cream face,
+ * hour marks, hands at ten past ten). Verdigris bronze, squared to the building; drawn with the full Tier 1 ink.
+ */
+function fieldClock(B, x, z, ob, bronze, dial) {
+  const dx = x - ob.cx, dz = z - ob.cz, L = Math.hypot(dx, dz) || 1, ux = dx / L, uz = dz / L;
+  const cx = x + ux * 2.2, cz = z + uz * 2.2, cy = 6.2, GILT = '#b8955a', INK = '#1d1f24', T1 = { tier1: true };
+  const at = new THREE.Matrix4().makeRotationY(ob.rot).setPosition(cx, cy, cz); // (clock space: y up from its centre)
+  const put = (g, color, opts = T1) => { B.geometry(g, at, color, opts); g.dispose(); };
+  const lathe = (pts, segs = 20) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), segs);
+  const rbox = (w, h, d, r, y, color, x0 = 0, z0 = 0) => put(new RoundedBoxGeometry(w, h, d, 1, r).translate(x0, y, z0), color);
+  // the case, its pilasters, base and cornice
+  rbox(1.46, 1.86, 1.46, 0.06, 0, bronze);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) rbox(0.2, 1.9, 0.2, 0.05, 0, bronze, sx * 0.73, sz * 0.73);
+  rbox(1.72, 0.14, 1.72, 0.05, -1.0, bronze);
+  rbox(1.62, 0.08, 1.62, 0.03, -1.1, GILT);
+  rbox(1.78, 0.16, 1.78, 0.06, 1.0, bronze);
+  rbox(1.66, 0.06, 1.66, 0.025, 0.9, GILT);
+  // the domed top and its urn finial; the pendant drop under the base
+  put(lathe([[0.84, 1.07], [0.8, 1.16], [0.6, 1.3], [0.4, 1.42], [0.2, 1.5], [0.001, 1.52]], 4).rotateY(Math.PI / 4), bronze); // (a square dome: 4 sides)
+  put(lathe([[0.001, 1.5], [0.12, 1.52], [0.16, 1.6], [0.1, 1.68], [0.13, 1.78], [0.08, 1.86], [0.001, 1.88]], 14), GILT);
+  put(lathe([[0.001, -1.14], [0.32, -1.14], [0.28, -1.22], [0.18, -1.32], [0.1, -1.46], [0.04, -1.58], [0.001, -1.64]], 14), bronze);
+  put(new THREE.SphereGeometry(0.07, 10, 6).translate(0, -1.66, 0), GILT);
+  // the rod it hangs from, under the bracket's end
+  put(new THREE.CylinderGeometry(0.05, 0.05, 0.42, 8).translate(0, 2.08, 0), bronze);
+  // the dials
+  for (let k = 0; k < 4; k++) {
+    const face = new THREE.Matrix4().makeRotationY((k * Math.PI) / 2).multiply(new THREE.Matrix4().makeTranslation(0, 0.05, 0.735));
+    const on = (g, color) => put(g.applyMatrix4(face), color);
+    on(new THREE.TorusGeometry(0.55, 0.05, 6, 28), GILT); // the bezel (clear of the corner pilasters)
+    on(new THREE.CircleGeometry(0.53, 28).translate(0, 0, 0.012), dial);
+    for (let h = 0; h < 12; h++) { // hour marks, the quarters heavier
+      const a = (h / 12) * Math.PI * 2, big = h % 3 === 0;
+      on(new THREE.BoxGeometry(big ? 0.05 : 0.03, big ? 0.13 : 0.08, 0.012).translate(0, 0.43, 0.022).applyMatrix4(new THREE.Matrix4().makeRotationZ(-a)), INK);
+    }
+    on(new THREE.BoxGeometry(0.045, 0.27, 0.014).translate(0, 0.12, 0.034).applyMatrix4(new THREE.Matrix4().makeRotationZ((Math.PI * 2 * 10) / 12 * -1 + Math.PI * 2)), INK); // hour hand at ten
+    on(new THREE.BoxGeometry(0.032, 0.4, 0.014).translate(0, 0.18, 0.04).applyMatrix4(new THREE.Matrix4().makeRotationZ((-Math.PI * 2 * 2) / 12)), INK); // minute hand at two (ten past)
+    on(new THREE.CylinderGeometry(0.045, 0.045, 0.03, 10).rotateX(Math.PI / 2).translate(0, 0, 0.045), GILT);
+  }
+  // the bracket: a straight arm out of the corner over the clock, a scrolled brace under it, a curl at each end
+  const wall = [x + ux * 0.15, z + uz * 0.15], top = cy + 2.3;
+  const curve = (pts, r, color) => {
+    const c = new THREE.CatmullRomCurve3(pts.map(([a, y]) => new THREE.Vector3(wall[0] + ux * a, y, wall[1] + uz * a)));
+    const g = new THREE.TubeGeometry(c, 24, r, 7, false);
+    B.geometry(g, new THREE.Matrix4(), color, T1);
+    g.dispose();
+  };
+  curve([[0, top], [0.7, top + 0.04], [1.4, top + 0.02], [2.05, top], [2.2, top - 0.1], [2.12, top - 0.2], [2.02, top - 0.12]], 0.1, bronze);
+  curve([[0, cy + 0.9], [0.3, cy + 1.25], [0.75, cy + 1.75], [1.25, top - 0.06]], 0.075, bronze);
+  curve([[0.3, cy + 1.25], [0.5, cy + 1.05], [0.38, cy + 0.92], [0.28, cy + 1.02], [0.36, cy + 1.1]], 0.055, bronze); // the brace's lower curl
+  B.geometry(new THREE.CylinderGeometry(0.2, 0.24, 0.9, 10), new THREE.Matrix4().setPosition(wall[0], cy + 1.75, wall[1]), bronze, T1); // the wall plate
+}
 
 // --- frame helpers ---------------------------------------------------------------------------
 /** Local frame of an oriented box {cx, cz, rot, hw, hd}: a along local x, b along local z. */
@@ -589,18 +645,7 @@ const BUILDERS = {
     }
     B.obox(ob.cx, 3.85, ob.cz, ob.hw * 2 + 1.6, 0.25, ob.hd * 2 + 1.6, ob.rot, '#4d7464', { cast: false }); // awning line
     const corners = frame(ob).corners().sort((a, b) => a[0] - b[0]).slice(0, 2); // State St = west side
-    for (const [x, z] of corners) {
-      const dx = x - ob.cx, dz = z - ob.cz, L = Math.hypot(dx, dz) || 1;
-      const cx = x + (dx / L) * 2.2, cz = z + (dz / L) * 2.2, cy = 6.2;
-      B.beam(x + (dx / L) * 0.2, cy + 0.2, z + (dz / L) * 0.2, cx, cy + 0.2, cz, 0.35, bronze);
-      B.box(cx - 0.85, cy - 1.1, cz - 0.85, cx + 0.85, cy + 1.1, cz + 0.85, bronze);
-      B.geometry(GEO.pyramid, place(cx, cy + 1.5, cz, 1.9, 0.8, 1.9), bronze);
-      for (let k = 0; k < 4; k++) {
-        const a = (k * Math.PI) / 2, fx = Math.sin(a), fz = Math.cos(a);
-        B.geometry(GEO.cyl16, place(cx + fx * 0.88, cy, cz + fz * 0.88, 0.68, 0.06, 0.68, a, Math.PI / 2), face);
-        B.beam(cx + fx * 0.93, cy, cz + fz * 0.93, cx + fx * 0.93, cy + 0.5, cz + fz * 0.93, 0.06, '#2b2b2e', { cast: false });
-      }
-    }
+    for (const [x, z] of corners) fieldClock(B, x, z, ob, bronze, face);
     occlude(occluders, lm.outlines, H + 1);
   },
 

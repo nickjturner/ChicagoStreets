@@ -544,6 +544,20 @@ export function toonThinVC() {
   return m;
 }
 
+let tier1VCMat = null;
+/** toonVC for static city geometry that should pop with the full Tier 1 line (builder.js `tier1`: Macy's clocks). */
+export function toonTier1VC() {
+  if (tier1VCMat) return tier1VCMat;
+  const m = (tier1VCMat = new THREE.MeshToonMaterial({ color: '#ffffff', gradientMap: getGradientMap(), vertexColors: true }));
+  m.blending = THREE.NoBlending; // (the tier tag in the alpha lands as written)
+  m.onBeforeCompile = (sh) => {
+    srgbVertexColors(sh);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `#include <opaque_fragment>\n\t${TIER1_MARK}`);
+  };
+  m.customProgramCacheKey = () => 'cjs2-tier1-vc';
+  return m;
+}
+
 let tier1Mat = null;
 /**
  * toon() for the active props the player works with in a mode (hydrants): marked as Tier 1 in the colour
