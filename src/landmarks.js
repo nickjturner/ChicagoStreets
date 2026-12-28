@@ -806,7 +806,7 @@ const BUILDERS = {
     // shaped and painted as the real ones are (theatre-sign.js); here only its brackets off the wall ---
     const goldLit = { cast: false, lit: '#c8912a' };
     const tc = W - 2.6, T = on({ ...F, x: F.x + F.tx * tc, z: F.z + F.tz * tc });
-    for (const y of [14.4, 24.4]) faceBox(B, T, 0, y, 0.25, 0.3, 0.3, 0.5, '#3b3839'); // (the sign stands 2.4 m higher: theatre-sign.js LIFT)
+    for (const y of [14.4, 25.2]) faceBox(B, T, 0, y, 0.8, 0.3, 0.3, 1.6, '#3b3839'); // (out to the sign, which stands clear of the cornice and 2.4 m higher: theatre-sign.js)
     // the marquee's canopy over the sidewalk: its lit fascia, bulbs along it and under it, gold edges and cresting (no
     // show boards, no sponsor); the medallion and the name on its crest come with the sign
     // (the name centred on it, across the front, the medallion in the middle, the crest's swirls behind: theatre-sign.js)

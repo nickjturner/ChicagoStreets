@@ -84,7 +84,7 @@ function bulbTiles(face, ring, glowFace = '#7a4512') {
 }
 
 // --- the blade: its profile, and the painting on its faces (u across the face from its centre, y up, in metres) -----
-const BLADE = { y0: 6.8, yc: 25.4, thick: 1.2, x0: 0.4, depth: 3.2 };
+const BLADE = { y0: 6.8, yc: 25.4, thick: 1.2, x0: 1.45, depth: 3.2 }; // (x0: off the wall, clear in front of the cornice's 1.3 m)
 const LIFT = 2.4; // m the sign stands above where it was drawn: its foot clear of the marquee's name and medallion // foot, crown's base, thickness, off the wall, depth
 const PEAK = BLADE.yc + 3.35, U = 2.1, Y0 = BLADE.y0 - 0.1, Y1 = PEAK + 0.1; // (the painting's extent)
 function profile(path, xc = 0) { // the blade's outline (in u, or local x when xc is its centre), round the right first
