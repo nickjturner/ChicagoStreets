@@ -7,7 +7,8 @@ import { angleDiff } from './path.js';
 import { groundAt, groundSlope } from './terrain.js';
 import { SLAB_H, WATER_Y } from './mapData.js';
 import { addTourCoach, TOUR_COACH } from './tour-coach.js';
-import { isHQ, buildHQModel } from './car-hq.js';
+import { isHQ, buildHQModel, HQ_ON } from './car-hq.js';
+import { HEAVY as HEAVY_KINDS, wheel as heavyWheel, rbox, ambulanceDoor } from './car-heavy.js';
 
 // --- Vertex-coloured part builder (one draw call per vehicle body) -----------------------
 const HEX_FACES = [
@@ -317,7 +318,16 @@ function frontLenses(built, length, width) {
  */
 export function buildParkedLod(kind, color) {
   const pb = new PartBuilder();
-  if (kind === 'van') {
+  if (kind === 'van' && HQ_ON) { // (car-heavy.js's high-roof van)
+    const G = '#222b38', K = '#0d0d11';
+    pb.box(0, 0.3, 0, 2.2, 0.6, 4.5, TYRE); // wheels + underbody
+    pb.box(0, 0.5, 0, 2.34, 0.28, 5.64, K); // cladding and bumpers
+    pb.box(0, 0.93, 0.02, 2.34, 0.58, 5.56, color); // the body up to the hood
+    pb.box(0, 1.29, 2.3, 2.3, 0.14, 0.64, color); // the hood
+    pb.box(0, 1.9, -0.98, 2.34, 1.32, 3.64, color); // the high body behind the cab
+    pb.taper(1.36, 2.26, { x: 1.12, z0: 0.84, z1: 2.02 }, { x: 1.08, z0: 0.84, z1: 1.18 }, G); // the cab's glass
+    pb.box(0, 2.41, 1.0, 2.3, 0.3, 0.34, color); // the roof over the windscreen
+  } else if (kind === 'van') {
     pb.box(0, 0.32, -0.1, 2.2, 0.62, 4.6, TYRE); // wheels + underbody
     pb.box(0, 0.85, 1.95, 2.3, 0.9, 1.6, color); // cab
     pb.taper(1.3, 2.15, { x: 1.12, z0: 1.15, z1: 2.55 }, { x: 1.05, z0: 1.15, z1: 2.1 }, GLASS);
@@ -556,8 +566,15 @@ export function buildCarModel(kind, color, { steerable = false, variant = 0 } = 
   let extraAxle = null; // z of a third axle (the garbage truck's tandem rear)
   let wheelZRear = null; // asymmetric rear axle (the Dave Matthews easter-egg coach)
   let hubColor = HUB; // (the garbage truck's are bronze)
+  let heavy = null; // the big vehicles in the cars' graphic language (car-heavy.js)
 
-  if (kind === 'tourbus') {
+  if (HQ_ON && HEAVY_KINDS[kind]) {
+    heavy = HEAVY_KINDS[kind](pb, color, { LAMP, starOfLife, variant });
+    ({ length, width, wheelZ, wheelX, wheelR } = heavy);
+    seats = heavy.seats ?? null;
+    extraAxle = heavy.extraAxle ?? null;
+    wheelZRear = heavy.wheelZRear ?? null;
+  } else if (kind === 'tourbus') {
     // open-top double-decker sightseeing bus: maroon body, a cream waist stripe and cream band at the deck
     // line, dark lower-deck windows, an open upper deck — waist-high sides with a rail, rows of seats
     length = 11.2; width = 2.55; wheelZ = 3.4; wheelX = 1.06; wheelR = 0.55;
@@ -1104,17 +1121,18 @@ export function buildCarModel(kind, color, { steerable = false, variant = 0 } = 
     pbb.rim(x + s * 0.292, y, z, wheelR * 0.62, s, hubColor);
     pbb.rim(x + s * 0.304, y, z, wheelR * 0.2, s, capColor, 6);
   };
+  const wheelAt = heavy ? (pbb, x, y, z, s) => heavyWheel(pbb, x, y, z, wheelR, heavy.tyreW, s, heavy.wheel)
+    : (pbb, x, y, z, s) => { pbb.wheel(x, y, z, wheelR, 0.56, TYRE); hubs(pbb, x, y, z, s); };
   const rearZ = wheelZRear ?? -wheelZ;
-  for (const s of [-1, 1]) { wp.wheel(s * wheelX, wheelR, rearZ, wheelR, 0.56, TYRE); hubs(wp, s * wheelX, wheelR, rearZ, s); }
-  if (!steerable) for (const s of [-1, 1]) { wp.wheel(s * wheelX, wheelR, wheelZ, wheelR, 0.56, TYRE); hubs(wp, s * wheelX, wheelR, wheelZ, s); }
-  if (extraAxle != null) for (const s of [-1, 1]) { wp.wheel(s * wheelX, wheelR, extraAxle, wheelR, 0.56, TYRE); hubs(wp, s * wheelX, wheelR, extraAxle, s); }
+  for (const s of [-1, 1]) wheelAt(wp, s * wheelX, wheelR, rearZ, s);
+  if (!steerable) for (const s of [-1, 1]) wheelAt(wp, s * wheelX, wheelR, wheelZ, s);
+  if (extraAxle != null) for (const s of [-1, 1]) wheelAt(wp, s * wheelX, wheelR, extraAxle, s);
   root.add(assembleVehicle(wp.build()));
   const frontWheels = [];
   if (steerable) {
     for (const s of [-1, 1]) {
       const wb = new PartBuilder();
-      wb.wheel(0, 0, 0, wheelR, 0.56, TYRE);
-      hubs(wb, 0, 0, 0, s);
+      wheelAt(wb, 0, 0, 0, s);
       const w = assembleVehicle(wb.build());
       w.position.set(s * wheelX, wheelR, wheelZ);
       root.add(w);
@@ -1124,7 +1142,8 @@ export function buildCarModel(kind, color, { steerable = false, variant = 0 } = 
   root.add(contactShadow(length, width));
   // brake lights: a bright overlay just proud of the tail lenses, shown while braking (rides with the body)
   const bp = new PartBuilder();
-  if (kind === 'bus' || kind === 'tourbus' || kind === 'tourcoach' || kind === 'plow') for (const s of [-1, 1]) bp.box(s * (width / 2 - 0.3), kind === 'bus' ? 0.82 : kind === 'tourcoach' ? 0.9 : kind === 'plow' ? 0.95 : 0.85, -length / 2 - 0.06, 0.34, 0.44, 0.04, '#ffffff');
+  if (heavy) for (const [x, y, z, w, h] of heavy.brakes) bp.box(x, y, z - 0.065, w, h, 0.02, '#ffffff');
+  else if (kind === 'bus' || kind === 'tourbus' || kind === 'tourcoach' || kind === 'plow') for (const s of [-1, 1]) bp.box(s * (width / 2 - 0.3), kind === 'bus' ? 0.82 : kind === 'tourcoach' ? 0.9 : kind === 'plow' ? 0.95 : 0.85, -length / 2 - 0.06, 0.34, 0.44, 0.04, '#ffffff');
   else if (kind === 'van') for (const s of [-1, 1]) bp.box(s * 0.95, 0.95, -2.86, 0.44, 0.34, 0.04, '#ffffff');
   else if (kind === 'sport') for (const s of [-1, 1]) bp.box(s * 0.6, 0.92, -length / 2 - 0.085, 0.92, 0.24, 0.03, '#ffffff');
   else if (kind === 'fire') for (const s of [-1, 1]) bp.box(s * (width / 2 - 0.25), 1.05, -length / 2 + 0.13, 0.36, 0.36, 0.03, '#ffffff');
@@ -1156,8 +1175,13 @@ export function buildCarModel(kind, color, { steerable = false, variant = 0 } = 
   let turret = null, nozzle = null;
   if (kind === 'fire') {
     const tb = new PartBuilder(), up = (25 * Math.PI) / 180, L = 1.5;
-    tb.box(0, 0.12, 0, 0.62, 0.24, 0.62, '#cfd2da');
-    tb.box(0, 0.36, 0, 0.3, 0.3, 0.3, '#c8202a');
+    if (heavy) {
+      rbox(tb, 0, 0.12, 0, 0.62, 0.24, 0.62, 0.06, '#c3c8d0');
+      rbox(tb, 0, 0.38, 0, 0.32, 0.32, 0.32, 0.08, '#c8202a');
+    } else {
+      tb.box(0, 0.12, 0, 0.62, 0.24, 0.62, '#cfd2da');
+      tb.box(0, 0.36, 0, 0.3, 0.3, 0.3, '#c8202a');
+    }
     const c = [], bx = 0.1, by = 0.1;
     for (let i = 0; i < 8; i++) { // barrel: a long box tipped up by `up`
       const t = i & 4 ? L : 0, sx = i & 1 ? bx : -bx, sy = i & 2 ? by : -by;
@@ -1176,13 +1200,17 @@ export function buildCarModel(kind, color, { steerable = false, variant = 0 } = 
   let doors = null;
   if (kind === 'ambulance') {
     doors = [-1, 1].map((sx) => {
-      const db = new PartBuilder(), w = width / 2 - 0.02;
-      db.box((-sx * w) / 2, 1.75, -0.04, w, 2.5, 0.08, '#f4f4f0');
-      db.box((-sx * w) / 2, 1.45, -0.09, w, 0.34, 0.02, '#d42a30'); // stripe
-      db.box((-sx * w) / 2, 2.35, -0.09, w * 0.6, 0.6, 0.02, '#2c3442'); // window
+      // (car-heavy.js's module has corner posts with the tail lamps up them: its doors close between those)
+      const db = new PartBuilder(), w = heavy ? width / 2 - 0.22 : width / 2 - 0.02;
+      if (heavy) ambulanceDoor(db, sx, w);
+      else {
+        db.box((-sx * w) / 2, 1.75, -0.04, w, 2.5, 0.08, '#f4f4f0');
+        db.box((-sx * w) / 2, 1.45, -0.09, w, 0.34, 0.02, '#d42a30'); // stripe
+        db.box((-sx * w) / 2, 2.35, -0.09, w * 0.6, 0.6, 0.02, '#2c3442'); // window
+      }
       const g = new THREE.Group();
       g.name = sx < 0 ? 'door-left' : 'door-right';
-      g.position.set(sx * (width / 2), 0, -length / 2 + 0.05);
+      g.position.set(sx * (heavy ? w + 0.01 : width / 2), 0, -length / 2 + 0.05);
       g.add(assembleVehicle(db.build()));
       g.userData.side = sx;
       shell.add(g);

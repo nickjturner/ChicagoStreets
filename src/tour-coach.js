@@ -1,6 +1,9 @@
 // tour-coach.js — shared geometry for the enclosed tour coach from the Dave Matthews Band-style
 // Orleans Street bridge easter egg (deep green body, cream roof, gold coach stripe, dark window band).
 // The easter egg and the Week 2 Day 1 story coach both build it here so there is one coach model.
+import { HQ_ON } from './car-hq.js';
+import { coach } from './car-heavy.js';
+
 let cached = null;
 
 export const TOUR_COACH = Object.freeze({ length: 12, width: 2.55, wheelZ: 3.7, wheelZRear: -3.3, wheelX: 1.06, wheelR: 0.55 });
@@ -11,6 +14,7 @@ export const TOUR_COACH = Object.freeze({ length: 12, width: 2.55, wheelZ: 3.7, 
  * steerable wheels and heavy-bus running gear.
  */
 export function addTourCoach(pb, LAMP, { doorSide = 1, wheels = true } = {}) {
+  if (HQ_ON) { coach(pb, LAMP, { doorSide, wheels }); cached = TOUR_COACH; return; } // (car-heavy.js: in the cars' graphic language)
   const W = TOUR_COACH.width, L = TOUR_COACH.length;
   const body = '#2f5a4c', skirt = '#1f3d34', glass = '#1b262d', dark = '#22262a', trim = '#b9bcc2';
   const cream = '#f0ebdb', gold = '#c9a35a';
