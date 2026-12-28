@@ -349,8 +349,8 @@ function bus(pb, color, { LAMP }) {
   // the tail: rear window, engine grille, tall lamps, bumper, plate
   face(pb, rect(-1.02, 2.08, 1.02, 2.94, 0.08), back, 0.02, HV.gloss, { end: -1 });
   face(pb, rect(-0.92, 2.16, 0.92, 2.82, 0.06), back, 0.028, HV.glass, { end: -1, bevel: 0.006 });
-  face(pb, rect(-0.86, 1.0, 0.86, 1.88, 0.05), back, 0.02, HV.gloss, { end: -1 });
-  for (let y = 1.1; y < 1.84; y += 0.13) pb.box(0, y, -fz - 0.03, 1.56, 0.035, 0.03, HV.steel);
+  face(pb, rect(-0.86, 1.26, 0.86, 1.88, 0.05), back, 0.02, HV.gloss, { end: -1 }); // (four slats, not six: it took up too much of the tail)
+  for (let y = 1.36; y < 1.84; y += 0.13) pb.box(0, y, -fz - 0.03, 1.56, 0.035, 0.03, HV.steel);
   const brakes = tailLamp(pb, LAMP, back, 0.94, 0.66, 1.2, 1.92);
   face(pb, rect(0.98, 0.7, 1.16, 0.94, 0.02), back, 0.046, HV.amber, { end: -1, mirror: true });
   face(pb, rect(-hw + 0.06, yB + 0.02, hw - 0.06, 0.6, 0.05), back, 0.07, HV.gloss, { end: -1 });
