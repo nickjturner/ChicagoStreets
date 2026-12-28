@@ -24,7 +24,7 @@ import { MCC_ID, MCC_WALL, buildMCC } from './mcc.js';
 import { buildOcclusionGrid } from './occlusion.js';
 import { buildProps, PropSet } from './props.js';
 import { PALETTE, signalMaterials, beaconMaterials, lightPool, thinLampMaterial, toonVC } from './materials.js';
-import { cobraLamp, twinLamp, signalPole, signalArm, signalArmHead, signalBlade, signalLenses, SIGNAL } from './street-furniture.js';
+import { cobraLamp, twinLamp, signalPole, signalArm, signalArmHead, signalBlade, signalLenses, signalPost, SIGNAL, POST } from './street-furniture.js';
 import { Poles } from './poles.js';
 import { CollisionWorld, SurfaceMap } from './collision.js';
 import { SLAB_H, WATER_Y, HEIGHT_SCALE, CTA, mulberry32, inRing, inPoly, distToL } from './mapData.js';
@@ -1477,7 +1477,9 @@ function buildSignals(ctx) {
   const { map } = ctx;
   // every corner's pole and its parts as instances (street-furniture.js; props.js PropSet: only the ones in sight are
   // drawn), each part its pole's (a knocked-down pole flies whole: poles.js)
-  const poles = [], arms = [], heads = [], blades = [];
+  // The big junctions (a road ~18 m across or more, or two wide ones) get the mast arm over the road; the rest — most of
+  // the city — Chicago's corner post, its heads on the post itself and the street-name blades crossed on top.
+  const poles = [], arms = [], heads = [], blades = [], posts = [];
   for (const n of map.nodes) {
     if (!n.signal || n.major < 3) continue;
     let hwNS = 0, hwEW = 0;
@@ -1489,12 +1491,14 @@ function buildSignals(ctx) {
     }
     hwNS ||= hwEW;
     hwEW ||= hwNS;
+    const big = Math.max(hwNS, hwEW) >= 9 || hwNS + hwEW >= 16;
     for (const [sx, sz] of [[1, -1], [-1, 1]]) {
       const px = n.x + sx * (hwNS + 1.4), pz = n.z + sz * (hwEW + 1.4);
       if (!ctx.onSidewalk(px, pz, 0.6)) continue;
-      const id = ctx.poles.add(px, pz, 'signal', 6.5);
+      const id = ctx.poles.add(px, pz, 'signal', big ? 6.5 : 4.4);
       ctx.poles.collider(id, 0.35);
       const len = Math.min(6.5, hwNS + 1), rot = sx > 0 ? 0 : Math.PI, y = groundAt(px, pz) + SLAB_H;
+      if (!big) { posts.push({ x: px, y, z: pz, rot, id }); continue; }
       poles.push({ x: px, y, z: pz, rot, id });
       arms.push({ x: px, y, z: pz, rot, id, len });
       heads.push({ x: px - sx * len, y, z: pz, rot, id });
@@ -1522,6 +1526,9 @@ function buildSignals(ctx) {
   // the lenses (never cut for size: a lit lens still shows; no shadow): the arm's heads show the NS state, the poles' the EW
   set(signalLenses({ y: SIGNAL.armHead.y }), signalMaterials.NS, heads, 'signal-lamps-NS', { cast: false, feat: Infinity });
   set(signalLenses({ x: SIGNAL.poleHead.x, y: SIGNAL.poleHead.y, face: SIGNAL.poleHead.face }), signalMaterials.EW, poles, 'signal-lamps-EW', { cast: false, feat: Infinity });
+  set(signalPost(), thin, posts, 'signal-posts');
+  set(signalLenses({ x: POST.ns.x, y: POST.y, z: POST.ns.z, face: POST.ns.face }), signalMaterials.NS, posts, 'signal-post-lamps-NS', { cast: false, feat: Infinity });
+  set(signalLenses({ x: POST.ew.x, y: POST.y, z: POST.ew.z, face: POST.ew.face }), signalMaterials.EW, posts, 'signal-post-lamps-EW', { cast: false, feat: Infinity });
   return group;
 }
 
