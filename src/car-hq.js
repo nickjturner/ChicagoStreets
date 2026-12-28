@@ -319,14 +319,15 @@ class Kit {
     }
   }
   /** A plate on both flanks: outline [[z, y, r]…], from x0 to x1 outside the body's side (hw). */
-  side(pts, x0, x1, fin, { bevel = 0.004, holes = [], key = null, crease = 0.6, warp = true, both = true, only = 1 } = {}) {
+  side(pts, x0, x1, fin, { bevel = 0.004, holes = [], key = null, crease = 0.6, warp = true, both = true, only = 1, fine = false } = {}) {
     for (const sx of both ? [-1, 1] : [only]) {
       const g = extrudeAcross(shapeOf(pts, holes), this.s.hw + x0, this.s.hw + x1, bevel, this.d, 1, this.d.pc, this.d.pb);
       if (sx < 0) mirrorX(g);
       // (a tall plate is cut fine, so it bends with the flank's rolled section: flat, its middle sank inside the door; a
       // small one, or any on a parked car, stays as it is)
+      // (`fine`: a long band, cut fine along it too, so it follows the flank's curve in towards nose and tail)
       const ys = pts.map((p) => p[1]), tall = Math.max(...ys) - Math.min(...ys) > 0.2;
-      const tess = warp && tall && !this.d.min ? Math.min(this.d.body ?? 0.3, 0.15) : 0;
+      const tess = warp && (tall || fine) && !this.d.min ? Math.min(this.d.body ?? 0.3, 0.15) : 0;
       if (key) this.paint(g, key, { crease, warp, tess }); else this.part(g, fin, { crease, warp, tess });
     }
   }
@@ -802,9 +803,9 @@ function dressSedan(kit, kind) {
     // ends on the rear quarter, CHICAGO and POLICE in red on the doors under it (no emblem, no motto: no real branding);
     // the lightbar and an A-pillar spotlight
     const BLUE = { color: '#1d5fc6', rough: 0.35, metal: 0 }, RED = { color: '#cf2027', rough: 0.35, metal: 0 };
-    const y0 = 0.805, y1 = 0.865;
-    kit.side(rect(-1.74, y0, 2.0, y1, 0), -0.0015, 0.003, BLUE, { bevel: 0 });
-    const cols = d.bare ? 1 : 10, rows = d.bare ? 1 : 3, cz0 = -2.16, cz1 = -1.76, cy0 = 0.775, cy1 = 0.895;
+    const y0 = 0.785, y1 = 0.905; // (a broad band: from just over the arches' tops to under the shoulder)
+    kit.side(rect(-1.74, y0, 2.0, y1, 0), -0.0015, 0.003, BLUE, { bevel: 0, fine: true });
+    const cols = d.bare ? 1 : 9, rows = d.bare ? 1 : 3, cz0 = -2.18, cz1 = -1.74, cy0 = 0.77, cy1 = 0.92;
     for (let i = 0; i < cols; i++) for (let r = 0; r < rows; r++) {
       const za = cz0 + ((cz1 - cz0) * i) / cols, zb = cz0 + ((cz1 - cz0) * (i + 1)) / cols, ya = cy0 + ((cy1 - cy0) * r) / rows, yb = cy0 + ((cy1 - cy0) * (r + 1)) / rows;
       kit.side(rect(za, ya, zb, yb, 0), -0.0015, 0.003, d.bare || (i + r) % 2 ? BLUE : FIN.white, { bevel: 0 });
@@ -829,17 +830,23 @@ function dressSedan(kit, kind) {
     // Chicago's cab: plain yellow (no checker band: that's New York's look), its cab number in black on each rear door
     // under the window (no company emblem or phone number: no real branding), and the roof sign (lit for hire on the
     // player's cab: taxi.js)
-    if (!d.min) sideText(kit, '2417', -0.71, 0.78, 0.018, FIN.ink);
+    if (!d.min) {
+      sideText(kit, '2417', -0.71, 0.705, 0.029, FIN.ink); // (big, as the medallion number is painted; under the handle)
+      // a plain round badge under it (black, CAB in the cab's yellow: a generic mark, not a company's)
+      const nd = d.fine ? 28 : 16, disc = Array.from({ length: nd }, (_, i) => { const t = (i / nd) * Math.PI * 2; return [-0.71 + Math.cos(t) * 0.115, 0.545 + Math.sin(t) * 0.115, 0]; });
+      kit.side(disc, -0.0015, 0.0025, FIN.ink, { bevel: 0 });
+      sideText(kit, 'CAB', -0.71, 0.5, 0.018, { color: '#f7c51e', rough: 0.4, metal: 0 }, 0.0045);
+    }
     const zt = -0.36, yt = kit.roofAt(zt);
-    kit.raw(new THREE.BoxGeometry(0.5, 0.06, 0.18).translate(0, yt + 0.02, zt), FIN.black);
+    kit.raw(new THREE.BoxGeometry(0.6, 0.06, 0.22).translate(0, yt + 0.02, zt), FIN.black);
     const sign = { color: '#fff1bd', rough: 0.3, metal: 0, lamp: kit.steerable ? TAG.topper : TAG.sign };
-    kit.raw(d.bare ? new THREE.BoxGeometry(0.95, 0.24, 0.3).translate(0, yt + 0.17, zt) : new RoundedBoxGeometry(0.95, 0.24, 0.3, 2, 0.05).translate(0, yt + 0.17, zt), sign, 0.8);
-    if (!d.bare) taxiLetters(kit, yt + 0.17, zt, 0.15);
+    kit.raw(d.bare ? new THREE.BoxGeometry(1.1, 0.3, 0.34).translate(0, yt + 0.2, zt) : new RoundedBoxGeometry(1.1, 0.3, 0.34, 2, 0.05).translate(0, yt + 0.2, zt), sign, 0.8);
+    if (!d.bare) taxiLetters(kit, yt + 0.2, zt, 0.17, 0.044);
   }
 }
 const TAXI_FONT = { T: ['###', '.#.', '.#.', '.#.', '.#.'], A: ['.#.', '#.#', '###', '#.#', '#.#'], X: ['#.#', '#.#', '.#.', '#.#', '#.#'], I: ['###', '.#.', '.#.', '.#.', '###'] };
-function taxiLetters(kit, cy, cz, half) {
-  const px = 0.034, cols = 15, parts = [];
+function taxiLetters(kit, cy, cz, half, px = 0.034) {
+  const cols = 15, parts = [];
   [...'TAXI'].forEach((ch, li) => TAXI_FONT[ch].forEach((row, ry) => [...row].forEach((c, rx) => {
     if (c !== '#') return;
     const x = (-cols / 2 + li * 4 + rx + 0.5) * px, y = cy + (2 - ry) * px;
@@ -851,7 +858,7 @@ function taxiLetters(kit, cy, cz, half) {
 
 // A blocky 3 × 5 face for the lettering on the cars' flanks (sideText)
 const SIDE_FONT = {
-  A: ['.#.', '#.#', '###', '#.#', '#.#'], C: ['###', '#..', '#..', '#..', '###'], E: ['###', '#..', '##.', '#..', '###'],
+  A: ['.#.', '#.#', '###', '#.#', '#.#'], B: ['##.', '#.#', '##.', '#.#', '##.'], C: ['###', '#..', '#..', '#..', '###'], E: ['###', '#..', '##.', '#..', '###'],
   G: ['###', '#..', '#.#', '#.#', '###'], H: ['#.#', '#.#', '###', '#.#', '#.#'], I: ['###', '.#.', '.#.', '.#.', '###'],
   L: ['#..', '#..', '#..', '#..', '###'], O: ['###', '#.#', '#.#', '#.#', '###'], P: ['###', '#.#', '###', '#..', '#..'],
   0: ['###', '#.#', '#.#', '#.#', '###'], 1: ['.#.', '##.', '.#.', '.#.', '###'], 2: ['###', '..#', '###', '#..', '###'],
@@ -861,7 +868,7 @@ const SIDE_FONT = {
 };
 /** Lettering on both flanks, centred on z = zc (or [right flank's, left's]) with its foot at y0 (pixels px m), reading
  *  front to back on the right flank and back to front on the left, as each is seen; a row's touching pixels as one plate. */
-function sideText(kit, text, at, y0, px, fin) {
+function sideText(kit, text, at, y0, px, fin, depth = 0.0035) {
   const w = text.length * 4 - 1;
   for (const sx of [1, -1]) {
     const dir = sx > 0 ? -1 : 1, zc = Array.isArray(at) ? at[sx > 0 ? 0 : 1] : at; // (along z, the way it reads from that side)
@@ -871,7 +878,7 @@ function sideText(kit, text, at, y0, px, fin) {
         let n = 1;
         while (rx + n < 3 && row[rx + n] === '#') n++;
         const a = zc + dir * ((li * 4 + rx - w / 2) * px), b = a + dir * n * px, y = y0 + (4 - ry) * px;
-        kit.side(rect(Math.min(a, b), y, Math.max(a, b), y + px, 0), -0.0015, 0.0035, fin, { bevel: 0, both: false, only: sx });
+        kit.side(rect(Math.min(a, b), y, Math.max(a, b), y + px, 0), -0.0015, depth, fin, { bevel: 0, both: false, only: sx });
       }
     }));
   }
