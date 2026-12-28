@@ -590,15 +590,18 @@ function buildHardware(s, d) {
 // above it and in shade below, and don't look like a slab.
 const SEDAN = {
   L: 4.85, W: 2.3, hw: 1.05, yB: 0.2, wheelR: 0.36, wheelZ: 1.45, wheelX: 0.84, tyreW: 0.3, rimFrac: 0.68, archR: 0.415, bevel: 0.05,
-  body: [[2.26, 0.2, 0.04], [2.41, 0.29, 0.09], [2.47, 0.46, 0.1], [2.46, 0.68, 0.1], [2.38, 0.82, 0.14], [1.9, 0.89, 0.25], [0.98, 0.98, 0.12],
+  // (the nose short, thick and round — not the coupe's long flat hood: a tall front face rounding over into a high hood
+  // that meets the windscreen well forward, its corners curving back in plan (endK; the tail keeps its own, rearEnd))
+  body: [[2.21, 0.2, 0.05], [2.34, 0.27, 0.1], [2.38, 0.42, 0.12], [2.38, 0.72, 0.14], [2.29, 0.95, 0.2], [1.85, 1.01, 0.3], [1.25, 1.02, 0.1],
     [-1.45, 1.04, 0.2], [-2.22, 1.07, 0.1], [-2.4, 0.98, 0.1], [-2.44, 0.58, 0.1], [-2.32, 0.2, 0.04]],
-  belt: 1.0, roof: 1.53, th: 0.26, endK: 0.07, pinch: 0, endLen: 1.0, tuck: 0, sill: 0.42, shoulder: 0.88, roll: 0.09, lean: 0.04,
-  gh: [[0.97, 0.93, 0], [0.2, 1.41, 0.22], [-0.4, 1.53, 0.45], [-1.15, 1.44, 0.3], [-1.66, 1.05, 0.06], [-1.66, 0.93, 0]],
-  ghHW: 0.93, windows: [[1.0, -0.32], [-0.4, -1.02], [-1.08, -1.62]], fw: 0.05, yb: 1.02, roofZ: [0.12, -1.05],
+  belt: 1.0, roof: 1.53, th: 0.26, endK: 0.16, pinch: 0, endLen: 1.0, tuck: 0, sill: 0.42, shoulder: 0.88, roll: 0.09, lean: 0.04,
+  rearEnd: { endK: 0.07, pinch: 0 },
+  gh: [[1.25, 0.96, 0], [0.36, 1.43, 0.24], [-0.4, 1.53, 0.45], [-1.15, 1.44, 0.3], [-1.66, 1.05, 0.06], [-1.66, 0.93, 0]],
+  ghHW: 0.93, windows: [[1.3, -0.32], [-0.4, -1.02], [-1.08, -1.62]], fw: 0.05, yb: 1.02, roofZ: [0.14, -1.05],
   rim: 'split10', rimFin: 'alloy', caliper: 'grey',
-  cabin: { floor: 1.04, z0: 0.62, z1: -1.42, dashZ: 0.42, dashH: 0.12, driverX: 0.4, wheelZ: 0.36,
+  cabin: { floor: 1.04, z0: 0.88, z1: -1.42, dashZ: 0.5, dashH: 0.12, driverX: 0.4, wheelZ: 0.4,
     rows: [{ z: -0.12, xs: [-0.4, 0.4], back: 0.36, head: 0.13, cushion: true }, { z: -0.98, xs: [0], w: 1.45, back: 0.26, head: 0.1, heads: [-0.48, 0, 0.48] }] },
-  mirror: { z: 0.78, y: 1.05 }, handles: [0.24, -0.74], doors: [0.97, -0.4, -1.02],
+  mirror: { z: 0.98, y: 1.05 }, handles: [0.24, -0.74], doors: [1.0, -0.4, -1.02],
 };
 // The hero: the game icon's late-'60s muscle coupe — a blunt grille face and a long, nearly flat hood, a short roof, the
 // rear glass sloping down to a short flat trunk deck that kicks up in a ducktail, and big, fat wheels under the haunches.
@@ -758,16 +761,16 @@ function sedanEnds(kit) {
   // the nose: big squared-off lamp clusters at the top corners of the tall front face, reaching up onto the hood's
   // edge, in gloss-black housings (two projectors, a running-light brow along the top, the flasher upright at the outer
   // end); the grille between and under them, a silver line over it; the lower intake, its silver lip
-  const head = [[0.39, 0.545, 0.022], [0.955, 0.555, 0.032], [0.975, 0.79, 0.032], [0.41, 0.778, 0.022]];
+  const head = [[0.39, 0.6, 0.026], [0.95, 0.61, 0.04], [0.97, 0.86, 0.04], [0.41, 0.847, 0.026]];
   kit.front(offsetPoly(head, 0.018), 0.016, FIN.gloss, { inset: 0.008 });
   kit.front(head, 0.014, FIN.head, { inset: 0.004 });
-  for (const x of [0.525, 0.74]) roundLamp(kit, x, 0.655, 0.06, FIN.bowl, { lift: 0.008 });
-  if (!min) kit.front([[0.44, 0.745, 0.005], [0.945, 0.755, 0.005], [0.95, 0.77, 0.005], [0.45, 0.76, 0.005]], 0.006, FIN.drl, { inset: -0.006 });
-  kit.front([[0.87, 0.575, 0.012], [0.94, 0.58, 0.012], [0.945, 0.725, 0.012], [0.875, 0.72, 0.012]], 0.01, FIN.ind, { inset: -0.01 });
-  kit.side(rect(2.05, 0.66, 2.25, 0.7, 0.015), -0.004, 0.012, FIN.ind, { bevel: 0.003 }); // the amber side marker
-  kit.front(rect(-0.35, 0.4, 0.35, 0.64, 0.05), 0.012, FIN.gloss, { inset: 0.006, both: false });
-  if (!min) for (let i = 0; i < 4; i++) kit.front(rect(-0.31, 0.44 + i * 0.048, 0.31, 0.452 + i * 0.048, 0.004), 0.008, FIN.darkAlloy, { inset: -0.005, both: false });
-  kit.front(rect(-0.36, 0.645, 0.36, 0.66, 0.006), 0.012, FIN.chrome, { inset: 0.004, both: false });
+  for (const x of [0.525, 0.74]) roundLamp(kit, x, 0.716, 0.062, FIN.bowl, { lift: 0.008 });
+  if (!min) kit.front([[0.44, 0.812, 0.005], [0.94, 0.822, 0.005], [0.945, 0.837, 0.005], [0.45, 0.827, 0.005]], 0.006, FIN.drl, { inset: -0.006 });
+  kit.front([[0.865, 0.63, 0.012], [0.935, 0.635, 0.012], [0.94, 0.79, 0.012], [0.87, 0.785, 0.012]], 0.01, FIN.ind, { inset: -0.01 });
+  kit.side(rect(1.94, 0.7, 2.13, 0.74, 0.015), -0.004, 0.012, FIN.ind, { bevel: 0.003 }); // the amber side marker
+  kit.front(rect(-0.35, 0.4, 0.35, 0.68, 0.05), 0.012, FIN.gloss, { inset: 0.006, both: false });
+  if (!min) for (let i = 0; i < 4; i++) kit.front(rect(-0.31, 0.445 + i * 0.058, 0.31, 0.457 + i * 0.058, 0.004), 0.008, FIN.darkAlloy, { inset: -0.005, both: false });
+  kit.front(rect(-0.36, 0.685, 0.36, 0.7, 0.006), 0.012, FIN.chrome, { inset: 0.004, both: false });
   kit.front(rect(-0.7, 0.25, 0.7, 0.36, 0.04), 0.012, FIN.black, { inset: 0.008, both: false });
   kit.front(rect(-0.6, 0.235, 0.6, 0.25, 0.006), 0.01, FIN.chrome, { inset: 0.004, both: false });
   plate(kit, 0.31);
