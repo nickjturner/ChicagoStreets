@@ -84,7 +84,8 @@ function bulbTiles(face, ring, glowFace = '#7a4512') {
 }
 
 // --- the blade: its profile, and the painting on its faces (u across the face from its centre, y up, in metres) -----
-const BLADE = { y0: 6.8, yc: 25.4, thick: 1.2, x0: 0.4, depth: 3.2 }; // foot, crown's base, thickness, off the wall, depth
+const BLADE = { y0: 6.8, yc: 25.4, thick: 1.2, x0: 0.4, depth: 3.2 };
+const LIFT = 2.4; // m the sign stands above where it was drawn: its foot clear of the marquee's name and medallion // foot, crown's base, thickness, off the wall, depth
 const PEAK = BLADE.yc + 3.35, U = 2.1, Y0 = BLADE.y0 - 0.1, Y1 = PEAK + 0.1; // (the painting's extent)
 function profile(path, xc = 0) { // the blade's outline (in u, or local x when xc is its centre), round the right first
   const { y0, yc } = BLADE, p = (u, y) => [xc + u, y], S = [1, -1];
@@ -218,7 +219,7 @@ function paintMedallion(emit) {
  * the wall's outward normal (State St). `logoAt` (m along the wall, +t, from the sign): the name's centre on the
  * marquee's crest. `crest`: { y, x } the medallion's foot and how far out it stands.
  */
-export function theatreSign(at, { logoAt = 0, crest = { y: 6.5, x: 4.3 }, swirlHalf = 0 } = {}) {
+export function theatreSign(at, { logoAt = 0, crest = { y: 6.5, x: 4.3 }, swirlHalf = 0, ends = null } = {}) {
   const group = new THREE.Group();
   group.name = 'theatre-sign';
   if (typeof document === 'undefined') return group; // (a headless build: no canvas to paint on)
@@ -227,13 +228,18 @@ export function theatreSign(at, { logoAt = 0, crest = { y: 6.5, x: 4.3 }, swirlH
   group.matrix.makeBasis(n, up, t).setPosition(at.x, groundAt(at.x, at.z), at.z); // (on the ground, as the static city is laid on it)
   const add = (geo, mat) => { const m = new THREE.Mesh(geo, mat); m.castShadow = true; m.receiveShadow = true; m.matrixAutoUpdate = false; m.updateMatrix(); group.add(m); return m; };
   // the blade, its painting on its faces
-  add(blade(), glowToon(paintBlade(false), paintBlade(true), { floor: 0.3, key: 'blade' }));
+  add(blade().translate(0, LIFT, 0), glowToon(paintBlade(false), paintBlade(true), { floor: 0.3, key: 'blade' }));
+  { // (lifted clear of the marquee's name and medallion: a stem down to the canopy, gold collars at either end)
+    const { x0, depth, y0 } = BLADE, xc = x0 + depth / 2, hgt = y0 + LIFT - crest.y;
+    add(new THREE.BoxGeometry(1.1, hgt, 0.8).translate(xc - 0.4, crest.y + hgt / 2, 0), toonLit('#a81822', '#4a0707'));
+    for (const y of [crest.y + 0.12, y0 + LIFT - 0.12]) add(new THREE.BoxGeometry(1.3, 0.24, 1.0).translate(xc - 0.4, y, 0), toonLit('#e2a33a', '#4a3008'));
+  }
   // its channel letters, top to bottom on both faces
   const [tile, tileE] = bulbTiles('#ffe2a1', '#f0a347');
   const faces = [], sides = [], { thick, x0, depth } = BLADE, xc = x0 + depth / 2, H = 2.05;
   const M = new THREE.Matrix4(), R = new THREE.Matrix4().makeRotationY(Math.PI);
   'THEATRE'.split('').forEach((ch, i) => {
-    const cy = FIELD.ya + 0.3 - H - i * 2.37;
+    const cy = FIELD.ya + 0.3 - H - i * 2.37 + LIFT;
     for (const s of [1, -1]) {
       const [f, r] = letter(ch, H, 0.2);
       M.makeTranslation(xc, cy, s * (thick / 2 + 0.04));
@@ -261,6 +267,14 @@ export function theatreSign(at, { logoAt = 0, crest = { y: 6.5, x: 4.3 }, swirlH
   if (swirlHalf > 0) {
     const M2 = new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, 1, 0), new THREE.Vector3(1, 0, 0)).setPosition(crest.x - 0.36, crest.y - 0.05, logoAt);
     add(swirlBand(swirlHalf).applyMatrix4(M2), glowToon(paintSwirls(swirlHalf, false), paintSwirls(swirlHalf, true), { floor: 0.3, key: 'swirls' }));
+  }
+  // the crest carried on down each end of the marquee (`ends`: { north, south } the ends' z, { n0, n1 } how far out)
+  if (ends) {
+    const h = (ends.n1 - ends.n0) / 2, xm = (ends.n0 + ends.n1) / 2, mat = glowToon(paintSide(h, false), paintSide(h, true), { floor: 0.3, key: 'swirl-ends' });
+    const N = new THREE.Matrix4().makeBasis(new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1)).setPosition(xm, crest.y - 0.05, ends.north - 0.2);
+    const Sm = new THREE.Matrix4().makeBasis(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, -1)).setPosition(xm, crest.y - 0.05, ends.south + 0.2);
+    add(sideBand(h, false).applyMatrix4(N), mat);
+    add(sideBand(h, true).applyMatrix4(Sm), mat);
   }
   group.updateMatrixWorld(true);
   return group;
@@ -340,5 +354,50 @@ function paintSwirls(half, emit) {
     const lu = sx * 5.35 * f;
     for (let i = -2; i <= 2; i++) { g.save(); g.translate(lu, 0.35); g.rotate((i * Math.PI) / 10); g.beginPath(); g.ellipse(0, 0.2, 0.06, 0.2, 0, 0, Math.PI * 2); g.fillStyle = C.gold; g.fill(); g.restore(); }
   }
+  return canvasTex(cv);
+}
+
+// --- the crest down each end of the marquee: from low at the wall, a scroll lobe on the way, rising to meet the front's
+// great curl at the corner — the same red, gold and bulbs (u from the wall, −h, out to the corner, +h; `mirror` for the
+// far end, so both read from outside) ---
+const sideSegs = (h) => [[[h - 0.5, 1.5], [h - 1.0, 0.95]], [[0.1 * h, 0.45], [-0.25 * h, 0.85]], [[-0.6 * h, 1.2], [-0.9 * h, 0.7]], [[-h, 0.55], [-h, 0.4]]];
+function sidePath(path, h, m = 1) {
+  path.moveTo(-h * m, 0); path.lineTo(h * m, 0); path.lineTo(h * m, 1.15);
+  for (const [c, e] of sideSegs(h)) path.quadraticCurveTo(c[0] * m, c[1], e[0] * m, e[1]);
+  path.closePath();
+  return path;
+}
+function sideBand(h, mirror) {
+  const m = mirror ? -1 : 1;
+  const g = new THREE.ExtrudeGeometry(sidePath(new THREE.Shape(), h, m), { depth: 0.14, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.02, bevelSegments: 1, curveSegments: 10 });
+  const pos = g.getAttribute('position'), uv = g.getAttribute('uv'), lid = new Uint8Array(pos.count);
+  for (const r of g.groups) if (r.materialIndex === 0) lid.fill(1, r.start, r.start + r.count);
+  for (let i = 0; i < pos.count; i++) uv.setXY(i, lid[i] ? (pos.getX(i) * m + h + 0.2) / (2 * h + 0.4) : 0.5, lid[i] ? pos.getY(i) / SW_V : 0.03);
+  g.clearGroups();
+  return g;
+}
+function paintSide(h, emit) {
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 256;
+  const g = cv.getContext('2d'), U = h + 0.2, k = cv.width / (2 * U);
+  const C = emit ? { red: '#3c0505', gold: '#3e2a08', bulb: '#fff1c8' } : { red: '#c21f2a', gold: '#efb53c', bulb: '#fff4d2' };
+  g.fillStyle = C.gold; g.fillRect(0, 0, cv.width, cv.height);
+  g.setTransform(k, 0, 0, -(cv.height / SW_V), U * k, cv.height);
+  const bulb = (u, v, r = 0.05) => { g.beginPath(); g.ellipse(u, v, r, r * (k / (cv.height / SW_V)), 0, 0, Math.PI * 2); g.fillStyle = C.bulb; g.fill(); };
+  g.beginPath(); sidePath(g, h); g.fillStyle = C.red; g.fill();
+  g.lineWidth = 0.16; g.strokeStyle = C.gold; g.stroke();
+  g.fillStyle = C.gold; g.fillRect(-U, 0, 2 * U, 0.14);
+  let a = [h, 1.15];
+  for (const [c, e] of sideSegs(h)) {
+    const len = Math.hypot(c[0] - a[0], c[1] - a[1]) + Math.hypot(e[0] - c[0], e[1] - c[1]);
+    for (let d = 0; d < len; d += 0.17) { const t = d / len, q = (j) => (1 - t) ** 2 * a[j] + 2 * (1 - t) * t * c[j] + t * t * e[j]; bulb(q(0), q(1) - 0.07); }
+    a = e;
+  }
+  for (let u = -h + 0.1; u <= h - 0.1; u += 0.2) bulb(u, 0.07, 0.04);
+  const cu = -0.55 * h, cv0 = 0.55; // a C-scroll in the lobe
+  g.beginPath(); g.arc(cu, cv0, 0.26, 0.25 * Math.PI, 1.75 * Math.PI); g.lineWidth = 0.08; g.strokeStyle = C.gold; g.stroke();
+  const su = h - 0.55, sv = 0.95; // and a little curl at the corner
+  g.beginPath();
+  for (let t = 0; t <= 1; t += 0.03) { const an = t * Math.PI * 2.5, r = 0.32 * (1 - t * 0.85), u = su + Math.cos(an) * r, v = sv + Math.sin(an) * r; if (t === 0) g.moveTo(u, v); else g.lineTo(u, v); }
+  g.lineWidth = 0.08; g.stroke();
   return canvasTex(cv);
 }

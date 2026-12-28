@@ -806,7 +806,7 @@ const BUILDERS = {
     // shaped and painted as the real ones are (theatre-sign.js); here only its brackets off the wall ---
     const goldLit = { cast: false, lit: '#c8912a' };
     const tc = W - 2.6, T = on({ ...F, x: F.x + F.tx * tc, z: F.z + F.tz * tc });
-    for (const y of [12, 22]) faceBox(B, T, 0, y, 0.25, 0.3, 0.3, 0.5, '#3b3839');
+    for (const y of [14.4, 24.4]) faceBox(B, T, 0, y, 0.25, 0.3, 0.3, 0.5, '#3b3839'); // (the sign stands 2.4 m higher: theatre-sign.js LIFT)
     // the marquee's canopy over the sidewalk: its lit fascia, bulbs along it and under it, gold edges and cresting (no
     // show boards, no sponsor); the medallion and the name on its crest come with the sign
     // (the name centred on it, across the front, the medallion in the middle, the crest's swirls behind: theatre-sign.js)
@@ -814,11 +814,18 @@ const BUILDERS = {
     faceBox(B, S, cc, cy, cd / 2, cw, 1.0, cd, '#f4ecda', { lit: '#c9b58a' });
     for (const dy of [0.55, -0.55]) faceBox(B, S, cc, cy + dy, cd - 0.03, cw + 0.1, 0.12, 0.12, gold, goldLit); // (gold edges along its fascia)
     for (let t = tA + 0.3; t <= tB - 0.3; t += 0.45) S.quad(t - 0.09, t + 0.09, cy - 0.09, cy + 0.09, cd + 0.03, BULB, { glow: true });
+    for (const [te, sg] of [[tA, -1], [tB, 1]]) { // its ends: the gold edges and the row of bulbs carried round them
+      for (const dy of [0.55, -0.55]) faceBox(B, S, te, cy + dy, cd / 2, 0.12, 0.12, cd + 0.02, gold, goldLit);
+      for (let n = 0.35; n <= cd - 0.2; n += 0.45) {
+        const [ax, az] = S.P(te + sg * 0.03, n - 0.09), [bx, bz] = S.P(te + sg * 0.03, n + 0.09);
+        B.face([ax, cy - 0.09, az], [bx, cy - 0.09, bz], [bx, cy + 0.09, bz], [ax, cy + 0.09, az], [F.tx * sg, 0, F.tz * sg], BULB, { glow: true });
+      }
+    }
     for (const n of [0.9, 1.8, 2.7, 3.6]) for (let t = tA + 0.4; t <= tB - 0.4; t += 0.6) { // the bulbs under it, lighting the walk
       const [ax, az] = S.P(t - 0.08, n - 0.08), [bx, bz] = S.P(t + 0.08, n + 0.08), y = cy - 0.52;
       B.face([ax, y, az], [bx, y, az], [bx, y, bz], [ax, y, bz], [0, -1, 0], BULB, { glow: true });
     }
-    (ctx.dynamic ??= []).push(theatreSign({ x: T.x, z: T.z, nx: F.nx, nz: F.nz }, { logoAt: cc - tc, crest: { y: cy + 0.55, x: cd - 0.35 }, swirlHalf: cw / 2 - 0.1 }));
+    (ctx.dynamic ??= []).push(theatreSign({ x: T.x, z: T.z, nx: F.nx, nz: F.nz }, { logoAt: cc - tc, crest: { y: cy + 0.55, x: cd - 0.35 }, swirlHalf: cw / 2 - 0.1, ends: { north: tB - tc, south: tA - tc, n0: 0.5, n1: cd - 0.3 } }));
     occlude(occluders, lm.outlines, H + 1);
   },
 
