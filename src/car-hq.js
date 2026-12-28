@@ -583,15 +583,15 @@ function buildHardware(s, d) {
 }
 
 // --- the kinds ------------------------------------------------------------------------------------------------------------
-// A modern sedan (after a reference photo of today's family sedans): a low nose under a hood that slopes down to it, the
-// beltline rising to a short high trunk, one arched roofline flowing into a long back screen, big rims filling the
+// A modern sedan (after a reference photo of today's family sedans): a tall, nearly upright, broad nose under a high and
+// nearly level hood (no wedge), the beltline rising to a short high trunk, one arched roofline flowing into a long back screen, big rims filling the
 // arches; the flanks lean in over a crisp shoulder line and roll in under it (roll / lean: makeWarp), so they read lit
 // above it and in shade below, and don't look like a slab.
 const SEDAN = {
   L: 4.85, W: 2.3, hw: 1.02, yB: 0.2, wheelR: 0.36, wheelZ: 1.45, wheelX: 0.82, tyreW: 0.29, rimFrac: 0.68, archR: 0.415, bevel: 0.035, // (the arch's top well under the low hood: closer, the flank folds there)
-  body: [[2.24, 0.2, 0.03], [2.39, 0.29, 0.08], [2.44, 0.46, 0.12], [2.39, 0.66, 0.12], [2.2, 0.765, 0.22], [0.95, 0.95, 0.12],
+  body: [[2.26, 0.2, 0.03], [2.41, 0.28, 0.08], [2.47, 0.44, 0.1], [2.46, 0.64, 0.08], [2.38, 0.77, 0.12], [1.9, 0.84, 0.25], [0.98, 0.93, 0.12],
     [-1.45, 0.995, 0.2], [-2.22, 1.02, 0.08], [-2.4, 0.94, 0.08], [-2.44, 0.56, 0.1], [-2.32, 0.2, 0.03]],
-  belt: 0.95, roof: 1.47, th: 0.3, endK: 0.11, pinch: 0, endLen: 1.0, tuck: 0, sill: 0.42, shoulder: 0.83, roll: 0.12, lean: 0.04,
+  belt: 0.95, roof: 1.47, th: 0.3, endK: 0.07, pinch: 0, endLen: 1.0, tuck: 0, sill: 0.42, shoulder: 0.83, roll: 0.12, lean: 0.04,
   gh: [[0.97, 0.88, 0], [0.2, 1.35, 0.22], [-0.4, 1.47, 0.45], [-1.15, 1.38, 0.3], [-1.66, 1.0, 0.06], [-1.66, 0.88, 0]],
   ghHW: 0.9, windows: [[1.0, -0.32], [-0.4, -1.02], [-1.08, -1.62]], fw: 0.05, yb: 0.97, roofZ: [0.12, -1.05],
   rim: 'split10', rimFin: 'alloy', caliper: 'grey',
@@ -754,21 +754,21 @@ function exhaust(kit, xs, y, r = 0.034) {
  */
 function sedanEnds(kit) {
   const min = kit.d.min;
-  // the nose: slim LED clusters low at the hood's front edge, swept back and up into the wings, in gloss-black
+  // the nose: slim LED clusters along the top of the tall front face, just under the hood's edge, in gloss-black
   // housings (two projectors, a running-light brow along the top, the flasher at the outer corner); the grille between
   // and under them, a silver line over it; the lower intake, its silver lip
-  const head = [[0.36, 0.5, 0.03], [0.88, 0.535, 0.05], [0.955, 0.645, 0.04], [0.44, 0.6, 0.04]];
+  const head = [[0.38, 0.57, 0.03], [0.9, 0.59, 0.05], [0.955, 0.705, 0.04], [0.44, 0.69, 0.04]];
   kit.front(offsetPoly(head, 0.016), 0.016, FIN.gloss, { inset: 0.008 });
   kit.front(head, 0.014, FIN.head, { inset: 0.004 });
-  for (const x of [0.52, 0.7]) roundLamp(kit, x, 0.552, 0.04, FIN.bowl, { lift: 0.008 });
-  if (!min) kit.front([[0.44, 0.585, 0.004], [0.94, 0.63, 0.004], [0.945, 0.642, 0.004], [0.45, 0.597, 0.004]], 0.006, FIN.drl, { inset: -0.006 });
-  kit.front([[0.84, 0.53, 0.01], [0.9, 0.54, 0.01], [0.905, 0.575, 0.01], [0.845, 0.565, 0.01]], 0.01, FIN.ind, { inset: -0.01 });
-  kit.side(rect(2.05, 0.55, 2.25, 0.59, 0.015), -0.004, 0.012, FIN.ind, { bevel: 0.003 }); // the amber side marker
-  kit.front(rect(-0.34, 0.36, 0.34, 0.55, 0.05), 0.012, FIN.gloss, { inset: 0.006, both: false });
-  if (!min) for (let i = 0; i < 3; i++) kit.front(rect(-0.3, 0.4 + i * 0.045, 0.3, 0.412 + i * 0.045, 0.004), 0.008, FIN.darkAlloy, { inset: -0.005, both: false });
-  kit.front(rect(-0.35, 0.555, 0.35, 0.57, 0.006), 0.012, FIN.chrome, { inset: 0.004, both: false });
-  kit.front(rect(-0.66, 0.25, 0.66, 0.34, 0.04), 0.012, FIN.black, { inset: 0.008, both: false });
-  kit.front(rect(-0.56, 0.235, 0.56, 0.25, 0.006), 0.01, FIN.chrome, { inset: 0.004, both: false });
+  for (const x of [0.54, 0.72]) roundLamp(kit, x, 0.632, 0.04, FIN.bowl, { lift: 0.008 });
+  if (!min) kit.front([[0.45, 0.668, 0.004], [0.94, 0.683, 0.004], [0.945, 0.695, 0.004], [0.46, 0.68, 0.004]], 0.006, FIN.drl, { inset: -0.006 });
+  kit.front([[0.84, 0.59, 0.01], [0.9, 0.595, 0.01], [0.905, 0.63, 0.01], [0.845, 0.625, 0.01]], 0.01, FIN.ind, { inset: -0.01 });
+  kit.side(rect(2.05, 0.62, 2.25, 0.66, 0.015), -0.004, 0.012, FIN.ind, { bevel: 0.003 }); // the amber side marker
+  kit.front(rect(-0.35, 0.38, 0.35, 0.6, 0.05), 0.012, FIN.gloss, { inset: 0.006, both: false });
+  if (!min) for (let i = 0; i < 4; i++) kit.front(rect(-0.31, 0.415 + i * 0.045, 0.31, 0.427 + i * 0.045, 0.004), 0.008, FIN.darkAlloy, { inset: -0.005, both: false });
+  kit.front(rect(-0.36, 0.605, 0.36, 0.62, 0.006), 0.012, FIN.chrome, { inset: 0.004, both: false });
+  kit.front(rect(-0.68, 0.25, 0.68, 0.345, 0.04), 0.012, FIN.black, { inset: 0.008, both: false });
+  kit.front(rect(-0.58, 0.235, 0.58, 0.25, 0.006), 0.01, FIN.chrome, { inset: 0.004, both: false });
   plate(kit, 0.3);
   // the tail: a deep gloss-black band right across, big lamps at its ends wrapping onto the flanks, the full-width light
   // bar between them, an L of hot core in each lamp, the flashers and reversing lamps under them
