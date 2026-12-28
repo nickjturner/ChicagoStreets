@@ -25,11 +25,6 @@ const SETUP = `
   const canvas = c.renderer.domElement;
   for (const el of document.body.children) if (!el.contains(canvas)) el.style.display = 'none';
   let el = canvas; while (el.parentElement && el.parentElement !== document.body) { for (const sib of el.parentElement.children) if (sib !== el && !sib.contains(canvas)) sib.style.display = 'none'; el = el.parentElement; }
-  const stripes = (col) => (pb) => { const f = pb.fig; for (let y = f.T[2].y - 0.04; y > f.T[0].y + 0.05; y -= 0.095) torsoBand(pb, f, y, 0.045, col, 0.012);
-    for (const s of [-1, 1]) { const arm = pb.rig?.arms?.[s]; if (!arm) continue; const { S, E, W } = armDown(f, s);
-      const at = (a, b, u) => [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u];
-      for (const u of [0.18, 0.5, 0.82]) limb(arm, at(S, E, u - 0.08), at(S, E, u + 0.08), [0.134, 0.14], [0.124, 0.13], col);
-      for (const u of [0.3, 0.72]) limb(arm, at(E, W, u - 0.08), at(E, W, u + 0.08), [0.106, 0.11], [0.09, 0.094], col); } };
   // a dispatcher's headset (over the hair, a cup at each ear, the mic boom to the mouth), badges and shoulder boards
   const uniform = ({ badge, patch, boards, stripe, capped = false }) => (pb) => {
     const f = pb.fig, H = f.head, k = 0.104, cy = H.eye + 0.005, ry = H.top - cy + 0.016;
@@ -47,7 +42,7 @@ const SETUP = `
     rob: { bg: '#66507f', make: () => createRob().group },
     lawson: { bg: '#3f5a70', make: () => createLawson().group },
     dwayne: { bg: '#4a6496', make: () => createDwayne({ variant: 'casual' }).group },
-    jewel: { bg: '#66507f', make: () => walkingPerson({ sex: 'f', hairStyle: 'long', hat: false, hair: '#5a3a24', skin: '#e7b48f', coat: '#f4f2ec', style: 'tee', sleeve: 'long', legs: '#2c3a5a', arms: 'down', decorate: stripes('#17171c') }, vehicleMaterial()).group },
+    jewel: { bg: '#66507f', make: () => walkingPerson({ sex: 'f', hairStyle: 'long', hat: false, hair: '#5a3a24', skin: '#e7b48f', coat: '#f4f2ec', style: 'tee', sleeve: 'long', legs: '#2c3a5a', arms: 'down', stripes: { color: '#17171c' } }, vehicleMaterial()).group },
     dispatch: { bg: '#66507f', make: () => walkingPerson({ sex: 'm', hairStyle: 'short', hat: false, hair: '#2a1d16', skin: '#d29b72', coat: '#26355f', legs: '#26355f', shirt: '#dbe4f5', tie: '#121725', arms: 'down', decorate: uniform({ badge: '#ffd84a', patch: '#2c55c4' }) }, vehicleMaterial()).group },
     'cfd-dispatch': { bg: '#7a3d2e', make: () => walkingPerson({ sex: 'm', hairStyle: 'crop', hat: false, hair: '#3a2a20', skin: '#e0aa85', coat: '#262b33', legs: '#262b33', shirt: '#dfe5ee', tie: '#c8202a', arms: 'down', decorate: uniform({ badge: '#c8202a', boards: '#ffd84a', stripe: '#c9ced6' }) }, vehicleMaterial()).group },
     'ems-dispatch': { bg: '#356f72', make: () => walkingPerson({ sex: 'f', hairStyle: 'ponytail', hat: false, hair: '#2a1d16', skin: '#c98d63', coat: '#1d4e57', legs: '#1d4e57', style: 'jacket', shirt: '#f2f6f7', arms: 'down', decorate: uniform({ badge: '#2c55c4', boards: '#dfe8ec', stripe: '#dfe8ec' }) }, vehicleMaterial()).group },

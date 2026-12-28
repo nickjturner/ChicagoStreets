@@ -9,8 +9,7 @@
 //
 // createRob() returns { group, rig, state, setState(name), update(dt, speed) }. `group` stands at Rob's
 // feet, facing +z (the game's figure convention). No physics, collisions or mission logic live here.
-import { walkingPerson, torsoBand, limb } from '../../easter-eggs.js';
-import { armDown } from '../../people.js';
+import { walkingPerson } from '../../easter-eggs.js';
 import { vehicleMaterial } from '../../materials.js';
 
 export const ROB_STATES = Object.freeze(['idleWalk', 'knockedDown', 'crouch', 'sprint']);
@@ -50,45 +49,15 @@ const LOOK = {
   arms: 'down',
   // always the same Rob: a man, cropped hair under a black beanie, a long-sleeved striped top
   sex: 'm', hairStyle: 'crop', style: 'tee', sleeve: 'long', beanie: ROB_PROFILE.outfit.beanie,
+  stripes: { color: ROB_PROFILE.outfit.stripe }, // (black stripes woven into the white top, the sleeves too)
 };
-
-/** A stripe band across one of the rig's limbs, a little proud of the sleeve (before the pivot shift). */
-function limbBand(builder, a, b, t0, t1, sa, sb, color) {
-  const lerp = (u) => [
-    a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u,
-  ];
-  const size = (u) => [
-    (sa[0] + (sb[0] - sa[0]) * u) * 1.14, (sa[1] + (sb[1] - sa[1]) * u) * 1.14,
-  ];
-  limb(builder, lerp(t0), lerp(t1), size(t0), size(t1), color);
-}
-
-/** Dress the generic civilian rig: horizontal black stripes on the white shirt (torso and sleeves); the beanie is the rig's own. */
-function dressRob(pb) {
-  const f = pb.fig, k = f.k, stripe = ROB_PROFILE.outfit.stripe;
-
-  // --- striped shirt: black bands over the white torso ---
-  const hem = f.T[0].y, top = f.T[2].y, pitch = 0.11 * k, half = 0.052 * k;
-  for (let y = top - half * 0.9; y > hem + half; y -= pitch) torsoBand(pb, f, y, half, stripe, 0.014 * k); // (from just under the collar down)
-
-  // --- sleeves: bands over the upper arms (pose: 'down') and forearms, in rig-local frame ---
-  const upA = [0.118, 0.124], upB = [0.096, 0.1], foA = [0.094, 0.098], foB = [0.07, 0.074];
-  for (const s of [-1, 1]) {
-    const arm = pb.rig?.arms?.[s];
-    if (!arm) continue;
-    // the arm builders are already pivot-shifted to the shoulder (walkingPerson), so bands go in arm-local coords
-    const { S, E, W } = armDown(f, s);
-    for (const u of [0.18, 0.5, 0.82]) limbBand(arm, S, E, u - 0.09, u + 0.09, upA, upB, stripe);
-    for (const u of [0.3, 0.72]) limbBand(arm, E, W, u - 0.09, u + 0.09, foA, foB, stripe);
-  }
-}
 
 /**
  * Build a new Rob on the shared civilian rig.
  * @param {{ material?: import('three').Material }} [opts]
  */
 export function createRob({ material = vehicleMaterial() } = {}) {
-  const rig = walkingPerson({ ...LOOK, decorate: dressRob }, material);
+  const rig = walkingPerson({ ...LOOK }, material);
   const root = rig.group.children[0];
   const { legs, arms, fig } = rig;
   const hipY = legs[1]?.position.y ?? fig.hip;

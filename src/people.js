@@ -309,6 +309,10 @@ export function buildPerson(o = {}) {
   const yoke = top === 'tracksuit' ? 1.3 : null;
   const cuts = new Set((far ? tp.filter((_, i) => i !== 2 && i !== 4) : tp).map((t) => t[0]));
   for (const y of far ? [Math.max(0.79, hemY)] : [Math.max(0.79, hemY), hemY + 0.05, 0.965, 1.005, ...(yoke ? [yoke] : []), 1.34]) if (y > 0.785 && y < 1.47) cuts.add(P(y));
+  // a striped top (o.stripes): rows of its own surface from just under the collar down to the hem, not bands on it
+  const SP = o.stripes ? { pitch: 0.095, width: 0.045, ...o.stripes } : null;
+  const stripeYs = SP ? (() => { const out = []; for (let c = 1.405; c > hemY + SP.width * 0.6; c -= SP.pitch) out.push(c); return out; })() : [];
+  for (const c of stripeYs) for (const y of [c - SP.width / 2, c + SP.width / 2]) cuts.add(P(y));
   const ys = [...cuts].sort((a, b) => a - b);
   const torsoAt = (y) => at(tp, y);
   const ribbed = top === 'hoodie' || top === 'tracksuit' || top === 'puffer' || top === 'jacket';
@@ -320,6 +324,7 @@ export function buildPerson(o = {}) {
     if (ribbed && !far && y < hemY + 0.05) return top === 'tracksuit' ? acc : shade(col, 0.82); // the hem band
     if (top === 'tank' && y > 1.34) return skin;
     if (yoke && y > yoke) return acc;
+    if (SP && stripeYs.some((c) => Math.abs(y - c) < SP.width / 2)) return SP.color;
     return col;
   };
   loft(pb, ys.map((y) => { const T = torsoAt(y); return ring(N, y, T.a, T.b, 0, T.cz, 2.6); }), torsoCol, { capStart: true });
@@ -374,7 +379,7 @@ export function buildPerson(o = {}) {
   const face = (x, y, lift = 0.0015) => { const T = headAt(y), f = Math.max(0, 1 - Math.abs(x / T.a) ** 2.25) ** (1 / 2.25); return [x, y, T.cz + T.b * f + lift]; };
   // the face: two big round black eyes and nothing else (no brows, nose, mouth or glasses)
   for (const sx of [-1, 1]) {
-    const x0 = sx * 0.032, y0 = 1.613, r = 0.0155, n = far ? 6 : 10, C = face(x0, P(y0), 0.0015);
+    const x0 = sx * 0.031, y0 = 1.613, r = 0.0105, n = far ? 6 : 10, C = face(x0, P(y0), 0.0015);
     const R = Array.from({ length: n }, (_, i) => { const t = (i / n) * Math.PI * 2; return face(x0 + r * Math.cos(t), P(y0 + r * Math.sin(t)), 0.0015); });
     for (let i = 0; i < n; i++) facetTo(pb, [C, R[i], R[(i + 1) % n]], '#121214', [0, 0, 1]);
   }
@@ -422,7 +427,7 @@ export function buildPerson(o = {}) {
   const fig = pb.fig = {
     v2: true, k: 0.86 * s, g, df: gd, am: 1, sh: P(1.395), hip: P(0.9), T: T3, TD, coat: col, sleeve: sleeve === 'long' ? col : skin, sleeveKind: sleeve,
     handColor: o.gloves ?? skin, skin, cuff: ribbed ? (top === 'tracksuit' ? acc : shade(col, 0.82)) : top === 'suit' || top === 'coat' ? (o.shirt ?? '#f2f0ea') : shade(col, 0.85),
-    accent: acc, style: top, lod, tank: top === 'tank', raglan: top === 'tracksuit' ? acc : null,
+    accent: acc, style: top, lod, tank: top === 'tank', raglan: top === 'tracksuit' ? acc : null, stripes: SP,
     shoulder: [shX * Math.min(1.15, g), P(SH), 0], feet: 0.105, armOut: W.fem ? 0.02 : 0, skirt: bare && !longTop, fem: W.fem,
     ring: (y, grow = 0) => { const T = torsoAt(y); return ring(N, y, T.a + grow, T.b + grow, 0, T.cz, 2.6); },
     head: { y0: P(1.5), y1: P(CROWN), brow: P(1.635), w: 0.156, d: 0.2, top: P(capped ? CROWN + 0.03 : hs === 'bald' ? CROWN : hs === 'afro' ? CROWN + 0.05 : CROWN + 0.018), eye: P(1.613), face: 0.102 },
@@ -478,14 +483,30 @@ export function personArmV2(pb, fig, sx, pose = 'down', { origin = false } = {})
   const loose = kind === 'short' ? 1.12 : 1; // (a T-shirt's sleeve flares a little)
   const allSecs = [[0.05, 0.05], [0.062, 0.066], [0.058, 0.061], [0.05, 0.053], [0.05, 0.052], [0.046, 0.047], [0.03, 0.032]];
   const keep = lod >= 2 ? [0, 3, 6] : lod === 1 ? [0, 1, 3, 4, 5, 6] : [0, 1, 2, 3, 4, 5, 6];
-  const pts = keep.map((i) => all[i]), secs = keep.map((i) => [allSecs[i][0] * g, allSecs[i][1] * g]);
-  const u = keep.map((i) => [0, 0.06, 0.25, 0.5, 0.7, 0.9, 1][i]); // (how far along the arm each ring is)
+  let pts = keep.map((i) => all[i]), secs = keep.map((i) => [allSecs[i][0] * g, allSecs[i][1] * g]);
+  let u = keep.map((i) => [0, 0.06, 0.25, 0.5, 0.7, 0.9, 1][i]); // (how far along the arm each ring is)
+  // a striped top's long sleeves: rings at every stripe's edges (so the stripes are rows of the sleeve itself)
+  const SP = fig.stripes && kind === 'long' && lod < 2 ? fig.stripes : null, stripeU = [];
+  if (SP) {
+    const L = Math.hypot(...sub(E, S)) + Math.hypot(...sub(W, E)), du = SP.pitch / L, hw = SP.width / 2 / L;
+    for (let c = 0.1; c < 0.86; c += du) stripeU.push(c);
+    const U = [0, 0.06, 0.25, 0.5, 0.7, 0.9, 1], sample = (t) => {
+      let i = 0; while (i < U.length - 2 && t > U[i + 1]) i++;
+      const f = (t - U[i]) / (U[i + 1] - U[i]);
+      return [midp(all[i], all[i + 1], f), [lerp(allSecs[i][0], allSecs[i + 1][0], f) * g, lerp(allSecs[i][1], allSecs[i + 1][1], f) * g]];
+    };
+    const us = [...new Set([...u, ...stripeU.flatMap((c) => [c - hw, c + hw])])].sort((a, b) => a - b);
+    pts = us.map((t) => (u.includes(t) ? pts[u.indexOf(t)] : sample(t)[0]));
+    secs = us.map((t) => (u.includes(t) ? secs[u.indexOf(t)] : sample(t)[1]));
+    u = us;
+  }
   const cols = (band) => {
     const m = (u[band] + u[band + 1]) / 2;
     if (fig.tank) return sk;
     if (kind === 'short') return m < 0.22 ? (fig.style === 'tank' ? sk : cl) : sk;
     if (kind === 'rolled') return m < 0.42 ? cl : m < 0.52 ? shade(cl, 0.9) : sk;
     if (m > 0.95) return sk;
+    if (SP && stripeU.some((c) => Math.abs(m - c) < SP.width / 2 / (Math.hypot(...sub(E, S)) + Math.hypot(...sub(W, E))))) return SP.color;
     if (fig.raglan && m < 0.2) return fig.raglan; // (a track top's contrasting sleeve tops)
     if (lod < 2 && m > 0.82) return fig.cuff;
     return cl;
@@ -621,7 +642,7 @@ export function crowdCut(cut, pose = 'stand') {
   b.as(SKIN, 0, () => loft(b, hp.map(([y, a, c, cz]) => ring(N, y, a, c, 0, cz, 2.25)), W, { capStart: true, capEnd: true }));
   const face = (x, y) => { const T = at(hp, Y(y)), f = Math.max(0, 1 - Math.abs(x / T.a) ** 2.25) ** (1 / 2.25); return [x, Y(y), T.cz + T.b * f + 0.002]; };
   for (const sx of [-1, 1]) b.as(FIX, 0, () => {
-    const C = face(sx * 0.032, 1.613), R = Array.from({ length: 8 }, (_, i) => face(sx * 0.032 + 0.0155 * Math.cos((i / 8) * Math.PI * 2), 1.613 + 0.0155 * Math.sin((i / 8) * Math.PI * 2)));
+    const C = face(sx * 0.031, 1.613), R = Array.from({ length: 8 }, (_, i) => face(sx * 0.031 + 0.0105 * Math.cos((i / 8) * Math.PI * 2), 1.613 + 0.0105 * Math.sin((i / 8) * Math.PI * 2)));
     for (let i = 0; i < 8; i++) facetTo(b, [C, R[i], R[(i + 1) % 8]], '#121214', [0, 0, 1]);
   });
   const shellB = (slot, K, t, top, opt = {}, col = W) => b.as(slot, 0, () => loft(b, shellRings(N, K, t, top, { ...opt, far: true }).map((R) => R.map(([x, y, z]) => [x, Y(y), z])), col, { capEnd: true }));
