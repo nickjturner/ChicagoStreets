@@ -18,8 +18,10 @@ const SHORTS = ['#3d5a8c', '#8a7a62', '#2c2f3c', '#6b8a5a', '#efe3c8', '#24242c'
 const HATS = ['#c8323c', '#2f6fd6', '#24242c', '#e0b33a', '#2f9a4a', '#f2f0ea', '#7a1f2b', '#d86a2c'];
 const SKIN = ['#f7dcc8', '#f0c6a2', '#e7b48f', '#dda77c', '#d29b72', '#c98d63', '#bd7f57', '#ad7149', '#9c6440', '#8a5a3c', '#7a4c31', '#6a4029', '#573322', '#42251a'];
 const HAIR = ['#141110', '#1f1815', '#2a1d16', '#3b2a1e', '#4a3426', '#5a4030', '#6b4a32', '#8a6a48', '#b08a58', '#c9a35a', '#a34e2a', '#8f887f', '#b9b4ad', '#e4e1dc'];
-const CUTS = { summer: ['tee', 'tee', 'tank', 'hoodie', 'jacket'], winter: ['jacket', 'hoodie', 'coat', 'puffer'] };
-const SEATED = { summer: ['tee', 'jacket', 'hoodie'], winter: ['jacket', 'coat', 'puffer'] };
+const SKIRTS = ['#24242c', '#3d5a8c', '#c8323c', '#2f6fd6', '#efe3c8', '#3a5a40', '#e0b33a', '#7a1f2b', '#8a8f9c'];
+// the cuts (people.js crowdCut): men's, women's (':f': her build and hair, a skirt with the summer tee) and baseball caps
+const CUTS = { summer: ['tee', 'tee:cap', 'tee:f', 'tank', 'tank:f', 'hoodie:f', 'jacket:cap'], winter: ['jacket', 'jacket:cap', 'jacket:f', 'hoodie', 'hoodie:f', 'coat', 'coat:f', 'puffer'] };
+const SEATED = { summer: ['tee', 'tee:f', 'jacket:cap', 'hoodie:f'], winter: ['jacket', 'jacket:f', 'coat:f', 'puffer'] };
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1), _up = new THREE.Vector3(0, 1, 0), _c = new THREE.Color();
 const inRing = (x, z, ring) => {
@@ -44,10 +46,10 @@ export class Crowd {
     const cuts = mode === 'sit' ? SEATED[season] : CUTS[season];
     const tops = season === 'winter' ? WINTER_TOPS : SUMMER_TOPS, pick = (a) => a[Math.floor(rng() * a.length) % a.length];
     this.people = spots.map((s) => {
-      const cut = Math.floor(rng() * cuts.length) % cuts.length, cn = cuts[cut], r = rng();
+      const cut = Math.floor(rng() * cuts.length) % cuts.length, [cn, look] = cuts[cut].split(':'), r = rng();
       return {
         x: s.x, y: s.y, z: s.z, yaw: s.rot, face: s.rot, cut,
-        top: pick(tops), bot: cn === 'tank' ? pick(SHORTS) : pick(BOTTOMS), skin: pick(SKIN), hair: cn === 'puffer' ? pick(HATS) : pick(HAIR),
+        top: pick(tops), bot: cn === 'tank' ? pick(SHORTS) : look === 'f' && cn === 'tee' && mode !== 'sit' ? pick(SKIRTS) : pick(BOTTOMS), skin: pick(SKIN), hair: cn === 'puffer' || look === 'cap' ? pick(HATS) : pick(HAIR),
         off: rng() * 6.283, kind: kind ?? (r < dance ? 3 : r < dance + cheer ? 2 : r < dance + cheer + wave ? 1 : 0),
         phase: rng() * 6.283, amp: 0, state: 'idle', t: rng() * 6, speed: 1.0 + rng() * 0.4, tx: s.x, tz: s.z, stuck: 0,
       };

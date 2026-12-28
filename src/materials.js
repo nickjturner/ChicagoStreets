@@ -242,7 +242,7 @@ let crowdMat = null;
  * cheerer's both, a dancer bouncing with fists pumping. All on the crowd clock: nothing per frame for a crowd at rest.
  */
 export function crowdMaterial() {
-  return (crowdMat ??= lampToonMaterial('cjs2-crowd-v2', (sh) => {
+  return (crowdMat ??= lampToonMaterial('cjs2-crowd-v3', (sh) => {
     sh.uniforms.uTime = crowdTime;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
@@ -260,12 +260,13 @@ vec3 crowdTurnZ( vec3 p, float a ) { float c = cos( a ), s = sin( a ); return ve
 vec3 crowdSkate( vec3 q, float pt, float ph ) {
   float s1 = max( 0.0, sin( ph ) ), s2 = max( 0.0, -sin( ph ) );
   if ( pt > 0.5 && pt < 2.5 ) return crowdTurnZ( q, pt < 1.5 ? -0.34 * s1 : 0.34 * s2 );
-  if ( pt > 2.5 ) { float side = pt < 3.5 ? -1.0 : 1.0; return crowdTurnZ( crowdTurn( q, 0.3 * sin( ph ) * side ), side * ( 0.3 + 0.06 * sin( ph ) ) ); }
+  if ( pt > 2.5 && pt < 4.5 ) { float side = pt < 3.5 ? -1.0 : 1.0; return crowdTurnZ( crowdTurn( q, 0.3 * sin( ph ) * side ), side * ( 0.3 + 0.06 * sin( ph ) ) ); }
   return q;
 }
 float crowdAngle( float pt, vec4 an, float t ) {
   float sw = sin( an.x ), off = an.z, kind = an.w;
   if ( pt > 0.5 && pt < 2.5 ) return ( pt < 1.5 ? 1.0 : -1.0 ) * an.y * 0.42 * sw;
+  if ( pt > 4.5 ) return ( pt < 5.5 ? 1.0 : -1.0 ) * an.y * 0.3 * sw; // (legs under a skirt: a shorter stride)
   if ( pt > 2.5 ) {
     float right = step( 3.5, pt ), side = right > 0.5 ? 1.0 : -1.0;
     float rest = side * ( -an.y * 0.34 * sw ) + 0.05 * sin( t * 1.1 + off + pt );
@@ -282,7 +283,7 @@ float crowdAngle( float pt, vec4 an, float t ) {
   float cAng = crowdAngle( part, iAnim, uTime );
   objectNormal = iAnim.w > 3.5 ? crowdSkate( objectNormal, part, iAnim.x ) : crowdTurn( objectNormal, cAng );`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-  vec3 cPiv = part > 2.5 ? vec3( 0.0, 1.36, 0.0 ) : vec3( 0.0, 0.88, 0.0 );
+  vec3 cPiv = part > 2.5 && part < 4.5 ? vec3( 0.0, 1.36, 0.0 ) : vec3( 0.0, 0.88, 0.0 );
   if ( iAnim.w > 3.5 ) transformed = crowdSkate( transformed - cPiv, part, iAnim.x ) + cPiv;
   else if ( part > 0.5 ) transformed = crowdTurn( transformed - cPiv, cAng ) + cPiv;
   float cBob = iAnim.y * 0.025 * abs( cos( iAnim.x ) );

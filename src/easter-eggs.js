@@ -512,7 +512,7 @@ export function walkingPerson(o = {}, material = vehicleMaterial()) {
   }
   const hipY = R.legAt[1][1], STEP = 0.75 * pb.fig.k; // metres a step
   const stride = (dist, legAmp = 0.42, armAmp = 0.34) => {
-    const a = Math.sin((dist / STEP) * Math.PI), sw = a * legAmp;
+    const a = Math.sin((dist / STEP) * Math.PI), sw = a * legAmp * (pb.fig.skirt ? 0.72 : 1); // (a skirt: a shorter stride)
     legs[-1].rotation.x = sw;
     legs[1].rotation.x = -sw;
     if (arms[-1]) arms[-1].rotation.x = -a * armAmp;
@@ -708,7 +708,7 @@ function preacher() {
  * Carmy's stubbled). Built on the shared person() figure, so the proportions match every pedestrian.
  */
 function apronCook(o = {}) {
-  const pb = person({ ...o, coat: '#f4f2ec', sleeve: 'short' }), f = pb.fig, k = f.k, H = f.head, hs = H.w / 0.2;
+  const pb = person({ ...o, coat: '#f4f2ec', sleeve: 'short', sex: o.braids ? 'f' : 'm', hairStyle: o.braids ? 'crop' : undefined }), f = pb.fig, k = f.k, H = f.head, hs = H.w / 0.2;
   const apron = o.apron ?? '#2f5f9e', tie = '#24487a', hem = f.T[0].y, waist = f.hip + 0.1 * k, chest = f.T[1].y;
   const front = (y, lift) => { const t = torsoAt(f, y); return t.z + t.d / 2 + lift; };
   onTorso(pb, f, waist, chest - 0.02 * k, 0, 0.28 * k * f.g, apron); // bib
@@ -718,7 +718,6 @@ function apronCook(o = {}) {
   pb.box(0, hem - 0.14 * k, front(hem, 0.045), 0.26 * k, 0.18 * k, 0.015, tie); // pocket
   for (const s of [-1, 1]) onTorso(pb, f, chest - 0.02 * k, f.T[2].y, s * 0.11 * k, 0.05 * k, apron); // neck straps
   if (o.braids) for (const s of [-1, 1]) limb(pb, [s * 0.08 * hs, H.brow, -0.09 * hs], [s * 0.1 * k, chest - 0.2 * k, -front(chest, 0.04)], [0.07 * k, 0.07 * k], [0.06 * k, 0.06 * k], o.hair ?? '#1f1815');
-  if (o.stubble) frustum(pb, H.y0 - 0.005, H.y0 + 0.06 * hs, { w: 0.135 * hs, d: 0.01, z: 0.108 * hs }, { w: 0.175 * hs, d: 0.01, z: 0.117 * hs }, o.hair ?? '#3b2a1e');
   return pb;
 }
 
