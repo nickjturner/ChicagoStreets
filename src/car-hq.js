@@ -845,10 +845,10 @@ function dressSedan(kit, kind) {
       sideText(kit, 'CAB', -0.71, 0.5, 0.018, { color: '#f7c51e', rough: 0.4, metal: 0 }, 0.0045);
     }
     const zt = -0.36, yt = kit.roofAt(zt);
-    kit.raw(new THREE.BoxGeometry(0.6, 0.06, 0.22).translate(0, yt + 0.02, zt), FIN.black);
+    kit.raw(new THREE.BoxGeometry(0.46, 0.05, 0.18).translate(0, yt + 0.02, zt), FIN.black);
     const sign = { color: '#fff1bd', rough: 0.3, metal: 0, lamp: kit.steerable ? TAG.topper : TAG.sign };
-    kit.raw(d.bare ? new THREE.BoxGeometry(1.1, 0.3, 0.34).translate(0, yt + 0.2, zt) : new RoundedBoxGeometry(1.1, 0.3, 0.34, 2, 0.05).translate(0, yt + 0.2, zt), sign, 0.8);
-    if (!d.bare) taxiLetters(kit, yt + 0.2, zt, 0.17, 0.044);
+    kit.raw(d.bare ? new THREE.BoxGeometry(0.8, 0.22, 0.26).translate(0, yt + 0.15, zt) : new RoundedBoxGeometry(0.8, 0.22, 0.26, 2, 0.04).translate(0, yt + 0.15, zt), sign, 0.8); // (a modest topper: the user found the bigger one too big)
+    if (!d.bare) taxiLetters(kit, yt + 0.15, zt, 0.13, 0.032);
   }
 }
 const TAXI_FONT = { T: ['###', '.#.', '.#.', '.#.', '.#.'], A: ['.#.', '#.#', '###', '#.#', '#.#'], X: ['#.#', '#.#', '.#.', '#.#', '#.#'], I: ['###', '.#.', '.#.', '.#.', '###'] };
