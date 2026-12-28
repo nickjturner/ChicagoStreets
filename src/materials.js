@@ -9,8 +9,8 @@ import { shopAtlas, ROOMS, ROOM_DEPTH, CUTOUT_DEPTH, SHOW_DEPTH, FLOOR_DEPTH, AT
 // (the violet comes from the lavender sky light filling everything the sun can't reach).
 export const PALETTE = {
   sky: '#cfc9e6',
-  asphalt: '#7c7ca0',
-  asphaltDark: '#6d6d92',
+  asphalt: '#9e9fa9', // (Chicago's pale weathered grey, lighter than the CJS2 footage's lavender)
+  asphaltDark: '#90919c',
   sidewalk: '#b5afcb',
   landBody: '#9893bd',
   dioramaBase: '#5f5888',
@@ -1157,7 +1157,7 @@ const SURFACE_APPLY = {
       diffuseColor.rgb *= 0.91 + patchy * 0.14 + grain * 0.16;
     }
   `,
-  // winter streets: plowed, wet and salted — the dark charcoal asphalt with whitish salt blooms drying on it
+  // winter streets: plowed and salted — the pale weathered asphalt with whitish salt blooms drying on it
   wetAsphalt: /* glsl */ `
     if ( vSurfN.y > 0.5 ) {
       vec2 p = vSurfW.xz;

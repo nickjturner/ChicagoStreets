@@ -78,8 +78,8 @@ const LOOKS = {
   night: { hemiSky: '#5a6cc8', hemiGround: '#3a3a6e', hemi: 1.55, sun: '#b4c6ff', sunI: 1.05, fog: '#2f3a78', near: 170, far: 1150, horizon: '#46529a', zenith: '#1a2148' },
 };
 // The exposure (the renderer runs without tone mapping, so it's the lights): a touch under the CJS2 calibration so lit
-// snow stays off-white instead of blowing out, and the fill under that again, so shade on the snow is a soft blue-grey
-// and the wet asphalt a darker charcoal. (Lamps, lit windows and signs are emissive: they keep their full glow.)
+// snow stays off-white instead of blowing out, and the fill under that again, so shade on the snow is a soft blue-grey.
+// (Lamps, lit windows and signs are emissive: they keep their full glow.)
 const EXPOSURE = 0.9, FILL = 0.88;
 const COLOR_KEYS = ['hemiSky', 'hemiGround', 'sun', 'fog', 'horizon', 'zenith'];
 const NUM_KEYS = ['hemi', 'sunI', 'near', 'far'];

@@ -1,8 +1,8 @@
 // winter.js — December to February on the Chicago calendar (preview with ?month=1):
 //   • Snow: sidewalks, plazas, lawns and parks go matte off-white (the paving and mowing patterns swap for
-//     soft drifts), the streets are plowed, wet and salted (dark charcoal, salt blooms), flat roofs carry snow, trees are frosted, planters
+//     soft drifts), the streets are plowed and salted (a pale weathered grey, salt blooms), flat roofs carry snow, trees are frosted, planters
 //     wear snow caps (riverwalk.js / street-dining.js).
-//   • Tire tracks: the player's rear wheels — and the cars near you — print darker tracks on the wet road. They
+//   • Tire tracks: the player's rear wheels — and the cars near you — print darker tracks on the road. They
 //     live in one ring buffer (an InstancedMesh of 1800 marks; the oldest are overwritten), so driving all
 //     day never adds a draw call.
 //   • One Streets & Sanitation salt / plow truck works the main routes (plow-patrol.js), on the flatbed pipe
@@ -22,14 +22,14 @@ import { PlowPatrol } from './plow-patrol.js';
 
 export { WINTER };
 export const SNOW = '#eef0f6';
-const SLUSH = '#6f7185', CLEARED = '#5d5e72', TRACK = '#4a4b5e'; // plowed, wet and salted: a dark charcoal street (the salt blooms: materials.js wetAsphalt)
+const SLUSH = '#a3a4ac', CLEARED = '#8a8b95', TRACK = '#73747f'; // plowed and salted: Chicago's pale weathered grey (the salt blooms: materials.js wetAsphalt)
 
 /** Before anything is built: snow on the ground, slush on the streets, snow on the flat roofs, frosted trees. */
 export function applyWinterLook(families) {
   if (!WINTER) return;
   Object.assign(PALETTE, {
     grass: SNOW, sidewalk: '#e4e6ee', plaza: '#e8eaf1', path: '#eceef4', curb: '#f4f5fa',
-    asphalt: SLUSH, asphaltDark: '#65677a',
+    asphalt: SLUSH, asphaltDark: '#999aa3',
     leaf: '#c3cfb6', leaf2: '#adbea0', pine: '#7f9f74', // frosted greenery
     leafShade: '#9aad91', leafSun: '#d5dfc9',
   });
