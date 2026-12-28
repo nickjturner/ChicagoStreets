@@ -1221,6 +1221,16 @@ function rectRing(x, z, rot, hx, hz) {
   const c = Math.cos(rot), s = Math.sin(rot);
   return [[-hx, -hz], [hx, -hz], [hx, hz], [-hx, hz]].map(([a, b]) => [x + a * c + b * s, z - a * s + b * c]);
 }
+/** A closed ring cut by a line: only the part where side(x, z) ≥ 0 kept (Sutherland–Hodgman), its order kept. */
+function clipRing(ring, side) {
+  const out = [];
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i], b = ring[(i + 1) % ring.length], sa = side(a[0], a[1]), sb = side(b[0], b[1]);
+    if (sa >= 0) out.push(a);
+    if ((sa >= 0) !== (sb >= 0)) { const t = sa / (sa - sb); out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); }
+  }
+  return out;
+}
 /** Inset a closed ring by d metres (inwards): every offset vertex is the miter join of its two offset edges. */
 function insetRing(ring, d) {
   const edges = [];
@@ -2178,9 +2188,25 @@ export class EasterEggs {
     // Daley Plaza = the city block round the Picasso (Washington / Dearborn / Randolph / Clark)
     const block = this.ctx.map.blocks.find((q) => inRing(pic.x, pic.z, q.outer));
     const inBlock = (x, z) => !block || inRing(x, z, block.outer);
-    // the closed barrier line sits 0.9 m inside the block's curb ring, with mitered corners so the panels meet;
-    // stalls and visitors stay inside it (visitors a body's width further in, so nobody stands outside the railing)
-    const fenceRing = block && block.outer.length >= 3 ? insetRing(block.outer, 0.9) : null;
+    // the market is the plaza south of the Daley Center (the Picasso's side of its south face), not the walks north
+    // of it by Randolph: the block cut along that face, 1.5 m out from it
+    const daley = block && (this.ctx.map.buildings ?? []).filter((b) => b.o?.length >= 3 && inRing(b.o.reduce((m, p) => m + p[0], 0) / b.o.length, b.o.reduce((m, p) => m + p[1], 0) / b.o.length, block.outer))
+      .sort((a, b) => b.H - a.H)[0];
+    let face = null; // the building's face toward the Picasso: a point on it, its normal toward the plaza, its span
+    if (daley) for (let i = 0; i < daley.o.length; i++) {
+      const [ax, az] = daley.o[i], [bx, bz] = daley.o[(i + 1) % daley.o.length], L = Math.hypot(bx - ax, bz - az);
+      if (L < 5) continue;
+      let nx = -(bz - az) / L, nz = (bx - ax) / L;
+      const d = (pic.x - ax) * nx + (pic.z - az) * nz;
+      if (d < 0) { nx = -nx; nz = -nz; }
+      if (!face || Math.abs(d) < face.d) face = { ax, az, bx, bz, nx, nz, d: Math.abs(d), L };
+    }
+    const plazaSide = (off) => (x, z) => (face ? (x - face.ax) * face.nx + (z - face.az) * face.nz - off : 1);
+    // the closed barrier line sits 0.9 m inside the block's curb ring (cut off at the building), with mitered
+    // corners so the panels meet; stalls and visitors stay inside it (visitors a body's width further in, so nobody
+    // stands outside the railing)
+    const fenceRing0 = block && block.outer.length >= 3 ? insetRing(block.outer, 0.9) : null;
+    const fenceRing = fenceRing0 && face ? clipRing(fenceRing0, plazaSide(1.5)) : fenceRing0;
     const visitorRing = fenceRing && fenceRing.length >= 3 ? insetRing(fenceRing, 0.7) : null;
     const inFence = (x, z) => !fenceRing ? inBlock(x, z) : inRing(x, z, fenceRing);
     const free = (x, z, r) => inFence(x, z) && this.free(x, z, r);
@@ -2265,6 +2291,10 @@ export class EasterEggs {
       for (let k = 0; k < n; k++) {
         const t0 = k / n, t1 = (k + 1) / n;
         const px = ax + (bx - ax) * t0, pz = az + (bz - az) * t0, qx = ax + (bx - ax) * t1, qz = az + (bz - az) * t1;
+        if (face && Math.abs(plazaSide(1.5)(ax, az)) < 0.05 && Math.abs(plazaSide(1.5)(bx, bz)) < 0.05) { // (on the cut line)
+          const u = (((px + qx) / 2 - face.ax) * (face.bx - face.ax) + ((pz + qz) / 2 - face.az) * (face.bz - face.az)) / face.L;
+          if (u > -0.5 && u < face.L + 0.5) continue; // (in front of the building: its wall closes the market)
+        }
         bikeRack(pb, px - pic.x, pz - pic.z, qx - pic.x, qz - pic.z);
         fence.push([px, pz, qx, qz]);
       }
