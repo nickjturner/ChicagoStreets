@@ -402,6 +402,19 @@ function attachLamps(root, { steerable, lenses, length, width }) {
   return { beam, headlights, headGlows };
 }
 
+/** Street tuners: a soft emissive underglow on the road beneath them (an additive plane, no lights). */
+function underglow(root, kind, variant, width, length) {
+  if (kind !== 'import' && kind !== 'tuner') return;
+  const col = kind === 'import' ? '#36c8ff' : ['#3a7dff', '#ff3b4a', '#b45cff'][variant % 3];
+  for (const [grow, op] of [[0.4, 0.4], [1.3, 0.2]]) { // a bright core and a fainter halo: a soft edge without textures
+    const glow = new THREE.Mesh(new THREE.PlaneGeometry(width + grow, length + grow).rotateX(-Math.PI / 2), underglowMaterial(col, op));
+    glow.position.y = 0.07;
+    glow.renderOrder = 2;
+    glow.name = 'underglow';
+    root.add(glow);
+  }
+}
+
 /**
  * Vehicle factory. Local +Z is forward, y = 0 is the road.
  * kinds: 'sport' (player), 'police' (player, pursuit mode), 'sedan', 'suv', 'pickup', 'taxi', 'van', 'bus'
@@ -557,7 +570,11 @@ function taxiLettering(pb, cy, cz, half) {
 
 export function buildCarModel(kind, color, { steerable = false, variant = 0 } = {}) {
   // the photoreal test's high-detail cars (car-hq.js; ?hq=0 for these low-poly ones)
-  if (isHQ(kind)) return buildHQModel(kind, color, { steerable, variant }, { contactShadow, attachLamps, brakeMaterial });
+  if (isHQ(kind)) {
+    const m = buildHQModel(kind, color, { steerable, variant }, { contactShadow, attachLamps, brakeMaterial });
+    underglow(m.root, kind, variant, m.width, m.length);
+    return m;
+  }
   const pb = new PartBuilder();
   const root = new THREE.Group();
   root.name = `car-${kind}`;
@@ -1160,17 +1177,7 @@ export function buildCarModel(kind, color, { steerable = false, variant = 0 } = 
   // extra shadow pass) and a soft radial glow sprite at each lens — no beams, fans or cones. All other vehicles
   // (AI traffic, buses, parked alarms) get one shared soft elliptical ground pool instead (night only).
   const { beam, headlights, headGlows } = attachLamps(root, { steerable, lenses: steerable ? frontLenses(built, length, width) : null, length, width });
-  // street tuners: a soft emissive underglow on the road beneath them (an additive plane, no lights)
-  if (kind === 'import' || kind === 'tuner') {
-    const col = kind === 'import' ? '#36c8ff' : ['#3a7dff', '#ff3b4a', '#b45cff'][variant % 3];
-    for (const [grow, op] of [[0.4, 0.4], [1.3, 0.2]]) { // a bright core and a fainter halo: a soft edge without textures
-      const glow = new THREE.Mesh(new THREE.PlaneGeometry(width + grow, length + grow).rotateX(-Math.PI / 2), underglowMaterial(col, op));
-      glow.position.y = 0.07;
-      glow.renderOrder = 2;
-      glow.name = 'underglow';
-      root.add(glow);
-    }
-  }
+  underglow(root, kind, variant, width, length);
   // the fire engine's deck gun: a turret on the roof (yaw on the group, barrel raised 25°), nozzle at `nozzle`
   let turret = null, nozzle = null;
   if (kind === 'fire') {

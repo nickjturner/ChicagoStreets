@@ -19,7 +19,7 @@ import { lampLevels, parkedHazard, parkedHead, getGradientMap } from './material
 const params = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null;
 /** The high-detail cars are on unless the address says ?hq=0. */
 export const HQ_ON = params?.get('hq') !== '0';
-const HQ_KINDS = new Set(['sport', 'police', 'sedan', 'taxi', 'suv', 'pickup']);
+const HQ_KINDS = new Set(['sport', 'police', 'sedan', 'taxi', 'suv', 'pickup', 'import', 'tuner']);
 /** Is this vehicle kind built by car-hq.js? */
 export const isHQ = (kind) => HQ_ON && HQ_KINDS.has(kind);
 
@@ -141,18 +141,27 @@ function mirrorX(g) {
   for (let i = 0; i < a.length; i += 3) a[i] = -a[i];
   return flipWinding(g);
 }
-/** Split triangles until no edge is longer than maxLen (so a flat plate can follow a curved panel). */
+/**
+ * Split triangles until no edge is longer than maxLen (so a flat plate or a flank can follow a curved panel). Conforming:
+ * whether an edge is halved depends only on that edge, so the two triangles that share it always split it at the same
+ * point — no T-junctions, so nothing cracks open when the result is bent.
+ */
 function tessellate(g, maxLen) {
   if (!maxLen) return g;
   const a = g.getAttribute('position').array, out = [], m2 = maxLen * maxLen;
-  const d2 = (p, q) => (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 + (p[2] - q[2]) ** 2;
+  const long = (p, q) => (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 + (p[2] - q[2]) ** 2 > m2;
   const mid = (p, q) => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2];
   const rec = (p, q, r, depth) => {
-    const pq = d2(p, q), qr = d2(q, r), rp = d2(r, p), m = Math.max(pq, qr, rp);
-    if (m <= m2 || depth >= 7) { out.push(p[0], p[1], p[2], q[0], q[1], q[2], r[0], r[1], r[2]); return; }
-    if (m === pq) { const s = mid(p, q); rec(p, s, r, depth + 1); rec(s, q, r, depth + 1); }
-    else if (m === qr) { const s = mid(q, r); rec(p, q, s, depth + 1); rec(p, s, r, depth + 1); }
-    else { const s = mid(r, p); rec(p, q, s, depth + 1); rec(s, q, r, depth + 1); }
+    const sa = long(p, q), sb = long(q, r), sc = long(r, p);
+    if ((!sa && !sb && !sc) || depth >= 9) { out.push(p[0], p[1], p[2], q[0], q[1], q[2], r[0], r[1], r[2]); return; }
+    const ab = sa && mid(p, q), bc = sb && mid(q, r), ca = sc && mid(r, p), d = depth + 1;
+    if (sa && sb && sc) { rec(p, ab, ca, d); rec(ab, q, bc, d); rec(ca, bc, r, d); rec(ab, bc, ca, d); }
+    else if (sa && sb) { rec(p, ab, r, d); rec(ab, bc, r, d); rec(ab, q, bc, d); }
+    else if (sb && sc) { rec(p, q, ca, d); rec(q, bc, ca, d); rec(ca, bc, r, d); }
+    else if (sc && sa) { rec(p, ab, ca, d); rec(ab, q, r, d); rec(ab, r, ca, d); }
+    else if (sa) { rec(p, ab, r, d); rec(ab, q, r, d); }
+    else if (sb) { rec(p, q, bc, d); rec(p, bc, r, d); }
+    else { rec(p, q, ca, d); rec(q, r, ca, d); }
   };
   for (let i = 0; i < a.length; i += 9) rec([a[i], a[i + 1], a[i + 2]], [a[i + 3], a[i + 4], a[i + 5]], [a[i + 6], a[i + 7], a[i + 8]], 0);
   const n = new THREE.BufferGeometry();
@@ -328,12 +337,14 @@ class Kit {
 }
 
 /**
- * The body's bend: nose and tail curve back at their corners (in plan), the glasshouse leans in. (`pinch` and `tuck`
- * would narrow the flanks towards the ends and under the sills, but a flank is one flat cap of long earcut slivers, and
- * bending it shows them as streaks: the kinds keep both at 0, and the bevel rounds those edges instead.)
+ * The body's bend: nose and tail curve back at their corners (in plan), the glasshouse leans in, and the flanks roll in
+ * from the shoulder line to the sills (`roll`; the flank caps are cut fine for it, so they bend without streaks). (`pinch`
+ * and `tuck` would narrow the flanks towards the ends and under the sills: the kinds keep both at 0.)
  */
 function makeWarp(s) {
   const zs = s.L / 2 - s.endLen;
+  // the flanks' section: full width at the shoulder line, rolling in below it to the sills (a slab side reads as a toy's)
+  const sh = s.shoulder ?? s.belt - 0.12, roll = s.roll ?? 0.07;
   return (g) => {
     const a = g.getAttribute('position').array;
     for (let i = 0; i < a.length; i += 3) {
@@ -343,6 +354,7 @@ function makeWarp(s) {
       let k = 1 - R.pinch * f2;
       if (y > s.belt) k *= 1 - s.th * Math.min(1, (y - s.belt) / (s.roof - s.belt));
       if (y < s.sill) k *= 1 - s.tuck * Math.min(1, (s.sill - y) / (s.sill - s.yB));
+      if (y < sh) k *= 1 - roll * (1 - Math.max(0, (y - s.yB) / (sh - s.yB))) ** 2;
       a[i] = x * k;
       a[i + 2] = z - Math.sign(z) * R.endK * f2 * Math.min(1.5, u * u);
     }
@@ -360,7 +372,8 @@ function buildShell(kit) {
   const bodyShape = shapeOf(outline);
   kit.body = new Outline(bodyShape);
   kit.arches = arches;
-  kit.paint(extrudeAcross(bodyShape, -s.hw, s.hw, s.bevel ?? 0.06, d, d.steps), 'body', { crease: 0.7 });
+  // (its flanks cut fine, so they can bend round the rolled section without streaking: makeWarp)
+  kit.paint(extrudeAcross(bodyShape, -s.hw, s.hw, s.bevel ?? 0.06, d, d.steps, d.curve, d.bevel, d.tess || 0.45), 'body', { crease: 0.7 });
   // the glasshouse: one closed glass shell, its roof and pillars covered by painted panels
   const ghShape = shapeOf(s.gh);
   kit.gh = new Outline(ghShape);
@@ -565,7 +578,7 @@ function buildHardware(s, d) {
 
 // --- the kinds ------------------------------------------------------------------------------------------------------------
 const SEDAN = {
-  L: 4.8, W: 2.3, hw: 1.02, yB: 0.2, wheelR: 0.38, wheelZ: 1.45, wheelX: 0.85, tyreW: 0.29, rimFrac: 0.62, archR: 0.435,
+  L: 4.8, W: 2.3, hw: 1.02, yB: 0.2, wheelR: 0.38, wheelZ: 1.45, wheelX: 0.85, tyreW: 0.29, rimFrac: 0.62, archR: 0.435, bevel: 0.035, // (a tighter edge: the front arch runs close under the hood line)
   body: [[2.22, 0.2, 0.03], [2.37, 0.29, 0.08], [2.42, 0.5, 0.12], [2.36, 0.71, 0.1], [2.08, 0.81, 0.3], [0.8, 0.93, 0.1],
     [-1.3, 0.975, 0.25], [-2.18, 0.995, 0.1], [-2.37, 0.86, 0.1], [-2.42, 0.52, 0.1], [-2.3, 0.2, 0.03]],
   belt: 0.95, roof: 1.46, th: 0.27, endK: 0.11, pinch: 0, endLen: 1.0, tuck: 0, sill: 0.42,
@@ -606,7 +619,7 @@ const PICKUP = {
   L: 5.5, W: 2.35, hw: 1.08, yB: 0.28, wheelR: 0.43, wheelZ: 1.75, wheelX: 0.9, tyreW: 0.31, rimFrac: 0.6, archR: 0.51,
   body: [[2.62, 0.28, 0.03], [2.74, 0.4, 0.06], [2.76, 0.7, 0.05], [2.74, 1.12, 0.06], [2.58, 1.19, 0.12], [1.1, 1.25, 0.08],
     [-0.8, 1.27, 0.03], [-0.82, 0.97, 0], [-2.74, 0.97, 0], [-2.76, 0.28, 0.02]],
-  belt: 1.25, roof: 1.9, th: 0.17, endK: 0.07, pinch: 0, endLen: 0.9, tuck: 0, sill: 0.55, rearEnd: { endK: 0.015, pinch: 0 },
+  belt: 1.25, roof: 1.9, th: 0.17, endK: 0.07, pinch: 0, endLen: 0.9, tuck: 0, sill: 0.55, rearEnd: { endK: 0.015, pinch: 0 }, bevel: 0.025, // (a tight edge: the bed floor runs just over the rear arches)
   gh: [[1.2, 1.18, 0], [0.32, 1.86, 0.12], [-0.7, 1.9, 0.08], [-0.79, 1.82, 0.03], [-0.8, 1.18, 0]],
   ghHW: 0.96, windows: [[1.3, -0.04], [-0.12, -0.71]], fw: 0.07, yb: 1.29, roofZ: [0.34, -0.66],
   rim: 'six', rimFin: 'chrome', caliper: 'black',
@@ -614,7 +627,44 @@ const PICKUP = {
     rows: [{ z: 0.18, xs: [-0.43, 0.43], back: 0.34, head: 0.14, cushion: true }, { z: -0.62, xs: [0], w: 1.6, back: 0.32, head: 0.12, heads: [-0.52, 0, 0.52] }] },
   mirror: { z: 1.02, y: 1.36, tow: true }, handles: [0.5, -0.5], doors: [1.18, -0.1, -0.76],
 };
+// The street racers ('90s import coupes, no real makes): low, wide-bodied, big rims on thin tyres. 'import' is the
+// player's (a bubble fastback), the rivals' are tuner0 (a boxy notchback), tuner1 (a fastback with a ducktail) and tuner2
+// (a coupe under a tall wing). (car.js: buildCarModel('tuner', c, { variant }) → tuner{variant % 3}.)
+const TUNER = {
+  L: 4.6, W: 2.3, hw: 1.03, yB: 0.16, wheelR: 0.35, wheelZ: 1.42, wheelX: 0.84, tyreW: 0.31, rimFrac: 0.7, archR: 0.4,
+  belt: 0.86, roof: 1.28, th: 0.28, endK: 0.1, pinch: 0, endLen: 0.9, tuck: 0, sill: 0.36, bevel: 0.03, // (tight: the arches run close under the hood)
+  ghHW: 0.87, fw: 0.06, yb: 0.86, rim: 'split10', rimFin: 'alloy', caliper: 'red', dish: 0.02,
+  cabin: { floor: 0.88, z0: 0.55, z1: -1.32, dashZ: 0.36, dashH: 0.11, driverX: 0.38, wheelZ: 0.24,
+    rows: [{ z: -0.22, xs: [-0.38, 0.38], back: 0.3, head: 0.1, cushion: true }, { z: -1.0, xs: [0], w: 1.2, back: 0.14, head: 0, heads: [] }] },
+  mirror: { z: 0.62, y: 0.94 }, handles: [-0.32], doors: [0.95, -0.62],
+};
+const TUNERS = {
+  import: { ...TUNER,
+    body: [[2.15, 0.16, 0.03], [2.27, 0.25, 0.05], [2.29, 0.46, 0.08], [2.08, 0.74, 0.2], [0.9, 0.86, 0.18], [-1.3, 0.88, 0.25],
+      [-2.08, 0.92, 0.06], [-2.27, 0.86, 0.06], [-2.29, 0.5, 0.08], [-2.2, 0.16, 0.04]],
+    gh: [[0.95, 0.8, 0], [0.12, 1.24, 0.28], [-0.5, 1.28, 0.35], [-1.6, 0.9, 0.12], [-1.62, 0.8, 0]],
+    windows: [[0.95, -0.5], [-0.58, -1.38]], roofZ: [0.02, -0.92], look: { graphic: '#8fe23a', wing: 'hoop' } },
+  tuner0: { ...TUNER, L: 4.74, wheelZ: 1.5, belt: 0.9, roof: 1.38, th: 0.24, endK: 0.06, sill: 0.38, yb: 0.92, rim: 'mag5', rimFin: 'chrome',
+    body: [[2.22, 0.16, 0.03], [2.35, 0.25, 0.04], [2.37, 0.52, 0.05], [2.3, 0.74, 0.08], [0.85, 0.88, 0.06], [-1.45, 0.92, 0.04],
+      [-2.28, 0.95, 0.04], [-2.37, 0.88, 0.04], [-2.37, 0.48, 0.05], [-2.26, 0.16, 0.03]],
+    gh: [[0.85, 0.84, 0], [0.2, 1.36, 0.06], [-0.92, 1.38, 0.08], [-1.46, 0.93, 0.03], [-1.47, 0.84, 0]],
+    windows: [[0.88, -0.36], [-0.44, -1.36]], roofZ: [0.14, -1.0],
+    cabin: { ...TUNER.cabin, floor: 0.92, z0: 0.5, z1: -1.4, dashZ: 0.32, wheelZ: 0.2,
+      rows: [{ z: -0.2, xs: [-0.38, 0.38], back: 0.32, head: 0.11, cushion: true }, { z: -1.05, xs: [0], w: 1.25, back: 0.22, head: 0.08, heads: [-0.4, 0.4] }] },
+    mirror: { z: 0.6, y: 0.98 }, handles: [-0.3], doors: [0.86, -0.55], look: { stripes: '#f4f4f0', wing: 'low' } },
+  tuner1: { ...TUNER, rim: 'six', rimFin: 'darkAlloy', caliper: 'gold',
+    body: [[2.15, 0.16, 0.03], [2.27, 0.25, 0.05], [2.29, 0.46, 0.08], [2.08, 0.74, 0.2], [0.9, 0.86, 0.16], [-1.6, 0.88, 0.2],
+      [-2.17, 0.98, 0.03], [-2.29, 0.93, 0.04], [-2.3, 0.5, 0.08], [-2.2, 0.16, 0.04]],
+    gh: [[0.92, 0.8, 0], [0.12, 1.26, 0.22], [-0.45, 1.29, 0.3], [-1.78, 0.9, 0.06], [-1.79, 0.8, 0]],
+    windows: [[0.92, -0.45], [-0.52, -1.3]], roof: 1.29, roofZ: [0.04, -0.86], look: { graphic: '#1d1d24' } },
+  tuner2: { ...TUNER, rim: 'mag5', rimFin: 'chrome', caliper: 'gold',
+    body: [[2.15, 0.16, 0.03], [2.27, 0.25, 0.05], [2.29, 0.48, 0.1], [2.08, 0.74, 0.22], [0.9, 0.86, 0.16], [-1.45, 0.89, 0.12],
+      [-2.18, 0.93, 0.05], [-2.29, 0.85, 0.05], [-2.3, 0.48, 0.08], [-2.2, 0.16, 0.04]],
+    gh: [[0.92, 0.8, 0], [0.15, 1.29, 0.18], [-0.75, 1.32, 0.22], [-1.5, 0.91, 0.06], [-1.51, 0.8, 0]],
+    windows: [[0.92, -0.4], [-0.48, -1.32]], roof: 1.32, roofZ: [0.06, -0.98], look: { graphic: '#6a2fb0', wing: 'tall' } },
+};
 const SPECS = {
+  ...TUNERS,
   sedan: SEDAN,
   police: { ...SEDAN, rim: 'steel', rimFin: 'steel', capFin: 'chrome', caliper: 'black', roofKey: '#f2f2ee', finish: 'solid' },
   taxi: { ...SEDAN, rim: 'cover', rimFin: 'alloy', caliper: 'grey', finish: 'solid' },
@@ -694,29 +744,38 @@ function exhaust(kit, xs, y, r = 0.034) {
  */
 function sedanEnds(kit) {
   const min = kit.d.min;
-  const head = [[0.5, 0.63, 0.03], [0.91, 0.655, 0.04], [0.92, 0.72, 0.03], [0.55, 0.712, 0.03]];
-  kit.front(offsetPoly(head, 0.014), 0.016, FIN.gloss, { inset: 0.008 });
+  // the nose: big swept LED clusters in gloss-black housings (two projectors, a running-light brow, the flasher at the
+  // outer corner), wrapping round onto the wings; the wide black grille between them, a silver line over it
+  const head = [[0.4, 0.6, 0.03], [0.93, 0.615, 0.05], [0.955, 0.775, 0.04], [0.48, 0.755, 0.04]];
+  kit.front(offsetPoly(head, 0.016), 0.016, FIN.gloss, { inset: 0.008 });
   kit.front(head, 0.014, FIN.head, { inset: 0.004 });
-  if (!min) kit.front([[0.55, 0.694, 0.004], [0.9, 0.705, 0.004], [0.905, 0.716, 0.004], [0.56, 0.707, 0.004]], 0.006, FIN.drl, { inset: -0.006 });
-  roundLamp(kit, 0.64, 0.668, 0.026, FIN.bowl, { lift: 0.008 });
-  kit.front([[0.87, 0.655, 0.01], [0.91, 0.658, 0.01], [0.912, 0.69, 0.01], [0.87, 0.688, 0.01]], 0.01, FIN.ind, { inset: -0.01 });
-  kit.front(rect(-0.48, 0.47, 0.48, 0.628, 0.05), 0.012, FIN.gloss, { inset: 0.006, both: false });
-  if (!min) for (let i = 0; i < 3; i++) kit.front(rect(-0.44, 0.5 + i * 0.038, 0.44, 0.51 + i * 0.038, 0.004), 0.008, FIN.darkAlloy, { inset: -0.005, both: false });
-  kit.front(rect(-0.49, 0.632, 0.49, 0.646, 0.006), 0.012, FIN.chrome, { inset: 0.004, both: false });
-  kit.front(rect(-0.62, 0.27, 0.62, 0.38, 0.04), 0.012, FIN.black, { inset: 0.008, both: false });
+  for (const x of [0.56, 0.76]) roundLamp(kit, x, 0.675, 0.045, FIN.bowl, { lift: 0.008 });
+  if (!min) kit.front([[0.46, 0.73, 0.004], [0.93, 0.748, 0.004], [0.935, 0.762, 0.004], [0.47, 0.744, 0.004]], 0.006, FIN.drl, { inset: -0.006 });
+  kit.front([[0.86, 0.62, 0.01], [0.93, 0.622, 0.01], [0.935, 0.66, 0.01], [0.86, 0.658, 0.01]], 0.01, FIN.ind, { inset: -0.01 });
+  kit.side(rect(2.02, 0.63, 2.2, 0.67, 0.015), -0.004, 0.012, FIN.ind, { bevel: 0.003 }); // the amber side marker
+  kit.front(rect(-0.38, 0.44, 0.38, 0.62, 0.05), 0.012, FIN.gloss, { inset: 0.006, both: false });
+  if (!min) for (let i = 0; i < 3; i++) kit.front(rect(-0.34, 0.48 + i * 0.045, 0.34, 0.492 + i * 0.045, 0.004), 0.008, FIN.darkAlloy, { inset: -0.005, both: false });
+  kit.front(rect(-0.39, 0.625, 0.39, 0.64, 0.006), 0.012, FIN.chrome, { inset: 0.004, both: false });
+  kit.front(rect(-0.66, 0.27, 0.66, 0.4, 0.04), 0.012, FIN.black, { inset: 0.008, both: false });
   kit.front(rect(-0.56, 0.255, 0.56, 0.27, 0.006), 0.01, FIN.chrome, { inset: 0.004, both: false });
-  if (!min) roundLamp(kit, 0.76, 0.33, 0.035, FIN.reverse);
-  plate(kit, 0.4);
-  // the tail: the gloss-black band, the lamps, the bar between them and a hot core in each, the flashers under them
-  kit.rear(rect(-0.93, 0.785, 0.93, 0.925, 0.04), 0.012, FIN.gloss, { inset: 0.008, both: false });
-  const tail = [[0.44, 0.8, 0.03], [0.92, 0.79, 0.05], [0.93, 0.91, 0.04], [0.48, 0.92, 0.03]];
+  plate(kit, 0.34);
+  // the tail: a deep gloss-black band right across, big lamps at its ends wrapping onto the flanks, the full-width light
+  // bar between them, an L of hot core in each lamp, the flashers and reversing lamps under them
+  kit.rear(rect(-0.96, 0.68, 0.96, 0.945, 0.05), 0.012, FIN.gloss, { inset: 0.008, both: false });
+  const tail = [[0.36, 0.7, 0.03], [0.95, 0.69, 0.05], [0.965, 0.93, 0.05], [0.4, 0.935, 0.03]];
   kit.rear(tail, 0.014, FIN.tail, { inset: 0.004 });
-  kit.rear(rect(-0.46, 0.84, 0.46, 0.868, 0.01), 0.012, FIN.tail, { inset: 0.004, both: false });
-  if (!min) kit.rear(rect(0.5, 0.842, 0.88, 0.866, 0.008), 0.006, FIN.tailCore, { inset: -0.008 });
-  kit.rear(rect(0.62, 0.7, 0.86, 0.735, 0.01), 0.012, FIN.ind, { inset: 0.004 });
+  kit.rear(rect(-0.38, 0.79, 0.38, 0.84, 0.012), 0.012, FIN.tail, { inset: 0.004, both: false });
+  if (!min) {
+    kit.rear(rect(0.42, 0.795, 0.9, 0.835, 0.008), 0.006, FIN.tailCore, { inset: -0.008 });
+    kit.rear(rect(0.86, 0.73, 0.9, 0.9, 0.008), 0.006, FIN.tailCore, { inset: -0.008 });
+  }
+  kit.side(rect(-2.3, 0.7, -2.02, 0.92, 0.03), -0.004, 0.012, FIN.gloss, { bevel: 0.004 }); // the wrap onto each flank
+  kit.side(rect(-2.28, 0.72, -2.06, 0.9, 0.02), -0.004, 0.018, FIN.tail, { bevel: 0.004 });
+  kit.rear(rect(0.62, 0.6, 0.9, 0.66, 0.01), 0.012, FIN.ind, { inset: 0.004 });
+  if (!min) kit.rear(rect(0.42, 0.6, 0.58, 0.66, 0.01), 0.012, FIN.reverse, { inset: 0.004 });
   kit.rear(rect(-0.9, 0.2, 0.9, 0.33, 0.03), 0.012, FIN.black, { inset: 0.008, both: false });
   kit.rear(rect(-0.7, 0.33, 0.7, 0.345, 0.006), 0.01, FIN.chrome, { inset: 0.004, both: false });
-  plate(kit, 0.6, { rear: true });
+  plate(kit, 0.5, { rear: true });
   exhaust(kit, [-0.6], 0.28);
 }
 
@@ -780,15 +839,15 @@ function dressSport(kit) {
   // the nose: a black grille across it, quad round headlamps, a chrome bumper blade
   kit.front(rect(-0.95, 0.5, 0.95, 0.78, 0.04), 0.012, FIN.gloss, { inset: 0.006, both: false });
   if (!d.min) for (let i = 0; i < 3; i++) kit.front(rect(-0.25, 0.55 + i * 0.075, 0.25, 0.565 + i * 0.075, 0.005), 0.008, FIN.chrome, { inset: -0.005, both: false });
-  for (const x of [0.43, 0.75]) roundLamp(kit, x, 0.645, 0.082, FIN.head, { lift: 0.004 });
+  for (const x of [0.41, 0.74]) roundLamp(kit, x, 0.64, 0.1, FIN.head, { lift: 0.004 });
   bumperBlade(kit, 0.36, 0.5, 1.07, true);
   plate(kit, 0.27);
   kit.front(rect(0.87, 0.53, 0.94, 0.6, 0.01), 0.01, FIN.ind, { inset: -0.004 });
   // the tail, as on the icon: a black panel, two wide solid lamps with a hot core, a silver bumper blade, a dark plate
   // under it, twin pipes
   kit.rear(rect(-0.98, 0.66, 0.98, 0.94, 0.04), 0.012, FIN.gloss, { inset: 0.006, both: false });
-  kit.rear(rect(0.12, 0.71, 0.9, 0.89, 0.03), 0.012, FIN.tailHero, { inset: 0.0 });
-  if (!d.min) kit.rear(rect(0.2, 0.765, 0.82, 0.835, 0.02), 0.006, FIN.tailCore, { inset: -0.008 });
+  kit.rear(rect(0.1, 0.69, 0.93, 0.91, 0.03), 0.012, FIN.tailHero, { inset: 0.0 });
+  if (!d.min) kit.rear(rect(0.18, 0.765, 0.85, 0.835, 0.02), 0.006, FIN.tailCore, { inset: -0.008 });
   bumperBlade(kit, 0.44, 0.6, 1.08, false);
   plate(kit, 0.33, { rear: true, inset: 0.0, dark: true });
   exhaust(kit, [-0.62, 0.62], 0.23, 0.04);
@@ -808,26 +867,29 @@ function bumperBlade(kit, y0, y1, hx, front) {
 function dressSuv(kit) {
   const s = kit.s, d = kit.d;
   // nose: tall lamps either side of a wide dark grille, a chrome bar across it, a skid plate
-  const head = [[0.52, 0.86, 0.03], [0.92, 0.84, 0.04], [0.92, 0.97, 0.03], [0.55, 0.97, 0.03]];
-  kit.front(offsetPoly(head, 0.012), 0.016, FIN.gloss, { inset: 0.008 });
+  const head = [[0.46, 0.82, 0.03], [0.95, 0.8, 0.05], [0.965, 1.01, 0.04], [0.5, 1.02, 0.03]];
+  kit.front(offsetPoly(head, 0.016), 0.016, FIN.gloss, { inset: 0.008 });
   kit.front(head, 0.014, FIN.head, { inset: 0.004 });
-  if (!d.min) kit.front([[0.56, 0.945, 0.004], [0.9, 0.94, 0.004], [0.9, 0.955, 0.004], [0.57, 0.958, 0.004]], 0.006, FIN.drl, { inset: -0.006 });
-  roundLamp(kit, 0.66, 0.895, 0.035, FIN.bowl, { lift: 0.008 });
-  kit.front([[0.86, 0.86, 0.01], [0.91, 0.86, 0.01], [0.91, 0.95, 0.01], [0.86, 0.95, 0.01]], 0.01, FIN.ind, { inset: -0.01 });
-  kit.front(rect(-0.46, 0.6, 0.46, 0.9, 0.05), 0.012, FIN.gloss, { inset: 0.006, both: false });
-  if (!d.min) for (let i = 0; i < 4; i++) kit.front(rect(-0.42, 0.635 + i * 0.065, 0.42, 0.65 + i * 0.065, 0.005), 0.008, FIN.chrome, { inset: -0.005, both: false });
+  if (!d.min) kit.front([[0.5, 0.975, 0.004], [0.94, 0.965, 0.004], [0.945, 0.985, 0.004], [0.51, 0.995, 0.004]], 0.006, FIN.drl, { inset: -0.006 });
+  for (const x of [0.62, 0.8]) roundLamp(kit, x, 0.895, 0.05, FIN.bowl, { lift: 0.008 });
+  kit.front([[0.88, 0.82, 0.01], [0.95, 0.815, 0.01], [0.955, 0.86, 0.01], [0.88, 0.865, 0.01]], 0.01, FIN.ind, { inset: -0.01 });
+  kit.side(rect(2.2, 0.84, 2.38, 0.88, 0.015), -0.004, 0.012, FIN.ind, { bevel: 0.003 }); // the amber side marker
+  kit.front(rect(-0.44, 0.6, 0.44, 0.92, 0.05), 0.012, FIN.gloss, { inset: 0.006, both: false });
+  if (!d.min) for (let i = 0; i < 4; i++) kit.front(rect(-0.4, 0.635 + i * 0.07, 0.4, 0.65 + i * 0.07, 0.005), 0.008, FIN.chrome, { inset: -0.005, both: false });
   kit.front(rect(-0.75, 0.3, 0.75, 0.46, 0.04), 0.012, FIN.black, { inset: 0.008, both: false });
   kit.front(rect(-0.4, 0.28, 0.4, 0.33, 0.02), 0.012, FIN.alloy, { inset: 0.0, both: false });
   plate(kit, 0.505);
   // tail: tall lamps up the rear corners joined by a light bar across the tailgate on a gloss-black band (the icon's
   // glowing bars, modern), a hot core in each lamp, the flasher under them, a black lower bumper with a silver plate
-  const tail = [[0.7, 0.86, 0.03], [0.95, 0.84, 0.04], [0.96, 1.12, 0.04], [0.82, 1.13, 0.03]];
+  const tail = [[0.58, 0.82, 0.03], [0.96, 0.8, 0.05], [0.975, 1.15, 0.04], [0.66, 1.16, 0.03]];
   kit.rear(offsetPoly(tail, 0.01), 0.014, FIN.gloss, { inset: 0.008 });
   kit.rear(rect(-0.82, 1.025, 0.82, 1.1, 0.03), 0.012, FIN.gloss, { inset: 0.008, both: false });
   kit.rear(tail, 0.014, FIN.tail, { inset: 0.004 });
   kit.rear(rect(-0.72, 1.05, 0.72, 1.075, 0.01), 0.012, FIN.tail, { inset: 0.004, both: false });
-  if (!d.min) kit.rear([[0.77, 0.9, 0.006], [0.89, 0.89, 0.006], [0.9, 1.08, 0.006], [0.84, 1.09, 0.006]], 0.006, FIN.tailCore, { inset: -0.008 });
-  kit.rear(rect(0.72, 0.68, 0.94, 0.73, 0.01), 0.012, FIN.ind, { inset: 0.004 });
+  if (!d.min) kit.rear([[0.68, 0.87, 0.006], [0.9, 0.86, 0.006], [0.91, 1.1, 0.006], [0.84, 1.11, 0.006]], 0.006, FIN.tailCore, { inset: -0.008 });
+  kit.side(rect(-2.46, 0.84, -2.2, 1.12, 0.03), -0.004, 0.012, FIN.gloss, { bevel: 0.004 });
+  kit.side(rect(-2.44, 0.86, -2.24, 1.1, 0.02), -0.004, 0.018, FIN.tail, { bevel: 0.004 });
+  kit.rear(rect(0.72, 0.68, 0.94, 0.75, 0.01), 0.012, FIN.ind, { inset: 0.004 });
   kit.rear(rect(-1.0, 0.26, 1.0, 0.46, 0.04), 0.014, FIN.black, { inset: 0.008, both: false });
   kit.rear(rect(-0.4, 0.27, 0.4, 0.31, 0.015), 0.012, FIN.alloy, { inset: 0.0, both: false });
   plate(kit, 0.86, { rear: true });
@@ -862,27 +924,29 @@ function dressPickup(kit) {
   kit.side(rect(bed0 + 0.01, rail - 0.002, bed1 - 0.01, rail + 0.022, 0.006), -wall - 0.004, 0.008, FIN.black, { bevel: 0.004 });
   if (!d.min) kit.raw(new THREE.BoxGeometry(0.34, 0.06, 0.02).translate(0, rail - 0.1, bed0 - 0.012), FIN.black);
   // the nose: a big chrome-framed grille between square lamps, a chrome bumper, a skid plate
-  const head = [[0.66, 0.86, 0.02], [0.98, 0.86, 0.03], [0.98, 1.06, 0.02], [0.66, 1.06, 0.02]];
+  const head = [[0.6, 0.83, 0.03], [0.99, 0.83, 0.04], [0.99, 1.09, 0.03], [0.6, 1.09, 0.03]];
   kit.front(offsetPoly(head, 0.012), 0.016, FIN.chrome, { inset: 0.008 });
   kit.front(head, 0.014, FIN.head, { inset: 0.004 });
   if (!d.min) { // the C of LED running light round each lamp's outer side
-    kit.front(rect(0.69, 1.03, 0.96, 1.045, 0.004), 0.006, FIN.drl, { inset: -0.006 });
-    kit.front(rect(0.69, 0.875, 0.96, 0.89, 0.004), 0.006, FIN.drl, { inset: -0.006 });
-    kit.front(rect(0.945, 0.875, 0.96, 1.045, 0.004), 0.006, FIN.drl, { inset: -0.006 });
+    kit.front(rect(0.63, 1.06, 0.97, 1.075, 0.004), 0.006, FIN.drl, { inset: -0.006 });
+    kit.front(rect(0.63, 0.845, 0.97, 0.86, 0.004), 0.006, FIN.drl, { inset: -0.006 });
+    kit.front(rect(0.955, 0.845, 0.97, 1.075, 0.004), 0.006, FIN.drl, { inset: -0.006 });
   }
-  roundLamp(kit, 0.78, 0.96, 0.04, FIN.bowl, { lift: 0.008 });
-  kit.front(rect(0.86, 0.75, 0.98, 0.82, 0.01), 0.012, FIN.ind, { inset: 0.004 });
-  kit.front(rect(-0.62, 0.66, 0.62, 1.1, 0.05), 0.016, FIN.chrome, { inset: 0.01, both: false });
-  kit.front(rect(-0.56, 0.7, 0.56, 1.06, 0.03), 0.012, FIN.gloss, { inset: 0.004, both: false });
-  if (!d.min) for (let i = 0; i < 2; i++) kit.front(rect(-0.56, 0.81 + i * 0.12, 0.56, 0.835 + i * 0.12, 0.005), 0.01, FIN.chrome, { inset: -0.006, both: false });
+  for (const x of [0.7, 0.86]) roundLamp(kit, x, 0.96, 0.055, FIN.bowl, { lift: 0.008 });
+  kit.front(rect(0.84, 0.72, 0.98, 0.8, 0.01), 0.012, FIN.ind, { inset: 0.004 });
+  kit.front(rect(-0.56, 0.66, 0.56, 1.1, 0.05), 0.016, FIN.chrome, { inset: 0.01, both: false });
+  kit.front(rect(-0.5, 0.7, 0.5, 1.06, 0.03), 0.012, FIN.gloss, { inset: 0.004, both: false });
+  if (!d.min) for (let i = 0; i < 2; i++) kit.front(rect(-0.5, 0.81 + i * 0.12, 0.5, 0.835 + i * 0.12, 0.005), 0.01, FIN.chrome, { inset: -0.006, both: false });
   bumperBlade(kit, 0.36, 0.62, 1.1, true);
   plate(kit, 0.49, { inset: -0.075 });
   // the tail: lamps up the bed's rear corners, a chrome step bumper, the plate in it
   for (const sx of [-1, 1]) {
-    kit.raw(new THREE.BoxGeometry(0.11, 0.4, 0.03).translate(sx * (s.hw - 0.05), 1.05, bed0 - 0.016), FIN.tail);
-    if (!d.min) kit.raw(new THREE.BoxGeometry(0.05, 0.32, 0.012).translate(sx * (s.hw - 0.05), 1.06, bed0 - 0.034), FIN.tailCore);
-    kit.raw(new THREE.BoxGeometry(0.1, 0.07, 0.03).translate(sx * (s.hw - 0.05), 0.82, bed0 - 0.016), FIN.ind);
-    kit.raw(new THREE.BoxGeometry(0.1, 0.06, 0.03).translate(sx * (s.hw - 0.05), 0.91, bed0 - 0.016), FIN.reverse);
+    kit.raw(new THREE.BoxGeometry(0.2, 0.56, 0.034).translate(sx * (s.hw - 0.09), 1.0, bed0 - 0.018), FIN.gloss);
+    kit.raw(new THREE.BoxGeometry(0.17, 0.36, 0.03).translate(sx * (s.hw - 0.09), 1.08, bed0 - 0.03), FIN.tail);
+    if (!d.min) kit.raw(new THREE.BoxGeometry(0.06, 0.3, 0.012).translate(sx * (s.hw - 0.09), 1.08, bed0 - 0.048), FIN.tailCore);
+    kit.raw(new THREE.BoxGeometry(0.17, 0.07, 0.03).translate(sx * (s.hw - 0.09), 0.85, bed0 - 0.03), FIN.ind);
+    kit.raw(new THREE.BoxGeometry(0.17, 0.06, 0.03).translate(sx * (s.hw - 0.09), 0.77, bed0 - 0.03), FIN.reverse);
+    kit.raw(new THREE.BoxGeometry(0.03, 0.36, 0.14).translate(sx * (s.hw + 0.006), 1.08, bed0 + 0.08), FIN.tail); // the wrap round the bed's corner
   }
   bumperBlade(kit, 0.4, 0.6, 1.08, false);
   plate(kit, 0.5, { rear: true, inset: -0.08 });
@@ -900,7 +964,73 @@ function dressPickup(kit) {
   if (!d.min) for (let i = -1; i <= 1; i++) kit.raw(new THREE.BoxGeometry(0.1, 0.03, 0.05).translate(i * 0.3, kit.roofAt(0.28) + 0.01, 0.28), FIN.marker);
 }
 
-const DRESS = { sedan: dressSedan, police: dressSedan, taxi: dressSedan, sport: dressSport, suv: dressSuv, pickup: dressPickup };
+/**
+ * The street racers in the icon's language, '90s-import style: a black air dam and a wide intake under slim LED lamps;
+ * the black tail band with the wide red-orange lamps joined by a full-width bar, a diffuser with a silver lip and a
+ * big exhaust; wide-body flares, black side skirts. Then each one's own look (s.look): side graphics, racing stripes
+ * over the hood, roof and deck, a wing.
+ */
+function dressTuner(kit) {
+  const s = kit.s, d = kit.d, min = d.min, look = s.look ?? {};
+  // the nose
+  kit.front(rect(-0.98, 0.17, 0.98, 0.3, 0.04), 0.016, FIN.black, { inset: 0.0, both: false });
+  kit.front(rect(-0.52, 0.29, 0.52, 0.46, 0.06), 0.012, FIN.gloss, { inset: 0.006, both: false });
+  if (!min) for (let i = 0; i < 3; i++) kit.front(rect(-0.47, 0.32 + i * 0.045, 0.47, 0.332 + i * 0.045, 0.004), 0.008, FIN.darkAlloy, { inset: -0.004, both: false });
+  const head = [[0.42, 0.5, 0.02], [0.94, 0.47, 0.03], [0.965, 0.64, 0.03], [0.5, 0.69, 0.02]];
+  kit.front(offsetPoly(head, 0.016), 0.016, FIN.gloss, { inset: 0.008 });
+  kit.front(head, 0.014, FIN.head, { inset: 0.004 });
+  for (const x of [0.58, 0.78]) roundLamp(kit, x, 0.58, 0.045, FIN.bowl, { lift: 0.008 });
+  if (!min) kit.front([[0.5, 0.655, 0.004], [0.94, 0.615, 0.004], [0.945, 0.63, 0.004], [0.51, 0.67, 0.004]], 0.006, FIN.drl, { inset: -0.006 });
+  kit.front(rect(0.8, 0.36, 0.95, 0.42, 0.01), 0.01, FIN.ind, { inset: 0.002 });
+  // the tail
+  kit.rear(rect(-0.98, 0.57, 0.98, 0.83, 0.04), 0.012, FIN.gloss, { inset: 0.008, both: false });
+  kit.rear(rect(0.4, 0.59, 0.96, 0.81, 0.03), 0.014, FIN.tail, { inset: 0.004 });
+  kit.rear(rect(-0.42, 0.68, 0.42, 0.72, 0.01), 0.012, FIN.tail, { inset: 0.004, both: false });
+  if (!min) { kit.rear(rect(0.46, 0.68, 0.9, 0.72, 0.008), 0.006, FIN.tailCore, { inset: -0.008 }); kit.rear(rect(0.86, 0.62, 0.9, 0.78, 0.008), 0.006, FIN.tailCore, { inset: -0.008 }); }
+  kit.side(rect(-s.L / 2 + 0.06, 0.6, -s.L / 2 + 0.3, 0.8, 0.03), -0.004, 0.012, FIN.gloss, { bevel: 0.004 });
+  kit.side(rect(-s.L / 2 + 0.08, 0.62, -s.L / 2 + 0.28, 0.78, 0.02), -0.004, 0.018, FIN.tail, { bevel: 0.004 });
+  kit.rear(rect(-0.92, 0.17, 0.92, 0.34, 0.03), 0.014, FIN.black, { inset: 0.006, both: false });
+  kit.rear(rect(-0.6, 0.165, 0.6, 0.18, 0.005), 0.01, FIN.chrome, { inset: 0.0, both: false });
+  plate(kit, 0.45, { rear: true });
+  exhaust(kit, [-0.58, 0.58], 0.26, 0.05);
+  // wide-body flares round the arches, black skirts between them
+  for (const pts of kit.arches) {
+    const zc = (pts[0][0] + pts[pts.length - 1][0]) / 2;
+    const outer = pts.map(([z, y]) => { const dz = z - zc, dy = y - s.wheelR, l = Math.hypot(dz, dy) || 1; return [zc + (dz * (l + 0.07)) / l, s.wheelR + (dy * (l + 0.07)) / l, 0]; });
+    kit.side([...outer, ...pts.slice().reverse()], -0.008, 0.03, null, { key: 'body', bevel: 0.01 });
+  }
+  flanks(kit, { skirt: FIN.black, skirtTop: 0.3 });
+  mirrors(kit);
+  wipers(kit);
+  // the look: angular graphics along the doors, stripes, a wing
+  if (look.graphic && !d.bare) for (const [z0, z1, y0, y1] of [[0.85, 0.3, 0.42, 0.56], [0.48, -0.2, 0.38, 0.62], [0.08, -0.7, 0.4, 0.66]]) {
+    kit.side([[z0, y0, 0.01], [z0 - 0.22, y1, 0.01], [z1 - 0.25, y1 - 0.08, 0.01], [z1, y0 + 0.04, 0.01]], -0.002, 0.004, null, { key: look.graphic, bevel: 0.001 });
+  }
+  if (look.stripes && !d.bare) for (const x of [-0.28, 0.12]) {
+    const along = (outline, z0, z1, lift) => {
+      const n = 16, top = [], bot = [];
+      for (let i = 0; i <= n; i++) { const z = z0 + ((z1 - z0) * i) / n, y = outline(z) + lift; top.push([z, y + 0.006, 0]); bot.push([z, y, 0]); }
+      kit.paint(extrudeAcross(shapeOf([...top, ...bot.reverse()]), x, x + 0.16, 0.002, d, 2), look.stripes, { crease: 0.7 });
+    };
+    along((z) => kit.body.yAt(z, true), s.L / 2 - 0.1, 0.95, 0.002); // over the hood
+    along(kit.roofAt, s.roofZ[0] - 0.04, s.roofZ[1] + 0.04, 0.002); // the roof
+    along((z) => kit.body.yAt(z, true), -1.5, -s.L / 2 + 0.06, 0.002); // the deck
+  }
+  if (look.wing && !d.bare) {
+    const tall = look.wing === 'tall', hoop = look.wing === 'hoop', z = -s.L / 2 + 0.34, deck = kit.body.yAt(z, true);
+    const y = deck + (tall ? 0.42 : hoop ? 0.38 : 0.16), chord = tall ? 0.34 : 0.3, span = s.hw - 0.04;
+    const fin = hoop ? FIN.alloy : FIN.gloss;
+    const prof = [[z + chord / 2, y, 0.02], [z - chord / 2, y + 0.035, 0.01], [z - chord / 2, y + 0.07, 0.01], [z + chord / 2, y + 0.04, 0.03]];
+    kit.part(extrudeAcross(shapeOf(prof), -span, span, 0.012, d, 1), fin, { warp: false, crease: 0.7 });
+    for (const sx of [-1, 1]) {
+      kit.raw(new THREE.BoxGeometry(0.02, 0.2, chord + 0.08).translate(sx * (span + 0.01), y + 0.03, z), FIN.gloss); // end plates
+      const px = sx * (span - 0.28), h = y - deck + 0.02;
+      kit.raw((d.min ? new THREE.BoxGeometry(0.05, h, 0.12) : new RoundedBoxGeometry(0.05, h, 0.12, 1, 0.02)).translate(px, deck + h / 2 - 0.01, z + 0.02), fin, 0.8);
+    }
+  }
+}
+
+const DRESS = { sedan: dressSedan, police: dressSedan, taxi: dressSedan, sport: dressSport, suv: dressSuv, pickup: dressPickup, import: dressTuner, tuner0: dressTuner, tuner1: dressTuner, tuner2: dressTuner };
 
 // --- building and caching a kind's kit --------------------------------------------------------------------------------------
 const KITS = new Map();
@@ -1064,8 +1194,9 @@ const _m4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Eul
  * material (passed in, so this module needn't import car.js). The front wheels steer and every wheel turns: the player's
  * through model.setWheels(steer, frontSpin, rearSpin) from its physics, everyone else's from how the car really moved.
  */
-export function buildHQModel(kind, color, { steerable = false } = {}, api) {
-  const k = kitFor(kind, steerable ? 'hero' : 'traffic'), s = k.spec;
+export function buildHQModel(kind, color, { steerable = false, variant = 0 } = {}, api) {
+  const key = kind === 'tuner' ? `tuner${variant % 3}` : kind; // (the rival racers: three bodies)
+  const k = kitFor(key, steerable ? 'hero' : 'traffic'), s = k.spec;
   const root = new THREE.Group();
   root.name = `car-${kind}`;
   const body = new THREE.Group();
@@ -1116,7 +1247,7 @@ export function buildHQModel(kind, color, { steerable = false } = {}, api) {
   root.add(api.contactShadow(s.L - 0.1, 2 * s.hw - 0.05));
   const { beam, headlights, headGlows } = api.attachLamps(root, { steerable, lenses: k.lenses, length: s.L, width: s.W });
   return {
-    root, body, shell, built: { geometry: kitFor(kind, 'lod').silhouette, shellCount: kitFor(kind, 'lod').silhouette.getAttribute('position').count },
+    root, body, shell, built: { geometry: kitFor(key, 'lod').silhouette, shellCount: kitFor(key, 'lod').silhouette.getAttribute('position').count },
     frontWheels: [], length: s.L, width: s.W, wheelX: s.wheelX, wheelZ: s.wheelZ, wheelR: s.wheelR,
     brake, beam, headlights, headGlows, turret: null, nozzle: null, doors: null, seats: null, setWheels, hq: true, bar: k.bar,
   };
