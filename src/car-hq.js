@@ -319,8 +319,8 @@ class Kit {
     }
   }
   /** A plate on both flanks: outline [[z, y, r]…], from x0 to x1 outside the body's side (hw). */
-  side(pts, x0, x1, fin, { bevel = 0.004, holes = [], key = null, crease = 0.6, warp = true, both = true } = {}) {
-    for (const sx of both ? [-1, 1] : [1]) {
+  side(pts, x0, x1, fin, { bevel = 0.004, holes = [], key = null, crease = 0.6, warp = true, both = true, only = 1 } = {}) {
+    for (const sx of both ? [-1, 1] : [only]) {
       const g = extrudeAcross(shapeOf(pts, holes), this.s.hw + x0, this.s.hw + x1, bevel, this.d, 1, this.d.pc, this.d.pb);
       if (sx < 0) mirrorX(g);
       // (a tall plate is cut fine, so it bends with the flank's rolled section: flat, its middle sank inside the door; a
@@ -676,8 +676,8 @@ const TUNERS = {
 const SPECS = {
   ...TUNERS,
   sedan: SEDAN,
-  police: { ...SEDAN, rim: 'steel', rimFin: 'steel', capFin: 'chrome', caliper: 'black', roofKey: '#f2f2ee', finish: 'solid' },
-  taxi: { ...SEDAN, rim: 'cover', rimFin: 'alloy', caliper: 'grey', finish: 'solid' },
+  police: { ...SEDAN, rim: 'steel', rimFin: 'steel', capFin: 'chrome', caliper: 'black', finish: 'solid', paint: '#f3f4f1' }, // (Chicago's: white, whatever paint it's given)
+  taxi: { ...SEDAN, rim: 'steel', rimFin: 'steel', capFin: 'chrome', caliper: 'black', finish: 'solid' }, // (a Chicago cab's plain black steel wheels)
   sport: SPORT,
   suv: SUV,
   pickup: PICKUP,
@@ -794,12 +794,26 @@ function dressSedan(kit, kind) {
   const s = kit.s, d = kit.d;
   sedanEnds(kit);
   flanks(kit);
-  mirrors(kit, kind === 'police' ? FIN.gloss : 'body');
+  mirrors(kit, 'body');
   wipers(kit);
   if (kind !== 'taxi') antenna(kit, -0.78);
   if (kind === 'police') {
-    // black-and-white: white doors (and the white roof: SPECS.police.roofKey), the lightbar, a push bar, a spotlight
-    kit.side(rect(-0.96, 0.33, 0.96, s.belt - 0.09, 0.04), -0.0015, 0.008, null, { key: '#f2f2ee', bevel: 0.002 });
+    // Chicago's: white all over, a blue band along each flank at the handles, a blue-and-white checker block where it
+    // ends on the rear quarter, CHICAGO and POLICE in red on the doors under it (no emblem, no motto: no real branding);
+    // the lightbar and an A-pillar spotlight
+    const BLUE = { color: '#1d5fc6', rough: 0.35, metal: 0 }, RED = { color: '#cf2027', rough: 0.35, metal: 0 };
+    const y0 = 0.805, y1 = 0.865;
+    kit.side(rect(-1.74, y0, 2.0, y1, 0), -0.0015, 0.003, BLUE, { bevel: 0 });
+    const cols = d.bare ? 1 : 10, rows = d.bare ? 1 : 3, cz0 = -2.16, cz1 = -1.76, cy0 = 0.775, cy1 = 0.895;
+    for (let i = 0; i < cols; i++) for (let r = 0; r < rows; r++) {
+      const za = cz0 + ((cz1 - cz0) * i) / cols, zb = cz0 + ((cz1 - cz0) * (i + 1)) / cols, ya = cy0 + ((cy1 - cy0) * r) / rows, yb = cy0 + ((cy1 - cy0) * (r + 1)) / rows;
+      kit.side(rect(za, ya, zb, yb, 0), -0.0015, 0.003, d.bare || (i + r) % 2 ? BLUE : FIN.white, { bevel: 0 });
+    }
+    if (!d.min) {
+      // (CHICAGO POLICE as each side reads, left to right: on the right flank CHICAGO is on the front door, on the left on the rear)
+      sideText(kit, 'CHICAGO', [0.29, -0.71], 0.655, 0.02, RED);
+      sideText(kit, 'POLICE', [-0.71, 0.29], 0.655, 0.02, RED);
+    }
     const zb = -0.32, yb = kit.roofAt(zb);
     kit.raw(new THREE.BoxGeometry(0.06, 0.05, 0.22).translate(-0.5, yb + 0.02, zb), FIN.black);
     kit.raw(new THREE.BoxGeometry(0.06, 0.05, 0.22).translate(0.5, yb + 0.02, zb), FIN.black);
@@ -809,21 +823,13 @@ function dressSedan(kit, kind) {
     bar(0.56, 0.09, 0.27, -0.34, yb + 0.14, zb, { color: '#2350d8', rough: 0.08, metal: 0, lamp: TAG.policeB, clear: 1 });
     bar(0.11, 0.08, 0.25, 0, yb + 0.135, zb, FIN.reverse);
     kit.bar = { y: yb + 0.14, z: zb };
-    if (!d.bare) { // push bar: two posts and a rail ahead of the grille
-      const zf = kit.body.zAt(0.55, true) + 0.12;
-      for (const x of [-0.32, 0.32]) kit.raw(new THREE.CylinderGeometry(0.03, 0.03, 0.5, 10).translate(x, 0.52, zf), FIN.gloss, 0.8);
-      kit.raw(new THREE.CylinderGeometry(0.026, 0.026, 0.72, 10).rotateZ(Math.PI / 2).translate(0, 0.72, zf), FIN.gloss, 0.8);
-      kit.raw(new THREE.BoxGeometry(0.72, 0.12, 0.06).translate(0, 0.42, zf), FIN.black);
-      kit.raw(new THREE.CylinderGeometry(0.05, 0.05, 0.11, 12).rotateX(Math.PI / 2).translate(0.86, s.yb + 0.09, s.mirror.z + 0.1), FIN.chrome, 0.8); // A-pillar spotlight
-    }
+    if (!d.bare) kit.raw(new THREE.CylinderGeometry(0.05, 0.05, 0.11, 12).rotateX(Math.PI / 2).translate(0.86, s.yb + 0.09, s.mirror.z + 0.1), FIN.chrome, 0.8); // A-pillar spotlight
   }
   if (kind === 'taxi') {
-    // the checker band along both flanks, and the roof sign (lit for hire on the player's cab: taxi.js)
-    const run = 1.9, n = d.bare ? 6 : 20, sq = run / n, rows = d.bare ? 1 : 2;
-    for (let i = 0; i < n; i++) for (let r = 0; r < rows; r++) {
-      const z0 = -run / 2 + i * sq, y0 = s.belt - 0.29 + r * 0.05;
-      kit.side(rect(z0, y0, z0 + sq, y0 + (d.bare ? 0.1 : 0.05), 0), -0.002, 0.002, (i + r) % 2 ? FIN.white : FIN.ink, { bevel: 0 });
-    }
+    // Chicago's cab: plain yellow (no checker band: that's New York's look), its cab number in black on each rear door
+    // under the window (no company emblem or phone number: no real branding), and the roof sign (lit for hire on the
+    // player's cab: taxi.js)
+    if (!d.min) sideText(kit, '2417', -0.71, 0.78, 0.018, FIN.ink);
     const zt = -0.36, yt = kit.roofAt(zt);
     kit.raw(new THREE.BoxGeometry(0.5, 0.06, 0.18).translate(0, yt + 0.02, zt), FIN.black);
     const sign = { color: '#fff1bd', rough: 0.3, metal: 0, lamp: kit.steerable ? TAG.topper : TAG.sign };
@@ -841,6 +847,34 @@ function taxiLetters(kit, cy, cz, half) {
     parts.push(new THREE.BoxGeometry(px * 0.94, px * 0.94, 0.01).translate(-x, y, cz - half - 0.004));
   })));
   kit.raw(mergeGeometries(parts.map(clean)), FIN.ink, 0.3);
+}
+
+// A blocky 3 × 5 face for the lettering on the cars' flanks (sideText)
+const SIDE_FONT = {
+  A: ['.#.', '#.#', '###', '#.#', '#.#'], C: ['###', '#..', '#..', '#..', '###'], E: ['###', '#..', '##.', '#..', '###'],
+  G: ['###', '#..', '#.#', '#.#', '###'], H: ['#.#', '#.#', '###', '#.#', '#.#'], I: ['###', '.#.', '.#.', '.#.', '###'],
+  L: ['#..', '#..', '#..', '#..', '###'], O: ['###', '#.#', '#.#', '#.#', '###'], P: ['###', '#.#', '###', '#..', '#..'],
+  0: ['###', '#.#', '#.#', '#.#', '###'], 1: ['.#.', '##.', '.#.', '.#.', '###'], 2: ['###', '..#', '###', '#..', '###'],
+  3: ['###', '..#', '.##', '..#', '###'], 4: ['#.#', '#.#', '###', '..#', '..#'], 5: ['###', '#..', '###', '..#', '###'],
+  6: ['###', '#..', '###', '#.#', '###'], 7: ['###', '..#', '.#.', '.#.', '.#.'], 8: ['###', '#.#', '###', '#.#', '###'],
+  9: ['###', '#.#', '###', '..#', '###'],
+};
+/** Lettering on both flanks, centred on z = zc (or [right flank's, left's]) with its foot at y0 (pixels px m), reading
+ *  front to back on the right flank and back to front on the left, as each is seen; a row's touching pixels as one plate. */
+function sideText(kit, text, at, y0, px, fin) {
+  const w = text.length * 4 - 1;
+  for (const sx of [1, -1]) {
+    const dir = sx > 0 ? -1 : 1, zc = Array.isArray(at) ? at[sx > 0 ? 0 : 1] : at; // (along z, the way it reads from that side)
+    [...text].forEach((ch, li) => (SIDE_FONT[ch] ?? []).forEach((row, ry) => {
+      for (let rx = 0; rx < 3; rx++) {
+        if (row[rx] !== '#' || (rx && row[rx - 1] === '#')) continue;
+        let n = 1;
+        while (rx + n < 3 && row[rx + n] === '#') n++;
+        const a = zc + dir * ((li * 4 + rx - w / 2) * px), b = a + dir * n * px, y = y0 + (4 - ry) * px;
+        kit.side(rect(Math.min(a, b), y, Math.max(a, b), y + px, 0), -0.0015, 0.0035, fin, { bevel: 0, both: false, only: sx });
+      }
+    }));
+  }
 }
 
 function dressSport(kit) {
@@ -1237,7 +1271,7 @@ export function buildHQModel(kind, color, { steerable = false, variant = 0 } = {
     shell.add(m);
     return m;
   };
-  for (const [key, geo] of k.paint) add(geo, paintMaterial(key === 'body' ? color : key, s.finish ?? 'metallic'), 'hq-paint');
+  for (const [key, geo] of k.paint) add(geo, paintMaterial(key === 'body' ? s.paint ?? color : key, s.finish ?? 'metallic'), 'hq-paint');
   add(k.parts, partsMaterial(), 'hq-parts');
   for (const [key, geo] of k.glass) add(geo, glassMaterial(key), 'hq-glass');
   const brake = new THREE.Mesh(k.brake ?? new THREE.BufferGeometry(), api.brakeMaterial);
