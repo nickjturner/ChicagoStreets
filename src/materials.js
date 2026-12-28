@@ -115,6 +115,28 @@ export function getGradientMap() {
   return gradientMap;
 }
 
+let carGradientMap = null;
+/**
+ * The cars' own cel ramp (car-hq.js): the same three tones, but the lit step starts lower (dotNL 0.2, not 1/3) and each
+ * step's edge is softened a little. A winter sun is only ~25° up at noon (≥ 14° in the game), so a level hood sat right on
+ * the city ramp's lit edge, and the slight curve of a car's hood wandered it across the panel in a jagged line.
+ */
+export function getCarGradientMap() {
+  if (!carGradientMap) {
+    const N = 128, data = new Uint8Array(N), step = (e0, e1, x) => { const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
+    for (let i = 0; i < N; i++) {
+      const d = ((i + 0.5) / N) * 2 - 1; // (three's toon looks the ramp up at dotNL · 0.5 + 0.5)
+      data[i] = Math.round(150 * step(-0.26, -0.18, d) + 105 * step(0.16, 0.24, d));
+    }
+    carGradientMap = new THREE.DataTexture(data, N, 1, THREE.RedFormat);
+    carGradientMap.minFilter = THREE.LinearFilter;
+    carGradientMap.magFilter = THREE.LinearFilter;
+    carGradientMap.generateMipmaps = false;
+    carGradientMap.needsUpdate = true;
+  }
+  return carGradientMap;
+}
+
 // ---------------------------------------------------------------------------
 const unlitCache = new Map();
 /** Unlit flat colour (sign bulbs, neon) — reads the same in sun or shadow. */
