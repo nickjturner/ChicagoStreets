@@ -193,20 +193,23 @@ function blade() {
   return g;
 }
 
-// --- the medallion at the foot: gold, a ring of bulbs, blue and white rings, a red centre with a white star --------
+// --- the medallion at the foot (after ~/Downloads/The-Chicago-Theatre-Streetscape.jpg): a thick ring of gold bulbs, a
+// red ring, and on a light-blue disc the city's red Y (Chicago's own device, the river's branches; not the theatre's mark)
 function paintMedallion(emit) {
-  const cv = document.createElement('canvas'); cv.width = cv.height = 256;
-  const g = cv.getContext('2d'), R = 128;
-  g.setTransform(R, 0, 0, R, R, R);
+  const cv = document.createElement('canvas'); cv.width = cv.height = 512;
+  const g = cv.getContext('2d'), R = 256;
+  g.setTransform(R, 0, 0, R, R, R); // (unit radius, y down; the street-facing cap shows the canvas turned half round)
   const ring = (r, c) => { g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2); g.fillStyle = c; g.fill(); };
-  ring(1, emit ? '#3e2a08' : '#e9ad3c');
-  for (let i = 0; i < 28; i++) { const a = (i / 28) * Math.PI * 2; g.beginPath(); g.arc(Math.cos(a) * 0.9, Math.sin(a) * 0.9, 0.055, 0, Math.PI * 2); g.fillStyle = emit ? '#fff1c8' : '#fff4d2'; g.fill(); }
-  ring(0.8, emit ? '#0a1a40' : '#2a5db8');
-  ring(0.64, emit ? '#4a463c' : '#f4f1e8');
-  ring(0.56, emit ? '#4a0707' : '#d22a2c');
-  g.beginPath(); // a six-pointed star (the city flag's, not the theatre's mark)
-  for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2 + Math.PI / 2, r = i % 2 ? 0.16 : 0.38; g.lineTo(Math.cos(a) * r, Math.sin(a) * r); }
-  g.closePath(); g.fillStyle = emit ? '#6a6458' : '#f6f2e6'; g.fill();
+  const bulb = (x, y, r) => { g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fillStyle = emit ? '#fff1c8' : '#fff6d6'; g.fill(); if (!emit) { g.lineWidth = 0.012; g.strokeStyle = '#c87a1a'; g.stroke(); } };
+  ring(1, emit ? '#3e2a08' : '#f2b630');
+  for (const [r, n] of [[0.915, 40], [0.8, 34]]) for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2; bulb(Math.cos(a) * r, Math.sin(a) * r, 0.042); }
+  ring(0.72, emit ? '#4a0707' : '#d8262e');
+  ring(0.64, emit ? '#0a2a48' : '#45a8e2');
+  // the Y, its arms up and its stem down as seen from the street (drawn turned half round)
+  const Y = [[[0, 0.06], [-0.43, 0.5]], [[0, 0.06], [0.43, 0.5]], [[0, 0.06], [0, -0.62]]];
+  g.lineCap = 'butt'; g.lineJoin = 'miter'; g.lineWidth = 0.22; g.strokeStyle = emit ? '#4a0707' : '#d8262e';
+  for (const [[x0, y0], [x1, y1]] of Y) { g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); }
+  for (const [[x0, y0], [x1, y1]] of Y) { const L = Math.hypot(x1 - x0, y1 - y0); for (let d = 0.08; d < L - 0.04; d += 0.115) bulb(x0 + ((x1 - x0) * d) / L, y0 + ((y1 - y0) * d) / L, 0.032); }
   return canvasTex(cv);
 }
 
@@ -241,15 +244,15 @@ export function theatreSign(at, { logoAt = 0, crest = { y: 6.5, x: 4.3 } } = {})
   add(mergeGeometries(faces), glowToon(tile, tileE, { floor: 0.35, key: 'letters' }));
   add(mergeGeometries(sides), toonLit('#e8741f', '#5a2606'));
   // the medallion on the marquee's crest, the name across it
-  const mr = 1.35, my = crest.y + mr;
-  const disc = new THREE.CylinderGeometry(mr, mr, 0.3, 40).rotateZ(Math.PI / 2).translate(crest.x, my, logoAt);
+  const mr = 1.55, my = crest.y + mr;
+  const disc = new THREE.CylinderGeometry(mr, mr, 0.35, 48).rotateZ(Math.PI / 2).translate(crest.x, my, logoAt);
   const medal = glowToon(paintMedallion(false), paintMedallion(true), { floor: 0.3, key: 'medallion' });
   add(disc, [toonLit('#e2a33a', '#4a3008'), medal, medal]);
   const [wtile, wtileE] = bulbTiles('#fff3dc', '#e8743a');
-  const lf = [], ls = [], lh = 0.95, pitch = 0.8, RY = new THREE.Matrix4().makeRotationY(Math.PI / 2);
+  const lf = [], ls = [], lh = 1.3, pitch = 1.12, RY = new THREE.Matrix4().makeRotationY(Math.PI / 2); // (the name ~8 m across, as the real one)
   'THEATRE'.split('').forEach((ch, i) => {
-    const [f, r] = letter(ch, lh, 0.18), off = (i - 3) * pitch; // (off: to the viewer's right, which is −z here)
-    M.makeTranslation(crest.x + 0.17, my - lh / 2, logoAt - off).multiply(RY);
+    const [f, r] = letter(ch, lh, 0.26), off = (i - 3) * pitch; // (off: to the viewer's right, which is −z here)
+    M.makeTranslation(crest.x + 0.2, my - lh / 2 - 0.1, logoAt - off).multiply(RY);
     lf.push(f.applyMatrix4(M)); ls.push(r.applyMatrix4(M));
   });
   add(mergeGeometries(lf), glowToon(wtile, wtileE, { floor: 0.35, key: 'logo' }));

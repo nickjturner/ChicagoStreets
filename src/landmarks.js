@@ -809,18 +809,18 @@ const BUILDERS = {
     for (const y of [12, 22]) faceBox(B, T, 0, y, 0.25, 0.3, 0.3, 0.5, '#3b3839');
     // the marquee's canopy over the sidewalk: its lit fascia, bulbs along it and under it, gold edges and cresting (no
     // show boards, no sponsor); the medallion and the name on its crest come with the sign
-    const cy = 5.9, cd = 4.6;
-    faceBox(B, S, 0, cy, cd / 2, 2 * W - 0.6, 1.0, cd, '#f4ecda', { lit: '#c9b58a' });
-    for (const dy of [0.55, -0.55]) faceBox(B, S, 0, cy + dy, cd - 0.03, 2 * W - 0.5, 0.12, 0.12, gold, goldLit); // (gold edges along its fascia)
-    for (let t = -W + 0.6; t <= W - 0.6; t += 0.45) S.quad(t - 0.09, t + 0.09, cy - 0.09, cy + 0.09, cd + 0.03, BULB, { glow: true });
-    for (const n of [0.9, 1.8, 2.7, 3.6]) for (let t = -W + 0.7; t <= W - 0.7; t += 0.6) { // the bulbs under it, lighting the walk
+    // (it reaches on north past the front, in front of the neighbour, under the name as the real one does)
+    const cy = 5.9, cd = 4.6, tA = -W + 0.3, tB = W + 1.8, cc = (tA + tB) / 2, cw = tB - tA;
+    faceBox(B, S, cc, cy, cd / 2, cw, 1.0, cd, '#f4ecda', { lit: '#c9b58a' });
+    for (const dy of [0.55, -0.55]) faceBox(B, S, cc, cy + dy, cd - 0.03, cw + 0.1, 0.12, 0.12, gold, goldLit); // (gold edges along its fascia)
+    for (let t = tA + 0.3; t <= tB - 0.3; t += 0.45) S.quad(t - 0.09, t + 0.09, cy - 0.09, cy + 0.09, cd + 0.03, BULB, { glow: true });
+    for (const n of [0.9, 1.8, 2.7, 3.6]) for (let t = tA + 0.4; t <= tB - 0.4; t += 0.6) { // the bulbs under it, lighting the walk
       const [ax, az] = S.P(t - 0.08, n - 0.08), [bx, bz] = S.P(t + 0.08, n + 0.08), y = cy - 0.52;
       B.face([ax, y, az], [bx, y, az], [bx, y, bz], [ax, y, bz], [0, -1, 0], BULB, { glow: true });
     }
-    faceBox(B, S, 0, cy + 0.66, cd - 0.12, 2 * W - 0.6, 0.24, 0.1, gold, goldLit); // its gilded crest, knobs along it
-    for (let t = -W + 0.7; t <= W - 0.7; t += 0.9) { const [x, z] = S.P(t, cd - 0.12); B.geometry(GEO.ico, place(x, cy + 0.9, z, 0.11, 0.13, 0.11), gold, goldLit); }
-    const lt = Math.min(tc, W - 2.9);
-    (ctx.dynamic ??= []).push(theatreSign({ x: T.x, z: T.z, nx: F.nx, nz: F.nz }, { logoAt: lt - tc, crest: { y: cy + 0.55, x: cd - 0.35 } }));
+    faceBox(B, S, cc, cy + 0.66, cd - 0.12, cw, 0.24, 0.1, gold, goldLit); // its gilded crest, knobs along it
+    for (let t = tA + 0.4; t <= tB - 0.4; t += 0.9) { const [x, z] = S.P(t, cd - 0.12); B.geometry(GEO.ico, place(x, cy + 0.9, z, 0.11, 0.13, 0.11), gold, goldLit); }
+    (ctx.dynamic ??= []).push(theatreSign({ x: T.x, z: T.z, nx: F.nx, nz: F.nz }, { logoAt: 0, crest: { y: cy + 0.55, x: cd - 0.35 } })); // (the medallion under the sign, the name across it)
     occlude(occluders, lm.outlines, H + 1);
   },
 
