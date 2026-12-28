@@ -139,6 +139,8 @@ function mesh(pb, x, z, rot, y = 0, name = 'egg') {
 // per person and weighted towards the deeper tones, so a crowded street reads like Chicago's mix
 // rather than an even spread; the variety costs nothing at draw time, since crowds stay one instanced
 // or merged mesh per kind with the colour in the shared material's per-instance / per-vertex data.
+/** A colour a shade darker (f < 1) or lighter. */
+const shade = (c, f) => '#' + new THREE.Color(c).multiplyScalar(f).getHexString();
 export const SKIN = [
   '#f7dcc8', '#f0c6a2', '#e7b48f', '#dda77c', '#d29b72', '#c98d63', '#bd7f57',
   '#ad7149', '#9c6440', '#8a5a3c', '#7a4c31', '#6a4029', '#573322', '#42251a',
@@ -199,6 +201,43 @@ export function limb(pb, a, b, sa, sb, color) {
   pb.hexa(c, color);
 }
 
+// The detailed figure's blocks: octagonal, their four long edges cut off (a rounder low-poly body), ~28 triangles each.
+const OCT = [[1, 1 - 2 * 0.3], [1 - 2 * 0.3, 1], [-1 + 2 * 0.3, 1], [-1, 1 - 2 * 0.3], [-1, -1 + 2 * 0.3], [-1 + 2 * 0.3, -1], [1 - 2 * 0.3, -1], [1, -1 + 2 * 0.3]]; // (×half-sizes; corners cut 30 %)
+const _v3 = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+/** The prism between two 8-point rings (its sides and both caps), every face turned away from its middle. */
+function octPrism(pb, A, B, color) {
+  const C = [0, 0, 0], n = A.length;
+  for (const p of [...A, ...B]) for (let i = 0; i < 3; i++) C[i] += p[i] / (2 * n);
+  const face = (P) => {
+    const m = [0, 0, 0];
+    for (const p of P) for (let i = 0; i < 3; i++) m[i] += p[i] / P.length;
+    const e1 = _v3(P[1], P[0]), e2 = _v3(P[2], P[0]), o = _v3(m, C);
+    const nx = e1[1] * e2[2] - e1[2] * e2[1], ny = e1[2] * e2[0] - e1[0] * e2[2], nz = e1[0] * e2[1] - e1[1] * e2[0];
+    const Q = nx * o[0] + ny * o[1] + nz * o[2] >= 0 ? P : [...P].reverse();
+    for (let i = 1; i + 1 < Q.length; i++) pb.tri(Q[0], Q[i], Q[i + 1], color);
+  };
+  for (let i = 0; i < n; i++) { const j = (i + 1) % n; face([A[i], A[j], B[j], B[i]]); }
+  face(A); face(B);
+}
+/** frustum(), octagonal. */
+export function frustum8(pb, y0, y1, b, t, color) {
+  const ring = (r, y) => OCT.map(([u, v]) => [(r.x ?? 0) + (u * r.w) / 2, y, (r.z ?? 0) + (v * r.d) / 2]);
+  octPrism(pb, ring(b, y0), ring(t, y1), color);
+}
+/** limb(), octagonal. */
+export function limb8(pb, a, b, sa, sb, color) {
+  _d.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+  const L = _d.length();
+  if (L < 1e-4) return;
+  _d.divideScalar(L);
+  _u.set(1 - _d.x * _d.x, -_d.x * _d.y, -_d.x * _d.z);
+  if (_u.lengthSq() < 0.05) _u.set(-_d.z * _d.x, -_d.z * _d.y, 1 - _d.z * _d.z);
+  _u.normalize();
+  _w.crossVectors(_d, _u);
+  const ring = (p, sec) => OCT.map(([u, v]) => { const su = (u * sec[0]) / 2, sw = (v * sec[1]) / 2; return [p[0] + _u.x * su + _w.x * sw, p[1] + _u.y * su + _w.y * sw, p[2] + _u.z * su + _w.z * sw]; });
+  octPrism(pb, ring(a, sa), ring(b, sb), color);
+}
+
 // Arm poses for person(): the elbow's offset from the shoulder, then the wrist's from the elbow (figure
 // units, before the scale; x is mirrored for the arm on −x).
 const ARM_POSES = {
@@ -222,29 +261,45 @@ export function personArm(pb, fig, s, pose = 'down', { origin = false } = {}) {
   const E = [S[0] + s * P[0][0] * k, S[1] + P[0][1] * k, S[2] + P[0][2] * k];
   const W = P[1] ? [E[0] + s * P[1][0] * k, E[1] + P[1][1] * k, E[2] + P[1][2] * k]
     : [S[0] + s * (fig.head.w / 2 + 0.03 * k - fig.shoulder[0]), S[1] + fig.head.y0 + 0.02 * k - fig.shoulder[1], S[2] + 0.05 * k]; // (phone: by the cheek)
-  limb(pb, S, E, [0.15 * k * am, 0.16 * k * am], [0.13 * k * am, 0.14 * k * am], fig.coat); // upper arm
-  limb(pb, E, W, [0.13 * k * am, 0.135 * k * am], [0.11 * k * am, 0.115 * k * am], fig.sleeve); // forearm
-  const dx = W[0] - E[0], dy = W[1] - E[1], dz = W[2] - E[2], f = (0.09 * k) / Math.hypot(dx, dy, dz);
+  const dx = W[0] - E[0], dy = W[1] - E[1], dz = W[2] - E[2], L = Math.hypot(dx, dy, dz), f = (0.09 * k) / L;
   const H = [W[0] + dx * f, W[1] + dy * f, W[2] + dz * f];
-  limb(pb, W, H, [0.11 * k * am, 0.12 * k * am], [0.1 * k * am, 0.1 * k * am], fig.handColor); // hand
+  if (fig.detail) { // an elbow, the sleeve's cuff, a flat palm and a thumb
+    limb8(pb, S, E, [0.155 * k * am, 0.165 * k * am], [0.12 * k * am, 0.13 * k * am], fig.coat);
+    limb8(pb, E, W, [0.122 * k * am, 0.13 * k * am], [0.095 * k * am, 0.1 * k * am], fig.sleeve);
+    if (fig.sleeve !== fig.skin) { // (a long sleeve's cuff, a shade darker, over the wrist)
+      const c = (0.045 * k) / L, C0 = [W[0] - dx * c, W[1] - dy * c, W[2] - dz * c];
+      limb8(pb, C0, W, [0.112 * k * am, 0.118 * k * am], [0.108 * k * am, 0.114 * k * am], fig.cuff);
+    }
+    const H2 = [W[0] + dx * f * 1.15, W[1] + dy * f * 1.15, W[2] + dz * f * 1.15];
+    limb(pb, W, H2, [0.055 * k * am, 0.1 * k * am], [0.05 * k * am, 0.085 * k * am], fig.handColor); // the palm, flat to the side
+    const T0 = [W[0] - s * 0.012 * k, W[1] - dy * f * 0.2, W[2] + 0.04 * k], T1 = [T0[0] - s * 0.008 * k, T0[1] - 0.045 * k, T0[2] + 0.02 * k];
+    limb(pb, T0, T1, [0.03 * k, 0.03 * k], [0.026 * k, 0.026 * k], fig.handColor); // the thumb
+  } else {
+    limb(pb, S, E, [0.15 * k * am, 0.16 * k * am], [0.13 * k * am, 0.14 * k * am], fig.coat); // upper arm
+    limb(pb, E, W, [0.13 * k * am, 0.135 * k * am], [0.11 * k * am, 0.115 * k * am], fig.sleeve); // forearm
+    limb(pb, W, H, [0.11 * k * am, 0.12 * k * am], [0.1 * k * am, 0.1 * k * am], fig.handColor); // hand
+  }
   return [(W[0] + H[0]) / 2, (W[1] + H[1]) / 2, (W[2] + H[2]) / 2];
 }
 /** The torso's section { w, d, z } at height y (a built person()'s pb.fig, seated or not). */
 export function torsoAt(fig, y) {
-  const T = fig.T, [a, b] = y < T[1].y ? [T[0], T[1]] : [T[1], T[2]], f = Math.max(0, Math.min(1, (y - a.y) / (b.y - a.y)));
+  const T = fig.TD ?? fig.T; // (a detailed figure's torso has more sections: its waist and shoulders)
+  let i = 0;
+  while (i < T.length - 2 && y >= T[i + 1].y) i++;
+  const a = T[i], b = T[i + 1], f = Math.max(0, Math.min(1, (y - a.y) / (b.y - a.y)));
   return { w: a.w + (b.w - a.w) * f, d: a.d + (b.d - a.d) * f, z: a.z + (b.z - a.z) * f };
 }
 /** A band round a person()'s torso, centred at height y, h tall, just proud of the cloth (hi-vis stripes, seams). */
 export function torsoBand(pb, fig, y, h, color, grow = 0.012 * fig.k) {
   const a = torsoAt(fig, y - h / 2), b = torsoAt(fig, y + h / 2);
-  frustum(pb, y - h / 2, y + h / 2, { ...a, w: a.w + grow, d: a.d + grow }, { ...b, w: b.w + grow, d: b.d + grow }, color);
+  (fig.detail ? frustum8 : frustum)(pb, y - h / 2, y + h / 2, { ...a, w: a.w + grow, d: a.d + grow }, { ...b, w: b.w + grow, d: b.d + grow }, color);
 }
 /**
  * A thin plate on a person()'s torso, front (or `back`), from height y0 to y1, centred at x and w wide,
  * following the cloth's slope (split at the chest): braces, bibs, a band's front panel.
  */
 export function onTorso(pb, fig, y0, y1, x, w, color, { lift = 0.01 * fig.k, back = false } = {}) {
-  const cuts = [y0, ...(y0 < fig.T[1].y && y1 > fig.T[1].y ? [fig.T[1].y] : []), y1], sg = back ? -1 : 1, d = 0.012 * fig.k;
+  const cuts = [y0, ...(fig.TD ?? fig.T).slice(1, -1).map((t) => t.y).filter((y) => y > y0 && y < y1), y1], sg = back ? -1 : 1, d = 0.012 * fig.k;
   for (let i = 0; i + 1 < cuts.length; i++) {
     const a = torsoAt(fig, cuts[i]), b = torsoAt(fig, cuts[i + 1]);
     frustum(pb, cuts[i], cuts[i + 1], { x, w, d, z: a.z + sg * (a.d / 2 + lift) }, { x, w, d, z: b.z + sg * (b.d / 2 + lift) }, color);
@@ -269,13 +324,20 @@ export function person(o = {}) {
   const lg = Math.min(1.5, df), lx = 0.105 * k * Math.min(1.4, g), fx = 0.11 * k * Math.min(1.4, g); // leg girth, hip and ankle x
   const sit = o.sit ?? 0; // seat height (m): the hips rest there, the thighs go forward and the feet stay down
   const rig = o.rig && !sit ? { legs: {}, arms: {}, legAt: {}, armAt: {} } : null;
-  const shoe = (x, z0, into) => { // a wedge: tall at the heel, low at the toe
+  // `detail`: the near figure (walkingPerson's, within its LOD distance) — the same skeleton, shaped: knees, soles, a
+  // waist and shoulders, belt, collar and zip, cuffs, palms and thumbs, ears, a nose, eyes, brows and a mouth, a fringe
+  const D = !!o.detail && !sit, sole = D ? (o.sole ?? (o.tie || o.long ? '#161412' : '#ebe7df')) : null, lift = D ? 0.03 * k : 0;
+  const shoe = (x, z0, into) => { // a wedge: tall at the heel, low at the toe (on a sole, detailed)
     const hw = 0.075 * k * Math.min(1.4, df), c = [];
     for (let i = 0; i < 8; i++) {
       const up = i & 2, front = i & 4, w = hw - (up ? 0.01 * k : 0);
-      c.push([x + (i & 1 ? w : -w), up ? (front ? 0.065 : 0.11) * k : 0, z0 + (front ? (up ? 0.14 : 0.22) : up ? -0.075 : -0.085) * k]);
+      c.push([x + (i & 1 ? w : -w), up ? (front ? 0.065 : 0.11) * k : lift, z0 + (front ? (up ? 0.14 : 0.22) : up ? -0.075 : -0.085) * k]);
     }
     into.hexa(c, shoes);
+    if (D) {
+      frustum(into, 0, lift, { x, w: 2 * hw + 0.008 * k, d: 0.32 * k, z: z0 + 0.065 * k }, { x, w: 2 * hw + 0.008 * k, d: 0.315 * k, z: z0 + 0.065 * k }, sole);
+      frustum(into, lift, 0.06 * k, { x, w: 2 * hw - 0.004 * k, d: 0.06 * k, z: z0 + 0.19 * k }, { x, w: 2 * hw - 0.012 * k, d: 0.05 * k, z: z0 + 0.18 * k }, sole); // the toe cap
+    }
   };
   for (const s of [-1, 1]) {
     if (sit) {
@@ -285,7 +347,12 @@ export function person(o = {}) {
       shoe(s * fx, A[2], pb);
     } else {
       const L = rig ? (rig.legs[s] = new PartBuilder()) : pb;
-      frustum(L, 0.07 * k, hip + 0.08 * k, { x: s * fx, w: 0.15 * k * lg, d: 0.16 * k * lg, z: 0.005 * k }, { x: s * lx, w: 0.21 * k * lg, d: 0.26 * k * lg }, legs);
+      if (D) { // shin, knee, thigh, the hem over the shoe
+        const knee = { x: s * (fx * 0.55 + lx * 0.45), w: 0.148 * k * lg, d: 0.165 * k * lg, z: 0.018 * k };
+        frustum8(L, 0.13 * k, 0.5 * k, { x: s * fx, w: 0.125 * k * lg, d: 0.14 * k * lg, z: 0.005 * k }, knee, legs);
+        frustum8(L, 0.5 * k, hip + 0.08 * k, knee, { x: s * lx, w: 0.2 * k * lg, d: 0.25 * k * lg }, legs);
+        frustum8(L, 0.075 * k, 0.135 * k, { x: s * fx, w: 0.145 * k * lg, d: 0.158 * k * lg, z: 0.005 * k }, { x: s * fx, w: 0.135 * k * lg, d: 0.15 * k * lg, z: 0.005 * k }, legs);
+      } else frustum(L, 0.07 * k, hip + 0.08 * k, { x: s * fx, w: 0.15 * k * lg, d: 0.16 * k * lg, z: 0.005 * k }, { x: s * lx, w: 0.21 * k * lg, d: 0.26 * k * lg }, legs);
       shoe(s * fx, 0, L);
       if (rig) rig.legAt[s] = [s * lx, hip + 0.02 * k, 0]; // the hip joint
     }
@@ -297,16 +364,27 @@ export function person(o = {}) {
     { y: yc, w: 0.5 * k * g, d: 0.3 * k * df, z: 0 },
     { y: top, w: 0.36 * k * Math.min(1.3, g), d: 0.21 * k * df, z: -0.015 * k },
   ];
-  frustum(pb, T[0].y, T[1].y, T[0], T[1], coat);
-  frustum(pb, T[1].y, T[2].y, T[1], T[2], coat);
-  const hs = 1.2 * k * (g > 1.2 ? 1.1 : 1), chin = sh + 0.06 * k, cheek = chin + 0.1 * hs, crown = chin + 0.23 * hs, brow = cheek + 0.045 * hs;
+  // (detailed: a waist between the hem and the chest, the shoulders squared off under the collar)
+  const TD = D ? [T[0], { y: hip + 0.2 * k, w: 0.44 * k * g, d: 0.265 * k * df, z: 0 }, T[1], { y: sh - 0.05 * k, w: 0.51 * k * g, d: 0.28 * k * df, z: -0.005 * k }, T[2]] : T;
+  for (let i = 0; i + 1 < TD.length; i++) (D ? frustum8 : frustum)(pb, TD[i].y, TD[i + 1].y, TD[i], TD[i + 1], coat);
+  const hs = 1.2 * k * (g > 1.2 ? 1.1 : 1) * (D ? 0.9 : 1), chin = sh + 0.06 * k, cheek = chin + 0.1 * hs, crown = chin + (D ? 0.215 : 0.23) * hs, brow = cheek + 0.045 * hs;
   const fig = pb.fig = {
-    k, g, df, am: Math.min(1.6, df), sh, hip, T, coat, sleeve: o.sleeve === 'short' ? skin : coat, handColor: o.gloves ?? skin, skin,
+    k, g, df, am: Math.min(1.6, df), sh, hip, T, ...(D ? { TD, detail: true } : {}), coat, sleeve: o.sleeve === 'short' ? skin : coat, handColor: o.gloves ?? skin, skin, cuff: shade(coat, 0.78),
     shoulder: [T[1].w / 2 + 0.03 * k * Math.min(1.6, df), sh - 0.06 * k, 0], feet: fx,
     head: { y0: chin, y1: crown, brow, w: 0.2 * hs, d: 0.225 * hs, top: crown + 0.04 * hs, eye: cheek + 0.02 * hs, face: 0.114 * hs },
     hands: {},
   };
   if (o.long) frustum(pb, hip - 0.4 * k, T[0].y + 0.02 * k, { w: T[0].w + 0.06 * k, d: T[0].d + 0.05 * k }, { w: T[0].w + 0.012 * k, d: T[0].d + 0.012 * k }, coat); // overcoat skirt
+  if (D) { // the clothes' seams: a belt (or a hoodie's hem band and zip), the collar
+    if (o.hood || o.quilt) {
+      torsoBand(pb, fig, T[0].y + 0.035 * k, 0.07 * k, fig.cuff);
+      onTorso(pb, fig, T[0].y + 0.07 * k, top - 0.03 * k, 0, 0.02 * k, shade(coat, 0.55));
+    } else if (!o.long) {
+      torsoBand(pb, fig, hip + 0.1 * k, 0.05 * k, '#2a2420');
+      onTorso(pb, fig, hip + 0.08 * k, hip + 0.12 * k, 0, 0.05 * k, '#c9b27a', { lift: 0.02 * k }); // its buckle
+    }
+    frustum8(pb, top - 0.04 * k, top + 0.035 * k, { w: 0.38 * k * Math.min(1.3, g), d: 0.24 * k * df, z: -0.015 * k }, { w: 0.31 * k * Math.min(1.3, g), d: 0.2 * k * df, z: -0.02 * k }, o.shirt && !o.tie ? o.shirt : fig.cuff);
+  }
   if (o.quilt) for (const y of [hip + 0.12 * k, hip + 0.32 * k, hip + 0.52 * k]) torsoBand(pb, fig, y, 0.04 * k, o.quilt, 0.03); // puffy parka seams
   if (o.shirt) { // the shirt front in a V of open collar, down the slope of the chest (and a tie on it, down to the belt)
     const zb = T[1].d / 2 + 0.006 * k, zt = T[2].z + T[2].d / 2 + 0.006 * k;
@@ -324,10 +402,27 @@ export function person(o = {}) {
     if (rig) rig.armAt[s] = [s * fig.shoulder[0], fig.shoulder[1], fig.shoulder[2]];
   }
   if (o.hood) frustum(pb, sh - 0.08 * k, top + 0.05 * k, { w: 0.34 * k * Math.min(1.3, g), d: 0.12 * k, z: -0.15 * k * df }, { w: 0.3 * k * Math.min(1.3, g), d: 0.12 * k, z: -0.13 * k * df }, coat); // parka hood bunched at the collar
-  frustum(pb, sh - 0.02 * k, chin + 0.02 * k, { w: 0.095 * hs, d: 0.095 * hs, z: 0.005 * k }, { w: 0.085 * hs, d: 0.085 * hs, z: 0.01 * k }, skin); // neck
+  (D ? frustum8 : frustum)(pb, sh - 0.02 * k, chin + 0.02 * k, { w: 0.095 * hs, d: 0.095 * hs, z: 0.005 * k }, { w: 0.085 * hs, d: 0.085 * hs, z: 0.01 * k }, skin); // neck
   const J = { w: 0.13 * hs, d: 0.15 * hs, z: 0.03 * hs }, C = { w: 0.2 * hs, d: 0.225 * hs, z: 0.005 * hs }, R = { w: 0.175 * hs, d: 0.2 * hs, z: -0.005 * hs };
-  frustum(pb, chin, cheek, J, C, skin); // jaw, narrow at the chin
-  frustum(pb, cheek, crown, C, R, skin); // cranium
+  (D ? frustum8 : frustum)(pb, chin, cheek, J, C, skin); // jaw, narrow at the chin
+  if (D) { // the cranium in two, its widest at the brow; the face on it
+    const Cb = { w: 0.205 * hs, d: 0.232 * hs, z: 0 }, eye = cheek + 0.02 * hs, fz = 0.119 * hs;
+    frustum8(pb, cheek, brow, C, Cb, skin);
+    frustum8(pb, brow, crown, Cb, R, skin);
+    const ear = shade(skin, 0.86), dark = '#231b18', lip = '#' + new THREE.Color(skin).lerp(new THREE.Color('#7a3a33'), 0.45).getHexString();
+    for (const sx of [-1, 1]) pb.box(sx * (C.w / 2 + 0.004 * hs), cheek + 0.01 * hs, -0.012 * hs, 0.016 * hs, 0.05 * hs, 0.042 * hs, ear); // the ears (under the hairline)
+    frustum(pb, eye - 0.048 * hs, eye + 0.004 * hs, { w: 0.042 * hs, d: 0.036 * hs, z: fz + 0.012 * hs }, { w: 0.026 * hs, d: 0.012 * hs, z: fz + 0.001 * hs }, shade(skin, 0.93)); // the nose
+    const flat = (x, y, hw, hh, z, c) => pb.quad([x - hw, y - hh, z], [x + hw, y - hh, z], [x + hw, y + hh, z], [x - hw, y + hh, z], c);
+    for (const sx of [-1, 1]) {
+      flat(sx * 0.042 * hs, eye, 0.016 * hs, 0.009 * hs, fz + 0.001 * hs, dark); // the eyes (inside the face's flat front)
+      flat(sx * 0.044 * hs, eye + 0.019 * hs, 0.019 * hs, 0.005 * hs, fz + 0.001 * hs, shade(hair, 0.7)); // the brows (under the hairline)
+    }
+    flat(0, chin + 0.045 * hs, 0.026 * hs, 0.006 * hs, 0.113 * hs, lip); // the mouth
+    if (!o.cap && !o.trapper) { // the hair's fringe over the brow, the sideburns
+      if (o.fringe) frustum8(pb, brow - 0.012 * hs, brow + 0.03 * hs, { w: 0.16 * hs, d: 0.024 * hs, z: 0.107 * hs }, { w: 0.186 * hs, d: 0.03 * hs, z: 0.105 * hs }, hair);
+      for (const sx of [-1, 1]) pb.box(sx * (C.w / 2 + 0.002 * hs), cheek + 0.05 * hs, 0.03 * hs, 0.014 * hs, 0.065 * hs, 0.035 * hs, hair);
+    }
+  } else frustum(pb, cheek, crown, C, R, skin); // cranium
   if (o.trapper) { // leather trapper hat: crown, fur brim and ear flaps
     const fur = o.fur ?? '#8a6a48';
     frustum(pb, brow - 0.02 * hs, crown + 0.07 * hs, { w: 0.22 * hs, d: 0.25 * hs, z: -0.005 * hs }, { w: 0.18 * hs, d: 0.2 * hs, z: -0.01 * hs }, o.trapper);
@@ -335,8 +430,13 @@ export function person(o = {}) {
     for (const s of [-1, 1]) frustum(pb, cheek - 0.07 * hs, brow, { x: s * 0.105 * hs, w: 0.035 * hs, d: 0.13 * hs, z: -0.01 * hs }, { x: s * 0.11 * hs, w: 0.035 * hs, d: 0.14 * hs, z: -0.01 * hs }, fur);
   } else {
     // hair down the back of the head, and a cap of it over the crown (under any cap)
-    frustum(pb, chin + 0.05 * hs, brow + 0.01 * hs, { w: 0.17 * hs, d: 0.05 * hs, z: -0.075 * hs }, { w: 0.205 * hs, d: 0.05 * hs, z: -0.1 * hs }, hair);
-    if (!o.cap) frustum(pb, brow, crown + 0.04 * hs, { w: 0.21 * hs, d: 0.24 * hs, z: 0 }, { w: 0.17 * hs, d: 0.2 * hs, z: -0.01 * hs }, hair);
+    if (D) frustum8(pb, chin + 0.05 * hs, brow, { w: 0.16 * hs, d: 0.05 * hs, z: -0.072 * hs }, { w: 0.19 * hs, d: 0.05 * hs, z: -0.094 * hs }, hair); // (inside the head's cut corners)
+    else frustum(pb, chin + 0.05 * hs, brow + 0.01 * hs, { w: 0.17 * hs, d: 0.05 * hs, z: -0.075 * hs }, { w: 0.205 * hs, d: 0.05 * hs, z: -0.1 * hs }, hair);
+    if (!o.cap && D) { // (detailed: a thin layer hugging the skull, domed over the crown)
+      frustum8(pb, brow - 0.005 * hs, crown + 0.012 * hs, { w: 0.211 * hs, d: 0.238 * hs, z: 0 }, { w: 0.186 * hs, d: 0.21 * hs, z: -0.007 * hs }, hair);
+      frustum8(pb, crown + 0.012 * hs, crown + 0.036 * hs, { w: 0.186 * hs, d: 0.21 * hs, z: -0.007 * hs }, { w: 0.12 * hs, d: 0.14 * hs, z: -0.01 * hs }, hair);
+    }
+    else if (!o.cap) frustum(pb, brow, crown + 0.04 * hs, { w: 0.21 * hs, d: 0.24 * hs, z: 0 }, { w: 0.17 * hs, d: 0.2 * hs, z: -0.01 * hs }, hair);
   }
   if (o.moustache) frustum(pb, chin + 0.05 * hs, chin + 0.075 * hs, { w: 0.09 * hs, d: 0.012 * hs, z: 0.118 * hs }, { w: 0.1 * hs, d: 0.012 * hs, z: 0.12 * hs }, o.moustache);
   if (o.cap) { // a peaked cap: crown and brim (and a band round it, for a police cap)
@@ -370,25 +470,36 @@ export function person(o = {}) {
  * `arms[s]` / `legs[s]` are the pivots (s = ±1: a waving fare's raised arm swings about its shoulder); `step` the
  * metres a step, and `steps(s, len)` maps s of a len-metre walk to a whole number of steps, so it ends standing.
  */
+/** Within this many metres of the camera a walker is the detailed figure; past it the plain one (walkingPerson). */
+export const WALKER_NEAR = 28;
 export function walkingPerson(o = {}, material = vehicleMaterial()) {
-  const pb = person({ ...o, rig: true }), R = pb.rig, group = new THREE.Group(), root = new THREE.Group();
-  if (typeof o.decorate === 'function') o.decorate(pb); // (extra pieces in the body's own frame, e.g. a phone)
-  const part = (b, at) => {
-    const pivot = new THREE.Group(), m = new THREE.Mesh(b.build().geometry, material);
-    m.castShadow = true;
+  // the detailed figure (person()'s `detail`) within WALKER_NEAR m of the camera, the plain one past it: each part a
+  // THREE.LOD of the two (the same skeleton, so the swap doesn't move a limb); `detail: false` builds the plain one only
+  o = { ...o, skin: o.skin ?? pickSkin() }; // (one pick for both builds)
+  const pb = person({ ...o, rig: true, detail: false }), R = pb.rig, group = new THREE.Group(), root = new THREE.Group();
+  const pd = o.detail === false ? null : person({ ...o, rig: true, detail: true }), RD = pd?.rig;
+  if (typeof o.decorate === 'function') { o.decorate(pb); if (pd) o.decorate(pd); } // (extra pieces in the body's own frame, e.g. a phone)
+  const mesh = (b) => { const m = new THREE.Mesh(b.build().geometry, material); m.castShadow = true; return m; };
+  const lod = (b, bd) => {
+    if (!bd) return mesh(b);
+    const l = new THREE.LOD();
+    l.addLevel(mesh(bd), 0);
+    l.addLevel(mesh(b), WALKER_NEAR);
+    return l;
+  };
+  const part = (b, bd, at) => {
+    const pivot = new THREE.Group();
     pivot.position.set(...at);
-    pivot.add(m);
+    pivot.add(lod(b, bd));
     root.add(pivot);
     return pivot;
   };
-  const body = new THREE.Mesh(pb.build().geometry, material);
-  body.castShadow = true;
-  root.add(body);
+  root.add(lod(pb, pd));
   group.add(root);
   const legs = {}, arms = {};
   for (const s of [-1, 1]) {
-    legs[s] = part(R.legs[s], R.legAt[s]);
-    if (R.arms[s]) arms[s] = part(R.arms[s], R.armAt[s]);
+    legs[s] = part(R.legs[s], RD?.legs[s], R.legAt[s]);
+    if (R.arms[s]) arms[s] = part(R.arms[s], RD?.arms[s], R.armAt[s]);
   }
   const hipY = R.legAt[1][1], STEP = 0.75 * pb.fig.k; // metres a step
   const stride = (dist, legAmp = 0.42, armAmp = 0.34) => {

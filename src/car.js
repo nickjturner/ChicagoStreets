@@ -50,6 +50,34 @@ export class PartBuilder {
     }
   }
 
+  /** One flat triangle, facing the way its winding turns. */
+  tri(p0, p1, p2, color) {
+    _c.set(color);
+    _a.fromArray(p1).sub(_b.fromArray(p0));
+    _n.fromArray(p2).sub(_b);
+    _n.crossVectors(_a, _n).normalize();
+    for (const p of [p0, p1, p2]) {
+      this.pos.push(p[0], p[1], p[2]);
+      this.nrm.push(_n.x, _n.y, _n.z);
+      this.col.push(_c.r, _c.g, _c.b);
+      this.lamp.push(0);
+    }
+  }
+
+  /** A flat quad through four corners [x,y,z] in order, facing the way their winding turns (two triangles). */
+  quad(p0, p1, p2, p3, color) {
+    _c.set(color);
+    _a.fromArray(p1).sub(_b.fromArray(p0));
+    _n.fromArray(p2).sub(_b);
+    _n.crossVectors(_a, _n).normalize();
+    for (const p of [p0, p1, p2, p0, p2, p3]) {
+      this.pos.push(p[0], p[1], p[2]);
+      this.nrm.push(_n.x, _n.y, _n.z);
+      this.col.push(_c.r, _c.g, _c.b);
+      this.lamp.push(0);
+    }
+  }
+
   box(cx, cy, cz, sx, sy, sz, color, lamp = 0) {
     const c = [];
     for (let i = 0; i < 8; i++)
