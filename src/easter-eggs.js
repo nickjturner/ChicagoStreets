@@ -2185,8 +2185,8 @@ export class EasterEggs {
     const visitorRing = fenceRing && fenceRing.length >= 3 ? insetRing(fenceRing, 0.7) : null;
     const inFence = (x, z) => !fenceRing ? inBlock(x, z) : inRing(x, z, fenceRing);
     const free = (x, z, r) => inFence(x, z) && this.free(x, z, r);
-    // back-to-back rows of stalls on the street grid, spread over the whole plaza (8 m aisles, a step between
-    // neighbours), filled from the Picasso outwards, keeping a clearing round the sculpture
+    // stalls on the street grid, scattered over the whole plaza (8 m aisles, a step between neighbours, as many as
+    // ever but picked at random across it, not packed round the Picasso), keeping a clearing round the sculpture
     const cands = [];
     for (let dz = -72; dz <= 72; dz += 12.5) for (const [row, face] of [[-1.55, Math.PI], [1.55, 0]]) {
       for (let dx = -72; dx <= 72; dx += 6.2) {
@@ -2194,10 +2194,12 @@ export class EasterEggs {
         if (r >= 13) cands.push({ x: pic.x + dx, z: pic.z + dz + row, rot: face, r });
       }
     }
+    const stallRing = fenceRing && fenceRing.length >= 3 ? insetRing(fenceRing, 4) : null; // (well in off the walks round it)
+    for (const c of cands) c.r = stallRing && !inRing(c.x, c.z, stallRing) ? Infinity : rng(); // (a random order: scattered, not filled from the middle)
     cands.sort((a, b) => a.r - b.r);
     const stalls = [];
     for (const c of cands) {
-      if (stalls.length >= 96) break;
+      if (stalls.length >= 64 || c.r === Infinity) break;
       if (!rectFree(free, c.x, c.z, c.rot, 2.4, 1.85, 0.9)) continue;
       stalls.push({ ...c, style: rng() < 0.6 ? 'hut' : 'tent' });
     }
