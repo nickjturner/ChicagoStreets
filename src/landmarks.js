@@ -29,9 +29,17 @@ const UP = [0, 1, 0];
  * cornice, a domed top with an urn finial and a pendant drop below — and a dial on each side (gilt bezel, cream face,
  * hour marks, hands at ten past ten). Verdigris bronze, squared to the building; drawn with the full Tier 1 ink.
  */
-function fieldClock(B, x, z, ob, bronze, dial) {
+function fieldClock(B, x, z, ob, outlines, bronze, dial) {
   const dx = x - ob.cx, dz = z - ob.cz, L = Math.hypot(dx, dz) || 1, ux = dx / L, uz = dz / L;
   const cx = x + ux * 2.2, cz = z + uz * 2.2, cy = 6.2, GILT = '#b8955a', INK = '#1d1f24', T1 = { tier1: true };
+  // where the wall really is, back along the diagonal from the clock (the box's corner can stand out past a cut corner)
+  let reach = 2.2;
+  for (const ring of outlines) for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [ax, az] = ring[j], [bx, bz] = ring[i], ex = bx - ax, ez = bz - az, den = -ux * ez + uz * ex;
+    if (Math.abs(den) < 1e-9) continue;
+    const t = ((ax - cx) * ez - (az - cz) * ex) / den, u = ((ax - cx) * -uz + (az - cz) * ux) / den; // (cx, cz) − t·(ux, uz) = a + u·e
+    if (t > 0.3 && u >= 0 && u <= 1) reach = Math.min(reach, t);
+  }
   const at = new THREE.Matrix4().makeRotationY(ob.rot).setPosition(cx, cy, cz); // (clock space: y up from its centre)
   const put = (g, color, opts = T1) => { B.geometry(g, at, color, opts); g.dispose(); };
   const lathe = (pts, segs = 20) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), segs);
@@ -64,18 +72,22 @@ function fieldClock(B, x, z, ob, bronze, dial) {
     on(new THREE.BoxGeometry(0.032, 0.4, 0.014).translate(0, 0.18, 0.04).applyMatrix4(new THREE.Matrix4().makeRotationZ((-Math.PI * 2 * 2) / 12)), INK); // minute hand at two (ten past)
     on(new THREE.CylinderGeometry(0.045, 0.045, 0.03, 10).rotateX(Math.PI / 2).translate(0, 0, 0.045), GILT);
   }
-  // the bracket: a straight arm out of the corner over the clock, a scrolled brace under it, a curl at each end
-  const wall = [x + ux * 0.15, z + uz * 0.15], top = cy + 2.3;
+  // the bracket, bolted into the corner: a heavy wall plate, a thick arm out over the clock with a curl at its end, and a
+  // scrolled brace under it from lower down the wall (both start inside the wall, so it never looks hung in the air)
+  const wx = cx - ux * reach, wz = cz - uz * reach, top = cy + 2.3; // (the wall, on the diagonal)
   const curve = (pts, r, color) => {
-    const c = new THREE.CatmullRomCurve3(pts.map(([a, y]) => new THREE.Vector3(wall[0] + ux * a, y, wall[1] + uz * a)));
-    const g = new THREE.TubeGeometry(c, 24, r, 7, false);
+    const c = new THREE.CatmullRomCurve3(pts.map(([a, y]) => new THREE.Vector3(wx + ux * a, y, wz + uz * a)));
+    const g = new THREE.TubeGeometry(c, 24, r, 8, false);
     B.geometry(g, new THREE.Matrix4(), color, T1);
     g.dispose();
   };
-  curve([[0, top], [0.7, top + 0.04], [1.4, top + 0.02], [2.05, top], [2.2, top - 0.1], [2.12, top - 0.2], [2.02, top - 0.12]], 0.1, bronze);
-  curve([[0, cy + 0.9], [0.3, cy + 1.25], [0.75, cy + 1.75], [1.25, top - 0.06]], 0.075, bronze);
-  curve([[0.3, cy + 1.25], [0.5, cy + 1.05], [0.38, cy + 0.92], [0.28, cy + 1.02], [0.36, cy + 1.1]], 0.055, bronze); // the brace's lower curl
-  B.geometry(new THREE.CylinderGeometry(0.2, 0.24, 0.9, 10), new THREE.Matrix4().setPosition(wall[0], cy + 1.75, wall[1]), bronze, T1); // the wall plate
+  const r = reach;
+  curve([[-0.4, top], [0.4, top + 0.04], [r * 0.6, top + 0.03], [r - 0.12, top], [r + 0.05, top - 0.12], [r - 0.06, top - 0.24], [r - 0.16, top - 0.14]], 0.12, bronze);
+  curve([[-0.3, cy + 0.75], [0.25, cy + 1.05], [r * 0.38, cy + 1.6], [r * 0.62, top - 0.08]], 0.085, bronze);
+  curve([[0.25, cy + 1.05], [0.48, cy + 0.86], [0.36, cy + 0.72], [0.24, cy + 0.82], [0.32, cy + 0.92]], 0.06, bronze); // the brace's lower curl
+  const plate = new RoundedBoxGeometry(0.6, 2.0, 0.6, 1, 0.08);
+  B.geometry(plate, new THREE.Matrix4().makeRotationY(Math.atan2(ux, uz)).setPosition(wx - ux * 0.12, cy + 1.45, wz - uz * 0.12), bronze, T1); // the wall plate
+  plate.dispose();
 }
 
 // --- frame helpers ---------------------------------------------------------------------------
@@ -645,7 +657,7 @@ const BUILDERS = {
     }
     B.obox(ob.cx, 3.85, ob.cz, ob.hw * 2 + 1.6, 0.25, ob.hd * 2 + 1.6, ob.rot, '#4d7464', { cast: false }); // awning line
     const corners = frame(ob).corners().sort((a, b) => a[0] - b[0]).slice(0, 2); // State St = west side
-    for (const [x, z] of corners) fieldClock(B, x, z, ob, bronze, face);
+    for (const [x, z] of corners) fieldClock(B, x, z, ob, lm.outlines, bronze, face);
     occlude(occluders, lm.outlines, H + 1);
   },
 

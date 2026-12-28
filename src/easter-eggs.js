@@ -28,8 +28,6 @@
 // lamp tags, so they glow with the shared night level like car lights. No real lights anywhere.
 // Preview: ?month=3 or ?month=12 forces a season; ?eggs=all spawns every pop-up straight away.
 import * as THREE from 'three';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { put as putPart } from './car-heavy.js';
 import { PartBuilder, LAMP, assembleVehicle } from './car.js';
 import { addTourCoach } from './tour-coach.js';
 import { macysBays } from './macys.js';
@@ -2223,44 +2221,27 @@ export class EasterEggs {
         prev = p;
       }
     }
-    // the gold Christmas horns (as on Marshall Field's): pairs fanning out over the garland, each a long herald
-    // trumpet — mouthpiece, a slim pipe with gilt rings, a bell flaring out to a rolled rim, darker gold inside —
-    // tied with a red bow, gold ornament balls hanging below. Lathed and smooth-shaded (car-heavy.js put()).
-    const gold = '#e6b84e', goldDeep = '#a9792a', ribbon = '#d8343a';
-    const lathe = (pts, n = 16) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), n);
+    // the gold Christmas horns (as on Marshall Field's): pairs fanning out over the garland, each a
+    // long gold pipe with a big flared bell, tied with red ribbon, gold ornament balls hanging below
+    const gold = '#e6b84e', goldDeep = '#b8862e', ribbon = '#d8343a';
+    const BELL = new THREE.CylinderGeometry(1.0, 0.13, 1.7, 12, 1, true);
     const horn = (x, y, el, splay, L) => {
       const dx = Math.cos(el) * Math.sin(splay), dy = Math.sin(el), dz = Math.cos(el) * Math.cos(splay);
       const P = (t) => [x + dx * t, y + dy * t, 0.45 + dz * t];
-      const at = new THREE.Matrix4().copy(mat(...P(0), 1, 1, 1, splay, Math.PI / 2 - el)); // local +Y along the horn
-      const on = (g, color, crease = 0.8) => putPart(pb, g.applyMatrix4(at), color, 0, crease);
-      const throat = L - 2.1, prof = [[0.001, -0.02], [0.13, 0.0], [0.12, 0.08], [0.06, 0.16], [0.085, 0.26], [0.085, throat]];
-      for (let i = 1; i <= 9; i++) { const s = i / 9; prof.push([0.085 + 0.9 * s ** 3.2, throat + 2.1 * s]); } // the flare
-      on(lathe(prof), gold);
-      const inner = []; // the inside of the bell, seen from in front
-      for (let i = 9; i >= 3; i--) { const s = i / 9; inner.push([0.05 + 0.88 * s ** 3.2, throat + 2.1 * s - 0.03]); }
-      inner.push([0.001, throat + 0.6]);
-      on(lathe(inner), goldDeep);
-      on(new THREE.TorusGeometry(0.97, 0.055, 6, 22).rotateX(Math.PI / 2).translate(0, L, 0), gold); // the rolled rim
-      for (const f of [0.3, 0.62]) on(new THREE.TorusGeometry(0.11, 0.035, 5, 12).rotateX(Math.PI / 2).translate(0, throat * f, 0), goldDeep);
-      // the bow: a knot, two loops and two tails, round the pipe a third of the way along
-      const b = throat * 0.45;
-      on(new RoundedBoxGeometry(0.24, 0.2, 0.24, 1, 0.06).translate(0, b, 0), ribbon, 0.9);
-      for (const sx of [-1, 1]) {
-        on(new RoundedBoxGeometry(0.46, 0.09, 0.26, 1, 0.04).rotateZ(sx * 0.55).translate(sx * 0.26, b + 0.12, 0), ribbon, 0.9);
-        on(new RoundedBoxGeometry(0.1, 0.62, 0.2, 1, 0.04).rotateZ(sx * 0.25).translate(sx * 0.12, b - 0.3, 0), ribbon, 0.9);
-      }
+      const place = (t, sx, sy, sz) => mat(...P(t), sx, sy, sz, splay, Math.PI / 2 - el); // local +Y along the horn
+      beam(pb, P(0), P(L - 1.5), 0.26, gold); // the pipe
+      geo(pb, BELL, place(L - 0.85, 1, 1, 1), gold); // flared bell
+      geo(pb, CYL8, place(L - 0.05, 0.9, 0.05, 0.9), goldDeep); // inside of the bell
+      for (const f of [0.22, 0.45, 0.68]) geo(pb, CYL8, place((L - 1.5) * f, 0.2, 0.22, 0.2), ribbon); // ribbon ties
     };
-    const BALL = new THREE.SphereGeometry(0.3, 12, 8);
     for (let x = -half + 9; x <= half - 9; x += 9) {
-      putPart(pb, new THREE.CylinderGeometry(0.12, 0.16, 0.7, 10).applyMatrix4(new THREE.Matrix4().makeRotationX(-0.79).setPosition(x + 0.3, 6.35, 0.27)), goldDeep, 0, 0.8); // wall bracket
-      putPart(pb, new THREE.CylinderGeometry(0.34, 0.34, 0.08, 14).rotateX(Math.PI / 2).translate(x + 0.3, 6.1, 0.04), goldDeep, 0, 0.8); // its wall plate
+      beam(pb, [x + 0.3, 6.1, 0.05], [x + 0.3, 6.6, 0.5], 0.3, goldDeep); // wall bracket
       horn(x, 6.7, 0.88, 0.2, 6.4);
       horn(x + 0.6, 6.5, 0.55, -0.16, 5.2);
       for (const [t, drop] of [[1.6, 0.9], [2.6, 1.3]]) { // ornament balls on short cords
         const bx = x + 0.3 + Math.sin(0.02) * t, by = 6.6 + Math.sin(0.7) * t, bz = 0.45 + Math.cos(0.7) * t;
         beam(pb, [bx, by, bz], [bx, by - drop, bz], 0.03, goldDeep);
-        putPart(pb, BALL.clone().translate(bx, by - drop - 0.3, bz), gold, 0, 0.9);
-        putPart(pb, new THREE.CylinderGeometry(0.07, 0.07, 0.09, 8).translate(bx, by - drop + 0.02, bz), goldDeep, 0, 0.8);
+        geo(pb, ICO, mat(bx, by - drop - 0.3, bz, 0.32, 0.32, 0.32), gold);
       }
     }
     this.group.add(mesh(pb, fx, fz, Math.atan2(nx, nz), 0, 'egg-macys-holiday'));
