@@ -294,6 +294,7 @@ export function torsoAt(fig, y) {
 }
 /** A band round a person()'s torso, centred at height y, h tall, just proud of the cloth (hi-vis stripes, seams). */
 export function torsoBand(pb, fig, y, h, color, grow = 0.012 * fig.k) {
+  if (fig.band) { fig.band(pb, y, h, color); return; } // (people.js figures: flush with the cloth, a row of it)
   if (fig.ring) { const A = fig.ring(y - h / 2, grow), B = fig.ring(y + h / 2, grow); for (let i = 0; i < A.length; i++) { const j = (i + 1) % A.length; pb.quad(A[i], B[i], B[j], A[j], color); } return; } // (turned outward)
   const a = torsoAt(fig, y - h / 2), b = torsoAt(fig, y + h / 2);
   (fig.detail ? frustum8 : frustum)(pb, y - h / 2, y + h / 2, { ...a, w: a.w + grow, d: a.d + grow }, { ...b, w: b.w + grow, d: b.d + grow }, color);
@@ -303,6 +304,7 @@ export function torsoBand(pb, fig, y, h, color, grow = 0.012 * fig.k) {
  * following the cloth's slope (split at the chest): braces, bibs, a band's front panel.
  */
 export function onTorso(pb, fig, y0, y1, x, w, color, { lift = 0.01 * fig.k, back = false } = {}) {
+  if (fig.paint) { fig.paint(pb, [[x - w / 2, y0], [x + w / 2, y0], [x + w / 2, y1], [x - w / 2, y1]], color, { back }); return; } // (people.js figures: painted flat on the cloth)
   const cuts = [y0, ...(fig.TD ?? fig.T).slice(1, -1).map((t) => t.y).filter((y) => y > y0 && y < y1), y1], sg = back ? -1 : 1, d = 0.012 * fig.k;
   for (let i = 0; i + 1 < cuts.length; i++) {
     const a = torsoAt(fig, cuts[i]), b = torsoAt(fig, cuts[i + 1]);
@@ -714,8 +716,7 @@ function apronCook(o = {}) {
   onTorso(pb, f, waist, chest - 0.02 * k, 0, 0.28 * k * f.g, apron); // bib
   frustum(pb, hem - 0.42 * k, waist, { w: 0.48 * k * f.g, d: 0.02, z: front(hem, 0.03) }, { w: 0.46 * k * f.g, d: 0.02, z: front(waist, 0.014) }, apron); // skirt, out over the trousers
   torsoBand(pb, f, waist, 0.07 * k, tie); // the strings, round the waist …
-  pb.box(0, waist - 0.16 * k, -front(waist, 0.02), 0.1 * k, 0.26 * k, 0.02, tie); // … tied at the back
-  pb.box(0, hem - 0.14 * k, front(hem, 0.045), 0.26 * k, 0.18 * k, 0.015, tie); // pocket
+  onTorso(pb, f, waist - 0.26 * k, waist, 0, 0.1 * k, tie, { back: true }); // … tied at the back
   for (const s of [-1, 1]) onTorso(pb, f, chest - 0.02 * k, f.T[2].y, s * 0.11 * k, 0.05 * k, apron); // neck straps
   if (o.braids) for (const s of [-1, 1]) limb(pb, [s * 0.08 * hs, H.brow, -0.09 * hs], [s * 0.1 * k, chest - 0.2 * k, -front(chest, 0.04)], [0.07 * k, 0.07 * k], [0.06 * k, 0.06 * k], o.hair ?? '#1f1815');
   return pb;

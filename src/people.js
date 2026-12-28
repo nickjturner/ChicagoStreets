@@ -161,6 +161,73 @@ function shellRings(N, K, t, top, { drop = null, flare = 0, quiff = false, far =
   }
   return Array.from({ length: steps + 1 }, (_, k) => cols.map((col) => col[k]));
 }
+/** A convex polygon (2D) cut to the inside of another convex polygon (Sutherland–Hodgman). */
+function clipConvex(subject, clip) {
+  let area = 0;
+  for (let i = 0; i < clip.length; i++) { const a = clip[i], b = clip[(i + 1) % clip.length]; area += a[0] * b[1] - b[0] * a[1]; }
+  const sg = area >= 0 ? 1 : -1;
+  let out = subject;
+  for (let i = 0; i < clip.length && out.length; i++) {
+    const a = clip[i], b = clip[(i + 1) % clip.length], side = (p) => sg * ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]));
+    const inp = out;
+    out = [];
+    for (let k = 0; k < inp.length; k++) {
+      const p = inp[k], q = inp[(k + 1) % inp.length], sp = side(p), sq = side(q);
+      if (sp >= 0) out.push(p);
+      if ((sp >= 0) !== (sq >= 0)) { const t = sp / (sp - sq); out.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]); }
+    }
+  }
+  return out;
+}
+/**
+ * A flat pattern on a torso: the convex polygon `poly` ([x, y], seen from the front, or from behind with `back`) cut to
+ * each of the torso's own facets and laid on that facet, just proud of it (`lift`) — so it reads as part of the cloth,
+ * not a piece on it. `rows`: the torso's drawn rings [[y, points]], bottom to top.
+ */
+function paintOn(pb, rows, poly, color, { back = false, lift = 0.0018 } = {}) {
+  const sg = back ? -1 : 1, py = poly.map((p) => p[1]), y0 = Math.min(...py), y1 = Math.max(...py);
+  for (let r = 0; r + 1 < rows.length; r++) {
+    const [ya, A] = rows[r], [yb, B] = rows[r + 1];
+    if (yb <= y0 + 1e-6 || ya >= y1 - 1e-6) continue;
+    const C = centre([...A, ...B]);
+    for (let i = 0; i < A.length; i++) {
+      const j = (i + 1) % A.length, Q = [A[i], A[j], B[j], B[i]], m = centre(Q);
+      let n = newell(Q);
+      const l = Math.hypot(n[0], n[1], n[2]) || 1;
+      n = n.map((v) => v / l);
+      if (n[0] * (m[0] - C[0]) + n[2] * (m[2] - C[2]) < 0) n = n.map((v) => -v); // (outward)
+      if (n[2] * sg < 0.3) continue; // (facing the way it's painted from)
+      const piece = clipConvex(poly, Q.map((p) => [p[0], p[1]]));
+      if (piece.length < 3) continue;
+      facetTo(pb, piece.map(([x, y]) => { const z = m[2] - (n[0] * (x - m[0]) + n[1] * (y - m[1])) / n[2]; return [x + n[0] * lift, y + n[1] * lift, z + n[2] * lift]; }), color, n);
+    }
+  }
+}
+/** A ring of a torso's drawn surface at height y (between its rows), pushed out `grow`. */
+function rowRing(rows, y, grow) {
+  let r = 0;
+  while (r < rows.length - 2 && y > rows[r + 1][0]) r++;
+  const [ya, A] = rows[r], [yb, B] = rows[r + 1], t = Math.max(0, Math.min(1, (y - ya) / (yb - ya || 1))), C = centre([...A, ...B]);
+  return A.map((p, i) => {
+    const x = lerp(p[0], B[i][0], t), z = lerp(p[2], B[i][2], t), dx = x - C[0], dz = z - C[2], d = Math.hypot(dx, dz) || 1;
+    return [x + (dx / d) * grow, y, z + (dz / d) * grow];
+  });
+}
+/** A band round a torso, flush with it (a reflective stripe, apron strings): its own surface's rings, just proud. */
+function bandOn(pb, rows, y, h, color, grow = 0.0018) {
+  const edges = [y - h / 2, ...rows.map((r) => r[0]).filter((v) => v > y - h / 2 && v < y + h / 2), y + h / 2];
+  for (let k = 0; k + 1 < edges.length; k++) {
+    const A = rowRing(rows, edges[k] + 1e-5, grow), B = rowRing(rows, edges[k + 1] - 1e-5, grow), C = centre([...A, ...B]);
+    for (let i = 0; i < A.length; i++) { const j = (i + 1) % A.length; facet(pb, [A[i], A[j], B[j], B[i]], color, C); }
+  }
+}
+/** An almond eye's outline (unscaled [x, y]): pointed corners, the upper lid higher, the outer corner (side sx) raised. */
+function almond(x0, y0, sx, n) {
+  const a = 0.0132, up = 0.0078, lo = 0.0056, tilt = 0.14, out = [];
+  for (let k = 0; k <= n; k++) { const u = -1 + (2 * k) / n; out.push([x0 + u * a, y0 + up * (1 - u * u) ** 0.85 + tilt * sx * u * a]); }
+  for (let k = n - 1; k >= 1; k--) { const u = -1 + (2 * k) / n; out.push([x0 + u * a, y0 - lo * (1 - u * u) ** 0.85 + tilt * sx * u * a]); }
+  return out;
+}
 /** A baseball cap's peak (unscaled y): curved across, out from the crown's front (dir 1; −1: worn backwards). */
 function capPeak(pb, P, c, dir = 1, t = 0.02, { y0 = 1.652, len: L = 0.074, droop = 0.01 } = {}) {
   const K = 6, H = at(HEAD, y0), pts = [], th = 0.008;
@@ -270,7 +337,6 @@ export function buildPerson(o = {}) {
       return W.bottom;
     };
     loft(into, tubeRings(kp, ks, NL), colors, { capStart: true, capEnd: false });
-    if (W.bottomKind === 'shorts' && !far) loft(into, [ring(NL, P(0.5), 0.064 * gd, 0.066 * gd, sx * 0.1, 0.018), ring(NL, P(0.56), 0.07 * gd, 0.072 * gd, sx * 0.1, 0.016)], W.bottom);
     shoe(sx * 0.105, into);
   };
   // the facet of a leg ring nearest the figure's outside (track pants' stripe)
@@ -309,10 +375,13 @@ export function buildPerson(o = {}) {
   const yoke = top === 'tracksuit' ? 1.3 : null;
   const cuts = new Set((far ? tp.filter((_, i) => i !== 2 && i !== 4) : tp).map((t) => t[0]));
   for (const y of far ? [Math.max(0.79, hemY)] : [Math.max(0.79, hemY), hemY + 0.05, 0.965, 1.005, ...(yoke ? [yoke] : []), 1.34]) if (y > 0.785 && y < 1.47) cuts.add(P(y));
-  // a striped top (o.stripes): rows of its own surface from just under the collar down to the hem, not bands on it
-  const SP = o.stripes ? { pitch: 0.095, width: 0.045, ...o.stripes } : null;
-  const stripeYs = SP ? (() => { const out = []; for (let c = 1.405; c > hemY + SP.width * 0.6; c -= SP.pitch) out.push(c); return out; })() : [];
-  for (const c of stripeYs) for (const y of [c - SP.width / 2, c + SP.width / 2]) cuts.add(P(y));
+  // rows of the top's own surface in another colour (not bands laid on it): a striped top's stripes (o.stripes, from
+  // just under the collar down to the hem), a puffer's quilting, a caller's bands (o.bands [{ y0, y1, color }])
+  const SP = o.stripes ? { pitch: 0.095, width: 0.045, ...o.stripes } : null, rowBands = [];
+  if (SP) for (let c = 1.405; c > hemY + SP.width * 0.6; c -= SP.pitch) rowBands.push([c - SP.width / 2, c + SP.width / 2, SP.color]);
+  if (top === 'puffer' && !far) for (const y of [1.0, 1.12, 1.24]) rowBands.push([y - 0.014, y + 0.014, o.quilt ?? shade(col, 0.82)]);
+  for (const bd of o.bands ?? []) rowBands.push([bd.y0, bd.y1, bd.color]);
+  for (const [a, b] of rowBands) for (const y of [a, b]) if (y > 0.785 && y < 1.47) cuts.add(P(y));
   const ys = [...cuts].sort((a, b) => a - b);
   const torsoAt = (y) => at(tp, y);
   const ribbed = top === 'hoodie' || top === 'tracksuit' || top === 'puffer' || top === 'jacket';
@@ -324,7 +393,8 @@ export function buildPerson(o = {}) {
     if (ribbed && !far && y < hemY + 0.05) return top === 'tracksuit' ? acc : shade(col, 0.82); // the hem band
     if (top === 'tank' && y > 1.34) return skin;
     if (yoke && y > yoke) return acc;
-    if (SP && stripeYs.some((c) => Math.abs(y - c) < SP.width / 2)) return SP.color;
+    const rb = rowBands.find(([a, b]) => y > a && y < b);
+    if (rb) return rb[2];
     return col;
   };
   loft(pb, ys.map((y) => { const T = torsoAt(y); return ring(N, y, T.a, T.b, 0, T.cz, 2.6); }), torsoCol, { capStart: true });
@@ -332,35 +402,30 @@ export function buildPerson(o = {}) {
     const T0 = torsoAt(P(0.9));
     loft(pb, [ring(N, P(0.52), 0.205 * g, 0.172 * gd, 0, 0.004, 2.4), ring(N, P(0.72), 0.198 * g, 0.152 * gd, 0, 0.002, 2.5), ring(N, P(0.9), T0.a + 0.006, T0.b + 0.006, 0, T0.cz, 2.6)], W.bottom);
   }
-  // --- the front's cut: a hoodie's pouch and strings, a track top's zip, an open jacket's T-shirt, lapels and tie, a
-  // shirt's placket and buttons, a coat's buttons, a tank's straps and scoop ---
-  const front = (y, x, lift) => { const T = torsoAt(y); const f = Math.max(0, 1 - Math.abs(x / T.a) ** 2.6) ** (1 / 2.6); return T.cz + T.b * f + lift; };
-  const plate = (pts, c, lift = 0.004) => {
-    let q = pts.map(([x, y]) => [x, P(y), front(P(y), x, lift)]);
-    if (cross(sub(q[1], q[0]), sub(q[2], q[0]))[2] < 0) q = q.reverse();
-    if (q.length === 4) pb.quad(q[0], q[1], q[2], q[3], c); else for (let i = 1; i + 1 < q.length; i++) pb.tri(q[0], q[i], q[i + 1], c);
-  };
-  const strip = (x0, x1, y0, y1, c, lift) => { for (let y = y0; y < y1 - 1e-6; y += 0.08) { const ya = y, yb = Math.min(y1, y + 0.08); plate([[x0, ya], [x1, ya], [x1, yb], [x0, yb]], c, lift); } };
+  // --- the front's details, flat patterns in the cloth (painted on the torso's own facets, not pieces laid on it): a
+  // hoodie's pouch and strings, a track top's zip, an open jacket's T-shirt and edges, the shirt's V, lapels and tie, a
+  // shirt's placket, a tank's straps, a tee's neckline ---
+  const rows = ys.map((y) => { const T = torsoAt(y); return [y, ring(N, y, T.a, T.b, 0, T.cz, 2.6)]; });
+  const paint = (pts, c, lift = 0.0018) => paintOn(pb, rows, pts.map(([x, y]) => [x, P(y)]), c, { lift });
+  const rect = (x0, x1, y0, y1) => [[Math.min(x0, x1), y0], [Math.max(x0, x1), y0], [Math.max(x0, x1), y1], [Math.min(x0, x1), y1]];
   if (!far) {
     if (top === 'hoodie') {
-      plate([[-0.12, 0.9], [0.12, 0.9], [0.1, 1.06], [-0.1, 1.06]], shade(col, 0.88), 0.006); // the pouch
-      if (!W.hoodUp) for (const sx of [-1, 1]) strip(sx * 0.035, sx * 0.045, 1.24, 1.43, acc, 0.007); // the strings
+      paint([[-0.12, 0.9], [0.12, 0.9], [0.1, 1.06], [-0.1, 1.06]], shade(col, 0.88)); // the pouch
+      if (!W.hoodUp) for (const sx of [-1, 1]) paint(rect(sx * 0.035, sx * 0.045, 1.24, 1.43), acc); // the strings
     }
-    if (top === 'tracksuit') strip(-0.005, 0.005, hemY, 1.44, mix(col, '#ffffff', 0.6), 0.006); // the zip
-    if (top === 'jacket') { // open over a T-shirt, its edges standing a little proud
-      strip(-0.055, 0.055, hemY + 0.02, 1.43, W.under, 0.003);
-      for (const sx of [-1, 1]) strip(sx * 0.055, sx * 0.075, hemY, 1.43, shade(col, 0.86), 0.008);
+    if (top === 'tracksuit') paint(rect(-0.005, 0.005, hemY + 0.05, 1.44), mix(col, '#ffffff', 0.6)); // the zip
+    if (top === 'jacket') { // open over a T-shirt, its edges a darker shade
+      paint(rect(-0.055, 0.055, hemY + 0.05, 1.43), W.under);
+      for (const sx of [-1, 1]) paint(rect(sx * 0.055, sx * 0.075, hemY + 0.05, 1.43), shade(col, 0.86));
     }
-    if (top === 'suit' || top === 'coat') { // lapels in a V over the shirt, the tie, buttons
-      plate([[-0.07, 1.44], [0.07, 1.44], [0, 1.2]], o.shirt ?? '#f2f0ea', 0.004);
-      if (top === 'suit') plate([[-0.022, 1.42], [0.022, 1.42], [0.016, 1.05], [-0.016, 1.05]], o.tie ?? W.under, 0.007);
-      for (const sx of [-1, 1]) plate([[sx * 0.072, 1.445], [sx * 0.115, 1.39], [sx * 0.012, 1.18], [sx * 0.002, 1.2]], shade(col, 0.8), 0.009);
+    if (top === 'suit' || top === 'coat') { // the shirt's V between the lapels, the tie
+      paint([[-0.07, 1.44], [0.07, 1.44], [0, 1.2]], o.shirt ?? '#f2f0ea');
+      for (const sx of [-1, 1]) paint([[sx * 0.072, 1.445], [sx * 0.115, 1.39], [sx * 0.012, 1.18], [sx * 0.002, 1.2]], shade(col, 0.8), 0.0026);
+      if (top === 'suit') paint([[-0.022, 1.42], [0.022, 1.42], [0.016, 1.05], [-0.016, 1.05]], o.tie ?? W.under, 0.0034);
     }
-    if (top === 'shirt') {
-      strip(-0.01, 0.01, 1.0, 1.42, shade(col, 0.9), 0.005); // the placket
-    }
-    if (top === 'tank') for (const sx of [-1, 1]) strip(sx * 0.08, sx * 0.11, 1.34, 1.44, col, 0.004); // the straps
-    if (top === 'tee' || top === 'dress') plate([[-0.055, 1.455], [0.055, 1.455], [0, 1.4]], skin, 0.004); // the neck
+    if (top === 'shirt') paint(rect(-0.01, 0.01, 1.0, 1.42), shade(col, 0.9)); // the placket
+    if (top === 'tank') for (const sx of [-1, 1]) paint(rect(sx * 0.08, sx * 0.11, 1.34, 1.44), col); // the straps
+    if (top === 'tee' || top === 'dress') paint([[-0.055, 1.455], [0.055, 1.455], [0, 1.4]], skin); // the neckline
   }
   // the collar (a ring round the neck's foot), a hood down behind it or up round the head, a coat's skirt, puffer seams
   if (!far && top !== 'tank' && top !== 'dress') {
@@ -370,7 +435,6 @@ export function buildPerson(o = {}) {
   }
   if (top === 'hoodie' && !W.hoodUp) loft(pb, [ring(N, P(1.39), 0.13, 0.065, 0, -0.09, 2.4), ring(N, P(1.5), 0.11, 0.058, 0, -0.105, 2.4)], [col], { capEnd: true });
   if (longTop) { const Tc = torsoAt(P(0.88)); loft(pb, [ring(N, P(0.5), 0.22 * g, 0.155 * gd, 0, 0, 2.4), ring(N, P(0.88), Tc.a + 0.016, Tc.b + 0.016, 0, Tc.cz, 2.6)], col, { capStart: true }); }
-  if (top === 'puffer' && !far) for (const y of [1.0, 1.12, 1.24]) { const T = torsoAt(P(y)); loft(pb, [ring(N, P(y) - 0.014, T.a + 0.014, T.b + 0.014, 0, T.cz, 2.6), ring(N, P(y) + 0.014, T.a + 0.014, T.b + 0.014, 0, T.cz, 2.6)], o.quilt ?? shade(col, 0.82)); }
   // --- neck and head ---
   loft(pb, [ring(NL, P(1.45), 0.058, 0.056, 0, 0.002), ring(NL, P(1.54), 0.052, 0.05, 0, 0.008)], skin);
   const hp = HEAD.map(([y, a, b, cz]) => [P(y), a, b, cz]), hpDraw = far ? HEAD_FAR.map((i) => hp[i]) : hp;
@@ -378,10 +442,9 @@ export function buildPerson(o = {}) {
   const headAt = (y) => at(hp, y);
   const face = (x, y, lift = 0.0015) => { const T = headAt(y), f = Math.max(0, 1 - Math.abs(x / T.a) ** 2.25) ** (1 / 2.25); return [x, y, T.cz + T.b * f + lift]; };
   // the face: two big round black eyes and nothing else (no brows, nose, mouth or glasses)
-  for (const sx of [-1, 1]) {
-    const x0 = sx * 0.031, y0 = 1.613, r = 0.0105, n = far ? 6 : 10, C = face(x0, P(y0), 0.0015);
-    const R = Array.from({ length: n }, (_, i) => { const t = (i / n) * Math.PI * 2; return face(x0 + r * Math.cos(t), P(y0 + r * Math.sin(t)), 0.0015); });
-    for (let i = 0; i < n; i++) facetTo(pb, [C, R[i], R[(i + 1) % n]], '#121214', [0, 0, 1]);
+  for (const sx of [-1, 1]) { // (almond-shaped, the outer corners a touch up)
+    const x0 = sx * 0.031, y0 = 1.612, C = face(x0, P(y0 + 0.001), 0.0015), R = almond(x0, y0, sx, far ? 3 : 6).map(([x, y]) => face(x, P(y), 0.0015));
+    for (let i = 0; i < R.length; i++) facetTo(pb, [C, R[i], R[(i + 1) % R.length]], '#121214', [0, 0, 1]);
   }
   const earsHidden = ['long', 'fringe', 'bob', 'afro'].includes(W.hairStyle) || W.hoodUp || o.trapper;
   if (!far && !earsHidden) for (const sx of [-1, 1]) { const T = headAt(P(1.6)); pb.box(sx * (T.a + 0.003), P(1.598), T.cz - 0.012, 0.012, 0.042, 0.03, shade(skin, 0.9)); } // the ears
@@ -426,8 +489,9 @@ export function buildPerson(o = {}) {
   const sleeve = o.sleeve === 'long' ? 'long' : top === 'tank' || top === 'tee' || top === 'dress' || o.sleeve === 'short' ? 'short' : top === 'shirt' ? 'rolled' : 'long';
   const fig = pb.fig = {
     v2: true, k: 0.86 * s, g, df: gd, am: 1, sh: P(1.395), hip: P(0.9), T: T3, TD, coat: col, sleeve: sleeve === 'long' ? col : skin, sleeveKind: sleeve,
-    handColor: o.gloves ?? skin, skin, cuff: ribbed ? (top === 'tracksuit' ? acc : shade(col, 0.82)) : top === 'suit' || top === 'coat' ? (o.shirt ?? '#f2f0ea') : shade(col, 0.85),
-    accent: acc, style: top, lod, tank: top === 'tank', raglan: top === 'tracksuit' ? acc : null, stripes: SP,
+    handColor: o.gloves ?? skin, skin, cuff: o.cuff ?? (ribbed ? (top === 'tracksuit' ? acc : shade(col, 0.82)) : top === 'suit' || top === 'coat' ? (o.shirt ?? '#f2f0ea') : shade(col, 0.85)),
+    accent: acc, style: top, lod, tank: top === 'tank', raglan: top === 'tracksuit' ? acc : null, stripes: SP, sleeveBands: o.sleeveBands ?? null,
+    rows, paint: (into, poly, c, opt = {}) => paintOn(into, fig.rows, poly, c, { lift: 0.0026, ...opt }), band: (into, y, h, c) => bandOn(into, fig.rows, y, h, c, 0.0026),
     shoulder: [shX * Math.min(1.15, g), P(SH), 0], feet: 0.105, armOut: W.fem ? 0.02 : 0, skirt: bare && !longTop, fem: W.fem,
     ring: (y, grow = 0) => { const T = torsoAt(y); return ring(N, y, T.a + grow, T.b + grow, 0, T.cz, 2.6); },
     head: { y0: P(1.5), y1: P(CROWN), brow: P(1.635), w: 0.156, d: 0.2, top: P(capped ? CROWN + 0.03 : hs === 'bald' ? CROWN : hs === 'afro' ? CROWN + 0.05 : CROWN + 0.018), eye: P(1.613), face: 0.102 },
@@ -448,6 +512,7 @@ export function buildPerson(o = {}) {
     for (const key of ['y0', 'y1', 'brow', 'top', 'eye']) fig.head[key] -= drop;
     for (const k in fig.hands) fig.hands[k][1] -= drop;
     const r0 = fig.ring; fig.ring = (y, grow) => r0(y + drop, grow).map(([x, yy, z]) => [x, yy - drop, z]);
+    fig.rows = fig.rows.map(([y, R]) => [y - drop, R.map(([x, yy, z]) => [x, yy - drop, z])]);
   }
   if (rig) {
     for (const [parts, atp] of [[rig.legs, rig.legAt], [rig.arms, rig.armAt]]) for (const k in parts) {
@@ -485,17 +550,19 @@ export function personArmV2(pb, fig, sx, pose = 'down', { origin = false } = {})
   const keep = lod >= 2 ? [0, 3, 6] : lod === 1 ? [0, 1, 3, 4, 5, 6] : [0, 1, 2, 3, 4, 5, 6];
   let pts = keep.map((i) => all[i]), secs = keep.map((i) => [allSecs[i][0] * g, allSecs[i][1] * g]);
   let u = keep.map((i) => [0, 0.06, 0.25, 0.5, 0.7, 0.9, 1][i]); // (how far along the arm each ring is)
-  // a striped top's long sleeves: rings at every stripe's edges (so the stripes are rows of the sleeve itself)
-  const SP = fig.stripes && kind === 'long' && lod < 2 ? fig.stripes : null, stripeU = [];
-  if (SP) {
-    const L = Math.hypot(...sub(E, S)) + Math.hypot(...sub(W, E)), du = SP.pitch / L, hw = SP.width / 2 / L;
-    for (let c = 0.1; c < 0.86; c += du) stripeU.push(c);
+  // rows of the sleeve itself in another colour: a striped top's stripes on a long sleeve, a caller's sleeve bands
+  // (fig.sleeveBands [{ u0, u1, color }], u along the arm 0 → 1) — rings at their edges, not bands laid on it
+  const SP = fig.stripes && kind === 'long' && lod < 2 ? fig.stripes : null, bandsU = [];
+  const armL = Math.hypot(...sub(E, S)) + Math.hypot(...sub(W, E));
+  if (SP) for (let c = 0.1; c < 0.86; c += SP.pitch / armL) bandsU.push([c - SP.width / 2 / armL, c + SP.width / 2 / armL, SP.color]);
+  if (lod < 2) for (const bd of fig.sleeveBands ?? []) bandsU.push([bd.u0, bd.u1, bd.color]);
+  if (bandsU.length) {
     const U = [0, 0.06, 0.25, 0.5, 0.7, 0.9, 1], sample = (t) => {
       let i = 0; while (i < U.length - 2 && t > U[i + 1]) i++;
       const f = (t - U[i]) / (U[i + 1] - U[i]);
       return [midp(all[i], all[i + 1], f), [lerp(allSecs[i][0], allSecs[i + 1][0], f) * g, lerp(allSecs[i][1], allSecs[i + 1][1], f) * g]];
     };
-    const us = [...new Set([...u, ...stripeU.flatMap((c) => [c - hw, c + hw])])].sort((a, b) => a - b);
+    const us = [...new Set([...u, ...bandsU.flatMap(([a, b]) => [a, b]).filter((t) => t > 0.01 && t < 0.99)])].sort((a, b) => a - b);
     pts = us.map((t) => (u.includes(t) ? pts[u.indexOf(t)] : sample(t)[0]));
     secs = us.map((t) => (u.includes(t) ? secs[u.indexOf(t)] : sample(t)[1]));
     u = us;
@@ -503,10 +570,11 @@ export function personArmV2(pb, fig, sx, pose = 'down', { origin = false } = {})
   const cols = (band) => {
     const m = (u[band] + u[band + 1]) / 2;
     if (fig.tank) return sk;
+    const bd = m < 0.95 && bandsU.find(([a, b]) => m > a && m < b);
+    if (bd && (kind !== 'short' || m < 0.22)) return bd[2];
     if (kind === 'short') return m < 0.22 ? (fig.style === 'tank' ? sk : cl) : sk;
     if (kind === 'rolled') return m < 0.42 ? cl : m < 0.52 ? shade(cl, 0.9) : sk;
     if (m > 0.95) return sk;
-    if (SP && stripeU.some((c) => Math.abs(m - c) < SP.width / 2 / (Math.hypot(...sub(E, S)) + Math.hypot(...sub(W, E))))) return SP.color;
     if (fig.raglan && m < 0.2) return fig.raglan; // (a track top's contrasting sleeve tops)
     if (lod < 2 && m > 0.82) return fig.cuff;
     return cl;
@@ -618,32 +686,32 @@ export function crowdCut(cut, pose = 'stand') {
   if (h0 > 0.781) seg(0.78, h0, BOT, W, true);
   const top0 = ribbed ? h0 + 0.05 : h0;
   if (ribbed) seg(h0, top0, TOP, '#c4c4c4', h0 <= 0.781);
-  if (base === 'tank') { seg(top0, 1.34, TOP, W); seg(1.34, 1.475, SKIN, W); } else seg(top0, 1.475, TOP, W, base === 'coat');
+  const quilt = base === 'puffer' ? [1.0, 1.12, 1.24].flatMap((y) => [y - 0.014, y + 0.014]) : [];
+  if (base === 'tank') { seg(top0, 1.34, TOP, W); seg(1.34, 1.475, SKIN, W); }
+  else if (quilt.length) { const e = [top0, ...quilt, 1.475]; for (let k = 0; k + 1 < e.length; k++) seg(e[k], e[k + 1], TOP, k % 2 ? '#cfcfcf' : W); } // (the quilting: rows of the cloth)
+  else seg(top0, 1.475, TOP, W, base === 'coat');
   if (skirt) { const T0 = at(tor, Y(0.9)); b.as(BOT, 0, () => loft(b, [ring(N, Y(0.52), 0.205, 0.172, 0, 0.004, 2.4), ring(N, Y(0.72), 0.198, 0.152, 0, 0.002, 2.5), ring(N, Y(0.9), T0.a + 0.006, T0.b + 0.006, 0, T0.cz, 2.6)], W)); }
-  // the front's cut and the collar (no buttons)
-  const front = (y, x, lift) => { const T = at(tor, Y(y)); const f = Math.max(0, 1 - Math.abs(x / T.a) ** 2.6) ** (1 / 2.6); return T.cz + T.b * f + lift; };
-  const plate = (pts, slot, col, lift = 0.005) => b.as(slot, 0, () => {
-    let q = pts.map(([x, y]) => [x, Y(y), front(y, x, lift)]);
-    if (cross(sub(q[1], q[0]), sub(q[2], q[0]))[2] < 0) q = q.reverse();
-    if (q.length === 4) b.quad(q[0], q[1], q[2], q[3], col); else b.tri(q[0], q[1], q[2], col);
-  });
-  if (base === 'jacket') plate([[-0.006, hem + 0.05], [0.006, hem + 0.05], [0.006, 1.43], [-0.006, 1.43]], FIX, '#cfcdc6');
-  if (base === 'hoodie') { plate([[-0.12, 0.9], [0.12, 0.9], [0.1, 1.06], [-0.1, 1.06]], TOP, '#d4d4d4', 0.007); for (const sx of [-1, 1]) plate([[sx * 0.035, 1.25], [sx * 0.046, 1.25], [sx * 0.044, 1.43], [sx * 0.033, 1.43]], FIX, '#eeece6', 0.008); }
+  // the front's details, flat patterns in the cloth (painted on the torso's own facets), and the collar (no buttons)
+  const rowsC = [...new Set([0.78, h0, top0, 1.475, ...(base === 'tank' ? [1.34] : []), ...quilt].map(Y).concat(tor.map((t) => t[0]).filter((y) => y > Y(0.78) && y < Y(1.475))))]
+    .sort((p, q) => p - q).map((y) => { const T = at(tor, y); return [y, ring(N, y, T.a, T.b, 0, T.cz, 2.6)]; });
+  const plate = (pts, slot, col) => b.as(slot, 0, () => paintOn(b, rowsC, pts.map(([x, y]) => [x, Y(y)]), col));
+  const rectC = (x0, x1, y0, y1) => [[Math.min(x0, x1), y0], [Math.max(x0, x1), y0], [Math.max(x0, x1), y1], [Math.min(x0, x1), y1]];
+  if (base === 'jacket') plate(rectC(-0.006, 0.006, hem + 0.05, 1.43), FIX, '#cfcdc6');
+  if (base === 'hoodie') { plate([[-0.12, 0.9], [0.12, 0.9], [0.1, 1.06], [-0.1, 1.06]], TOP, '#d4d4d4'); for (const sx of [-1, 1]) plate(rectC(sx * 0.034, sx * 0.045, 1.25, 1.43), FIX, '#eeece6'); }
   if (base === 'coat') plate([[-0.07, 1.44], [0.07, 1.44], [0, 1.22]], FIX, '#e6e3dc');
   if (base === 'tee') plate([[-0.055, 1.455], [0.055, 1.455], [0, 1.4]], SKIN, W);
-  if (base === 'tank') for (const sx of [-1, 1]) plate([[sx * 0.08, 1.34], [sx * 0.11, 1.34], [sx * 0.11, 1.44], [sx * 0.08, 1.44]], TOP, W);
+  if (base === 'tank') for (const sx of [-1, 1]) plate(rectC(sx * 0.08, sx * 0.11, 1.34, 1.44), TOP, W);
   if (base === 'coat') { const Tc = at(tor, Y(0.88)); b.as(TOP, 0, () => loft(b, [ring(N, Y(0.5), 0.22, 0.155, 0, 0, 2.4), ring(N, Y(0.88), Tc.a + 0.016, Tc.b + 0.016, 0, Tc.cz, 2.6)], W, { capStart: true })); }
-  if (base === 'puffer') for (const y of [1.0, 1.12, 1.24]) { const T = at(tor, Y(y)); b.as(TOP, 0, () => loft(b, [ring(N, Y(y) - 0.014, T.a + 0.014, T.b + 0.014, 0, T.cz, 2.6), ring(N, Y(y) + 0.014, T.a + 0.014, T.b + 0.014, 0, T.cz, 2.6)], '#cfcfcf')); }
   if (base !== 'tank') b.as(TOP, 0, () => loft(b, [ring(N, Y(1.43), 0.095, 0.076, 0, -0.004, 2.4), ring(N, Y(base === 'coat' || base === 'puffer' ? 1.5 : 1.48), 0.075, 0.068, 0, -0.008, 2.4)], '#d0d0d0'));
   if (base === 'hoodie') b.as(TOP, 0, () => loft(b, [ring(N, Y(1.39), 0.13, 0.065, 0, -0.09, 2.4), ring(N, Y(1.5), 0.11, 0.058, 0, -0.105, 2.4)], W, { capEnd: true }));
-  // the neck, the head (round on top), two big round black eyes, the hair or the hat
+  // the neck, the head (round on top), two almond black eyes, the hair or the hat
   b.as(SKIN, 0, () => loft(b, [ring(NL, Y(1.45), 0.058, 0.056, 0, 0.002), ring(NL, Y(1.54), 0.052, 0.05, 0, 0.008)], W));
   const hp = HEAD_FAR.map((i) => HEAD[i]).map(([y, a, c, cz]) => [Y(y), a, c, cz]);
   b.as(SKIN, 0, () => loft(b, hp.map(([y, a, c, cz]) => ring(N, y, a, c, 0, cz, 2.25)), W, { capStart: true, capEnd: true }));
   const face = (x, y) => { const T = at(hp, Y(y)), f = Math.max(0, 1 - Math.abs(x / T.a) ** 2.25) ** (1 / 2.25); return [x, Y(y), T.cz + T.b * f + 0.002]; };
   for (const sx of [-1, 1]) b.as(FIX, 0, () => {
-    const C = face(sx * 0.031, 1.613), R = Array.from({ length: 8 }, (_, i) => face(sx * 0.031 + 0.0105 * Math.cos((i / 8) * Math.PI * 2), 1.613 + 0.0105 * Math.sin((i / 8) * Math.PI * 2)));
-    for (let i = 0; i < 8; i++) facetTo(b, [C, R[i], R[(i + 1) % 8]], '#121214', [0, 0, 1]);
+    const C = face(sx * 0.031, 1.613), R = almond(sx * 0.031, 1.612, sx, 4).map(([x, y]) => face(x, y));
+    for (let i = 0; i < R.length; i++) facetTo(b, [C, R[i], R[(i + 1) % R.length]], '#121214', [0, 0, 1]);
   });
   const shellB = (slot, K, t, top, opt = {}, col = W) => b.as(slot, 0, () => loft(b, shellRings(N, K, t, top, { ...opt, far: true }).map((R) => R.map(([x, y, z]) => [x, Y(y), z])), col, { capEnd: true }));
   if (base === 'puffer') shellB(HAIR, LINES.beanie, 0.018, 0.045); // (a beanie: its colour the hair slot's)
