@@ -203,6 +203,7 @@ function occlude(occluders, rings, top) {
 const stone = (glass = '#7d8aa3') => ({ style: 1, color: glass });
 const POOL_DISC = new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2); // a lamp's light pool on the ground (night only)
 const DISC8 = new THREE.CircleGeometry(1, 8), DISC16 = new THREE.CircleGeometry(1, 16); // flat discs facing +z (medallions, clock faces)
+const PLANE1 = new THREE.PlaneGeometry(1, 1); // a unit quad facing +z (bars, spokes)
 
 /**
  * The real street frontage of a footprint: among edges whose outward normal faces (dx, dz), the one
@@ -661,67 +662,180 @@ const BUILDERS = {
     occlude(occluders, lm.outlines, H + 1);
   },
 
-  // The Chicago Theatre: Palladian arch facade + the vertical red-and-gold C-H-I-C-A-G-O sign and
-  // marquee over the State Street sidewalk.
+  // The Chicago Theatre (Rapp & Rapp, 1921), after the user's photo of its State St front: cream terracotta, the great
+  // central arch round its arched window with the round rose window in its head, an ornate pier either side (a tall
+  // panel under an oval cartouche), the frieze over a dentil cornice, the attic's small windows and the crested top
+  // cornice, all wrapping one bay round onto the south side (its tall arched window there); the vertical sign over the
+  // north pier — red, bulb-lettered on both faces, bulbs down its street edge, crowned with gold and a pointed red cap —
+  // standing on the marquee's canopy, bulbs along its fascia and the name in bulbs on its crest. The real sign and
+  // marquee read CHICAGO and carry the shows and a sponsor: here the name is THEATRE (the real one is the theatre's
+  // mark) and the show boards are left off. (State St is the frame's −n side: t runs north, the viewer's left.)
   theatre({ B, occluders }, lm) {
     const H = Math.max(24, (lm.H ?? 24) * HEIGHT_SCALE);
-    const wall = '#e8d9bc', red = '#d8343a', gold = '#f2c14e';
-    for (const o of lm.outlines) B.building({ outer: o, holes: [] }, 0, H, wall, stone(), '#cdbf9f');
-    // the State St frontage (westernmost west-facing wall of the theatre's own footprint)
+    const wall = '#ecdfc3', orn = '#dcc9a0', deep = '#c4ad84', red = '#d8343a', gold = '#f2c14e', glass = '#2f3a4b';
+    const wallLit = { lit: '#8a6f4c' }, ornLit = { lit: '#97795a' }; // (floodlit after dark, warm, as the photo's)
+    for (const o of lm.outlines) B.building({ outer: o, holes: [] }, 0, H, '#cdb38c', stone(), '#cdbf9f'); // (the auditorium's tan brick; the fronts are laid over it)
+    const ring = lm.outlines.reduce((a, b) => (b.length > a.length ? b : a));
     const ob = lm.obb ?? lm.obbs[0];
     const fe = lm.outlines.map((o) => frontEdge(o, -1, 0)).filter(Boolean).sort((a, b) => b.reach - a.reach)[0];
-    const f = fe ?? (() => {
+    const F = fe ?? (() => {
       const fr = frame(ob), q = fr.face(-1, 0), [x, z] = fr.at(q.a, q.b);
-      return { x, z, nx: q.nx, nz: q.nz, tx: q.tx, tz: q.tz };
+      return { x, z, nx: q.nx, nz: q.nz, tx: q.tx, tz: q.tz, half: q.half };
     })();
-    const fx = f.x, fz = f.z;
-    const F = { x: fx, z: fz, nx: f.nx, nz: f.nz, tx: f.tx, tz: f.tz };
-    // Palladian arch: gold frame, glazed infill
-    const archShape = (w, h) => {
-      const s = new THREE.Shape();
-      s.moveTo(-w / 2, 0);
-      s.lineTo(w / 2, 0);
-      s.lineTo(w / 2, h);
-      s.absarc(0, h, w / 2, 0, Math.PI, false);
-      s.closePath();
-      return new THREE.ShapeGeometry(s, 8);
-    };
-    B.geometry(archShape(13, 8), faceMatrix(fx + f.nx * 0.12, 7, fz + f.nz * 0.12, f.tx, f.tz, f.nx, f.nz), gold, { cast: false });
-    B.geometry(archShape(11, 7.2), faceMatrix(fx + f.nx * 0.2, 7.6, fz + f.nz * 0.2, f.tx, f.tz, f.nx, f.nz), '#8a96ad', { cast: false });
-    // marquee canopy over the sidewalk, CHICAGO in bulbs across its street face
-    const redLit = { lit: '#b81e28' }, goldLit = { cast: false, lit: '#c8912a' }; // the marquee glows after dark
-    faceBox(B, F, 0, 5.9, 2.6, 17, 1.2, 5.2, red, redLit);
-    faceBox(B, F, 0, 5.35, 5.25, 17.2, 0.3, 0.12, gold, goldLit);
-    const mq = { x: fx + f.nx * 5.24, z: fz + f.nz * 5.24 };
-    const mRight = [f.nz, -f.nx]; // viewer's right when facing the marquee from the street
-    'CHICAGO'.split('').forEach((ch, i) => {
-      const off = (i - 3) * 1.05;
-      glyph(B, ch, mq.x + mRight[0] * off, 5.95, mq.z + mRight[1] * off, f.nx, f.nz, 0.18, BULB, { glow: true });
-      glyphHalo(B, ch, mq.x + mRight[0] * off - f.nx * 0.015, 5.95, mq.z + mRight[1] * off - f.nz * 0.015, f.nx, f.nz, 0.18, 0.09);
+    const W = Math.min(F.half ?? 9, 9.5);
+    // one face's frame: (t along it, n out of it) → world; a flat quad on it; a matrix on it (local x along, z out)
+    const on = (E) => ({
+      ...E, // (faceBox reads the frame itself)
+      P: (t, n) => [E.x + E.tx * t + E.nx * n, E.z + E.tz * t + E.nz * n],
+      quad(t0, t1, y0, y1, n, color, opts) {
+        const [ax, az] = this.P(t0, n), [bx, bz] = this.P(t1, n);
+        B.face([ax, y0, az], [bx, y0, bz], [bx, y1, bz], [ax, y1, az], [E.nx, 0, E.nz], color, { cast: false, ...opts });
+      },
+      M(t, y, n, sx = 1, sy = 1, sz = 1) { const [x, z] = this.P(t, n); return faceMatrix(x, y, z, E.tx, E.tz, E.nx, E.nz).multiply(new THREE.Matrix4().makeScale(sx, sy, sz)); },
     });
-    for (let t = -8.2; t <= 8.21; t += 0.82) faceBox(B, F, t, 6.62, 5.3, 0.22, 0.22, 0.1, BULB, { glow: true });
-    // the vertical blade sign: red field, gold frame, C-H-I-C-A-G-O top to bottom on both faces
-    const top = 27.6, pitch = 2.75, depth = 3.2, thick = 1.2;
-    faceBox(B, F, 0, top - 9.9, 0.4 + depth / 2, thick, 20.2, depth, red, redLit);
+    const S = on(F);
+    const archShape = (w, legs, hole = 0) => { // a round-headed arch w wide, its straight legs `legs` tall, from y 0
+      const sh = (hw) => { const p = new THREE.Shape(); p.moveTo(-hw, 0); p.lineTo(hw, 0); p.lineTo(hw, legs); p.absarc(0, legs, hw, 0, Math.PI, false); p.closePath(); return p; };
+      const p = sh(w / 2);
+      if (hole) { const h = sh(w / 2 - hole); p.holes.push(new THREE.Path(h.getPoints(12).reverse())); }
+      return new THREE.ShapeGeometry(p, 12);
+    };
+    const disc = (E, t, y, n, rx, ry, color, opts) => B.geometry(DISC16, E.M(t, y, n, rx, ry, 1), color, { cast: false, ...opts });
+    // the entablature, attic and crested cornice along a face from t0 to t1 (the front's, and the bay round the corner)
+    const crown = (E, t0, t1, crest = true) => {
+      const mid = (t0 + t1) / 2, len = t1 - t0;
+      E.quad(t0, t1, 19.4, 20.4, 0.1, orn, ornLit); // the frieze
+      for (let t = t0 + 0.45; t < t1 - 0.3; t += 0.85) E.quad(t - 0.2, t + 0.2, 19.6, 20.2, 0.14, deep); // its carved blocks
+      faceBox(B, E, mid, 20.65, 0.25, len + 0.3, 0.5, 0.5, orn, ornLit); // the dentil cornice
+      for (let t = t0 + 0.2; t < t1 - 0.1; t += 0.3) E.quad(t - 0.07, t + 0.07, 20.45, 20.62, 0.52, deep);
+      const nw = Math.max(1, Math.round(len / 2.3)); // the attic's small windows between pilasters
+      for (let i = 0; i < nw; i++) {
+        const c = t0 + (len * (i + 0.5)) / nw;
+        E.quad(c - 0.5, c + 0.5, 21.35, 22.65, 0.1, deep);
+        E.quad(c - 0.4, c + 0.4, 21.45, 22.55, 0.13, glass, { lit: '#d9b475' });
+      }
+      faceBox(B, E, mid, H - 0.1, 0.4, len + 0.8, 0.7, 0.8, orn, ornLit); // the top cornice
+      if (!crest) return;
+      faceBox(B, E, mid, H + 0.45, 0.45, len + 0.5, 0.4, 0.3, orn, ornLit); // its cresting: a low carved band, finials along it
+      for (let t = t0 + 0.6; t < t1 - 0.4; t += 1.2) { const [x, z] = E.P(t, 0.45); B.geometry(GEO.ico, place(x, H + 0.86, z, 0.16, 0.22, 0.16), orn); }
+    };
+    // --- the State St front ---
+    S.quad(-W, W, 0, H, 0.05, wall, wallLit); // (over the generic window grid)
+    S.quad(-W, W, 0, 0.9, 0.08, '#b9a98a'); // the granite plinth
+    // street level: the doors and their transom under the canopy, the poster cases on the piers (no shows on them)
+    for (let i = 0; i < 6; i++) {
+      const c = -3.3 + i * 1.32;
+      S.quad(c - 0.58, c + 0.58, 0.25, 3.1, 0.09, '#5a4a32');
+      S.quad(c - 0.48, c + 0.48, 0.3, 3.0, 0.12, '#3a4252', { lit: '#f1d9a6' });
+    }
+    S.quad(-3.95, 3.95, 3.3, 4.7, 0.09, '#5a4a32');
+    S.quad(-3.85, 3.85, 3.4, 4.6, 0.12, glass, { lit: '#e6c58c' });
+    for (const c of [-7.6, -5.6, 5.6, 7.6]) {
+      S.quad(c - 0.62, c + 0.62, 1.0, 3.2, 0.09, '#4a3b28');
+      S.quad(c - 0.5, c + 0.5, 1.12, 3.08, 0.12, c > 0 ? '#b8574a' : '#4d6a8f', { lit: '#e8c890' });
+    }
+    // the great arch: its carved archivolt and keystone, the arched window (lit warm after dark), its mullions, the rose
+    // window in its head, a rosette in each spandrel, the bay's framing pilasters
+    B.geometry(archShape(8.2, 7.2, 0.8), S.M(0, 7, 0.3), orn, { cast: false, ...ornLit });
+    faceBox(B, S, 0, 18.05, 0.4, 0.9, 1.3, 0.3, deep);
+    B.geometry(archShape(6.6, 7.2), S.M(0, 7, 0.12), glass, { cast: false, lit: '#e3a95e' });
+    for (const t of [-2.2, -1.1, 0, 1.1, 2.2]) S.quad(t - 0.07, t + 0.07, 7.1, 13.5, 0.17, '#eadcc0');
+    for (const y of [9.6, 11.7, 13.5]) S.quad(-3.3, 3.3, y - 0.07, y + 0.07, 0.17, '#eadcc0');
+    disc(S, 0, 15.5, 0.18, 1.85, 1.85, orn, ornLit);
+    disc(S, 0, 15.5, 0.21, 1.6, 1.6, '#7a4a26', { lit: '#ffc56a' });
+    for (let k = 0; k < 8; k++) B.geometry(PLANE1, S.M(0, 15.5, 0.23).multiply(new THREE.Matrix4().makeRotationZ((k * Math.PI) / 8)).multiply(new THREE.Matrix4().makeScale(3.2, 0.09, 1)), '#eadcc0', { cast: false });
+    disc(S, 0, 15.5, 0.25, 0.5, 0.5, orn);
+    for (const sx of [-1, 1]) {
+      disc(S, sx * 3.55, 18.7, 0.12, 0.45, 0.45, deep);
+      S.quad(sx * 4.35 - 0.18, sx * 4.35 + 0.18, 6.6, 19.4, 0.12, orn, ornLit);
+    }
+    // the piers: a tall carved panel each, an oval cartouche over it
+    for (const sx of [-1, 1]) {
+      const c = sx * ((4.55 + W) / 2);
+      S.quad(c - 1.1, c + 1.1, 8.0, 17.3, 0.1, orn, ornLit);
+      S.quad(c - 0.85, c + 0.85, 8.25, 17.05, 0.14, wall, wallLit);
+      S.quad(c - 0.3, c + 0.3, 8.6, 16.5, 0.17, deep);
+      disc(S, c, 18.35, 0.14, 0.85, 1.05, orn, ornLit);
+      disc(S, c, 18.35, 0.17, 0.58, 0.78, deep);
+    }
+    crown(S, -W, W);
+    faceBox(B, S, 0, H + 1.2, 0.5, 3.4, 1.7, 0.3, orn); // the cartouche crowning the arch, scrolls either side
+    disc(S, 0, H + 1.2, 0.67, 0.7, 0.7, deep);
+    for (const sx of [-1, 1]) faceBox(B, S, sx * 2.05, H + 0.75, 0.5, 0.7, 0.8, 0.26, orn);
+    // --- one bay round the corner on the south side: the same crown, its tall arched window ---
+    const se = lm.outlines.map((o) => frontEdge(o, 0, 1)).filter(Boolean).sort((a, b) => b.reach - a.reach)[0];
+    if (se) {
+      const C = on(se), sign = se.tx * F.nx + se.tz * F.nz > 0 ? 1 : -1; // (+sign·t runs toward the State St corner)
+      const end = sign * se.half, from = end - sign * Math.min(10, se.half);
+      const [t0, t1] = [Math.min(from, end), Math.max(from, end)], mid = end - sign * 4.6;
+      C.quad(t0, t1, 0, H, 0.05, wall, wallLit);
+      C.quad(t0, t1, 0, 0.9, 0.08, '#b9a98a');
+      B.geometry(archShape(3.2, 6.0, 0.45), C.M(mid, 4.2, 0.12), orn, { cast: false, ...ornLit });
+      B.geometry(archShape(2.3, 6.0), C.M(mid, 4.2, 0.1), glass, { cast: false, lit: '#d9a560' });
+      C.quad(mid - 0.05, mid + 0.05, 4.3, 10.2, 0.16, '#eadcc0');
+      for (const y of [6.2, 8.2, 10.2]) C.quad(mid - 1.15, mid + 1.15, y - 0.05, y + 0.05, 0.16, '#eadcc0');
+      faceBox(B, C, mid, 12.4, 0.25, 3.6, 0.35, 0.4, orn); // its hood
+      disc(C, mid, 15.6, 0.14, 0.75, 0.95, orn, ornLit);
+      crown(C, t0, t1);
+    }
+    // --- the vertical sign, over the north pier: red, bulb-lettered on both faces, chaser bulbs down its edges and its
+    // street edge, its gold crown and pointed red cap; at its foot, the name across the marquee's crest ---
+    const redLit = { lit: '#b81e28' }, goldLit = { cast: false, lit: '#c8912a' };
+    const tc = W - 2.6, top = 27.6, pitch = 2.75, depth = 3.2, thick = 1.2, n0 = 0.4, nC = n0 + depth / 2, y0 = 6.8; // (its foot on the canopy)
+    const T = on({ ...F, x: F.x + F.tx * tc, z: F.z + F.tz * tc });
+    faceBox(B, T, 0, (top + y0) / 2, nC, thick, top - y0, depth, red, redLit);
     for (const side of [-1, 1]) {
-      faceBox(B, F, side * (thick / 2 + 0.03), top - 9.9, 0.4 + depth / 2, 0.06, 20.6, depth + 0.4, gold, goldLit);
-      faceBox(B, F, side * (thick / 2 + 0.05), top - 9.9, 0.4 + depth / 2, 0.05, 19.6, depth - 0.4, red, { cast: false, lit: '#b81e28' });
-      const nx = f.tx * side, nz = f.tz * side; // this face looks up / down State St
-      const px = fx + nx * (thick / 2 + 0.09) + f.nx * (0.4 + depth / 2), pz = fz + nz * (thick / 2 + 0.09) + f.nz * (0.4 + depth / 2);
-      'CHICAGO'.split('').forEach((ch, k) => {
+      faceBox(B, T, side * (thick / 2 + 0.03), (top + y0) / 2, nC, 0.06, top - y0 + 0.4, depth + 0.4, gold, goldLit);
+      faceBox(B, T, side * (thick / 2 + 0.05), (top + y0) / 2, nC, 0.05, top - y0 - 0.6, depth - 0.4, red, { cast: false, lit: '#b81e28' });
+      const nx = F.tx * side, nz = F.tz * side; // this face looks up / down State St
+      const [px, pz] = T.P(side * (thick / 2 + 0.09), nC);
+      'THEATRE'.split('').forEach((ch, k) => {
         glyph(B, ch, px, top - 1.55 - k * pitch, pz, nx, nz, 0.46, BULB, { glow: true });
         glyphHalo(B, ch, px - nx * 0.02, top - 1.55 - k * pitch, pz - nz * 0.02, nx, nz, 0.46, 0.2);
       });
-      // chaser bulbs down both edges
-      for (let y = top - 19.4; y <= top - 0.4; y += 0.9)
+      for (let y = y0 + 0.4; y <= top - 0.4; y += 0.9) // chaser bulbs down both edges
         for (const e of [-1, 1]) {
-          const ox = fx + nx * (thick / 2 + 0.09) + f.nx * (0.4 + depth / 2 + e * (depth / 2 - 0.25));
-          const oz = fz + nz * (thick / 2 + 0.09) + f.nz * (0.4 + depth / 2 + e * (depth / 2 - 0.25));
+          const [ox, oz] = T.P(side * (thick / 2 + 0.09), nC + e * (depth / 2 - 0.25));
           B.face([ox - nz * 0.1, y - 0.1, oz + nx * 0.1], [ox + nz * 0.1, y - 0.1, oz - nx * 0.1], [ox + nz * 0.1, y + 0.1, oz - nx * 0.1], [ox - nz * 0.1, y + 0.1, oz + nx * 0.1], [nx, 0, nz], BULB, { glow: true });
         }
     }
-    faceBox(B, F, 0, top + 0.7, 0.4 + depth / 2, thick + 0.4, 1.4, depth + 0.6, gold);
-    occlude(occluders, lm.outlines, 28);
+    for (let y = y0 + 0.5; y <= top - 0.4; y += 0.6) T.quad(-0.11, 0.11, y - 0.11, y + 0.11, n0 + depth + 0.21, BULB, { glow: true }); // the street edge's bulbs
+    for (const y of [12, 22]) faceBox(B, T, 0, y, n0 / 2, 0.3, 0.3, n0 + 0.1, '#3b3839'); // its brackets off the wall
+    faceBox(B, T, 0, y0 - 0.2, nC, thick + 0.3, 0.4, depth + 0.3, gold, goldLit); // its foot
+    faceBox(B, T, 0, top + 0.45, nC, thick + 0.5, 0.9, depth + 0.8, gold, goldLit); // the crown's gold capital
+    const capM = (scale, w) => { // the pointed cap, in the sign's own plane (local x out from the wall, z across it)
+      const [x, z] = T.P(0, nC);
+      return new THREE.Matrix4().makeBasis(new THREE.Vector3(F.nx, 0, F.nz), new THREE.Vector3(0, 1, 0), new THREE.Vector3(-F.nz, 0, F.nx))
+        .setPosition(x, top + 0.9, z).multiply(new THREE.Matrix4().makeScale(scale, scale, 1)).multiply(new THREE.Matrix4().makeTranslation(0, 0, -w / 2));
+    };
+    const cap = new THREE.Shape(), D = depth / 2 + 0.2;
+    cap.moveTo(-D, 0); cap.lineTo(D, 0); cap.lineTo(D, 1.1); cap.quadraticCurveTo(D * 0.35, 1.5, 0, 3.0); cap.quadraticCurveTo(-D * 0.35, 1.5, -D, 1.1); cap.closePath();
+    B.geometry(new THREE.ExtrudeGeometry(cap, { depth: thick + 0.3, bevelEnabled: false, curveSegments: 6 }), capM(1.0, thick + 0.3), gold, goldLit);
+    B.geometry(new THREE.ExtrudeGeometry(cap, { depth: thick + 0.5, bevelEnabled: false, curveSegments: 6 }), capM(0.82, thick + 0.5), red, { cast: false, ...redLit });
+    { const [x, z] = T.P(0, nC); B.geometry(GEO.ico, place(x, top + 0.9 + 3.15, z, 0.3, 0.3, 0.3), gold, goldLit); }
+    // the marquee's canopy over the sidewalk: its lit fascia, bulbs along it, gold edges and cresting; on its crest,
+    // under the sign, the name in bulbs on a red band before a gold medallion (no show boards, no sponsor)
+    const cy = 5.9, cd = 4.6;
+    faceBox(B, S, 0, cy, cd / 2, 2 * W - 0.6, 1.0, cd, '#f4ecda', { lit: '#c9b58a' });
+    for (const dy of [0.55, -0.55]) faceBox(B, S, 0, cy + dy, cd - 0.03, 2 * W - 0.5, 0.12, 0.12, gold, goldLit); // (gold edges along its fascia)
+    for (let t = -W + 0.6; t <= W - 0.6; t += 0.45) S.quad(t - 0.09, t + 0.09, cy - 0.09, cy + 0.09, cd + 0.03, BULB, { glow: true });
+    for (const n of [0.9, 1.8, 2.7, 3.6]) for (let t = -W + 0.7; t <= W - 0.7; t += 0.6) { // the bulbs under it, lighting the walk
+      const [ax, az] = S.P(t - 0.08, n - 0.08), [bx, bz] = S.P(t + 0.08, n + 0.08), y = cy - 0.52;
+      B.face([ax, y, az], [bx, y, az], [bx, y, bz], [ax, y, bz], [0, -1, 0], BULB, { glow: true });
+    }
+    faceBox(B, S, 0, cy + 0.66, cd - 0.12, 2 * W - 0.6, 0.24, 0.1, gold, goldLit); // its gilded crest, knobs along it
+    for (let t = -W + 0.7; t <= W - 0.7; t += 0.9) { const [x, z] = S.P(t, cd - 0.12); B.geometry(GEO.ico, place(x, cy + 0.9, z, 0.11, 0.13, 0.11), gold, goldLit); }
+    const lt = Math.min(tc, W - 3.3), L = on({ ...F, x: F.x + F.tx * lt, z: F.z + F.tz * lt }), ly = cy + 1.35, lc = 0.15, lp = 0.84;
+    disc(L, 0, ly + 0.15, cd - 0.32, 1.25, 1.25, gold, goldLit);
+    disc(L, 0, ly + 0.15, cd - 0.29, 1.02, 1.02, red, redLit);
+    faceBox(B, L, 0, ly, cd - 0.25, 7 * lp + 0.4, 1.15, 0.14, red, redLit);
+    const right = [F.nz, -F.nx], [mx, mz] = L.P(0, cd - 0.16);
+    'THEATRE'.split('').forEach((ch, i) => {
+      const off = (i - 3) * lp;
+      glyph(B, ch, mx + right[0] * off, ly, mz + right[1] * off, F.nx, F.nz, lc, BULB, { glow: true });
+      glyphHalo(B, ch, mx + right[0] * off - F.nx * 0.015, ly, mz + right[1] * off - F.nz * 0.015, F.nx, F.nz, lc, 0.08);
+    });
+    occlude(occluders, lm.outlines, H + 1);
   },
 
   // Chicago Board of Trade (1930): pale limestone Art Deco closing the vista down LaSalle. The 1930 block's Jackson Blvd
