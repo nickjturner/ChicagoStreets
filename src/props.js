@@ -17,6 +17,8 @@ import { PartBuilder } from './car.js';
 import { rbox, face } from './car-heavy.js';
 import { GEO, place } from './builder.js';
 import { PALETTE, toon, toonThin, toonTier1 } from './materials.js';
+import { nameSignMaterial, namePanel } from './street-names.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CTA, SLAB_H, inRing, mulberry32 } from './mapData.js';
 import { Polyline } from './path.js';
 import { groundAt } from './terrain.js';
@@ -65,16 +67,14 @@ const MODELS = {
     cyl(pb, 0, 0.92, 0, 0.35, 0.07, '#1f3d29', 10);
     cyl(pb, 0, 0.99, 0, 0.26, 0.08, '#1f3d29', 10);
   } },
-  signpost: { r: 0.18, h: 3.5, thin: true, build(pb) { // green Chicago street-name blades on a post
-    pb.box(0, 1.72, 0, 0.12, 3.45, 0.12, PALETTE.signalPole);
+  signpost: { r: 0.18, h: 3.5, thin: true, build(pb) { // green Chicago street-name blades on a post (their names: signpostNames)
+    pb.box(0, 1.43, 0, 0.12, 2.86, 0.12, PALETTE.signalPole); // (stopping under the blades: nothing across their lettering)
+    pb.box(0, 2.88, 0, 0.16, 0.05, 0.16, PALETTE.signalPole); // its cap, the lower blade's bracket
     for (const [y, along] of [[3.28, 'z'], [3.0, 'x']]) {
       const sx = along === 'x' ? 1.45 : 0.05, sz = along === 'z' ? 1.45 : 0.05;
-      pb.box(along === 'x' ? 0.25 : 0, y, along === 'z' ? 0.25 : 0, sx, 0.27, sz, PALETTE.streetSign);
-      for (let k = 0; k < 4; k++) {
-        const a = -0.42 + k * 0.26 + 0.25;
-        for (const s of [-1, 1]) pb.box(along === 'x' ? a : s * 0.035, y, along === 'z' ? a : s * 0.035, along === 'x' ? 0.19 : 0.02, 0.1, along === 'z' ? 0.19 : 0.02, PALETTE.signText);
-      }
+      pb.box(0, y, 0, sx, 0.27, sz, PALETTE.streetSign);
     }
+    pb.box(0, 3.14, 0, 0.07, 0.04, 0.07, PALETTE.signalPole); // the bracket between the blades
   } },
   cart: { r: 0.3, h: 1.08, circles: [-0.2, 0.22], build(pb) { // a shopping cart, basket forward (+z), handle at the back
     const WIRE = '#b9bec8', FRAME = '#6e737d', CASTOR = '#2a2c32';
@@ -87,6 +87,16 @@ const MODELS = {
     pb.box(0, 1.06, -0.49, 0.56, 0.05, 0.05, '#c23a32'); // the handle
   } },
 };
+/** The signpost's names, both faces of both blades (street-names.js: slot 0 the upper blade, along local z; slot 1
+ *  the lower, along x): the street each runs along. */
+function signpostNames() {
+  const parts = [];
+  namePanel(parts, new THREE.Matrix4().makeRotationY(-Math.PI / 2), 0, 3.28, 1.45, 0.27, 0.0262, 0);
+  namePanel(parts, new THREE.Matrix4(), 0, 3.0, 1.45, 0.27, 0.0262, 1);
+  const g = mergeGeometries(parts);
+  for (const q of parts) q.dispose();
+  return g;
+}
 // CTA bus shelter: a slim steel frame, a gently curved canopy with a blue fascia on its street edge, framed tinted glass
 // at the back and the ends, an ad panel, a bench. Long axis = local z, the street side +x. (car-heavy.js's toolkit:
 // rounded edges, smooth-shaded, no fuss.)
@@ -382,7 +392,7 @@ export function buildProps(ctx) {
   }
   // street-name posts collected while building the junction details
   for (const s of ctx.signPosts ?? []) {
-    placed.signpost.push({ x: s.x, z: s.z, rot: s.rot });
+    placed.signpost.push({ x: s.x, z: s.z, rot: s.rot, cells: s.cells });
     const k = `${Math.floor(s.x / 4)},${Math.floor(s.z / 4)}`;
     (spots.get(k) ?? spots.set(k, []).get(k)).push([s.x, s.z]);
   }
@@ -776,6 +786,15 @@ class PropSystem {
         return { mesh: b, prop: null, vel: new THREE.Vector3(), w: new THREE.Vector3(), settled: false, t: 0 };
       });
       this.types[kind] = { mesh, pool, h: MODELS[kind].h };
+      if (kind === 'signpost') { // their names: one more set, kept in step with the posts' (place)
+        const names = (this.types[kind].names = new PropSet(signpostNames(), nameSignMaterial(), list, 'props-signpost-names', true, { cast: false }));
+        const C = new THREE.Color();
+        list.forEach((it, i) => {
+          names.setMatrixAt(i, m.compose(p.set(it.x, groundAt(it.x, it.z) + SLAB_H, it.z), q.setFromAxisAngle(up, it.rot), one));
+          names.setColorAt(i, C.setRGB(it.cells?.[0] ?? 0, it.cells?.[1] ?? 0, 0));
+        });
+        this.group.add(...names.meshes);
+      }
     }
     // Docked rental bikes: one InstancedMesh for the bikes and one for the dock modules.
     // Hit bikes come loose as pooled tumbling debris (non-lethal: a Bump, the lightest collision tier).
@@ -878,7 +897,7 @@ class PropSystem {
   /** Per frame, once the camera is placed: draw only the props in sight and big enough to make out, and cast only
    *  near ones (PropSet). `view`: the draw distance (draw-distance.js, updated this frame). */
   cull(camera, view) {
-    for (const T of this.typeList) T.mesh.cull(camera, view);
+    for (const T of this.typeList) { T.mesh.cull(camera, view); T.names?.cull(camera, view); }
     this.bikeMesh?.cull(camera, view);
     this.rackMesh?.cull(camera, view);
   }
@@ -1121,6 +1140,7 @@ class PropSystem {
     pr.smashed = true;
     pr.t = this.time;
     T.mesh.setMatrixAt(pr.i, this._zero);
+    T.names?.setMatrixAt(pr.i, this._zero);
     // a free tumbling body (or recycle the one that has lain longest)
     let b = T.pool.find((q) => !q.prop) ?? T.pool.reduce((a, q) => (q.t > a.t ? q : a));
     if (b.prop) b.prop.debris = null;
@@ -1158,6 +1178,7 @@ class PropSystem {
     pr.smashed = false;
     if (pr.debris) { pr.debris.mesh.visible = false; pr.debris.prop = null; pr.debris = null; }
     T.mesh.setMatrixAt(pr.i, this._m.compose(this._p.set(pr.x, pr.y, pr.z), this._q.setFromAxisAngle(this._up, pr.rot), this._one));
+    T.names?.setMatrixAt(pr.i, this._m);
   }
 
   /** Story override: relocate a street prop (e.g., a hydrant moved nearer a fire scene). Returns its old spot. */
@@ -1176,6 +1197,7 @@ class PropSystem {
     else {
       const T = this.types[pr.kind];
       T?.mesh.setMatrixAt(pr.i, this._m.compose(this._p.set(pr.x, pr.y, pr.z), this._q.setFromAxisAngle(this._up, rot), this._one));
+      T?.names?.setMatrixAt(pr.i, this._m);
     }
     return old;
   }

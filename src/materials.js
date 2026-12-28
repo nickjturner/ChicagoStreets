@@ -48,7 +48,7 @@ export const PALETTE = {
   curb: '#ddd8ea',
   sawhorseWood: '#b88a5c',
   treeGrate: '#5d5874',
-  streetSign: '#1f6e45', // Chicago's green street-name blades
+  streetSign: '#168a6a', // Chicago's teal-green street-name blades
   signText: '#f6f7f2',
   ctaBlue: '#1d5aa8',
   ctaDark: '#23262f',
@@ -726,29 +726,59 @@ export function xrayMaterials() {
 }
 
 // Traffic-signal lamps (unlit so they pop). Colors are driven by traffic.js Signals.
-export const SIGNAL_COLORS = { G: '#3ae374', Y: '#ffc312', R: '#ff3b30' };
+export const SIGNAL_COLORS = { G: '#3dff86', Y: '#ffcb1f', R: '#ff3b2e' };
 // Each head has three lenses (street-furniture.js: an `aspect` per vertex, 0 red at the top, 1 amber, 2 green): the
-// one for the axis's state shows its colour, the other two are dark glass with a hint of their own.
+// one for the axis's state shows its colour, a near-white hot core in its middle (`rim` 0 at the centre), never fogged
+// (a lit signal reads down the street through the haze); the other two are dark glass with a hint of their own.
 const ASPECT = { R: 0, Y: 1, G: 2 };
 function signalMaterial(s) {
-  const m = new THREE.MeshBasicMaterial({ color: SIGNAL_COLORS[s] });
+  const m = new THREE.MeshBasicMaterial({ color: SIGNAL_COLORS[s], fog: false });
   m.userData.state = { value: ASPECT[s] };
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uState = m.userData.state;
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aspect;\nvarying float vAspect;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvAspect = aspect;');
+      .replace('#include <common>', '#include <common>\nattribute float aspect;\nattribute float rim;\nvarying float vAspect;\nvarying float vRim;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvAspect = aspect;\nvRim = rim;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uState;\nvarying float vAspect;')
+      .replace('#include <common>', '#include <common>\nuniform float uState;\nvarying float vAspect;\nvarying float vRim;')
       .replace('#include <color_fragment>', `#include <color_fragment>
         vec3 own = vAspect < 0.5 ? vec3( 1.0, 0.05, 0.03 ) : vAspect < 1.5 ? vec3( 1.0, 0.55, 0.01 ) : vec3( 0.04, 0.77, 0.17 );
-        if ( abs( vAspect - uState ) > 0.5 ) diffuseColor.rgb = own * 0.09 + vec3( 0.012, 0.013, 0.016 );`);
+        if ( abs( vAspect - uState ) > 0.5 ) diffuseColor.rgb = own * 0.09 + vec3( 0.012, 0.013, 0.016 );
+        else diffuseColor.rgb = mix( mix( diffuseColor.rgb, vec3( 1.0 ), 0.62 ), diffuseColor.rgb, smoothstep( 0.3, 0.85, vRim ) );`);
   };
-  m.customProgramCacheKey = () => 'signal-lens-aspect';
+  m.customProgramCacheKey = () => 'signal-lens-aspect-v2';
   return m;
 }
 export const signalMaterials = { NS: signalMaterial('G'), EW: signalMaterial('R') };
-/** Show state s ('G' | 'Y' | 'R') on an axis's lenses. */
+// The lit lens's glow: a soft square of light round each lens (street-furniture.js signalHalos, `aspect` as the
+// lenses'), only the lit one's drawn, added onto the picture (never fogged; the alpha tags under it left as they are,
+// for the comic filter), brighter after dark. Shares its lenses' colour and state.
+function signalHaloMaterial(lens) {
+  const m = new THREE.MeshBasicMaterial({ fog: false, transparent: true, depthWrite: false, blending: THREE.CustomBlending });
+  m.color = lens.color;
+  m.blendEquation = THREE.AddEquation;
+  m.blendSrc = THREE.OneFactor;
+  m.blendDst = THREE.OneFactor;
+  m.blendSrcAlpha = THREE.ZeroFactor;
+  m.blendDstAlpha = THREE.OneFactor;
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uState = lens.userData.state;
+    sh.uniforms.uNight = nightLevel;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aspect;\nvarying float vAspect;\nvarying vec2 vQ;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvAspect = aspect;\nvQ = uv * 2.0 - 1.0;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uState;\nuniform float uNight;\nvarying float vAspect;\nvarying vec2 vQ;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        if ( abs( vAspect - uState ) > 0.5 ) discard;
+        float glow = pow( max( 0.0, 1.0 - length( vQ ) ), 2.4 );
+        diffuseColor.rgb *= glow * mix( 0.95, 1.2, uNight );`);
+  };
+  m.customProgramCacheKey = () => 'signal-lens-halo';
+  return m;
+}
+export const signalHaloMaterials = { NS: signalHaloMaterial(signalMaterials.NS), EW: signalHaloMaterial(signalMaterials.EW) };
+/** Show state s ('G' | 'Y' | 'R') on an axis's lenses (and so their glow). */
 export function showSignal(axis, s) {
   const m = signalMaterials[axis];
   m.color.set(SIGNAL_COLORS[s]);

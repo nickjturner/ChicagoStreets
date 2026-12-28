@@ -13,6 +13,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PartBuilder, LAMP } from './car.js';
 import { put, rbox } from './car-heavy.js';
 import { PALETTE } from './materials.js';
+import { namePanel } from './street-names.js';
 
 const lathe = (pts, n = 14) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), n);
 /** A tube along points [[x, y, z]…] (a smooth curve through them). */
@@ -65,7 +66,7 @@ export function twinLamp() {
 // other corner is the same turned half round.) Heights are over the sidewalk.
 export const SIGNAL = { armY: 5.73, poleHead: { x: 0.5, y: 3.78, face: -Math.PI / 2 }, armHead: { y: 4.8 } };
 const HOUSING = '#2b2e36', PLATE = '#111216';
-const LENS_Y = [0.33, 0, -0.33], LENS_R = 0.11, LENS_Z = 0.165; // red, amber, green: over the head's centre, on its face
+const LENS_Y = [0.33, 0, -0.33], LENS_R = 0.125, LENS_Z = 0.165; // red, amber, green: over the head's centre, on its face
 /** A signal head facing +z, centred on the origin (through M): the black backplate (`plate`), housing and three hooded visors. */
 function head(pb, M, { plate = true } = {}) {
   const on = (g, color, crease = 0.8) => put(pb, g.applyMatrix4(M), color, 0, crease);
@@ -102,22 +103,42 @@ export function signalArmHead() {
   head(pb, new THREE.Matrix4().makeTranslation(0, y, 0));
   return pb.build().geometry;
 }
-/** Chicago's green street-name blade, riding on the arm (along x), white lettering both sides. */
+/** Chicago's green street-name blade, hung under the arm (along x) on two straps; its lettering is armNames'. */
+const ARM_BLADE_Y = SIGNAL.armY - 0.42;
 export function signalBlade() {
-  const pb = new PartBuilder(), y = SIGNAL.armY + 0.33;
-  put(pb, new RoundedBoxGeometry(2.3, 0.34, 0.06, 1, 0.025).translate(0, y, 0), PALETTE.streetSign, 0, 0.85);
-  put(pb, new RoundedBoxGeometry(2.22, 0.27, 0.065, 1, 0.02).translate(0, y, 0), '#f2f3ee', 0, 0.85); // the white border line…
-  put(pb, new RoundedBoxGeometry(2.18, 0.23, 0.07, 1, 0.018).translate(0, y, 0), PALETTE.streetSign, 0, 0.85); // …inside the edge
-  for (const s of [-1, 1]) for (let k = 0; k < 5; k++) pb.box(-0.82 + k * 0.41, y, s * 0.037, 0.3, 0.12, 0.01, PALETTE.signText);
-  for (const x of [-0.7, 0.7]) pb.box(x, SIGNAL.armY + 0.12, 0, 0.06, 0.16, 0.08, PALETTE.signalPole); // clamps to the arm
+  const pb = new PartBuilder(), y = ARM_BLADE_Y;
+  put(pb, new RoundedBoxGeometry(2.3, 0.34, 0.05, 1, 0.024).translate(0, y, 0), PALETTE.streetSign, 0, 0.85); // (its faces: armNames)
+  for (const x of [-0.7, 0.7]) pb.box(x, (SIGNAL.armY + y + 0.17) / 2, 0, 0.05, SIGNAL.armY - y - 0.17, 0.05, PALETTE.signalPole); // the straps up to the arm
   return pb.build().geometry;
+}
+/** The arm blade's name, both faces (street-names.js: slot 0). */
+export function armNames() {
+  const parts = [];
+  namePanel(parts, new THREE.Matrix4(), 0, ARM_BLADE_Y, 2.3, 0.34, 0.0262, 0);
+  const g = mergeGeometries(parts);
+  for (const q of parts) q.dispose();
+  return g;
 }
 /** One head's three lenses (an `aspect` of 0 red, 1 amber, 2 green per vertex: materials.js lights the one showing),
  *  the head facing `face` (radians about y) at (x, y, z). */
 export function signalLenses({ x = 0, y = 0, z = 0, face = 0 } = {}) {
   const M = new THREE.Matrix4().makeRotationY(face).setPosition(x, y, z), parts = [];
   LENS_Y.forEach((ly, k) => {
-    const g = new THREE.CircleGeometry(LENS_R, 16).translate(0, ly, LENS_Z).applyMatrix4(M);
+    const g = new THREE.CircleGeometry(LENS_R, 16).translate(0, ly, LENS_Z).applyMatrix4(M), n = g.getAttribute('position').count;
+    g.setAttribute('aspect', new THREE.Float32BufferAttribute(new Float32Array(n).fill(k), 1));
+    g.setAttribute('rim', new THREE.Float32BufferAttribute(Float32Array.from({ length: n }, (_, i) => (i ? 1 : 0)), 1)); // (0 at its centre: the hot core)
+    parts.push(g);
+  });
+  const g = mergeGeometries(parts);
+  for (const p of parts) p.dispose();
+  return g;
+}
+
+/** The glow round each of a head's lenses (materials.js signalHaloMaterials: only the lit one's shows), as signalLenses. */
+export function signalHalos({ x = 0, y = 0, z = 0, face = 0 } = {}) {
+  const M = new THREE.Matrix4().makeRotationY(face).setPosition(x, y, z), parts = [];
+  LENS_Y.forEach((ly, k) => {
+    const g = new THREE.PlaneGeometry(0.84, 0.84).translate(0, ly, LENS_Z + 0.02).applyMatrix4(M);
     g.setAttribute('aspect', new THREE.Float32BufferAttribute(new Float32Array(g.getAttribute('position').count).fill(k), 1));
     parts.push(g);
   });
@@ -128,19 +149,18 @@ export function signalLenses({ x = 0, y = 0, z = 0, face = 0 } = {}) {
 
 // --- the corner post: Chicago's usual signal ------------------------------------------------------------------------
 // Most of the city's junctions have no mast arm: on each corner a plain round post with a three-light head bolted to it
-// for each street (short brackets, no backplate), the pedestrian signal under them, and the two green street-name
-// blades crossed on its top, reaching out over the junction. (city.js keeps the mast arms for the big junctions.) Same
+// for each street (short brackets, no backplate), the two green street-name blades crossed under them, reaching out
+// over the junction, and the pedestrian signals under those. (city.js keeps the mast arms for the big junctions.) Same
 // frame as the mast-arm pole: the junction lies towards local −x and +z; the head for the street along z faces +z, the
 // one for the street along x faces −x.
-export const POST = { y: 3.3, ns: { x: -0.34, z: 0.04, face: 0 }, ew: { x: 0.04, z: 0.34, face: -Math.PI / 2 } };
-/** A short street-name blade from the post out along +x (its lettering on both faces). */
+export const POST = { y: 3.6, ns: { x: -0.34, z: 0.04, face: 0 }, ew: { x: 0.04, z: 0.34, face: -Math.PI / 2 } };
+// the blades, crossed under the heads: one out along −x (spanning the street along x), one out along +z, a hand apart
+const POST_BLADES = [new THREE.Matrix4().makeRotationY(Math.PI).setPosition(0, 2.86, 0), new THREE.Matrix4().makeRotationY(-Math.PI / 2).setPosition(0, 2.54, 0)];
+/** A short street-name blade from the post out along +x (its faces, border and name: postNames). */
 function postBlade(pb, M) {
   const on = (g, color, crease = 0.85) => put(pb, g.applyMatrix4(M), color, 0, crease);
-  on(new RoundedBoxGeometry(1.3, 0.3, 0.05, 1, 0.02).translate(0.72, 0, 0), PALETTE.streetSign);
-  on(new RoundedBoxGeometry(1.24, 0.24, 0.055, 1, 0.015).translate(0.72, 0, 0), '#f2f3ee');
-  on(new RoundedBoxGeometry(1.2, 0.2, 0.06, 1, 0.012).translate(0.72, 0, 0), PALETTE.streetSign);
-  for (const sz of [-1, 1]) for (let k = 0; k < 4; k++) on(new THREE.BoxGeometry(0.2, 0.1, 0.01).translate(0.34 + k * 0.26, 0, sz * 0.032), PALETTE.signText, 0);
-  on(new THREE.BoxGeometry(0.16, 0.36, 0.08).translate(0.07, 0, 0), PALETTE.signalPole); // its clamp on the post
+  on(new RoundedBoxGeometry(1.3, 0.3, 0.05, 1, 0.024).translate(0.82, 0, 0), PALETTE.streetSign); // (clear of the post: its end's lettering shows)
+  on(new THREE.BoxGeometry(0.1, 0.24, 0.07).translate(0.12, 0, 0), PALETTE.signalPole); // its clamp on the post
 }
 /** The corner post, with its two heads, the pedestrian signals and the crossed blades (~2.4k triangles). */
 export function signalPost() {
@@ -152,14 +172,20 @@ export function signalPost() {
     head(pb, M, { plate: false });
     for (const dy of [0.36, -0.36]) put(pb, new THREE.BoxGeometry(0.06, 0.06, 0.26).translate(0, dy, -0.3).applyMatrix4(M), P, 0, 0); // the brackets back to the post
     // the pedestrian signal under it: a small black box, its hand lens unlit
-    const Q = new THREE.Matrix4().makeRotationY(h.face).setPosition(h.x * 0.85, 2.35, h.z * 0.85);
+    const Q = new THREE.Matrix4().makeRotationY(h.face).setPosition(h.x * 0.85, 2.12, h.z * 0.85);
     put(pb, new RoundedBoxGeometry(0.3, 0.32, 0.24, 1, 0.03).applyMatrix4(Q), '#2b2e36', 0, 0.85);
     put(pb, new THREE.BoxGeometry(0.22, 0.22, 0.02).translate(0, 0, 0.125).applyMatrix4(Q), '#c8691e', 0, 0);
     put(pb, new THREE.BoxGeometry(0.05, 0.05, 0.2).translate(0, 0, -0.2).applyMatrix4(Q), P, 0, 0);
   }
-  // the blades, crossed on top: one out along −x (the street along z), one out along +z (the street along x), a hand apart
-  postBlade(pb, new THREE.Matrix4().makeRotationY(Math.PI).setPosition(0, 4.02, 0));
-  postBlade(pb, new THREE.Matrix4().makeRotationY(-Math.PI / 2).setPosition(0, 3.7, 0));
+  for (const M of POST_BLADES) postBlade(pb, M);
   return pb.build().geometry;
+}
+/** The post blades' names, both faces of each (street-names.js: slot 0 the blade out along −x, slot 1 along +z). */
+export function postNames() {
+  const parts = [];
+  POST_BLADES.forEach((M, k) => namePanel(parts, M, 0.82, 0, 1.3, 0.3, 0.0262, k));
+  const g = mergeGeometries(parts);
+  for (const q of parts) q.dispose();
+  return g;
 }
 
