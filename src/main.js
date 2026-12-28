@@ -152,14 +152,15 @@ async function start() {
   scene.add(hemi);
   const sun = new THREE.DirectionalLight('#fffee6', 2.2);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  const wideShadows = !mobile && debug.get('shadows') === 'wide'; // (?shadows=wide: the old desktop box, 4k over 420 m, to compare)
+  sun.shadow.mapSize.set(wideShadows ? 4096 : 2048, wideShadows ? 4096 : 2048);
   // A tight orthographic frustum round the player's car, 200 m (phones 190 m) each way, pushed a fixed 70 m ahead of
   // the car along its heading (updateSun), so forward shadow reach is about 270 m and rear reach 130 m and neither
   // depends on speed. The 2k map keeps ~20 cm texels over that span (a quarter of the old 4k / 420 m box's pixels
   // and far fewer casters: Safari ran the old one at a third of the frame). Shadows fade out smoothly over the
   // box's outer fifth (patched in below), so its edge never shows as a line where they pop in.
-  const SHADOW_HALF = mobile ? (perfTest === 'short' ? 120 : 190) : 200;
-  const SHADOW_AHEAD = mobile ? (perfTest === 'short' ? 40 : 60) : 70; // m: constant forward offset along the car's heading
+  const SHADOW_HALF = mobile ? (perfTest === 'short' ? 120 : 190) : wideShadows ? 420 : 200;
+  const SHADOW_AHEAD = mobile ? (perfTest === 'short' ? 40 : 60) : wideShadows ? 130 : 70; // m: constant forward offset along the car's heading
   const CASTER_MAX_H = 450; // m: tallest caster (Willis Tower); lets updateSun size the light distance to fit its long shadow
   // The shadow camera sits back along the light far enough (updateSun) that its near plane never cuts off a tall
   // building up-sun: at low sun such a tower throws a shadow across the whole view, and cutting it out makes that
