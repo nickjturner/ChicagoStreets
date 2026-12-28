@@ -437,6 +437,76 @@ class CtaTrain {
 }
 
 /** All CTA services on the 'L'. */
+// --- sparks off the third rail and the wheels: now and then, as the L really throws them — a crackle of a burst or
+// three from under one car, a blue-white flash at the shoe, bright streaks flying off and falling. Each train keeps
+// its own random clock (about one a minute and a half on the straight, several times as often grinding round the
+// Loop's tight corners), and only while it's moving at a fair pace, so most passes show none. ---
+const SPARK_MAX = 160, FLASH_MAX = 8;
+// additive light that leaves the comic filters' tags in the alpha alone (as the other glows do)
+const sparkBlend = (m) => Object.assign(m, { transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor });
+class TrackSparks {
+  constructor(scene) {
+    this.streaks = new THREE.InstancedMesh(new THREE.BoxGeometry(0.035, 0.035, 1).translate(0, 0, -0.5), sparkBlend(new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false })), SPARK_MAX);
+    this.streaks.frustumCulled = false;
+    this.streaks.name = 'L-sparks';
+    const cv = document.createElement('canvas'); cv.width = cv.height = 64;
+    const g = cv.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.2, 'rgba(200,225,255,0.9)'); gr.addColorStop(0.55, 'rgba(120,160,255,0.3)'); gr.addColorStop(1, 'rgba(80,120,255,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+    const tex = new THREE.CanvasTexture(cv);
+    this.flashes = Array.from({ length: FLASH_MAX }, () => {
+      const sp = new THREE.Sprite(sparkBlend(new THREE.SpriteMaterial({ map: tex, color: 0xffffff, fog: false })));
+      sp.visible = false; sp.name = 'L-spark-flash'; scene.add(sp);
+      return { sp, life: 0, age: 0 };
+    });
+    this.items = Array.from({ length: SPARK_MAX }, () => ({ life: 0, age: 0 }));
+    this.next = 0; this.nextFlash = 0;
+    const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+    for (let i = 0; i < SPARK_MAX; i++) { this.streaks.setMatrixAt(i, zero); this.streaks.setColorAt(i, new THREE.Color('#ffd27a')); }
+    this._zero = zero; this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._v = new THREE.Vector3(); this._z = new THREE.Vector3(0, 0, 1); this._p = new THREE.Vector3(); this._s = new THREE.Vector3(); this._c = new THREE.Color();
+    scene.add(this.streaks);
+  }
+  /** A burst at (x, y, z): out to the side `side` (a unit [x, z]) and back along the train's way, `n` sparks. */
+  burst(x, y, z, side, along, n) {
+    for (let k = 0; k < n; k++) {
+      const p = this.items[this.next]; this.next = (this.next + 1) % SPARK_MAX;
+      const sp = 2 + Math.random() * 5, out = 0.4 + Math.random() * 0.9, back = -0.3 - Math.random() * 0.8;
+      Object.assign(p, {
+        x, y, z, age: 0, life: 0.25 + Math.random() * 0.45,
+        vx: (side[0] * out + along[0] * back + (Math.random() - 0.5) * 0.6) * sp, vy: (0.2 + Math.random() * 0.9) * sp, vz: (side[1] * out + along[1] * back + (Math.random() - 0.5) * 0.6) * sp,
+      });
+      this._c.set(Math.random() < 0.3 ? '#fff6dc' : Math.random() < 0.6 ? '#ffd27a' : '#ff9a3a');
+      this.streaks.setColorAt(this.next === 0 ? SPARK_MAX - 1 : this.next - 1, this._c);
+    }
+    this.streaks.instanceColor.needsUpdate = true;
+    const f = this.flashes[this.nextFlash]; this.nextFlash = (this.nextFlash + 1) % FLASH_MAX;
+    f.sp.position.set(x, y + 0.1, z); f.life = 0.12 + Math.random() * 0.18; f.age = 0; f.sp.visible = true;
+  }
+  update(dt) {
+    let any = false;
+    for (let i = 0; i < SPARK_MAX; i++) {
+      const p = this.items[i];
+      if (p.age >= p.life) { if (p.life > 0) { this.streaks.setMatrixAt(i, this._zero); p.life = 0; any = true; } continue; }
+      p.age += dt; p.vy -= 9.8 * dt;
+      p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+      const sp = Math.hypot(p.vx, p.vy, p.vz), fade = 1 - p.age / p.life;
+      this._v.set(p.vx, p.vy, p.vz).divideScalar(sp || 1);
+      this._q.setFromUnitVectors(this._z, this._v);
+      this.streaks.setMatrixAt(i, this._m.compose(this._p.set(p.x, p.y, p.z), this._q, this._s.set(0.6 + fade * 0.6, 0.6 + fade * 0.6, Math.min(0.9, sp * 0.06) * fade + 0.05)));
+      any = true;
+    }
+    if (any) this.streaks.instanceMatrix.needsUpdate = true;
+    for (const f of this.flashes) {
+      if (!f.sp.visible) continue;
+      f.age += dt;
+      if (f.age >= f.life) { f.sp.visible = false; continue; }
+      const k = (1 - f.age / f.life) * (0.7 + Math.random() * 0.6); // (it flickers)
+      f.sp.scale.setScalar(1.6 + k * 3.2);
+      f.sp.material.opacity = Math.min(1, k);
+    }
+  }
+}
+
 export class LTrains {
   constructor(scene, map) {
     const bellowGeo = new THREE.BoxGeometry(2.2, 2.5, 1);
@@ -446,8 +516,43 @@ export class LTrains {
     this.trains = map.elevated.routes.map((r) => {
       const t = new CtaTrain(scene, r, map, starts[r.id] ?? Math.random(), bellowGeo, bellowMat, r.id === holidayId);
       if (r.id === holidayId) this.holiday = t;
+      t.sparkIn = 20 + Math.random() * 90; // (each on its own clock)
       return t;
     });
+    this.sparks = typeof document === 'undefined' ? null : new TrackSparks(scene);
+  }
+
+  /** Now and then a train throws sparks: its clock runs only while it's moving at a fair pace, faster on a tight curve. */
+  sparkle(dt) {
+    if (!this.sparks) return;
+    for (const t of this.trains) {
+      const lead = t.cars[0];
+      if (!lead?.visible || t.hiddenFor > 0) { t.lastH = undefined; continue; }
+      const h = lead.rotation.y;
+      let dh = t.lastH === undefined ? 0 : h - t.lastH;
+      dh -= Math.round(dh / (Math.PI * 2)) * Math.PI * 2;
+      t.lastH = h;
+      const curve = t.speed > 0.5 && dt > 0 ? Math.abs(dh) / (t.speed * dt) : 0; // (1 / the radius, m⁻¹)
+      if (t.crackle > 0) { // an event under way: its bursts a moment apart
+        t.crackleT -= dt;
+        if (t.crackleT <= 0) { this.sparkBurst(t); t.crackle--; t.crackleT = 0.08 + Math.random() * 0.25; }
+        continue;
+      }
+      if (t.speed < 4) continue;
+      t.sparkIn -= dt * (curve > 1 / 70 ? 5 : 1) * Math.min(1.5, t.speed / 10);
+      if (t.sparkIn <= 0) {
+        t.sparkIn = 40 + Math.random() * 100; // (about one a minute and a half on the straight)
+        t.crackle = 1 + Math.floor(Math.random() * 3); t.crackleT = 0; t.sparkCar = Math.floor(Math.random() * t.cars.length); t.sparkSide = Math.random() < 0.5 ? -1 : 1;
+      }
+    }
+    this.sparks.update(dt);
+  }
+  sparkBurst(t) {
+    const g = t.cars[t.sparkCar] ?? t.cars[0], h = g.rotation.y, fx = Math.sin(h), fz = Math.cos(h), rx = Math.cos(h), rz = -Math.sin(h);
+    const bogie = (Math.random() < 0.5 ? -1 : 1) * (CAR_LEN / 2 - 2.2), side = t.sparkSide * 0.85;
+    const x = g.position.x + fx * bogie + rx * side, z = g.position.z + fz * bogie + rz * side;
+    const dir = t.cars.length > 1 && t.sparkCar === t.cars.length - 1 ? -1 : 1; // (the rear cab is turned round)
+    this.sparks.burst(x, g.position.y + 0.12, z, [rx * t.sparkSide, rz * t.sparkSide], [fx * dir, fz * dir], 22 + Math.floor(Math.random() * 26));
   }
 
   /** Carols from the Holiday Train (December): 0…1 by distance from the listener to its nearest car. */
@@ -461,6 +566,7 @@ export class LTrains {
 
   update(dt) {
     for (const t of this.trains) t.update(dt, this.trains);
+    this.sparkle(dt);
   }
 
   /** Movable spans to hold the trains short of while they're up: [{ blocked(), … }] and a point-in-span test. */
