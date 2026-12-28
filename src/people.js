@@ -95,11 +95,11 @@ function at(P, y) {
 // --- the body (1.70 m; a = half-width, b = half-depth, cz = the section's centre; the clothes' outer surface) ----------
 const TORSO = [ // crotch → hips → waist → chest → shoulders → the trapezius' slope → the neck's foot
   [0.78, 0.15, 0.11, 0], [0.88, 0.185, 0.125, -0.005], [1.0, 0.172, 0.12, 0.004], [1.12, 0.178, 0.125, 0.01], [1.24, 0.192, 0.132, 0.016],
-  [1.33, 0.194, 0.122, 0.01], [1.395, 0.193, 0.1, 0], [1.44, 0.14, 0.082, -0.006], [1.475, 0.066, 0.06, 0],
+  [1.33, 0.205, 0.122, 0.01], [1.405, 0.204, 0.104, 0], [1.436, 0.185, 0.09, -0.004], [1.456, 0.13, 0.08, -0.006], [1.47, 0.066, 0.06, 0],
 ];
 const TORSO_F = [ // hers: narrower shoulders and waist, fuller hips, a bust
   [0.78, 0.155, 0.112, 0], [0.88, 0.192, 0.13, -0.008], [1.0, 0.158, 0.112, 0.004], [1.12, 0.164, 0.116, 0.01], [1.24, 0.18, 0.136, 0.028],
-  [1.33, 0.177, 0.118, 0.01], [1.395, 0.173, 0.096, 0], [1.44, 0.126, 0.078, -0.006], [1.475, 0.062, 0.057, 0],
+  [1.33, 0.186, 0.118, 0.01], [1.403, 0.182, 0.098, 0], [1.433, 0.166, 0.087, -0.004], [1.453, 0.118, 0.077, -0.006], [1.468, 0.062, 0.057, 0],
 ];
 const CROWN = 1.72;
 const HEAD = [ // chin → jaw → cheeks → eyes → brow, then a round cranium up to the crown (no peak)
@@ -108,7 +108,7 @@ const HEAD = [ // chin → jaw → cheeks → eyes → brow, then a round craniu
   [1.714, 0.034, 0.044, -0.01], [CROWN, 0.012, 0.016, -0.01],
 ];
 const HEAD_FAR = [0, 1, 3, 4, 6, 8, 9]; // (the rings the far figure and the crowds keep)
-const HIP = 0.87, HIP_X = 0.095, SH = 1.36, SH_X = 0.18, SH_X_F = 0.167; // the joints the rig turns about (the shoulder's under its line)
+const HIP = 0.87, HIP_X = 0.095, SH = 1.36, SH_X = 0.19, SH_X_F = 0.176; // the joints the rig turns about (the shoulder's under its line)
 // hairlines: the lowest the hair (a cap, a beanie, a hood) comes at each angle round the head — 0 straight ahead, π
 // behind — as [angle, y] knots, straight between
 const LINES = {
@@ -223,9 +223,9 @@ function bandOn(pb, rows, y, h, color, grow = 0.0018) {
 }
 /** An almond eye's outline (unscaled [x, y]): pointed corners, the upper lid higher, the outer corner (side sx) raised. */
 function almond(x0, y0, sx, n) {
-  const a = 0.0132, up = 0.0078, lo = 0.0056, tilt = 0.14, out = [];
-  for (let k = 0; k <= n; k++) { const u = -1 + (2 * k) / n; out.push([x0 + u * a, y0 + up * (1 - u * u) ** 0.85 + tilt * sx * u * a]); }
-  for (let k = n - 1; k >= 1; k--) { const u = -1 + (2 * k) / n; out.push([x0 + u * a, y0 - lo * (1 - u * u) ** 0.85 + tilt * sx * u * a]); }
+  const a = 0.0125, up = 0.0098, lo = 0.0082, tilt = 0.1, out = [];
+  for (let k = 0; k <= n; k++) { const u = -1 + (2 * k) / n; out.push([x0 + u * a, y0 + up * (1 - u * u) ** 0.6 + tilt * sx * u * a]); }
+  for (let k = n - 1; k >= 1; k--) { const u = -1 + (2 * k) / n; out.push([x0 + u * a, y0 - lo * (1 - u * u) ** 0.6 + tilt * sx * u * a]); }
   return out;
 }
 /** A baseball cap's peak (unscaled y): curved across, out from the crown's front (dir 1; −1: worn backwards). */
@@ -544,10 +544,9 @@ export function personArmV2(pb, fig, sx, pose = 'down', { origin = false } = {})
     : [S[0] - sx * (fig.shoulder[0] - fig.head.w / 2 - 0.02), fig.head.eye - (origin ? fig.shoulder[1] : 0) - 0.02, S[2] + 0.05]; // (phone: by the cheek)
   const g = Math.min(1.2, 1 + (fig.g - 1) * 0.7), cl = fig.coat, sk = fig.skin, kind = fig.sleeveKind ?? 'long';
   // the run: the shoulder (tucked in under the torso's shoulder line), the deltoid, upper arm, elbow, forearm, cuff, wrist
-  const all = [[S[0] - sx * 0.032, S[1] - 0.008, S[2]], midp(S, E, 0.14), midp(S, E, 0.55), E, midp(E, W, 0.4), midp(E, W, 0.86), W]; // (its top tucked under the shoulder line)
-  const loose = kind === 'short' ? 1.05 : 1; // (a T-shirt's sleeve a touch loose)
-  // (the shoulder's cap no fuller than the upper arm under it: flat shoulders, not a gym-goer's delts)
-  const allSecs = [[0.046, 0.048], [0.052, 0.056], [0.054, 0.057], [0.05, 0.053], [0.05, 0.052], [0.046, 0.047], [0.03, 0.032]];
+  const all = [[S[0] - sx * 0.025, S[1] + 0.012, S[2]], midp(S, E, 0.14), midp(S, E, 0.55), E, midp(E, W, 0.4), midp(E, W, 0.86), W];
+  const loose = kind === 'short' ? 1.12 : 1; // (a T-shirt's sleeve flares a little)
+  const allSecs = [[0.05, 0.05], [0.062, 0.066], [0.058, 0.061], [0.05, 0.053], [0.05, 0.052], [0.046, 0.047], [0.03, 0.032]];
   const keep = lod >= 2 ? [0, 3, 6] : lod === 1 ? [0, 1, 3, 4, 5, 6] : [0, 1, 2, 3, 4, 5, 6];
   let pts = keep.map((i) => all[i]), secs = keep.map((i) => [allSecs[i][0] * g, allSecs[i][1] * g]);
   let u = keep.map((i) => [0, 0.06, 0.25, 0.5, 0.7, 0.9, 1][i]); // (how far along the arm each ring is)
@@ -592,7 +591,7 @@ export function personArmV2(pb, fig, sx, pose = 'down', { origin = false } = {})
 // --- the crowds' figure: instanced in hundreds and seen packed from a distance (park-events.js festivals, the parade's
 // spectators, the café diners), so the same build in few six-sided rings (~200 triangles): the body in one colour and
 // the head apart, so a crowd can colour each per person ---
-const CROWD_TORSO = [[0.8, 0.15, 0.11, 0], [0.9, 0.185, 0.125, -0.005], [1.12, 0.178, 0.125, 0.01], [1.3, 0.19, 0.125, 0.01], [1.4, 0.19, 0.1, 0], [1.45, 0.13, 0.08, 0], [1.48, 0.066, 0.06, 0]];
+const CROWD_TORSO = [[0.8, 0.15, 0.11, 0], [0.9, 0.185, 0.125, -0.005], [1.12, 0.178, 0.125, 0.01], [1.3, 0.2, 0.125, 0.01], [1.405, 0.2, 0.1, 0], [1.44, 0.172, 0.088, -0.004], [1.462, 0.12, 0.078, -0.006], [1.478, 0.066, 0.06, 0]];
 const CROWD_HEAD = [[1.46, 0.056, 0.054, 0], [1.52, 0.06, 0.07, 0.02], [1.61, 0.077, 0.098, 0.004], [1.67, 0.073, 0.095, -0.006], [1.705, 0.042, 0.052, -0.01]];
 /** A crowd figure's body into `pb`: standing (one arm `up`), sitting on the ground legs out (`sit`), or on a chair at a
  *  table (`chair`: a 0.47 m seat, forearms on the table). */
@@ -608,10 +607,10 @@ export function crowdBody(pb, color, { legs = color, up = false, sit = false, ch
       tube(pb, [[sx * 0.105, 0.05, 0.01], [sx * 0.1, 0.48, 0.018], [sx * 0.095, 0.88, 0]], [[0.07, 0.075], [0.075, 0.08], [0.1, 0.105]], legs, 6, { capStart: true });
       pb.box(sx * 0.105, 0.045, 0.06, 0.11, 0.09, 0.27, legs); // the foot
     }
-    const S = [sx * 0.18, 1.36 + dy, 0], arm = up && sx > 0 && !sit && !chair;
+    const S = [sx * 0.19, 1.36 + dy, 0], arm = up && sx > 0 && !sit && !chair;
     const E = arm ? [sx * 0.29, 1.6, 0.03] : chair ? [sx * 0.23, 0.82, 0.06] : [sx * 0.23, 1.07 + dy, 0.01];
     const W = arm ? [sx * 0.31, 1.86, 0.05] : chair ? [sx * 0.2, 0.79, 0.32] : [sx * 0.25, 0.82 + dy, 0.035];
-    tube(pb, [[S[0] - sx * 0.02, S[1] + 0.01, 0], E, W], [[0.05, 0.054], [0.05, 0.053], [0.045, 0.047]], color, 6, { capEnd: true });
+    tube(pb, [[S[0] - sx * 0.02, S[1] + 0.01, 0], E, W], [[0.06, 0.064], [0.052, 0.055], [0.045, 0.047]], color, 6, { capEnd: true });
   }
 }
 /** A crowd figure's head (and neck) into `pb`, in `skin`; with `hair` or a `beanie`, its cap over the crown. */
@@ -637,7 +636,7 @@ class SlotBuilder extends PartBuilder {
     return r;
   }
 }
-const CUT_TORSO = [[0.78, 0.15, 0.11, 0], [0.88, 0.185, 0.125, -0.005], [1.0, 0.172, 0.12, 0.004], [1.12, 0.178, 0.125, 0.01], [1.24, 0.192, 0.132, 0.016], [1.33, 0.194, 0.122, 0.01], [1.395, 0.193, 0.1, 0], [1.44, 0.14, 0.082, -0.006], [1.475, 0.066, 0.06, 0]];
+const CUT_TORSO = [[0.78, 0.15, 0.11, 0], [0.88, 0.185, 0.125, -0.005], [1.0, 0.172, 0.12, 0.004], [1.12, 0.178, 0.125, 0.01], [1.24, 0.192, 0.132, 0.016], [1.33, 0.205, 0.122, 0.01], [1.405, 0.204, 0.104, 0], [1.436, 0.185, 0.09, -0.004], [1.456, 0.13, 0.08, -0.006], [1.47, 0.066, 0.06, 0]];
 const cutCache = new Map();
 /** One crowd cut's geometry — 'jacket', 'hoodie', 'coat', 'puffer', 'tee', 'tank' — as a man's, or (':f') a woman's
  *  build and hair, or (':cap') in a baseball cap; standing, seated ('chair', 'bench': on a seat ~0.47 m up, forearms on
@@ -725,14 +724,14 @@ export function crowdCut(cut, pose = 'stand') {
   const shx = fem ? SH_X_F : SH_X, out = fem ? 0.02 : 0;
   for (const sx of [-1, 1]) {
     const part = stand ? (sx < 0 ? 3 : 4) : 0;
-    const S = [sx * shx, Y(1.36), 0], S0 = [S[0] - sx * 0.032, S[1] - 0.008, 0];
+    const S = [sx * shx, Y(1.36), 0], S0 = [S[0] - sx * 0.025, S[1] + 0.012, 0];
     const E = stand || pose === 'ground' ? [S[0] + sx * (0.04 + out * 0.6), S[1] - 0.29, -0.01] : [sx * 0.23, 0.85, 0.06];
     const Wr = stand || pose === 'ground' ? [E[0] + sx * (0.02 + out * 0.4), E[1] - 0.25, E[2] + 0.035] : [sx * 0.2, 0.8, 0.32];
     const Sd = midp(S, E, 0.15), Mid = midp(S, E, 0.6), Cf = midp(E, Wr, 0.82);
-    const secs = { S0: [0.046, 0.048], Sd: [0.052, 0.056], Mid: [0.054, 0.057], E: [0.05, 0.053], Cf: [0.046, 0.047], W: [0.03, 0.032] }; // (flat shoulders)
+    const secs = { S0: [0.05, 0.05], Sd: [0.062, 0.066], Mid: [0.056, 0.059], E: [0.05, 0.053], Cf: [0.046, 0.047], W: [0.03, 0.032] };
     if (base === 'tank') b.as(SKIN, part, () => tube(b, [S0, Sd, E, Wr], [secs.S0, [0.05, 0.053], [0.042, 0.044], [0.03, 0.032]], W, NL, { capStart: true, capEnd: false }));
     else if (base === 'tee') {
-      b.as(TOP, part, () => tube(b, [S0, Sd, Mid], [secs.S0, [0.056, 0.06], [0.058, 0.061]], W, NL, { capStart: true, capEnd: true }));
+      b.as(TOP, part, () => tube(b, [S0, Sd, Mid], [secs.S0, [0.068, 0.072], [0.066, 0.07]], W, NL, { capStart: true, capEnd: true }));
       b.as(SKIN, part, () => tube(b, [Mid, E, Wr], [[0.045, 0.047], [0.042, 0.044], [0.03, 0.032]], W, NL, { capStart: false, capEnd: false }));
     } else {
       b.as(TOP, part, () => tube(b, [S0, Sd, E, Cf], [secs.S0, secs.Sd, secs.E, secs.Cf], W, NL, { capStart: true, capEnd: false }));
