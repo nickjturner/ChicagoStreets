@@ -705,10 +705,33 @@ export function xrayMaterials() {
 
 // Traffic-signal lamps (unlit so they pop). Colors are driven by traffic.js Signals.
 export const SIGNAL_COLORS = { G: '#3ae374', Y: '#ffc312', R: '#ff3b30' };
-export const signalMaterials = {
-  NS: new THREE.MeshBasicMaterial({ color: SIGNAL_COLORS.G }),
-  EW: new THREE.MeshBasicMaterial({ color: SIGNAL_COLORS.R }),
-};
+// Each head has three lenses (street-furniture.js: an `aspect` per vertex, 0 red at the top, 1 amber, 2 green): the
+// one for the axis's state shows its colour, the other two are dark glass with a hint of their own.
+const ASPECT = { R: 0, Y: 1, G: 2 };
+function signalMaterial(s) {
+  const m = new THREE.MeshBasicMaterial({ color: SIGNAL_COLORS[s] });
+  m.userData.state = { value: ASPECT[s] };
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uState = m.userData.state;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aspect;\nvarying float vAspect;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvAspect = aspect;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uState;\nvarying float vAspect;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        vec3 own = vAspect < 0.5 ? vec3( 1.0, 0.05, 0.03 ) : vAspect < 1.5 ? vec3( 1.0, 0.55, 0.01 ) : vec3( 0.04, 0.77, 0.17 );
+        if ( abs( vAspect - uState ) > 0.5 ) diffuseColor.rgb = own * 0.09 + vec3( 0.012, 0.013, 0.016 );`);
+  };
+  m.customProgramCacheKey = () => 'signal-lens-aspect';
+  return m;
+}
+export const signalMaterials = { NS: signalMaterial('G'), EW: signalMaterial('R') };
+/** Show state s ('G' | 'Y' | 'R') on an axis's lenses. */
+export function showSignal(axis, s) {
+  const m = signalMaterials[axis];
+  m.color.set(SIGNAL_COLORS[s]);
+  m.userData.state.value = ASPECT[s];
+}
 
 // ---------------------------------------------------------------------------
 // Facade patterns for real OSM buildings. Per-vertex `facade` = (style, topY, baseY, raised) and

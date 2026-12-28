@@ -11,7 +11,7 @@ import { Polyline, quadBezier, cubicBezier, offsetPolyline } from './path.js';
 
 const TALL_ONLY = (it) => it.tag === 'tall';
 const NO_CUT = (it) => !it.tag?.cut;
-import { SIGNAL_COLORS, signalMaterials } from './materials.js';
+import { showSignal } from './materials.js';
 
 export class Signals {
   constructor() {
@@ -37,8 +37,8 @@ export class Signals {
   }
   apply() {
     const p = this.phases[this.i];
-    signalMaterials.NS.color.set(SIGNAL_COLORS[p.NS]);
-    signalMaterials.EW.color.set(SIGNAL_COLORS[p.EW]);
+    showSignal('NS', p.NS);
+    showSignal('EW', p.EW);
   }
   state(axis) {
     return this.phases[this.i][axis];
