@@ -1479,9 +1479,30 @@ function buildSignals(ctx) {
   // drawn), each part its pole's (a knocked-down pole flies whole: poles.js)
   // The big junctions (a road ~18 m across or more, or two wide ones) get the mast arm over the road; the rest — most of
   // the city — Chicago's corner post, its heads on the post itself and the street-name blades crossed on top.
+  // Every corner of the crossing has one, each turned so its heads face the traffic coming at it from across the
+  // junction, and a road split in two carriageways (two nodes a short link apart) gets one on the nose of its median
+  // island either side of the crossing, where there is a kerbed one. The mast arm reaches over the far-right lanes of
+  // its approach: the NS road's from the NE / SW corners, the EW road's from the SE / NW (`swap`: its arm shows the EW
+  // state, its pole's head the NS); the median gets a post. The crossings with the most named streets stand theirs
+  // first (no two poles 6.5 m apart), and a slip lane's node just beside one stands only the corners either side of
+  // its slip lane, where the crossing proper's kerb has stepped back for it.
   const poles = [], arms = [], heads = [], blades = [], posts = [];
-  for (const n of map.nodes) {
-    if (!n.signal || n.major < 3) continue;
+  const CORNERS = [[1, -1, 0, false], [-1, 1, Math.PI, false], [1, 1, -Math.PI / 2, true], [-1, -1, Math.PI / 2, true]];
+  const corner = (sx, sz) => CORNERS.find((c) => c[0] === sx && c[1] === sz);
+  const SLIDES = [[0, 0], [1.5, 0], [0, 1.5], [3, 0], [0, 3], [4.5, 0], [0, 4.5]];
+  const taken = [];
+  const named = (n) => map.adjacency[n.id].filter(({ edge: e }) => !e.minor && e.name && !/_link$/.test(e.cls ?? '')).length;
+  const junctions = map.nodes.filter((n) => n.signal && n.major >= 3).sort((a, b) => named(b) - named(a) || b.major - a.major || a.id - b.id);
+  const isSlip = (e) => !e.minor && (!e.name || /_link$/.test(e.cls ?? ''));
+  // a slip node's own legs' directions ([sx, 0] or [0, sz]), or null for a crossing proper
+  const slipLegs = (n) => {
+    if (!map.adjacency[n.id].some(({ edge: e }) => isSlip(e)) || !junctions.some((o) => o !== n && Math.hypot(o.x - n.x, o.z - n.z) < 10 && named(o) > named(n))) return null;
+    return map.adjacency[n.id].filter(({ edge: e }) => isSlip(e)).map(({ edge: e, atStart }) => {
+      const p = e.pts, [ax, az] = atStart ? p[0] : p[p.length - 1], [bx, bz] = atStart ? p[1] : p[p.length - 2];
+      return Math.abs(bx - ax) > Math.abs(bz - az) ? [Math.sign(bx - ax), 0] : [0, Math.sign(bz - az)];
+    });
+  };
+  const halves = (n) => {
     let hwNS = 0, hwEW = 0;
     for (const { edge: e } of map.adjacency[n.id]) {
       if (e.minor) continue;
@@ -1489,20 +1510,49 @@ function buildSignals(ctx) {
       if (Math.abs(bz - az) > Math.abs(bx - ax)) hwNS = Math.max(hwNS, e.w / 2);
       else hwEW = Math.max(hwEW, e.w / 2);
     }
-    hwNS ||= hwEW;
-    hwEW ||= hwNS;
+    return [hwNS || hwEW, hwEW || hwNS];
+  };
+  // the first free spot of the candidates; a pole stood there (a post, or with `arm` its mast arm over the road)
+  const stand = (cands, [sx, sz, rot, swap], arm) => {
+    let px, pz;
+    for (const [x, z] of cands) {
+      if (taken.some(([tx, tz]) => (tx - x) ** 2 + (tz - z) ** 2 < 42)) return; // (a corner another node has stood)
+      if (ctx.onSidewalk(x, z, 0.6)) { px = x; pz = z; break; }
+    }
+    if (px === undefined) return;
+    taken.push([px, pz]);
+    const id = ctx.poles.add(px, pz, 'signal', arm ? 6.5 : 4.4);
+    ctx.poles.collider(id, 0.35);
+    const y = groundAt(px, pz) + SLAB_H;
+    if (!arm) { posts.push({ x: px, y, z: pz, rot, id, swap }); return; }
+    // the arm over the half of the road its approach drives on (local −x, turned by rot)
+    const ax = swap ? 0 : -sx, az = swap ? -sz : 0, len = arm;
+    poles.push({ x: px, y, z: pz, rot, id, swap });
+    arms.push({ x: px, y, z: pz, rot, id, len });
+    heads.push({ x: px + ax * len, y, z: pz + az * len, rot, id, swap });
+    blades.push({ x: px + (ax * len) / 2, y, z: pz + (az * len) / 2, rot, id });
+  };
+  for (const n of junctions) {
+    const [hwNS, hwEW] = halves(n), legs = slipLegs(n);
     const big = Math.max(hwNS, hwEW) >= 9 || hwNS + hwEW >= 16;
-    for (const [sx, sz] of [[1, -1], [-1, 1]]) {
-      const px = n.x + sx * (hwNS + 1.4), pz = n.z + sz * (hwEW + 1.4);
-      if (!ctx.onSidewalk(px, pz, 0.6)) continue;
-      const id = ctx.poles.add(px, pz, 'signal', big ? 6.5 : 4.4);
-      ctx.poles.collider(id, 0.35);
-      const len = Math.min(6.5, hwNS + 1), rot = sx > 0 ? 0 : Math.PI, y = groundAt(px, pz) + SLAB_H;
-      if (!big) { posts.push({ x: px, y, z: pz, rot, id }); continue; }
-      poles.push({ x: px, y, z: pz, rot, id });
-      arms.push({ x: px, y, z: pz, rot, id, len });
-      heads.push({ x: px - sx * len, y, z: pz, rot, id });
-      blades.push({ x: px - (sx * len) / 2, y, z: pz, rot, id });
+    for (const c of CORNERS) {
+      if (legs && !legs.some(([lx, lz]) => lx === c[0] || lz === c[1])) continue;
+      // the corner itself, or (a wide kerb radius, a kiosk in the way) slid back along either kerb a step or three
+      const [sx, sz, , swap] = c, cx = n.x + sx * (hwNS + 1.4), cz = n.z + sz * (hwEW + 1.4);
+      stand(SLIDES.map(([kx, kz]) => [cx + sx * kx, cz + sz * kz]), c, big && Math.min(6.5, (swap ? hwEW : hwNS) + 1));
+    }
+  }
+  // the median noses: between two carriageway nodes, out past the crossing street's kerb on either side
+  for (const n of junctions) {
+    for (const { edge: e, other } of map.adjacency[n.id]) {
+      const o = map.nodes[other];
+      if (e.minor || e.len > 30 || other < n.id || !o.signal || o.major < 3) continue;
+      const mx = (n.x + o.x) / 2, mz = (n.z + o.z) / 2, [hwNS, hwEW] = halves(n);
+      const alongZ = Math.abs(o.z - n.z) > Math.abs(o.x - n.x); // the link runs N–S: the split road runs E–W
+      for (const s of [1, -1]) {
+        const cands = [0, 1.5, 3, 4.5, 6, 7.5].map((k) => alongZ ? [mx + s * (hwNS + 1.4 + k), mz] : [mx, mz + s * (hwEW + 1.4 + k)]);
+        stand(cands, alongZ ? corner(s, -s) : corner(s, s), 0);
+      }
     }
   }
   const group = new THREE.Group();
@@ -1523,12 +1573,19 @@ function buildSignals(ctx) {
   set(signalArm(), thin, arms, 'signal-arms', {}, (l) => l.len);
   set(signalArmHead(), thin, heads, 'signal-heads');
   set(signalBlade(), thin, blades, 'signal-blades');
-  // the lenses (never cut for size: a lit lens still shows; no shadow): the arm's heads show the NS state, the poles' the EW
-  set(signalLenses({ y: SIGNAL.armHead.y }), signalMaterials.NS, heads, 'signal-lamps-NS', { cast: false, feat: Infinity });
-  set(signalLenses({ x: SIGNAL.poleHead.x, y: SIGNAL.poleHead.y, face: SIGNAL.poleHead.face }), signalMaterials.EW, poles, 'signal-lamps-EW', { cast: false, feat: Infinity });
+  // the lenses (never cut for size: a lit lens still shows; no shadow), one set per lens and state: an arm's heads show
+  // its road's state, its pole's head the other's; a post's first head the NS state and its second the EW, swapped on
+  // the corners turned a quarter
+  const lit = { cast: false, feat: Infinity };
+  const lenses = (geo, list, name, first, second) => {
+    set(geo, signalMaterials[first], list.filter((l) => !l.swap), `${name}-${first}`, lit);
+    set(geo, signalMaterials[second], list.filter((l) => l.swap), `${name}-${second}`, lit);
+  };
+  lenses(signalLenses({ y: SIGNAL.armHead.y }), heads, 'signal-lamps', 'NS', 'EW');
+  lenses(signalLenses({ x: SIGNAL.poleHead.x, y: SIGNAL.poleHead.y, face: SIGNAL.poleHead.face }), poles, 'signal-pole-lamps', 'EW', 'NS');
   set(signalPost(), thin, posts, 'signal-posts');
-  set(signalLenses({ x: POST.ns.x, y: POST.y, z: POST.ns.z, face: POST.ns.face }), signalMaterials.NS, posts, 'signal-post-lamps-NS', { cast: false, feat: Infinity });
-  set(signalLenses({ x: POST.ew.x, y: POST.y, z: POST.ew.z, face: POST.ew.face }), signalMaterials.EW, posts, 'signal-post-lamps-EW', { cast: false, feat: Infinity });
+  lenses(signalLenses({ x: POST.ns.x, y: POST.y, z: POST.ns.z, face: POST.ns.face }), posts, 'signal-post-lamps-a', 'NS', 'EW');
+  lenses(signalLenses({ x: POST.ew.x, y: POST.y, z: POST.ew.z, face: POST.ew.face }), posts, 'signal-post-lamps-b', 'EW', 'NS');
   return group;
 }
 

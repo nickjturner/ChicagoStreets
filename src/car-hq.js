@@ -53,7 +53,7 @@ const FIN = {
   dash: { color: '#19191d', rough: 0.7, metal: 0 },
   head: { color: '#eef2f6', rough: 0.04, metal: 0, lamp: TAG.head, clear: 1 },
   drl: { color: '#fbfdff', rough: 0.04, metal: 0, lamp: TAG.head, clear: 1 }, // (a modern car's LED running-light strip)
-  bowl: { color: '#cdd2da', rough: 0.12, metal: 1 },
+  bowl: { color: '#cdd2da', rough: 0.12, metal: 1, lamp: TAG.head }, // (the projector: lit after dark with the lens round it)
   tail: { color: '#d92b1d', rough: 0.06, metal: 0, lamp: TAG.tail, clear: 1 }, // (the icon's red-orange, on every car)
   tailDark: { color: '#3d070c', rough: 0.08, metal: 0, clear: 1 },
   tailHero: { color: '#e2321d', rough: 0.06, metal: 0, lamp: TAG.tail, clear: 1 }, // (the icon's glowing red-orange bars)
@@ -754,15 +754,15 @@ function exhaust(kit, xs, y, r = 0.034) {
  */
 function sedanEnds(kit) {
   const min = kit.d.min;
-  // the nose: slim LED clusters along the top of the tall front face, just under the hood's edge, in gloss-black
-  // housings (two projectors, a running-light brow along the top, the flasher at the outer corner); the grille between
-  // and under them, a silver line over it; the lower intake, its silver lip
-  const head = [[0.38, 0.61, 0.03], [0.92, 0.63, 0.05], [0.975, 0.745, 0.04], [0.44, 0.73, 0.04]];
-  kit.front(offsetPoly(head, 0.016), 0.016, FIN.gloss, { inset: 0.008 });
+  // the nose: big squared-off lamp clusters at the top corners of the tall front face, reaching up onto the hood's
+  // edge, in gloss-black housings (two projectors, a running-light brow along the top, the flasher upright at the outer
+  // end); the grille between and under them, a silver line over it; the lower intake, its silver lip
+  const head = [[0.39, 0.545, 0.022], [0.955, 0.555, 0.032], [0.975, 0.79, 0.032], [0.41, 0.778, 0.022]];
+  kit.front(offsetPoly(head, 0.018), 0.016, FIN.gloss, { inset: 0.008 });
   kit.front(head, 0.014, FIN.head, { inset: 0.004 });
-  for (const x of [0.55, 0.74]) roundLamp(kit, x, 0.672, 0.042, FIN.bowl, { lift: 0.008 });
-  if (!min) kit.front([[0.45, 0.708, 0.004], [0.96, 0.723, 0.004], [0.965, 0.735, 0.004], [0.46, 0.72, 0.004]], 0.006, FIN.drl, { inset: -0.006 });
-  kit.front([[0.86, 0.63, 0.01], [0.92, 0.635, 0.01], [0.925, 0.67, 0.01], [0.865, 0.665, 0.01]], 0.01, FIN.ind, { inset: -0.01 });
+  for (const x of [0.525, 0.74]) roundLamp(kit, x, 0.655, 0.06, FIN.bowl, { lift: 0.008 });
+  if (!min) kit.front([[0.44, 0.745, 0.005], [0.945, 0.755, 0.005], [0.95, 0.77, 0.005], [0.45, 0.76, 0.005]], 0.006, FIN.drl, { inset: -0.006 });
+  kit.front([[0.87, 0.575, 0.012], [0.94, 0.58, 0.012], [0.945, 0.725, 0.012], [0.875, 0.72, 0.012]], 0.01, FIN.ind, { inset: -0.01 });
   kit.side(rect(2.05, 0.66, 2.25, 0.7, 0.015), -0.004, 0.012, FIN.ind, { bevel: 0.003 }); // the amber side marker
   kit.front(rect(-0.35, 0.4, 0.35, 0.64, 0.05), 0.012, FIN.gloss, { inset: 0.006, both: false });
   if (!min) for (let i = 0; i < 4; i++) kit.front(rect(-0.31, 0.44 + i * 0.048, 0.31, 0.452 + i * 0.048, 0.004), 0.008, FIN.darkAlloy, { inset: -0.005, both: false });
