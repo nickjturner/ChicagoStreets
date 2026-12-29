@@ -5,12 +5,14 @@
 //
 // Every parked car in the city (the lots' too, parking.js) is drawn by one ParkedCars set: a BatchedMesh per
 // 400 m square, each car culled on its own, painted from its batch colour (parkedCarMaterial), and only close
-// up as the full model — past LOD_FAR it is a six-box stand-in (~70 triangles against ~470).
+// up as the full model — past carRanges().parkedLod (car-hq.js: ~40–45 m, nearer on a phone) its stand-in, the 'lod'
+// kit (~1.7–2.4k triangles against ~4.4–6k); only the cars inside parkedShadow (~50 m) cast a shadow (the soft patch
+// under each one stays), and past that the ones the buildings hide aren't drawn at all.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildCarModel, buildParkedLod, PartBuilder, LAMP, beamGeometry } from './car.js';
 import { vehicleMaterial, parkedCarMaterial, parkedHazard, parkedHead, lampLevels, parkedBeamMaterial } from './materials.js';
-import { HQ_ON, isHQ, hqParkedGeometry, parkedHQMaterial, packParked } from './car-hq.js';
+import { HQ_ON, isHQ, hqParkedGeometry, parkedHQMaterial, packParked, carRanges } from './car-hq.js';
 import { groundAt } from './terrain.js';
 import { mulberry32, SLAB_H } from './mapData.js';
 import { Polyline } from './path.js';
@@ -35,9 +37,10 @@ const DIMS = { sedan: { length: 4.8, width: 2.3 }, van: { length: 5.6, width: 2.
 /** A parked kind's length, bumpers included (m): for fitting it into a stall. */
 export const parkedLength = (kind) => (DIMS[kind] ?? DIMS.sedan).length;
 const CELL = 400; // m: one BatchedMesh per square
-// m: back to the full model inside NEAR, the stand-in past FAR (the high-detail cars swap nearer: car-hq.js's stand-in is
-// a whole car in its own right, ~2.3k triangles against the old one's ~70, and the full one ~9k against ~470–750)
-const LOD_NEAR = HQ_ON ? 55 : 115, LOD_FAR = HQ_ON ? 70 : 135;
+// m: back to the full model inside NEAR, the stand-in past FAR — the old low-poly cars' (?hq=0; the high-detail ones go
+// by carRanges(): their stand-in is a whole car in its own right)
+const LOD_NEAR = 115, LOD_FAR = 135;
+const _shadowPass = THREE.BatchedMesh.prototype.onBeforeShadow;
 const SEEN = 1.5; // m, about a car's height: once that's under a pixel the car isn't drawn (update)
 
 // --- the bays ----------------------------------------------------------------------------------------------
@@ -399,6 +402,15 @@ export class ParkedCars {
       bm.sortObjects = false; // opaque: no need to sort thousands of cars every frame
       bm.perObjectFrustumCulled = true;
       bm.castShadow = true;
+      // (the sun's shadow pass draws only the cars inside the shadow line: the ones past it, though drawn, are left
+      // out of it for that pass alone — the batch builds each pass's draw list from its cars' visibility)
+      cell.noCast = [];
+      bm.onBeforeShadow = function (...args) {
+        const off = cell.noCast;
+        for (const c of off) if (c.shown) this.setVisibleAt(c.id, false);
+        _shadowPass.apply(this, args);
+        for (const c of off) if (c.shown) this.setVisibleAt(c.id, true);
+      };
       bm.receiveShadow = true;
       bm.name = 'parked-cars';
       bm.computeBoundingBox();
@@ -450,23 +462,31 @@ export class ParkedCars {
         if (c.vis !== vis) { c.vis = vis; this.show(cell, c); }
       }
     }
+    const R = HQ_ON ? carRanges() : null, [out, back] = R ? R.parkedLod : [LOD_FAR, LOD_NEAR];
+    const [shOut, shBack] = R ? R.parkedShadow : [Infinity, Infinity]; // (?hq=0: every car casts, as before)
     for (const cell of this.cells) {
-      const far = Math.hypot(cell.cx - x, cell.cz - z) - cell.r > LOD_FAR;
-      if (far && cell.far) continue;
+      const dc = Math.hypot(cell.cx - x, cell.cz - z) - cell.r, far = dc > out, dark = dc > shOut; // (the whole square)
+      cell.bm.castShadow = !dark;
+      if (far && cell.far && dark && cell.dark) continue;
       cell.far = far;
+      cell.dark = dark;
+      cell.noCast.length = 0;
       for (const c of cell.cars) {
         const d = Math.hypot(c.x - x, y, c.z - z);
-        const lod = far || (c.lod ? d > LOD_NEAR : d > LOD_FAR);
-        if (lod === c.lod) continue;
-        cell.bm.setGeometryIdAt(c.id, lod ? cell.ids[c.kind].lod : cell.ids[c.kind].full);
-        c.lod = lod;
+        const lod = far || (c.lod ? d > back : d > out); // (each with its gap: no flicker on the line)
+        if (lod !== c.lod) {
+          cell.bm.setGeometryIdAt(c.id, lod ? cell.ids[c.kind].lod : cell.ids[c.kind].full);
+          c.lod = lod;
+        }
+        c.cast = !dark && (c.cast === false ? d < shBack : d < shOut);
+        if (!c.cast) cell.noCast.push(c);
       }
     }
   }
 
   /**
-   * Every frame: a car on screen that the buildings hide (occlusion.js) isn't drawn — only past the shadow reach,
-   * where its square no longer casts, so no shadow goes with it. Cars off screen keep what they had (the batch skips
+   * Every frame: a car on screen that the buildings hide (occlusion.js) isn't drawn — only past the shadow line
+   * (carRanges().parkedShadow), where it no longer casts, so no shadow goes with it. Cars off screen keep what they had (the batch skips
    * them itself) until they're back in view.
    */
   occlude(camera, view) {
@@ -477,7 +497,8 @@ export class ParkedCars {
       this.occluded = 0;
       return;
     }
-    const e = camera.matrixWorld.elements, x = e[12], z = e[14], near = view.shadowNear ?? 140;
+    // (nearer than the shadow line a hidden car's shadow could still fall in view: those are always drawn)
+    const e = camera.matrixWorld.elements, x = e[12], z = e[14], near = HQ_ON ? carRanges().parkedShadow[0] : view.shadowNear ?? 140;
     _fr.setFromProjectionMatrix(_vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     const P = _fr.planes;
     let n = 0;

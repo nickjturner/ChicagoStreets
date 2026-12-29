@@ -47,6 +47,20 @@ const DETAIL = {
   lod: { name: 'lod', curve: 1, bevel: 0, arch: 5, lathe: 8, rim: 6, pc: 1, pb: 0, tess: 0, body: 0.66, end: 1.05, zstep: 0.5, round: 1, fine: false, min: true, bare: true },
 };
 
+// How far (m from the camera) the cars keep their detail and their shadows, on a desktop and on a phone / tablet. Each
+// pair is [out, back]: past `out` a car goes to the lower state, nearer than `back` it comes back (the gap keeps one on
+// the line from flickering). parkedLod / trafficLod: the full model → the stand-in (the 'lod' kit); parkedShadow /
+// trafficShadow: casting → not (the soft contact patch under every car stays, so none floats).
+const RANGES = {
+  desktop: { parkedLod: [45, 40], parkedShadow: [50, 46], trafficLod: [60, 52], trafficShadow: [50, 46] },
+  phone: { parkedLod: [38, 33], parkedShadow: [45, 41], trafficLod: [50, 44], trafficShadow: [45, 41] },
+};
+let ranges = null;
+/** This device's RANGES (main.js marks a phone / tablet with the 'touch-device' class before the city is built). */
+export function carRanges() {
+  return (ranges ??= typeof document !== 'undefined' && document.documentElement?.classList.contains('touch-device') ? RANGES.phone : RANGES.desktop);
+}
+
 // finishes for the vertex-coloured parts material: colour, roughness, metalness (clear: a parked car's clearcoat)
 const FIN = {
   chrome: { color: '#c3c8d0', rough: 0.06, metal: 1 }, // (cel-shaded: a light silver, so it reads as metal, not white)
@@ -115,7 +129,7 @@ function shapeOf(pts, holes = []) {
  * A shape extruded along +z, z ∈ [0, depth], its edges rounded over `bevel` in `segs` rings. `capTess`: cut the two
  * faces (not the thin walls round them) into triangles no longer than that, so a plate laid on a curved panel follows it.
  */
-function extrude(shape, depth, bevel, d, steps = 1, curve = d.curve, segs = d.bevel, capTess = 0, drop = 0) {
+function extrude(shape, depth, bevel, d, steps = 1, curve = d.curve, segs = d.bevel, capTess = 0, drop = 0, walls = true) {
   const bt = segs > 0 ? Math.min(bevel, depth * 0.45) : 0;
   let g = new THREE.ExtrudeGeometry(shape, {
     depth: Math.max(1e-4, depth - 2 * bt), steps: Math.max(1, steps), curveSegments: Math.max(1, curve),
@@ -128,7 +142,8 @@ function extrude(shape, depth, bevel, d, steps = 1, curve = d.curve, segs = d.be
   const a = g.getAttribute('position').array, cut = lids.count * 3;
   const caps = new THREE.BufferGeometry();
   caps.setAttribute('position', new THREE.Float32BufferAttribute(a.slice(lids.start * 3, lids.start * 3 + cut), 3));
-  const fine = (typeof capTess === 'function' ? capTess(caps) : tessellate(caps, capTess)).getAttribute('position').array, rest = a.slice(lids.start * 3 + cut);
+  const fine = (typeof capTess === 'function' ? capTess(caps) : tessellate(caps, capTess)).getAttribute('position').array;
+  const rest = walls ? a.slice(lids.start * 3 + cut) : new Float32Array(0); // (`walls` false: the face alone, as a far stand-in's plates)
   const out = new THREE.BufferGeometry(), all = new Float32Array(fine.length + rest.length);
   all.set(fine);
   all.set(rest, fine.length);
@@ -763,7 +778,8 @@ class Kit {
   front(pts, t, fin, { inset = 0, bevel = 0.004, holes = [], key = null, both = true, crease = 0.6 } = {}) {
     for (const sx of both ? [-1, 1] : [1]) {
       const P = sx < 0 ? pts.map(([x, y, r]) => [-x, y, r]) : pts, H = sx < 0 ? holes.map((h) => h.map(([x, y, r]) => [-x, y, r])) : holes;
-      const g = extrude(shapeOf(P, H), t, bevel, this.d, 1, this.d.pc, this.d.pb, (c) => this.cut.across(c, this.s.L / 2 - 0.05), 1), a = g.getAttribute('position').array; // (its back face buried in the body: left out)
+      // (its back face buried in the body: left out; on the stand-in its walls too, a centimetre deep: under a pixel past 30 m)
+      const g = extrude(shapeOf(P, H), t, bevel, this.d, 1, this.d.pc, this.d.pb, (c) => this.cut.across(c, this.s.L / 2 - 0.05), 1, !this.d.bare), a = g.getAttribute('position').array;
       for (let i = 0; i < a.length; i += 3) a[i + 2] = this.body.zAt(a[i + 1], true) - inset + a[i + 2];
       if (key) this.paint(g, key, { crease }); else this.part(g, fin, { crease });
     }
@@ -772,7 +788,7 @@ class Kit {
   rear(pts, t, fin, { inset = 0, bevel = 0.004, holes = [], key = null, both = true, crease = 0.6 } = {}) {
     for (const sx of both ? [-1, 1] : [1]) {
       const P = sx < 0 ? pts.map(([x, y, r]) => [-x, y, r]) : pts, H = sx < 0 ? holes.map((h) => h.map(([x, y, r]) => [-x, y, r])) : holes;
-      const g = extrude(shapeOf(P, H), t, bevel, this.d, 1, this.d.pc, this.d.pb, (c) => this.cut.across(c, -(this.s.L / 2 - 0.05)), 1), a = g.getAttribute('position').array;
+      const g = extrude(shapeOf(P, H), t, bevel, this.d, 1, this.d.pc, this.d.pb, (c) => this.cut.across(c, -(this.s.L / 2 - 0.05)), 1, !this.d.bare), a = g.getAttribute('position').array;
       for (let i = 0; i < a.length; i += 3) a[i + 2] = this.body.zAt(a[i + 1], false) + inset - a[i + 2];
       flipWinding(g);
       if (key) this.paint(g, key, { crease }); else this.part(g, fin, { crease });
@@ -833,8 +849,10 @@ function wheelWells(kit, arches) {
   const linerX = s.linerX ?? s.wheelX - 0.38;
   for (const pts of arches) {
     const wall = shapeOf(pts);
-    for (const sx of [-1, 1]) {
-      const g = extrudeAcross(wall, linerX - 0.02, linerX, 0.002, d, 1, 1, 0);
+    for (const sx of [-1, 1]) { // (the stand-in's: one face, towards the arch — all that's seen through it)
+      let g;
+      if (d.bare) { g = clean(new THREE.ShapeGeometry(wall, 1)); const a = g.getAttribute('position').array; for (let i = 0; i < a.length; i += 3) { a[i + 2] = a[i]; a[i] = linerX; } faceOut(g, 0); }
+      else g = extrudeAcross(wall, linerX - 0.02, linerX, 0.002, d, 1, 1, 0);
       if (sx < 0) mirrorX(g);
       kit.part(g, FIN.liner);
     }
@@ -949,7 +967,7 @@ function buildWheel(s, d) {
   const tread = [[R, -h + 0.05], [R, h - 0.05]];
   const wall = (sgn) => d.fine ? [[rr - 0.004, sgn * (h - 0.03)], [rr + 0.014, sgn * (h - 0.004)], [rr + 0.06, sgn * (h + 0.006)], [R - 0.05, sgn * (h + 0.008)], [R - 0.02, sgn * (h - 0.006)], [R - 0.005, sgn * (h - 0.026)]]
     : d.bare ? [[rr, sgn * (h - 0.02)], [R - 0.03, sgn * h]] : [[rr - 0.004, sgn * (h - 0.03)], [rr + 0.04, sgn * (h + 0.004)], [R - 0.04, sgn * (h + 0.008)], [R - 0.01, sgn * (h - 0.015)]];
-  lathe([[rr, -(h - 0.02)], [R - 0.03, -h], ...tread, ...wall(1).reverse()], d.lathe, FIN.tyre);
+  lathe([...(d.bare ? [] : [[rr, -(h - 0.02)]]), [R - 0.03, -h], ...tread, ...wall(1).reverse()], d.lathe, FIN.tyre); // (the stand-in's: no inner side)
   if (d.bare) { // a parked car far down the street: a flat face is enough
     lathe([[rr, h - 0.03], [0.001, h - 0.04]], d.lathe, FIN[s.rimFin]);
     return finishWheel(parts);
@@ -1168,7 +1186,8 @@ const SPECS = {
 const rect = (x0, y0, x1, y1, r = 0) => [[x0, y0, r], [x1, y0, r], [x1, y1, r], [x0, y1, r]];
 /** A round lamp (headlamp, fog lamp): a chrome bezel ring and a lens dome, laid on the nose at (x, y). */
 function roundLamp(kit, x, y, r, fin, { rear = false, both = true, lift = 0 } = {}) {
-  const small = r < 0.07; // (a projector bowl inside a lamp: fewer segments)
+  const small = r < 0.07; // (a projector bowl inside a lamp: fewer segments; on the stand-in none, its lamp's lens is enough)
+  if (small && kit.d.bare) return;
   const ring = [], lens = [], n = kit.d.fine ? (small ? 10 : 16) : kit.d.min || small ? 8 : 12;
   for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2; ring.push([x + Math.cos(a) * (r + 0.018), y + Math.sin(a) * (r + 0.018), 0]); lens.push([x + Math.cos(a) * r, y + Math.sin(a) * r, 0]); }
   const put = rear ? kit.rear.bind(kit) : kit.front.bind(kit);
@@ -1640,6 +1659,17 @@ function kitFor(kind, detail) {
   KITS.set(key, out);
   return out;
 }
+/** A far traffic car's stand-in (buildHQModel setFar): the 'lod' kit, its glass drawn with its parts as a near car's is. */
+const FAR_KITS = new Map();
+function farKit(key) {
+  if (FAR_KITS.has(key)) return FAR_KITS.get(key);
+  const k = kitFor(key, 'lod'), list = [k.parts.clone(), ...[...k.glass.values()].map((g) => colorize(g.clone(), FIN.glass))];
+  const parts = keep(mergeGeometries(list));
+  for (const g of list) g.dispose();
+  const out = { paint: k.paint, parts, wheel: k.wheel, brake: k.brake };
+  FAR_KITS.set(key, out);
+  return out;
+}
 /** A copy of the tail lenses pushed out along their normals: the brake lights' overlay. */
 function outward(g, t) {
   const p = g.getAttribute('position').array, n = g.getAttribute('normal').array;
@@ -1776,9 +1806,9 @@ export function buildHQModel(kind, color, { steerable = false, variant = 0 } = {
     shell.add(m);
     return m;
   };
-  for (const [key, geo] of k.paint) add(geo, paintMaterial(key === 'body' ? s.paint ?? color : key, s.finish ?? 'metallic'), 'hq-paint');
-  add(k.parts, partsMaterial(), 'hq-parts');
-  const brake = new THREE.Mesh(k.brake ?? new THREE.BufferGeometry(), api.brakeMaterial);
+  const paints = [...k.paint].map(([pk, geo]) => [add(geo, paintMaterial(pk === 'body' ? s.paint ?? color : pk, s.finish ?? 'metallic'), 'hq-paint'), pk]);
+  const parts = add(k.parts, partsMaterial(), 'hq-parts');
+  const brake = new THREE.Mesh(k.brake ?? new THREE.BufferGeometry(), api.brakeMaterial), brake0 = brake.geometry;
   brake.visible = false;
   brake.name = 'brake-lights';
   shell.add(brake);
@@ -1805,12 +1835,27 @@ export function buildHQModel(kind, color, { steerable = false, variant = 0 } = {
   wheels.computeBoundingSphere();
   hard?.computeBoundingSphere();
   if (!steerable) autoWheels(root, wheels, state, setWheels, s);
+  // A traffic car far off (traffic.js cull: carRanges().trafficLod) wears the stand-in in the same meshes: the 'lod'
+  // kit's paint, parts (the glass in them) and plain wheels, no brake discs. Its lamps, lamp glow, headlight sprites and
+  // beams, brake lights and wheel spin all carry on: only the geometry changes. (A paint the stand-in leaves out, as
+  // the racers' stripes, is hidden meanwhile.) Never the player's own car.
+  let far = false;
+  const setFar = (on) => {
+    if (steerable || on === far) return;
+    far = on;
+    const F = farKit(key);
+    for (const [m, pk] of paints) { const g = on ? F.paint.get(pk) : k.paint.get(pk); m.visible = !!g; if (g) m.geometry = g; }
+    parts.geometry = on ? F.parts : k.parts;
+    wheels.geometry = on ? F.wheel : k.wheel;
+    if (hard) hard.visible = !on;
+    brake.geometry = (on ? F.brake : k.brake) ?? brake0;
+  };
   root.add(api.contactShadow(s.L - 0.1, 2 * s.hw - 0.05));
   const { beam, headlights, headGlows } = api.attachLamps(root, { steerable, lenses: k.lenses, length: s.L, width: s.W });
   return {
     root, body, shell, built: { geometry: kitFor(key, 'lod').silhouette, shellCount: kitFor(key, 'lod').silhouette.getAttribute('position').count },
     frontWheels: [], length: s.L, width: s.W, wheelX: s.wheelX, wheelZ: s.wheelZ, wheelR: s.wheelR,
-    brake, beam, headlights, headGlows, turret: null, nozzle: null, doors: null, seats: null, setWheels, hq: true, bar: k.bar,
+    brake, beam, headlights, headGlows, turret: null, nozzle: null, doors: null, seats: null, setWheels, setFar, hq: true, bar: k.bar,
     hazards: hazardSpots(k),
   };
 }

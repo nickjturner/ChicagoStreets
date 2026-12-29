@@ -5,6 +5,7 @@
 // passed cars brought back out ahead of them (never in shot), a lighter step for the far ones.
 import { SEE_FAR } from './sight.js';
 import { buildCarModel } from './car.js';
+import { carRanges } from './car-hq.js';
 import { mulberry32 } from './mapData.js';
 import { groundAt } from './terrain.js';
 import { Polyline, quadBezier, cubicBezier, offsetPolyline } from './path.js';
@@ -186,11 +187,13 @@ export class TrafficSystem {
       const offsets = bus ? [4.5, 1.5, -1.5, -4.5] : plow ? [3.0, 1.0, -1.0, -3.0] : amb ? [2.0, 0.65, -0.65, -2.0] : van ? [1.6, -0.2, -1.9]
         : suv ? [1.55, 0, -1.55] : pickup ? [1.65, -0.1, -1.75] : [1.45, 0, -1.45];
       const meshes = [];
-      model.root.traverse((o) => { if (o.isMesh) meshes.push(o); });
+      model.root.traverse((o) => { if (o.isMesh) { meshes.push(o); o.userData.casts = o.castShadow; } }); // (cull: back to its own once near again)
       return {
         id: i,
         pool: true, // ordinary traffic: the pool's to put out, recycle and stand down (the rest belong to their owners)
         meshes, // (drawn / shadow only / not at all: cull)
+        standIn: false, // wearing the stand-in (car-hq.js setFar), and
+        casting: true, // casting a shadow: both by the distance from the camera (cull)
         tall: bus || plow || amb ? 3.6 : van ? 2.6 : suv ? 2.3 : pickup ? 2.1 : 1.8,
         kind: spec.kind,
         bus,
@@ -1358,22 +1361,28 @@ export class TrafficSystem {
   }
 
   /**
-   * Once a frame, after the camera has moved: a pool car the buildings hide (occlusion.js) keeps only its shadow,
-   * one under a pixel isn't drawn at all — like the static city (draw-distance.js), and by the same layers, so
-   * nothing that can be seen changes. `minAngle`: radians a pixel spans.
+   * Once a frame, after the camera has moved: a pool car far off wears its stand-in (car-hq.js's 'lod' kit, past
+   * carRanges().trafficLod) and past trafficShadow casts no shadow (its contact patch stays under it); one the buildings
+   * hide (occlusion.js) keeps only its shadow, or nothing past the shadow line; one under a pixel isn't drawn at all —
+   * like the static city (draw-distance.js), and by the same layers, so nothing that can be seen changes. `minAngle`:
+   * radians a pixel spans.
    */
   cull(camera, minAngle, occlusion) {
-    const c = camera.position, box = this._box ?? (this._box = {});
+    const c = camera.position, box = this._box ?? (this._box = {}), R = carRanges();
     for (const car of this.pool) {
       if (!car.path) continue;
       const p = car.model.root.position, d = Math.hypot(p.x - c.x, p.y - c.y, p.z - c.z);
+      const standIn = car.standIn ? d > R.trafficLod[1] : d > R.trafficLod[0]; // (each with its gap: no flicker on the line)
+      if (standIn !== car.standIn) { car.standIn = standIn; car.model.setFar?.(standIn); }
+      const cast = car.casting ? d < R.trafficShadow[0] : d < R.trafficShadow[1];
+      if (cast !== car.casting) { car.casting = cast; for (const m of car.meshes) if (m.userData.casts) m.castShadow = cast; }
       let mask = 1; // drawn
       if (d > 40) {
         if (car.tall / d < minAngle) mask = 0;
         else if (occlusion?.ready) {
           const r = car.half + 0.6;
           box.x0 = p.x - r; box.x1 = p.x + r; box.z0 = p.z - r; box.z1 = p.z + r; box.y1 = p.y + car.tall;
-          if (occlusion.hidden(box)) mask = 2; // (layer 1: the sun's shadow camera still draws it)
+          if (occlusion.hidden(box)) mask = cast ? 2 : 0; // (layer 1: the sun's shadow camera still draws it — while it casts)
         }
       }
       car.culled = mask !== 1;
