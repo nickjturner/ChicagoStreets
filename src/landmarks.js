@@ -21,6 +21,7 @@ import { pritzkerBowl } from './millennium.js';
 import { buildLaSallePlaza } from './lasalle.js';
 import { buildChasePlaza } from './chase-plaza.js';
 import { theatreSign } from './theatre-sign.js';
+import { aicLions } from './aic-lions.js';
 
 const UP = [0, 1, 0];
 
@@ -1428,8 +1429,9 @@ const BUILDERS = {
   // The Art Institute of Chicago: the 1893 Beaux-Arts Allerton Building on Michigan Ave — limestone,
   // arched windows, a columned entrance pavilion up a flight of steps between the two bronze lions —
   // with the galleries behind and Renzo Piano's Modern Wing under its floating "flying carpet" roof.
-  artinst({ B, world, occluders }, lm) {
-    const lime = '#ddd4c0', limeDark = '#c7bda7', roofC = '#cfc5b0', bronze = '#58705f', banner = ['#c8323c', '#e0782f', '#c8323c'];
+  artinst(ctx, lm) {
+    const { B, world, occluders } = ctx;
+    const lime = '#ddd4c0', limeDark = '#c7bda7', roofC = '#cfc5b0', banner = ['#c8323c', '#e0782f', '#c8323c'];
     const ring = lm.outlines.reduce((a, b) => (b.length > a.length ? b : a));
     for (const o of lm.outlines) B.building({ outer: o, holes: [] }, 0, 13, lime, stone('#6d7890'), roofC);
     // the Michigan Ave front: OSM maps the central entrance pavilion as a short wall jutting out a few
@@ -1485,18 +1487,21 @@ const BUILDERS = {
         faceBox(B, F, 0, top / 2, Lk / 2, SW - k * 0.8, top, Lk, k % 2 ? '#e4ddcc' : '#d9d1bf');
       }
       world.addPolygon(rectRing(f.x + f.nx * (L0 / 2), f.z + f.nz * (L0 / 2), SW, L0, nrot));
+      // Kemeys's bronze lions on their granite pedestals, either side of the stair's foot, facing the avenue: the
+      // north one roaring, the south one on the prowl, both wreathed in December (aic-lions.js); the pedestal a plain
+      // shaft between a moulded base and cap, its long side along the lion
+      const granite = '#9e998f', graniteDark = '#908b81', lions = [];
       for (const sd of [-1, 1]) {
-        const t = sd * (SW / 2 + 1.6), px = f.x + f.tx * t + f.nx * (L0 - 1.3), pz = f.z + f.tz * t + f.nz * (L0 - 1.3);
-        B.obox(px, 1.0, pz, 4.4, 2.0, 2.0, rot, '#d6cfbe'); // plinth, long side towards the street
-        // a standing lion facing the street (local x = towards the street): body, legs, maned head, tail
-        const L = (a, l, y, sx, sy, sz, c = bronze) => B.obox(px + f.nx * a + f.tx * l, y, pz + f.nz * a + f.tz * l, sx, sy, sz, rot, c);
-        L(-0.2, 0, 3.15, 2.6, 0.95, 1.0);
-        for (const a2 of [-1.2, 0.9]) for (const l of [-0.32, 0.32]) L(a2, l, 2.4, 0.32, 0.9, 0.3);
-        L(1.35, 0, 3.55, 0.9, 1.25, 1.25); // mane
-        L(1.85, 0, 3.45, 0.55, 0.6, 0.62); // muzzle
-        L(-1.6, 0, 3.3, 0.7, 0.14, 0.14); // tail
-        world.addPolygon(rectRing(px, pz, 2.2, 4.6, nrot));
+        const t = sd * (SW / 2 + 1.6), n = L0 - 1.3, px = f.x + f.tx * t + f.nx * n, pz = f.z + f.tz * t + f.nz * n;
+        faceBox(B, F, t, 0.16, n, 2.25, 0.32, 4.05, graniteDark); // the base block
+        faceBox(B, F, t, 0.38, n, 2.07, 0.12, 3.87, granite); // its moulding
+        faceBox(B, F, t, 1.05, n, 1.9, 1.22, 3.7, granite); // the shaft
+        faceBox(B, F, t, 1.73, n, 2.06, 0.14, 3.86, graniteDark); // the cap
+        faceBox(B, F, t, 1.83, n, 1.98, 0.06, 3.78, granite);
+        world.addPolygon(rectRing(px, pz, 2.25, 4.05, nrot));
+        lions.push({ x: px + f.nx * 0.18, z: pz + f.nz * 0.18, top: 1.86, nx: f.nx, nz: f.nz, pose: sd > 0 ? 'roar' : 'prowl', bow: sd }); // (bows on the outer flanks)
       }
+      (ctx.dynamic ??= []).push(aicLions(lions));
     }
     // Modern Wing: white glass pavilions under a thin floating sunshade roof on slender columns
     const wing = lm.parts?.find((q) => /modern wing/i.test(q.name));
