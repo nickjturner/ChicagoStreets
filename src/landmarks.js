@@ -351,7 +351,6 @@ function glyph(B, ch, cx, cy, cz, nx, nz, cell, color, opts) {
     }
   });
 }
-const BULB = '#fff4d2';
 const HALO = '#6b3a12'; // warm additive bloom around lit lettering (night only)
 
 /** Night-only halo behind a glyph: each stroke run padded by `pad`, drawn as an additive light pool. */
@@ -808,25 +807,17 @@ const BUILDERS = {
     const goldLit = { cast: false, lit: '#c8912a' };
     const tc = W - 2.6, T = on({ ...F, x: F.x + F.tx * tc, z: F.z + F.tz * tc });
     for (const y of [14.4, 25.2]) faceBox(B, T, 0, y, 0.8, 0.3, 0.3, 1.6, '#3b3839'); // (out to the sign, which stands clear of the cornice and 2.4 m higher: theatre-sign.js)
-    // the marquee's canopy over the sidewalk: its lit fascia, bulbs along it and under it, gold edges and cresting (no
-    // show boards, no sponsor); the medallion and the name on its crest come with the sign
-    // (the name centred on it, across the front, the medallion in the middle, the crest's swirls behind: theatre-sign.js)
+    // the marquee's canopy over the sidewalk: its lit fascia, gold edges and cresting (no show boards, no sponsor); the
+    // bulbs along it, round its ends and under it come with the sign, baked into a few strips (theatre-sign.js), as do
+    // the medallion and the name on its crest (the name centred on it, the medallion in the middle, the swirls behind)
     const cy = 5.9, cd = 4.6, tA = -W + 0.3, tB = W - 0.3, cc = (tA + tB) / 2, cw = tB - tA;
     faceBox(B, S, cc, cy, cd / 2, cw, 1.0, cd, '#f4ecda', { lit: '#c9b58a' });
     for (const dy of [0.55, -0.55]) faceBox(B, S, cc, cy + dy, cd - 0.03, cw + 0.1, 0.12, 0.12, gold, goldLit); // (gold edges along its fascia)
-    for (let t = tA + 0.3; t <= tB - 0.3; t += 0.45) S.quad(t - 0.09, t + 0.09, cy - 0.09, cy + 0.09, cd + 0.03, BULB, { glow: true });
-    for (const [te, sg] of [[tA, -1], [tB, 1]]) { // its ends: the gold edges and the row of bulbs carried round them
-      for (const dy of [0.55, -0.55]) faceBox(B, S, te, cy + dy, cd / 2, 0.12, 0.12, cd + 0.02, gold, goldLit);
-      for (let n = 0.35; n <= cd - 0.2; n += 0.45) {
-        const [ax, az] = S.P(te + sg * 0.03, n - 0.09), [bx, bz] = S.P(te + sg * 0.03, n + 0.09);
-        B.face([ax, cy - 0.09, az], [bx, cy - 0.09, bz], [bx, cy + 0.09, bz], [ax, cy + 0.09, az], [F.tx * sg, 0, F.tz * sg], BULB, { glow: true });
-      }
-    }
-    for (const n of [0.9, 1.8, 2.7, 3.6]) for (let t = tA + 0.4; t <= tB - 0.4; t += 0.6) { // the bulbs under it, lighting the walk
-      const [ax, az] = S.P(t - 0.08, n - 0.08), [bx, bz] = S.P(t + 0.08, n + 0.08), y = cy - 0.52;
-      B.face([ax, y, az], [bx, y, az], [bx, y, bz], [ax, y, bz], [0, -1, 0], BULB, { glow: true });
-    }
-    (ctx.dynamic ??= []).push(theatreSign({ x: T.x, z: T.z, nx: F.nx, nz: F.nz }, { logoAt: cc - tc, crest: { y: cy + 0.55, x: cd - 0.35 }, swirlHalf: cw / 2 - 0.1, ends: { north: tB - tc, south: tA - tc, n0: 0.5, n1: cd - 0.3 } }));
+    for (const te of [tA, tB]) for (const dy of [0.55, -0.55]) faceBox(B, S, te, cy + dy, cd / 2, 0.12, 0.12, cd + 0.02, gold, goldLit); // (and round its ends)
+    (ctx.dynamic ??= []).push(theatreSign({ x: T.x, z: T.z, nx: F.nx, nz: F.nz }, {
+      logoAt: cc - tc, crest: { y: cy + 0.55, x: cd - 0.35 }, swirlHalf: cw / 2 - 0.1, ends: { north: tB - tc, south: tA - tc, n0: 0.5, n1: cd - 0.3 },
+      canopy: { y: cy, d: cd, south: tA - tc, north: tB - tc },
+    }));
     occlude(occluders, lm.outlines, H + 1);
   },
 

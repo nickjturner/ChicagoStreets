@@ -1,5 +1,6 @@
 // comic.js — the comic filters. Both draw the scene into their own target (colour + depth + stencil)
-// and finish it with one full-screen pass. No game material is changed, and no extra pass is added.
+// and finish it with one full-screen pass, then an anti-aliasing pass (FXAA) to the canvas: the ink is drawn per
+// pixel after the MSAA has resolved, so without it every line would stair-step. No game material is changed.
 //
 //   profile 'ink'  (?filter=1)  the print look: thin ink on every edge, a little more colour.
 //   profile 'semi' (?filter=2)  semi-cel: crisp ink kept for what is near the camera (vehicles, props,
@@ -25,6 +26,7 @@
 // traffic-signal arms, signposts), marked in the colour target's alpha by materials.js. The line's reach also
 // follows the render resolution: comic.lineScale, comic.setMobile(), comic.setRenderScale().
 import * as THREE from 'three';
+import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 
 const VERT = /* glsl */ `
 varying vec2 vUv;
@@ -41,6 +43,7 @@ uniform sampler2D tDepth;
 uniform vec2 uResolution;
 uniform float uNear;
 uniform float uFar;
+uniform float uEncode;    // 1: write the display's sRGB into a plain target, for the anti-aliasing pass to read
 uniform float uInk;       // line strength 0…1
 uniform float uLine;      // line reach, in device pixels (set from the render height: see updateLine)
 uniform float uSat;       // colour strength
@@ -131,6 +134,7 @@ void finish( vec3 draw, float ink, vec3 inkColor, float cover ) {
   // background, and the ink drawn just outside a silhouette carries its own weight as alpha
   gl_FragColor = vec4( pow( max( draw, 0.0 ), vec3( 2.2 ) ), mix( 1.0, max( cover, k ), uCutout ) );
   #include <colorspace_fragment>
+  if ( uEncode > 0.5 ) gl_FragColor = sRGBTransferOETF( gl_FragColor );
 }
 `;
 
@@ -452,6 +456,7 @@ export class ComicFilter {
       uResolution: { value: new THREE.Vector2(1, 1) },
       uNear: { value: 1 },
       uFar: { value: 3200 },
+      uEncode: { value: 0 },
       uLine: { value: 0.9 },
       uInk: { value: 1 },
       uInkColor: { value: new THREE.Color('#0e0f1c') },
@@ -505,6 +510,22 @@ export class ComicFilter {
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.materials[this.profile]);
     this.quad.frustumCulled = false;
     this.scene.add(this.quad);
+
+    // The anti-aliasing pass (FXAA) after the look: the ink is drawn per pixel from the depth the MSAA resolved, so
+    // its lines would stair-step where the MSAA smooths everything else (the marquee's foot, the kerbs). The look is
+    // drawn into `inked` as the canvas would get it (sRGB, 8-bit: uEncode), and FXAA carries it to the canvas.
+    this.inked = new THREE.WebGLRenderTarget(1, 1, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false, depthBuffer: false });
+    this.fxaa = new THREE.ShaderMaterial({
+      uniforms: { tDiffuse: { value: this.inked.texture }, resolution: { value: new THREE.Vector2(1, 1) } },
+      vertexShader: VERT,
+      fragmentShader: FXAAShader.fragmentShader,
+      depthTest: false,
+      depthWrite: false,
+    });
+    this.aaScene = new THREE.Scene();
+    const aa = new THREE.Mesh(this.quad.geometry, this.fxaa);
+    aa.frustumCulled = false;
+    this.aaScene.add(aa);
   }
 
   material(fragmentShader) {
@@ -630,8 +651,17 @@ export class ComicFilter {
     const prev = this.renderer.getRenderTarget();
     this.renderer.setRenderTarget(this.target);
     this.renderer.render(scene, camera);
-    this.renderer.setRenderTarget(prev);
+    const db = this.renderer.getDrawingBufferSize(this.canvasSize ??= new THREE.Vector2()); // (`inked` is the canvas's size)
+    if (this.inked.width !== db.x || this.inked.height !== db.y) {
+      this.inked.setSize(db.x, db.y);
+      this.fxaa.uniforms.resolution.value.set(1 / db.x, 1 / db.y);
+    }
+    this.uniforms.uEncode.value = 1; // (the look into `inked`, then FXAA to the canvas)
+    this.renderer.setRenderTarget(this.inked);
     this.renderer.render(this.scene, this.camera);
+    this.uniforms.uEncode.value = 0;
+    this.renderer.setRenderTarget(prev);
+    this.renderer.render(this.aaScene, this.camera);
   }
 
   /**

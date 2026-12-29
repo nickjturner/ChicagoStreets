@@ -24,15 +24,52 @@ const GLYPH = {
     h: [[[-0.1, 0.62], [0.06, 0.62], [0.11, 0.67], [0.11, 0.76], [0.06, 0.8], [-0.1, 0.8]]],
   },
 };
-/** One channel letter `h` m tall, `depth` deep: [face, returns] geometries (x centred, y 0 … h, out along +z). */
+/**
+ * A shape stood `depth` deep along +z, lean (in place of ExtrudeGeometry, whose bevel tripled the walls): one ring of
+ * walls, the outline's curves cut in `segs` steps, the front lid (z = depth) always, the back lid (z = 0) only when it
+ * can be seen (`back`), and no wall along an edge that sits on something (both ends at y ≤ `footY`). Not indexed;
+ * group 0 the lids, group 1 the walls (as ExtrudeGeometry's), uv = (x, y) in metres.
+ */
+function slab(shape, depth, { segs = 4, back = false, footY = -Infinity } = {}) {
+  const open = (pts) => (pts.length > 2 && pts[0].equals(pts[pts.length - 1]) ? pts.slice(0, -1) : pts.slice());
+  const { shape: outline, holes } = shape.extractPoints(segs), o = open(outline), hs = holes.map(open);
+  if (THREE.ShapeUtils.isClockWise(o)) o.reverse(); // (the outline anticlockwise, the holes clockwise: walls face out)
+  for (const h of hs) if (!THREE.ShapeUtils.isClockWise(h)) h.reverse();
+  const pos = [], nrm = [], uv = [], all = [o, ...hs].flat();
+  const put = (p, z, nx, ny, nz) => { pos.push(p.x, p.y, z); nrm.push(nx, ny, nz); uv.push(p.x, p.y); };
+  const tris = THREE.ShapeUtils.triangulateShape(o, hs);
+  for (const [z, s] of back ? [[depth, 1], [0, -1]] : [[depth, 1]]) {
+    for (const [a, b, c] of tris) {
+      const A = all[a], B = all[b], C = all[c], ccw = (B.x - A.x) * (C.y - A.y) - (B.y - A.y) * (C.x - A.x) >= 0;
+      for (const p of ccw === s > 0 ? [A, B, C] : [A, C, B]) put(p, z, 0, 0, s);
+    }
+  }
+  const lids = pos.length / 3;
+  for (const loop of [o, ...hs]) {
+    for (let i = 0; i < loop.length; i++) {
+      const a = loop[i], b = loop[(i + 1) % loop.length], L = Math.hypot(b.x - a.x, b.y - a.y);
+      if (L < 1e-6 || (a.y <= footY && b.y <= footY)) continue;
+      const nx = (b.y - a.y) / L, ny = (a.x - b.x) / L;
+      for (const [p, z] of [[a, 0], [b, 0], [b, depth], [a, 0], [b, depth], [a, depth]]) put(p, z, nx, ny, 0);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.addGroup(0, lids, 0);
+  g.addGroup(lids, pos.length / 3 - lids, 1);
+  return g;
+}
+/** One channel letter `h` m tall, `depth` deep: [face, returns] geometries (x centred, y 0 … h, out along +z). Its
+ *  face only (the back lies on what it stands off), no bevel: the letters are polygons, so no curve steps either. */
 function letter(ch, h, depth, wide = 1) { // (wide: the letter drawn out sideways)
   const G = GLYPH[ch], v = (p) => p.map(([x, y]) => new THREE.Vector2(x * h * wide, y * h));
   const shape = new THREE.Shape(v(G.o));
   for (const hole of G.h ?? []) shape.holes.push(new THREE.Path(v(hole)));
-  const g = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.018, bevelSegments: 1, curveSegments: 4 });
-  return split(g);
+  return split(slab(shape, depth, { segs: 1 }));
 }
-/** An ExtrudeGeometry's lids and sides, apart ([group 0, group 1]; it is not indexed). */
+/** A slab's lids and walls, apart ([group 0, group 1]; it is not indexed). */
 function split(g) {
   const ranges = [[], []];
   for (const gr of g.groups) ranges[Math.min(1, gr.materialIndex)].push([gr.start, gr.count]);
@@ -51,8 +88,8 @@ function split(g) {
 }
 
 // --- materials: toon, the bulbs' glow by day a little and fully after dark -----------------------------------------
-function glowToon(map, emissiveMap, { floor = 0.25, key }) {
-  const m = new THREE.MeshToonMaterial({ map, emissiveMap, emissive: 0xffffff, gradientMap: getGradientMap() });
+function glowToon(map, emissiveMap, { floor = 0.25, key, both = false }) { // (both: a face with no back of its own, seen from behind too)
+  const m = new THREE.MeshToonMaterial({ map, emissiveMap, emissive: 0xffffff, gradientMap: getGradientMap(), side: both ? THREE.DoubleSide : THREE.FrontSide });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uNight = nightLevel;
     sh.fragmentShader = sh.fragmentShader
@@ -81,6 +118,90 @@ function bulbTiles(face, ring, glowFace = '#7a4512') {
     return canvasTex(cv, 4.2); // (a bulb every 0.24 m: the letters' lids are in metres)
   };
   return [make(false), make(true)];
+}
+/** The untextured trim (the stem's collars, the letters' returns, the medallion's rim) as one mesh: toon, its colour on
+ *  the vertices and its after-dark glow too (`glow`, as toonLit's emissive: off by day, full at night). */
+function trimToon() {
+  const m = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: getGradientMap() });
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uNight = nightLevel;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec3 glow;\nvarying vec3 vGlow;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = glow;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uNight;\nvarying vec3 vGlow;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance = vGlow * uNight;');
+  };
+  m.customProgramCacheKey = () => 'theatre-sign-trim';
+  return m;
+}
+/** A geometry, not indexed, painted one colour for trimToon: [colour, its glow] as toonLit takes them. */
+function tint(geo, color, glow) {
+  const g = geo.index ? geo.toNonIndexed() : geo, n = g.getAttribute('position').count, c = new THREE.Color(color), e = new THREE.Color(glow);
+  const fill = (k) => { const a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set([k.r, k.g, k.b], i * 3); return new THREE.BufferAttribute(a, 3); };
+  g.setAttribute('color', fill(c));
+  g.setAttribute('glow', fill(e));
+  if (g !== geo) geo.dispose();
+  return g;
+}
+
+// --- the canopy's bulbs (along its fascia, round its ends, in rows under it): not a quad each, but a strip of quads per
+// row, its bulbs drawn on it per pixel (round, their edges antialiased by alpha-to-coverage under the MSAA, as the
+// bridge grates' bars are: a hard cut-out would leave them jagged), each row settling to its average where a bulb is
+// under ~2 px, so nothing shimmers far off; unlit, as the city's glow quads were. ROW: the fascia's 0.2 m bulbs every
+// 0.45 m on a 0.22 m strip, the underside's 0.18 m every 0.6 m on 0.2 m ---
+const ROW = [{ pitch: 0.45, h: 0.22, d: 0.2 }, { pitch: 0.6, h: 0.2, d: 0.18 }];
+function bulbMaterial() {
+  const m = new THREE.MeshBasicMaterial({ color: '#fff4d2' });
+  m.alphaToCoverage = true;
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec2 bulbAt;\nattribute vec3 bulb;\nvarying vec2 vAt;\nvarying vec3 vBulb;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = bulbAt; vBulb = bulb;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vAt;\nvarying vec3 vBulb;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+      { // vAt: m along the row from its start, m across from its middle; vBulb: (pitch, radius, the row's cover)
+        float along = (fract(vAt.x / vBulb.x) - 0.5) * vBulb.x, d = length(vec2(along, vAt.y));
+        float fw = max(fwidth(d), 1e-5), a = 1.0 - smoothstep(vBulb.y - fw, vBulb.y + fw, d);
+        vec2 px = fwidth(vAt);
+        a = mix(a, vBulb.z, smoothstep(0.5, 1.0, max(px.x, px.y) / vBulb.y)); // (a bulb under ~2 px: the row's average)
+        diffuseColor.a = a > 0.7 ? 1.0 : a; // (whole samples store 1: the comic filter reads its material tags in alpha)
+      }`);
+  };
+  m.customProgramCacheKey = () => 'theatre-canopy-bulbs';
+  return m;
+}
+/** One row of `n` bulbs of ROW[r]: the first's centre at `a`, the next `step` on ([x, y, z]), the strip reaching `up`
+ *  either side of them (a unit vector), facing `face`. Pushed to out's pos / nrm / at / bulb. */
+function bulbRow(out, r, a, step, n, up, face) {
+  const { pitch, h, d } = ROW[r], cover = (Math.PI * (d / 2) ** 2) / (pitch * h);
+  const at = (k, s) => a.map((c, i) => c + step[i] * (k - 0.5) + up[i] * s * (h / 2));
+  const q = [[at(0, -1), 0, -h / 2], [at(n, -1), n * pitch, -h / 2], [at(n, 1), n * pitch, h / 2], [at(0, 1), 0, h / 2]];
+  const [s, u] = [step, up], x = s[1] * u[2] - s[2] * u[1], y = s[2] * u[0] - s[0] * u[2], z = s[0] * u[1] - s[1] * u[0]; // (step × up: the way 0-1-2 faces)
+  for (const k of x * face[0] + y * face[1] + z * face[2] >= 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]) {
+    out.pos.push(...q[k][0]); out.nrm.push(...face); out.at.push(q[k][1], q[k][2]); out.bulb.push(pitch, d / 2, cover);
+  }
+  out.bulbs += n;
+}
+/** The canopy's bulbs in the sign's frame: `y` the canopy's middle, `d` how far out it stands, `south` / `north` its
+ *  ends (z). Returns the mesh and how many bulbs it carries. */
+function canopyBulbs({ y, d, south, north }) {
+  const out = { pos: [], nrm: [], at: [], bulb: [], bulbs: 0 }, run = (from, to, step) => { let n = 0; for (let t = from; t <= to; t += step) n++; return n; };
+  // along the fascia's front, just off it
+  bulbRow(out, 0, [d + 0.03, y, south + 0.3], [0, 0, 0.45], run(south + 0.3, north - 0.3, 0.45), [0, 1, 0], [1, 0, 0]);
+  // round its two ends, just off them
+  for (const [z, s] of [[south, -1], [north, 1]]) bulbRow(out, 0, [0.35, y, z + s * 0.03], [0.45, 0, 0], run(0.35, d - 0.2, 0.45), [0, 1, 0], [0, 0, s]);
+  // the rows under it, lighting the walk
+  for (const x of [0.9, 1.8, 2.7, 3.6]) bulbRow(out, 1, [x, y - 0.52, south + 0.4], [0, 0, 0.6], run(south + 0.4, north - 0.4, 0.6), [1, 0, 0], [0, -1, 0]);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(out.pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(out.nrm, 3));
+  g.setAttribute('bulbAt', new THREE.Float32BufferAttribute(out.at, 2));
+  g.setAttribute('bulb', new THREE.Float32BufferAttribute(out.bulb, 3));
+  const mesh = new THREE.Mesh(g, bulbMaterial());
+  mesh.name = 'theatre-canopy-bulbs';
+  return { mesh, bulbs: out.bulbs };
 }
 
 // --- the blade: its profile, and the painting on its faces (u across the face from its centre, y up, in metres) -----
@@ -177,11 +298,12 @@ function paintBlade(emit) {
   for (let y = 12; y < cv.height; y += 0.3 * kv) { g.beginPath(); g.arc(x0 + wpx / 2, y, 0.075 * kv, 0, Math.PI * 2); g.fillStyle = C.bulb; g.fill(); }
   return canvasTex(cv);
 }
-/** The blade: its profile extruded across its thickness, the painting laid over both faces and the strip on its edges. */
+/** The blade: its profile across its thickness (the faces where the bevelled one's were, ±(thick/2 + 0.05)), the
+ *  painting laid over both faces and the strip on its edges; six steps to a curve keep its shoulders and crown round. */
 function blade() {
   const { thick, x0, depth } = BLADE, xc = x0 + depth / 2;
-  const g = new THREE.ExtrudeGeometry(profile(new THREE.Shape(), xc), { depth: thick, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.05, bevelSegments: 1, curveSegments: 10 });
-  g.translate(0, 0, -thick / 2);
+  const g = slab(profile(new THREE.Shape(), xc), thick + 0.1, { segs: 6, back: true });
+  g.translate(0, 0, -(thick + 0.1) / 2);
   const pos = g.getAttribute('position'), uv = g.getAttribute('uv'), lid = g.groups.filter((r) => r.materialIndex === 0);
   const isLid = new Uint8Array(pos.count);
   for (const r of lid) isLid.fill(1, r.start, r.start + r.count);
@@ -217,66 +339,91 @@ function paintMedallion(emit) {
 /**
  * The sign and its medallion as a group, placed by `at` — { x, z, nx, nz }: the foot of the wall under the sign, and
  * the wall's outward normal (State St). `logoAt` (m along the wall, +t, from the sign): the name's centre on the
- * marquee's crest. `crest`: { y, x } the medallion's foot and how far out it stands.
+ * marquee's crest. `crest`: { y, x } the medallion's foot and how far out it stands. `canopy`: { y, d, south, north }
+ * the marquee's canopy (its middle, how far out, its ends along the wall), for the bulbs along and under it.
+ *
+ * Kept lean (2026-12-29: ~1,400 triangles and 9 draw calls, from ~4,600 and 14, and the canopy's 168 bulbs, a quad each
+ * in the static city, now 7 strips in one): no bevels, curves in 4–6 steps, no faces nothing can see (the letters' backs,
+ * the crest's back and foot, the medallion's back: the faces left are drawn from both sides instead), the untextured trim
+ * one vertex-coloured mesh, and only the blade and its stem casting shadows.
  */
-export function theatreSign(at, { logoAt = 0, crest = { y: 6.5, x: 4.3 }, swirlHalf = 0, ends = null } = {}) {
+export function theatreSign(at, { logoAt = 0, crest = { y: 6.5, x: 4.3 }, swirlHalf = 0, ends = null, canopy = null } = {}) {
   const group = new THREE.Group();
   group.name = 'theatre-sign';
   if (typeof document === 'undefined') return group; // (a headless build: no canvas to paint on)
   const n = new THREE.Vector3(at.nx, 0, at.nz), up = new THREE.Vector3(0, 1, 0), t = new THREE.Vector3().crossVectors(n, up);
   group.matrixAutoUpdate = false;
   group.matrix.makeBasis(n, up, t).setPosition(at.x, groundAt(at.x, at.z), at.z); // (on the ground, as the static city is laid on it)
-  const add = (geo, mat) => { const m = new THREE.Mesh(geo, mat); m.castShadow = true; m.receiveShadow = true; m.matrixAutoUpdate = false; m.updateMatrix(); group.add(m); return m; };
+  const g0 = groundAt(at.x, at.z), w = new THREE.Vector3();
+  const drape = (geo) => { // (what lies along the canopy follows the ground's grade under it, as the draped canopy does)
+    const p = geo.getAttribute('position');
+    for (let i = 0; i < p.count; i++) { w.fromBufferAttribute(p, i).applyMatrix4(group.matrix); p.setY(i, p.getY(i) + groundAt(w.x, w.z) - g0); }
+    return geo;
+  };
+  const add = (geo, mat, { cast = false } = {}) => { // (only the blade and its stem cast: the bulbs and the trim don't)
+    const m = geo.isMesh ? geo : new THREE.Mesh(geo, mat);
+    m.castShadow = cast; m.receiveShadow = !m.material.isMeshBasicMaterial; m.matrixAutoUpdate = false; m.updateMatrix(); group.add(m); return m;
+  };
+  const trim = []; // (the untextured trim, gathered into one mesh at the end: tint())
   // the blade, its painting on its faces
-  add(blade().translate(0, LIFT, 0), glowToon(paintBlade(false), paintBlade(true), { floor: 0.3, key: 'blade' }));
+  add(blade().translate(0, LIFT, 0), glowToon(paintBlade(false), paintBlade(true), { floor: 0.3, key: 'blade' }), { cast: true });
   { // (lifted clear of the marquee's name and medallion: a stem down to the canopy, gold collars at either end)
     const { x0, depth, y0 } = BLADE, xc = x0 + depth / 2, hgt = y0 + LIFT - crest.y;
-    add(new THREE.BoxGeometry(1.1, hgt, 0.8).translate(xc - 0.4, crest.y + hgt / 2, 0), toonLit('#a81822', '#4a0707'));
-    for (const y of [crest.y + 0.12, y0 + LIFT - 0.12]) add(new THREE.BoxGeometry(1.3, 0.24, 1.0).translate(xc - 0.4, y, 0), toonLit('#e2a33a', '#4a3008'));
+    add(new THREE.BoxGeometry(1.1, hgt, 0.8).translate(xc - 0.4, crest.y + hgt / 2, 0), toonLit('#a81822', '#4a0707'), { cast: true });
+    for (const y of [crest.y + 0.12, y0 + LIFT - 0.12]) trim.push(tint(new THREE.BoxGeometry(1.3, 0.24, 1.0).translate(xc - 0.4, y, 0), '#e2a33a', '#4a3008'));
   }
-  // its channel letters, top to bottom on both faces
+  // its channel letters, top to bottom on both faces (their backs on the blade's faces, as the bevelled ones' were)
   const [tile, tileE] = bulbTiles('#ffe2a1', '#f0a347');
-  const faces = [], sides = [], { thick, x0, depth } = BLADE, xc = x0 + depth / 2, H = 2.05;
+  const faces = [], { thick, x0, depth } = BLADE, xc = x0 + depth / 2, H = 2.05;
   const M = new THREE.Matrix4(), R = new THREE.Matrix4().makeRotationY(Math.PI);
   'THEATRE'.split('').forEach((ch, i) => {
     const cy = FIELD.ya + 0.3 - H - i * 2.37 + LIFT;
     for (const s of [1, -1]) {
-      const [f, r] = letter(ch, H, 0.2);
+      const [f, r] = letter(ch, H, 0.22);
       M.makeTranslation(xc, cy, s * (thick / 2 + 0.04));
       if (s < 0) M.multiply(R); // (the far face's letters turned round, so they read from that side)
-      faces.push(f.applyMatrix4(M)); sides.push(r.applyMatrix4(M));
+      faces.push(f.applyMatrix4(M)); trim.push(tint(r.applyMatrix4(M), '#e8741f', '#5a2606'));
     }
   });
-  add(mergeGeometries(faces), glowToon(tile, tileE, { floor: 0.35, key: 'letters' }));
-  add(mergeGeometries(sides), toonLit('#e8741f', '#5a2606'));
-  // the medallion on the marquee's crest, the name across it
+  add(mergeGeometries(faces), glowToon(tile, tileE, { floor: 0.35, key: 'letters', both: true }));
+  // the medallion on the marquee's crest, the name across it: its rim, and its street face (no back: nothing sees it)
   const mr = 1.55, my = crest.y + mr;
-  const disc = new THREE.CylinderGeometry(mr, mr, 0.35, 48).rotateZ(Math.PI / 2).translate(crest.x, my, logoAt);
-  const medal = glowToon(paintMedallion(false), paintMedallion(true), { floor: 0.3, key: 'medallion' });
-  add(disc, [toonLit('#e2a33a', '#4a3008'), medal, medal]);
+  const disc = new THREE.CylinderGeometry(mr, mr, 0.35, 32).rotateZ(Math.PI / 2).translate(crest.x, my, logoAt);
+  const part = (gr) => { const g = new THREE.BufferGeometry(); for (const k of ['position', 'normal', 'uv']) g.setAttribute(k, disc.getAttribute(k)); g.setIndex(Array.from(disc.index.array.subarray(gr.start, gr.start + gr.count))); return g.toNonIndexed(); };
+  trim.push(tint(part(disc.groups[0]), '#e2a33a', '#4a3008'));
+  add(part(disc.groups[2]), glowToon(paintMedallion(false), paintMedallion(true), { floor: 0.3, key: 'medallion', both: true })); // (group 2, its −y cap: the street's side once turned)
+  disc.dispose();
   const [wtile, wtileE] = bulbTiles('#fff3dc', '#e8743a', '#d9b27c'); // (the name's faces lit right across after dark)
-  const lf = [], ls = [], lh = 1.3, pitch = 1.42, RY = new THREE.Matrix4().makeRotationY(Math.PI / 2); // (the name ~9.5 m across, wide letters, as the real one)
+  const lf = [], lh = 1.3, pitch = 1.42, RY = new THREE.Matrix4().makeRotationY(Math.PI / 2); // (the name ~9.5 m across, wide letters, as the real one)
   'THEATRE'.split('').forEach((ch, i) => {
-    const [f, r] = letter(ch, lh, 0.26, 1.3), off = (i - 3) * pitch; // (off: to the viewer's right, which is −z here)
-    M.makeTranslation(crest.x + 0.2, my - lh / 2 - 0.1, logoAt - off).multiply(RY);
-    lf.push(f.applyMatrix4(M)); ls.push(r.applyMatrix4(M));
+    const [f, r] = letter(ch, lh, 0.3, 1.3), off = (i - 3) * pitch; // (off: to the viewer's right, which is −z here)
+    M.makeTranslation(crest.x + 0.18, my - lh / 2 - 0.1, logoAt - off).multiply(RY);
+    lf.push(f.applyMatrix4(M)); trim.push(tint(r.applyMatrix4(M), '#d0222a', '#5a0a0a'));
   });
-  add(mergeGeometries(lf), glowToon(wtile, wtileE, { floor: 0.35, key: 'logo' }));
-  add(mergeGeometries(ls), toonLit('#d0222a', '#5a0a0a'));
+  add(mergeGeometries(lf), glowToon(wtile, wtileE, { floor: 0.35, key: 'logo', both: true }));
   // the marquee's crest: its red-and-gold swirls along the canopy's top, behind the medallion and the name
   if (swirlHalf > 0) {
     const M2 = new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, 1, 0), new THREE.Vector3(1, 0, 0)).setPosition(crest.x - 0.36, crest.y - 0.05, logoAt);
-    add(swirlBand(swirlHalf).applyMatrix4(M2), glowToon(paintSwirls(swirlHalf, false), paintSwirls(swirlHalf, true), { floor: 0.3, key: 'swirls' }));
+    add(drape(swirlBand(swirlHalf).applyMatrix4(M2)), glowToon(paintSwirls(swirlHalf, false), paintSwirls(swirlHalf, true), { floor: 0.3, key: 'swirls', both: true }));
   }
   // the crest carried on down each end of the marquee (`ends`: { north, south } the ends' z, { n0, n1 } how far out)
   if (ends) {
-    const h = (ends.n1 - ends.n0) / 2, xm = (ends.n0 + ends.n1) / 2, mat = glowToon(paintSide(h, false), paintSide(h, true), { floor: 0.3, key: 'swirl-ends' });
+    const h = (ends.n1 - ends.n0) / 2, xm = (ends.n0 + ends.n1) / 2, mat = glowToon(paintSide(h, false), paintSide(h, true), { floor: 0.3, key: 'swirl-ends', both: true });
     const N = new THREE.Matrix4().makeBasis(new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1)).setPosition(xm, crest.y - 0.05, ends.north - 0.2);
     const Sm = new THREE.Matrix4().makeBasis(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, -1)).setPosition(xm, crest.y - 0.05, ends.south + 0.2);
-    add(sideBand(h, false).applyMatrix4(N), mat);
-    add(sideBand(h, true).applyMatrix4(Sm), mat);
+    add(drape(mergeGeometries([sideBand(h, false).applyMatrix4(N), sideBand(h, true).applyMatrix4(Sm)])), mat);
   }
+  add(mergeGeometries(trim), trimToon());
+  for (const g of trim) g.dispose();
+  // the canopy's bulbs, along it, round its ends and under it
+  const bulbs = canopy ? canopyBulbs(canopy) : null;
+  if (bulbs) { drape(bulbs.mesh.geometry); add(bulbs.mesh); }
   group.updateMatrixWorld(true);
+  if (import.meta.env?.DEV) {
+    let tris = 0, calls = 0, cast = 0;
+    group.traverse((o) => { if (!o.isMesh) return; const k = (o.geometry.index ?? o.geometry.getAttribute('position')).count / 3; tris += k; calls++; if (o.castShadow) cast += k; });
+    console.info(`theatre sign: ${tris} tris, ${calls} draw calls (${cast} tris cast shadows)${bulbs ? `; the canopy's ${bulbs.bulbs} bulbs ${bulbs.bulbs * 2} → ${bulbs.mesh.geometry.getAttribute('position').count / 3} tris` : ''} — before the lean pass: 4632 tris, 14 draw calls, all casting`);
+  }
   return group;
 }
 
@@ -316,7 +463,7 @@ function swirlEdgePoints(half, step) {
   return out;
 }
 function swirlBand(half) {
-  const g = new THREE.ExtrudeGeometry(swirlPath(new THREE.Shape(), half), { depth: 0.14, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.02, bevelSegments: 1, curveSegments: 10 });
+  const g = slab(swirlPath(new THREE.Shape(), half), 0.16, { segs: 4, footY: 1e-3 }); // (its face; no back, no wall along its foot on the canopy)
   const pos = g.getAttribute('position'), uv = g.getAttribute('uv'), lid = new Uint8Array(pos.count);
   for (const r of g.groups) if (r.materialIndex === 0) lid.fill(1, r.start, r.start + r.count);
   for (let i = 0; i < pos.count; i++) {
@@ -369,7 +516,7 @@ function sidePath(path, h, m = 1) {
 }
 function sideBand(h, mirror) {
   const m = mirror ? -1 : 1;
-  const g = new THREE.ExtrudeGeometry(sidePath(new THREE.Shape(), h, m), { depth: 0.14, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.02, bevelSegments: 1, curveSegments: 10 });
+  const g = slab(sidePath(new THREE.Shape(), h, m), 0.16, { segs: 4, footY: 1e-3 });
   const pos = g.getAttribute('position'), uv = g.getAttribute('uv'), lid = new Uint8Array(pos.count);
   for (const r of g.groups) if (r.materialIndex === 0) lid.fill(1, r.start, r.start + r.count);
   for (let i = 0; i < pos.count; i++) uv.setXY(i, lid[i] ? (pos.getX(i) * m + h + 0.2) / (2 * h + 0.4) : 0.5, lid[i] ? pos.getY(i) / SW_V : 0.03);
