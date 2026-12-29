@@ -117,7 +117,38 @@ export class StoryScreen {
     this.input.intercept = (e) => this.key(e);
     this.el.classList.add('show');
     this.refresh();
+    // focus the first unlocked card so the game controller has something to press
+    const first = this.cards.find((c) => !c.disabled) ?? this.focusables()[0];
+    first?.focus?.({ preventScroll: true });
     this.onOpen?.(true);
+  }
+
+  /** Visible, enabled buttons in the panel, in page order. */
+  focusables() {
+    return [...(this.panel?.querySelectorAll('button') ?? [])].filter((el) => !el.disabled && el.offsetParent !== null);
+  }
+
+  /** Game controller: any direction moves the focus to the next / previous control (wrapping). */
+  gamepadNav(dx, dy) {
+    if (!this.open) return;
+    const list = this.focusables();
+    if (!list.length) return;
+    const dir = dx || dy;
+    const i = list.indexOf(document.activeElement);
+    const next = i < 0 ? (dir < 0 ? list.length - 1 : 0) : (i + (dir < 0 ? -1 : 1) + list.length) % list.length;
+    list[next].focus({ preventScroll: true });
+  }
+
+  /** Game controller: A presses the focused button. */
+  gamepadConfirm() {
+    if (!this.open) return;
+    const el = document.activeElement;
+    if (el && this.panel?.contains?.(el) && el.tagName === 'BUTTON' && !el.disabled) el.click();
+  }
+
+  /** Game controller: B closes the story screen. */
+  gamepadBack() {
+    if (this.open) this.hide();
   }
 
   hide() {
