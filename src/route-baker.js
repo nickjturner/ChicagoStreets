@@ -100,6 +100,7 @@ export const BAKER = {
     steerGain: 4.5, // strong arcade turn-in so high apex speeds follow the line
     steerRate: 8,
     yawMax: 4.8, // arcade turn-in rate needed for tight city apexes at speed
+    minTurnRadius: 3.5, // m: matches ai-pilot.js's low-speed cap (sp / 3.5), so baked loops stay drivable
     maxOff: 3.5, // m: a clean trial must actually hold the line, not slide wide through corners
     pace: 1.04, // × baked target speed: validate at top-rank Technician pace so rivals hold the line
     top: 44,
@@ -664,31 +665,42 @@ function turnCubic(pin, uin, pout, uout, r) {
 function uTurnMerge(outPts, retPts, outLen, r, R, side) {
   const A = pointAt(outPts, outLen - r);
   const uin = { x: A.dx, z: A.dz };
-  const sx = -uin.z * side, sz = uin.x * side; // right/left of the inbound approach
-  const C = { x: A.x + sx * R, z: A.z + sz * R };
-  const phi0 = Math.atan2(A.z - C.z, A.x - C.x);
-  const sweep = side * Math.PI;
+  const sx = -uin.z * side, sz = uin.x * side; // the side the car swings out to first
+  const ease = (u) => u * u * (3 - 2 * u);
   const pts = [[A.x, A.z]];
-  const arcN = Math.max(10, Math.ceil((Math.PI * R) / 2.5));
+  // Out-In-Out U-turn: swing out to the outside lane, turn a semicircle of radius R centred on the road
+  // centreline, then merge back. The car swings R + 2.55 m either side of the centreline (not 2R + 2.55 m),
+  // so the turn fits inside the street width between kerb poles and the radius can stay drivable.
+  const lead = clamp(R * 2.2, 6, 12);
+  const nLead = Math.max(5, Math.ceil(lead / 1.5));
+  for (let i = 1; i <= nLead; i++) {
+    const u = i / nLead, e = ease(u);
+    pts.push([A.x + uin.x * lead * u + sx * R * e, A.z + uin.z * lead * u + sz * R * e]);
+  }
+  const Cx = A.x + uin.x * lead, Cz = A.z + uin.z * lead; // semicircle centre on the outbound line
+  const arcN = Math.max(12, Math.ceil((Math.PI * R) / 1.5));
   for (let i = 1; i <= arcN; i++) {
-    const th = phi0 + (sweep * i) / arcN;
-    pts.push([C.x + Math.cos(th) * R, C.z + Math.sin(th) * R]);
+    const th = (Math.PI * i) / arcN, ct = Math.cos(th), st = Math.sin(th);
+    pts.push([Cx + R * (ct * sx - st * sz), Cz + R * (st * sx + ct * sz)]);
   }
   const B = pts[pts.length - 1];
+  // merge back onto the return leg from the point nearest the loop exit
   const retLen = polyLen(retPts);
-  const mergeLen = clamp(R * 7, 28, 54);
-  const endArc = Math.min(retLen - 6, r + mergeLen);
-  const span = Math.max(4, endArc - r);
-  const ease = (u) => u * u * (3 - 2 * u);
-  const sideVec = { x: sx, z: sz };
-  const nMerge = Math.max(8, Math.ceil(span / 2.5));
+  let sRet = clamp(r - lead, 0, Math.max(0, retLen - 8)), bd = Infinity;
+  for (let s = Math.max(0, sRet - 10); s <= Math.min(retLen - 4, sRet + 10); s += 0.5) {
+    const p = pointAt(retPts, s);
+    const d = (p.x - B[0]) ** 2 + (p.z - B[1]) ** 2;
+    if (d < bd) { bd = d; sRet = s; }
+  }
+  const mergeLen = clamp(R * 4, 12, 26);
+  const endArc = Math.min(retLen - 4, sRet + mergeLen);
+  const span = Math.max(4, endArc - sRet);
+  const nMerge = Math.max(6, Math.ceil(span / 1.5));
   for (let i = 0; i <= nMerge; i++) {
     const u = i / nMerge;
-    const b = pointAt(retPts, r + span * u);
-    const nx = -b.dz, nz = b.dx;
-    const sgn = nx * sideVec.x + nz * sideVec.z >= 0 ? 1 : -1;
-    const off = 2 * R * (1 - ease(u));
-    const q = [b.x + nx * sgn * off, b.z + nz * sgn * off];
+    const b = pointAt(retPts, sRet + span * u);
+    const off = -R * (1 - ease(u));
+    const q = [b.x + sx * off, b.z + sz * off];
     const last = pts[pts.length - 1];
     if (Math.hypot(q[0] - last[0], q[1] - last[1]) > 0.15) pts.push(q);
   }
@@ -702,7 +714,9 @@ function uTurnMerge(outPts, retPts, outLen, r, R, side) {
 function buildTrack(map, world, outBranch, retBranch, params) {
   const cut = params.cut, outsideLat = params.outsideLat, apexLat = params.apexLat;
   const clear = makeClear(map, world, 1.8); // (body circle clearance along the out-in-out line)
-  const loopClear = makeClear(map, world, 2.2); // (turnaround loop: body clearance; the AI also eases around poles there)
+  // Turnaround loop clearance: the simulated car body reaches S.offsets max (1.4 m) + S.radius (1.15 m) = 2.55 m from the line,
+  // plus 0.35 m for a signal pole, plus a little margin for the pilot's line tracking.
+  const loopClear = makeClear(map, world, 3.1);
   const outPts = cutCorners(outBranch.pts, cut, outsideLat, apexLat, clear);
   const retPts = cutCorners(retBranch.pts, cut, outsideLat, apexLat, clear);
   const outLen = polyLen(outPts), retLen = polyLen(retPts);
@@ -716,24 +730,39 @@ function buildTrack(map, world, outBranch, retBranch, params) {
   // U-turn) try the other side. A route with no clear turnaround at all is rejected as a wall trial.
   const scales = [1, 0.75, 0.55, 0.4, 0.28];
   const sides = sameStreet ? [params.turnSide, -params.turnSide] : [params.turnSide];
+  // Same-street U-turns try the coupled radius (0.4 × the loop placement) first, then wider loops at the
+  // same placement, so a loop can stay clear of corner poles and still be drivable.
+  const specs = [];
   for (const scale of scales) {
     for (const side of sides) {
       const r = Math.min(params.turnRadius * scale, outLen * 0.25, retLen * 0.25);
       if (r < 3) continue;
-      let loopPts, retStartArc, pin, pout;
-      const outTrim = trimPolyline(outPts, 0, outLen - r);
-      pin = pointAt(outPts, outLen - r);
       if (sameStreet) {
-        const R = clamp(params.turnRadius * scale * 0.4, 2.6, 7.5);
-        const turn = uTurnMerge(outPts, retPts, outLen, r, R, side);
-        loopPts = turn.pts;
-        retStartArc = turn.retStartArc;
-        pout = pointAt(retPts, retStartArc);
+        const R0 = clamp(params.turnRadius * scale * 0.4, 1.8, 7.5);
+        const minR = (BAKER.sim.minTurnRadius ?? 3.5) + 0.1;
+        const radii = [];
+        for (const Rc of [R0, 4.0, 4.8, 3.6, 5.6, 6.4]) if (Rc >= minR && Rc <= 7.5 && !radii.some((x) => Math.abs(x - Rc) < 0.05)) radii.push(Rc);
+        for (const R of radii) specs.push({ r, side, R });
       } else {
-        pout = pointAt(retPts, r);
-        loopPts = turnCubic(pin, uin, pout, uout, r);
-        retStartArc = r;
+        specs.push({ r, side, R: 0 });
       }
+    }
+  }
+  for (const spec of specs) {
+    const { r, side } = spec;
+    let loopPts, retStartArc, pin, pout;
+    const outTrim = trimPolyline(outPts, 0, outLen - r);
+    pin = pointAt(outPts, outLen - r);
+    if (sameStreet) {
+      const turn = uTurnMerge(outPts, retPts, outLen, r, spec.R, side);
+      loopPts = turn.pts;
+      retStartArc = turn.retStartArc;
+      pout = pointAt(retPts, retStartArc);
+    } else {
+      pout = pointAt(retPts, r);
+      loopPts = turnCubic(pin, uin, pout, uout, r);
+      retStartArc = r;
+    }
       if (!loopPts.every(([x, z]) => loopClear(x, z))) continue;
       const retTrim = trimPolyline(retPts, retStartArc, retLen);
       // Resample each section separately and keep its boundary index, so the outbound / turnaround /
@@ -776,7 +805,6 @@ function buildTrack(map, world, outBranch, retBranch, params) {
         if (!ok) continue;
       }
       return { line, dense, sPin, sPout, pin, pout, node, params };
-    }
   }
   return null;
 }
@@ -805,10 +833,15 @@ function buildWaypoints(track, params) {
   let s = 0;
   while (s < total - 0.8) {
     svals.push(s);
-    // denser waypoints through corners and the turnaround loop, 12 m apart on straights
-    const kNear = Math.max(Math.abs(kappaAt(line, s, total)), Math.abs(kappaAt(line, Math.min(total, s + 6), total)), Math.abs(kappaAt(line, Math.min(total, s + 12), total)));
+    // Denser waypoints through corners and the turnaround loop, 12 m apart on straights. The game drives
+    // the straight chords between exported waypoints, so keep the heading change per chord small
+    // (step ≈ 0.2 × radius) to stop a smooth corner becoming an angular kink at racing speed.
+    const kNear = Math.max(
+      Math.abs(kappaAt(line, s, total)), Math.abs(kappaAt(line, Math.min(total, s + 4), total)),
+      Math.abs(kappaAt(line, Math.min(total, s + 8), total)), Math.abs(kappaAt(line, Math.min(total, s + 12), total)),
+    );
     const R = 1 / Math.max(kNear, 1e-4);
-    let step = clamp(Math.sqrt(2 * R), 2, S.wpStep);
+    let step = clamp(R * 0.2, 1.5, S.wpStep);
     if (s >= sPin - 2 && s <= sPout + 2) step = Math.min(step, 2.2); // tight turnaround loop stays finely sampled
     s = Math.min(total, s + step);
   }
@@ -884,16 +917,30 @@ function buildWaypoints(track, params) {
   const v = new Float64Array(n);
   for (let i = 0; i < n; i++) {
     if (inTurn(svals[i])) {
-      const kap = Math.abs(ks[i]);
-      v[i] = Math.min(vMax, Math.sqrt(grip / Math.max(kap, 1e-4) + 25)); // turnaround stays grip-limited
+      // Measure the loop curvature over a short window: a tight turnaround loop is shorter than the ±6 m
+      // corner window, which would average the U-turn heading change back to zero.
+      const kap = Math.abs(kappaAt(line, svals[i], total, 1.5));
+      // turnaround stays grip- and yaw-rate-limited, so the car can hold the loop radius
+      v[i] = Math.min(vMax, Math.sqrt(grip / Math.max(kap, 1e-4) + 25), (S.sim.yawMax * 0.9) / Math.max(kap, 1e-4));
     } else if (cornerMark[i] && cumTurnDeg[i] >= S.straightCumDeg) {
       const kap = Math.abs(ks[i]);
       const lim = Math.min(vMax, Math.sqrt(grip / Math.max(kap, 1e-4) + 25));
-      v[i] = Math.max(lim, floorV); // arcade cornering floor through genuine city corners
+      // Tight corners also obey the yaw-rate limit measured over a short window: the arcade corner floor
+      // must not push a tight bend or 180° one-way turn faster than the car can turn in.
+      const kapShort = Math.abs(kappaAt(line, svals[i], total, 1.5));
+      const yawCap = (S.sim.yawMax * 0.9) / Math.max(kapShort, 1e-4);
+      v[i] = Math.min(Math.max(lim, floorV), yawCap);
     } else {
       // Straightaways and sub-40° bends: full straight-line speed; the late braking ramp below sets entry speed.
       v[i] = vMax;
     }
+  }
+  // Slow zone into the turnaround: the car must already be at the loop speed before the tight loop starts
+  // (the pure-pursuit car cannot brake late enough once the loop begins).
+  let turnCap = vMax;
+  for (let i = 0; i < n; i++) if (inTurn(svals[i])) turnCap = Math.min(turnCap, v[i]);
+  for (let i = 0; i < n; i++) {
+    if (svals[i] >= sPin - 10 && svals[i] <= sPout + 2 && v[i] > turnCap) v[i] = turnCap;
   }
   // late-braking ramps: hold straight-line speed, then brake over lateBrake m into the corner entry speed
   for (const g of corners) {
@@ -1000,7 +1047,7 @@ function simulateTrial(map, world, track, profile, pace = BAKER.sim.pace ?? 1) {
     }
     const wantYaw = Math.atan2(ax - x, az - z);
     const dh = wrap(wantYaw - yaw);
-    const wMax = Math.min(S.yawMax, S.latGrip / Math.max(4, Math.abs(v)));
+    const wMax = Math.min(S.yawMax, S.latGrip / Math.max(4, Math.abs(v)), Math.abs(v) / (S.minTurnRadius ?? 3.5) + 0.05);
     const wT = clamp(dh * S.steerGain, -wMax, wMax);
     w += (wT - w) * Math.min(1, dt * S.steerRate);
     yaw += w * dt;
@@ -1143,7 +1190,7 @@ export function bakeRoute(map, startId, turnId, opts = {}) {
     lateBrake: BAKER.lateBrakeMin + rng() * (BAKER.lateBrakeMax - BAKER.lateBrakeMin),
     cornerFloor: BAKER.cornerFloorMin + rng() * (cornerFloorMax - BAKER.cornerFloorMin),
     cut: 10 + rng() * 11, // 10–21 m corner giveaway
-    turnRadius: 9 + rng() * 8, // 9–17 m turnaround loop
+    turnRadius: 9 + rng() * 13, // 9–22 m turnaround loop placement
     turnSide: rng() < 0.5 ? 1 : -1,
     vMax: 43.0 + rng() * 1.0, // 43–44 m/s straight-line target (tuner-class top speed)
   });
@@ -1158,7 +1205,7 @@ export function bakeRoute(map, startId, turnId, opts = {}) {
         case 2: p.lateBrake = clamp(p.lateBrake + (rng() * 2 - 1) * 3, BAKER.lateBrakeMin, BAKER.lateBrakeMax); break;
         case 3: p.cornerFloor = clamp(p.cornerFloor + (rng() * 2 - 1) * 0.05, BAKER.cornerFloorMin, cornerFloorMax); break;
         case 4: p.cut = clamp(p.cut + (rng() * 2 - 1) * 2.5, 8, 23); break;
-        case 5: p.turnRadius = clamp(p.turnRadius + (rng() * 2 - 1) * 2.2, 8, 18); break;
+        case 5: p.turnRadius = clamp(p.turnRadius + (rng() * 2 - 1) * 2.2, 8, 22); break;
         case 6: p.turnSide = rng() < 0.5 ? p.turnSide : -p.turnSide; break;
         default: p.vMax = clamp(p.vMax + (rng() * 2 - 1) * 0.4, 42.8, 44); break;
       }
