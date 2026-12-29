@@ -23,6 +23,7 @@ import { CTA, SLAB_H, inRing, mulberry32 } from './mapData.js';
 import { Polyline } from './path.js';
 import { groundAt } from './terrain.js';
 import { drawLive } from './effects.js';
+import { HydrantBursts } from './water-burst.js';
 import { ontarioBlockGeometry } from './story/ontario-block.js';
 
 // --- models ---------------------------------------------------------------------------------------
@@ -854,16 +855,9 @@ class PropSystem {
     }
     this.manholes = manholes;
     this.typeList = Object.values(this.types);
-    this.water = new Particles(this.group, 420, { colors: ['#7fd3f5', '#e9f7ff', '#4fb5e8'], gravity: 17, drag: 0.4, grow: (t) => 1 - t * 0.5 });
     this.glass = new Particles(this.group, 160, { colors: ['#cfe8f4', '#9cc7dd', '#ffffff'], gravity: 18, drag: 0.6, grow: (t) => 1 - t * 0.6 });
-    this.geysers = [];
     this.rowHit = new Map(); // cart row → when it was last hit
-    this.columns = Array.from({ length: 4 }, () => {
-      const c = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.34, 1, 8).translate(0, 0.5, 0), toon('#bfeaff'));
-      c.visible = false;
-      this.group.add(c);
-      return c;
-    });
+    this.bursts = new HydrantBursts(this.group, { surface: this.surface, stubMaterial: tier1Mat }); // smashed hydrants' water (water-burst.js)
     this.time = 0;
     this._zero = new THREE.Matrix4().makeScale(0, 0, 0);
     this._m = m; this._q = q; this._p = p; this._one = one; this._up = up;
@@ -888,8 +882,9 @@ class PropSystem {
 
   /** Compile the debris / geyser shader variants up front so the first smash never hitches. */
   prewarm(renderer, scene, camera) {
-    const shown = [...Object.values(this.types).map((T) => T.pool[0].mesh), this.columns[0], ...(this.bikePool.length ? [this.bikePool[0].mesh] : [])];
+    const shown = [...Object.values(this.types).map((T) => T.pool[0].mesh), ...(this.bikePool.length ? [this.bikePool[0].mesh] : [])];
     for (const m of shown) m.visible = true;
+    this.bursts.prewarm(renderer, scene, camera);
     renderer.compile(scene, camera);
     for (const m of shown) m.visible = false;
   }
@@ -973,29 +968,8 @@ class PropSystem {
         }
       }
     }
-    // 3) hydrant geysers
-    for (const g of this.geysers) {
-      g.t += dt;
-      const strength = g.t < 0.4 ? g.t / 0.4 : g.t > g.dur - 1.5 ? Math.max(0, (g.dur - g.t) / 1.5) : 1;
-      g.acc += dt * 70 * strength;
-      while (g.acc > 1) {
-        g.acc -= 1;
-        const a = Math.random() * 6.28, sp = 0.6 + Math.random() * 1.4;
-        this.water.spawn(g.x, g.y + 0.6, g.z, Math.cos(a) * sp, 8 + Math.random() * 4 * strength, Math.sin(a) * sp, 0.14 + Math.random() * 0.14, 1.8);
-      }
-      if (g.col) {
-        g.col.visible = strength > 0.02;
-        g.col.position.set(g.x, g.y, g.z);
-        g.col.scale.set(1, 0.2 + 5.2 * strength * (0.9 + 0.1 * Math.sin(g.t * 22)), 1);
-      }
-    }
-    let live = 0; // compact in place (no per-frame allocation)
-    for (const g of this.geysers) {
-      if (g.t < g.dur) this.geysers[live++] = g;
-      else if (g.col) g.col.visible = false;
-    }
-    this.geysers.length = live;
-    this.water.update(dt);
+    // 3) smashed hydrants' water: column, foam crown, drops, splashes and the pool round it (water-burst.js)
+    this.bursts.update(dt, player);
     this.glass.update(dt);
     // 4) quietly reset smashed props once they are well out of view
     for (const pr of this.props) {
@@ -1167,14 +1141,12 @@ class PropSystem {
       }
     }
     if (pr.kind === 'shelter') this.busHits++; // one bus stop smashed (Free Drive stats)
-    if (pr.kind === 'hydrant') {
-      const col = this.columns.find((c) => !c.visible && !this.geysers.some((g) => g.col === c));
-      this.geysers.push({ x: pr.x, y: pr.y, z: pr.z, t: 0, dur: 7, acc: 0, col });
-    }
+    if (pr.kind === 'hydrant') this.bursts.spawn(pr.x, pr.y, pr.z, pr, player.pos);
   }
 
   restore(pr) {
     const T = this.types[pr.kind];
+    if (pr.burst) this.bursts.end(pr.burst); // (a leaking hydrant's water stops: its slot goes back to the pool)
     pr.smashed = false;
     if (pr.debris) { pr.debris.mesh.visible = false; pr.debris.prop = null; pr.debris = null; }
     T.mesh.setMatrixAt(pr.i, this._m.compose(this._p.set(pr.x, pr.y, pr.z), this._q.setFromAxisAngle(this._up, pr.rot), this._one));
