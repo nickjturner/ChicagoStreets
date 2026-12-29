@@ -430,10 +430,17 @@ export function buildPerson(o = {}) {
     if (top === 'suit' || top === 'coat') { // the shirt's V between the lapels, the tie
       const vb = top === 'suit' ? 1.15 : 1.2; // (the V's foot: the jacket buttoned under it)
       const vx = (0.07 * (ny + 0.012 - vb)) / (1.44 - vb); // (the shirt's V right up to the collar: no band of jacket between)
-      paint([[-vx, ny + 0.012], [vx, ny + 0.012], [0, vb]], o.shirt ?? '#f2f0ea');
+      const V = [[-vx, ny + 0.012], [vx, ny + 0.012], [0, vb]];
+      paint(V, o.shirt ?? '#f2f0ea');
       for (const sx of [-1, 1]) paint([[sx * 0.072, 1.445], [sx * 0.115, 1.39], [sx * 0.012, vb - 0.02], [sx * 0.002, vb]], shade(col, 0.8), 0.0026);
-      // the tie down the shirt's V, its tip tucked in behind where the jacket closes (inside the V all the way)
-      if (top === 'suit') paint([[-0.016, 1.435], [0.016, 1.435], [0.019, 1.26], [0, 1.205], [-0.019, 1.26]], o.tie ?? W.under, 0.003);
+      if (top === 'suit') { // the tie: its knot under the collar (the folded cloth a shade apart), then the blade on down,
+        // cut by the V's sides, so it goes on behind the jacket where the lapels close over it
+        const tc = o.tie ?? W.under, knotC = light(tc) < 0.2 ? mix(tc, '#ffffff', 0.1) : shade(tc, 0.72);
+        const blade = clipConvex([[-0.012, 1.428], [0.012, 1.428], [0.025, 1.25], [0.025, 1.0], [-0.025, 1.0], [-0.025, 1.25]], V);
+        const knot = clipConvex([[-0.02, 1.468], [0.02, 1.468], [0.012, 1.428], [-0.012, 1.428]], V);
+        if (blade.length >= 3) paint(blade, tc, 0.003);
+        if (knot.length >= 3) paint(knot, knotC, 0.003);
+      }
     }
     if (top === 'shirt') paint(rect(-0.01, 0.01, 1.0, 1.42), shade(col, 0.9)); // the placket
     // the neckline: a round neck (on most tees), a V, a sleeveless top's deeper scoop
