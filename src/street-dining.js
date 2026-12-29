@@ -13,6 +13,7 @@
 // the chatter of a busy patio (chatterLevel → the audio's proximity cue).
 // Bulbs are lamp-tagged vertex colours (they glow after dark like every lamp); everything else is plain
 // flat-shaded toon. No lights. Preview another month with ?month=7.
+import { crowdBody, crowdHead } from './people.js';
 import * as THREE from 'three';
 import { PartBuilder, LAMP } from './car.js';
 import { vehicleMaterial } from './materials.js';
@@ -189,18 +190,16 @@ function wire() {
   pb.box(0, 0, 0.5, 0.025, 0.025, 1, '#2a2b32');
   return pb.build().geometry;
 }
-/** A seated diner, facing +z (white: the instance colour is their shirt), hips on a 0.47 m seat at the origin. */
+/** A seated diner, facing +z (white: the instance colour is their shirt), hips on a 0.47 m seat at the origin: people.js's
+ *  crowd figure (an adult of ~1.70 m) on a chair, forearms on the table; the head apart (its colour the skin's). */
 function diner() {
   const pb = new PartBuilder();
-  pb.box(0, 0.74, -0.03, 0.4, 0.52, 0.25, '#ffffff'); // torso
-  pb.box(0, 0.52, 0.2, 0.36, 0.14, 0.44, '#ffffff'); // thighs
-  pb.box(0, 0.25, 0.42, 0.3, 0.46, 0.12, '#ffffff'); // shins
-  for (const s of [-1, 1]) pb.box(s * 0.24, 0.8, 0.12, 0.1, 0.12, 0.34, '#ffffff'); // forearms on the table
+  crowdBody(pb, '#ffffff', { chair: true });
   return pb.build().geometry;
 }
 function dinerHead() {
   const pb = new PartBuilder();
-  pb.box(0, 1.15, -0.02, 0.26, 0.28, 0.25, '#ffffff');
+  crowdHead(pb, '#ffffff', { chair: true });
   return pb.build().geometry;
 }
 

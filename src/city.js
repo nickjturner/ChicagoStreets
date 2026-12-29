@@ -23,9 +23,10 @@ import { prepChasePlaza } from './chase-plaza.js';
 import { MCC_ID, MCC_WALL, buildMCC } from './mcc.js';
 import { buildOcclusionGrid } from './occlusion.js';
 import { buildProps, PropSet } from './props.js';
-import { PALETTE, signalMaterials, beaconMaterials, lightPool, thinLampMaterial, toonVC } from './materials.js';
+import { PALETTE, signalMaterials, signalHaloMaterials, beaconMaterials, lightPool, thinLampMaterial, toonVC } from './materials.js';
+import { cobraLamp, twinLamp, signalPole, signalArm, signalArmHead, signalBlade, signalLenses, signalHalos, signalPost, armNames, postNames, SIGNAL, POST } from './street-furniture.js';
+import { nameCell, nameSignMaterial } from './street-names.js';
 import { Poles } from './poles.js';
-import { PartBuilder, LAMP } from './car.js';
 import { CollisionWorld, SurfaceMap } from './collision.js';
 import { SLAB_H, WATER_Y, HEIGHT_SCALE, CTA, mulberry32, inRing, inPoly, distToL } from './mapData.js';
 import { Polyline, offsetPolyline } from './path.js';
@@ -1474,11 +1475,35 @@ function buildBarricades({ map, B, world }) {
 
 // --- traffic signals ---------------------------------------------------------------------------
 function buildSignals(ctx) {
-  const { map, B, world } = ctx;
-  const lamps = { NS: [], EW: [] }; // the lit lenses: { x, y (over the ground), z, id (its pole) }
-  const lampBox = (list, x, y, z, id) => list.push({ x, y, z, id });
-  for (const n of map.nodes) {
-    if (!n.signal || n.major < 3) continue;
+  const { map } = ctx;
+  // every corner's pole and its parts as instances (street-furniture.js; props.js PropSet: only the ones in sight are
+  // drawn), each part its pole's (a knocked-down pole flies whole: poles.js)
+  // The big junctions (a road ~18 m across or more, or two wide ones) get the mast arm over the road; the rest — most of
+  // the city — Chicago's corner post, its heads on the post itself and the street-name blades crossed on top.
+  // Every corner of the crossing has one, each turned so its heads face the traffic coming at it from across the
+  // junction, and a road split in two carriageways (two nodes a short link apart) gets one on the nose of its median
+  // island either side of the crossing, where there is a kerbed one. The mast arm reaches over the far-right lanes of
+  // its approach: the NS road's from the NE / SW corners, the EW road's from the SE / NW (`swap`: its arm shows the EW
+  // state, its pole's head the NS); the median gets a post. The crossings with the most named streets stand theirs
+  // first (no two poles 6.5 m apart), and a slip lane's node just beside one stands only the corners either side of
+  // its slip lane, where the crossing proper's kerb has stepped back for it.
+  const poles = [], arms = [], heads = [], blades = [], posts = [];
+  const CORNERS = [[1, -1, 0, false], [-1, 1, Math.PI, false], [1, 1, -Math.PI / 2, true], [-1, -1, Math.PI / 2, true]];
+  const corner = (sx, sz) => CORNERS.find((c) => c[0] === sx && c[1] === sz);
+  const SLIDES = [[0, 0], [1.5, 0], [0, 1.5], [3, 0], [0, 3], [4.5, 0], [0, 4.5]];
+  const taken = [];
+  const named = (n) => map.adjacency[n.id].filter(({ edge: e }) => !e.minor && e.name && !/_link$/.test(e.cls ?? '')).length;
+  const junctions = map.nodes.filter((n) => n.signal && n.major >= 3).sort((a, b) => named(b) - named(a) || b.major - a.major || a.id - b.id);
+  const isSlip = (e) => !e.minor && (!e.name || /_link$/.test(e.cls ?? ''));
+  // a slip node's own legs' directions ([sx, 0] or [0, sz]), or null for a crossing proper
+  const slipLegs = (n) => {
+    if (!map.adjacency[n.id].some(({ edge: e }) => isSlip(e)) || !junctions.some((o) => o !== n && Math.hypot(o.x - n.x, o.z - n.z) < 10 && named(o) > named(n))) return null;
+    return map.adjacency[n.id].filter(({ edge: e }) => isSlip(e)).map(({ edge: e, atStart }) => {
+      const p = e.pts, [ax, az] = atStart ? p[0] : p[p.length - 1], [bx, bz] = atStart ? p[1] : p[p.length - 2];
+      return Math.abs(bx - ax) > Math.abs(bz - az) ? [Math.sign(bx - ax), 0] : [0, Math.sign(bz - az)];
+    });
+  };
+  const halves = (n) => {
     let hwNS = 0, hwEW = 0;
     for (const { edge: e } of map.adjacency[n.id]) {
       if (e.minor) continue;
@@ -1486,88 +1511,121 @@ function buildSignals(ctx) {
       if (Math.abs(bz - az) > Math.abs(bx - ax)) hwNS = Math.max(hwNS, e.w / 2);
       else hwEW = Math.max(hwEW, e.w / 2);
     }
-    hwNS ||= hwEW;
-    hwEW ||= hwNS;
-    for (const [sx, sz] of [[1, -1], [-1, 1]]) {
-      const px = n.x + sx * (hwNS + 1.4), pz = n.z + sz * (hwEW + 1.4);
-      if (!ctx.onSidewalk(px, pz, 0.6)) continue;
-      const id = ctx.poles.add(px, pz, 'signal', 6.5);
-      B.pid = id; // everything up to the lenses is this pole's (smashable: poles.js)
-      B.box(px - 0.16, 0, pz - 0.16, px + 0.16, 6.1, pz + 0.16, PALETTE.signalPole, { thin: true });
-      ctx.poles.collider(id, 0.35);
-      const ax = px - sx * Math.min(6.5, hwNS + 1);
-      B.box(Math.min(px, ax), 5.85, pz - 0.1, Math.max(px, ax), 6.1, pz + 0.1, PALETTE.signalPole, { thin: true });
-      // Chicago's green street-name blade riding on the mast arm
-      const mx = (px + ax) / 2;
-      B.box(mx - 1.15, 6.16, pz - 0.03, mx + 1.15, 6.5, pz + 0.03, PALETTE.streetSign, { cast: false });
-      for (const s of [-1, 1]) for (let k = 0; k < 5; k++) {
-        const lx = mx - 0.82 + k * 0.41;
-        B.box(lx - 0.15, 6.27, pz + s * 0.035 - 0.01, lx + 0.15, 6.4, pz + s * 0.035 + 0.01, PALETTE.signText, { cast: false });
-      }
-      B.box(ax - 0.32, 4.6, pz - 0.32, ax + 0.32, 5.45, pz + 0.32, '#3d385e');
-      lampBox(lamps.NS, ax, 5.63, pz, id);
-      const hx = px + sx * 0.5;
-      B.box(hx - 0.32, 3.6, pz - 0.32, hx + 0.32, 4.45, pz + 0.32, '#3d385e');
-      lampBox(lamps.EW, hx, 4.63, pz, id);
-      B.pid = -1;
+    return [hwNS || hwEW, hwEW || hwNS];
+  };
+  // the street's name on a node's leg along x (or z) out on the `sign` side, else either way, else a crossing's near by
+  // (a slip lane's node); a blade spanning that axis shows it (as atlas cells: [the street along x, along z])
+  const legName = (n, axis, sign) => {
+    let any = null;
+    for (const { edge: e, atStart } of map.adjacency[n.id]) {
+      if (e.minor || !e.name || /_link$/.test(e.cls ?? '')) continue;
+      const p = e.pts, [ax, az] = atStart ? p[0] : p[p.length - 1], [bx, bz] = atStart ? p[1] : p[p.length - 2];
+      const dx = bx - ax, dz = bz - az;
+      if ((Math.abs(dx) > Math.abs(dz)) !== (axis === 'x')) continue;
+      if (Math.sign(axis === 'x' ? dx : dz) === sign) return e.name;
+      any ??= e.name;
+    }
+    return any;
+  };
+  const namesAt = (n, sx, sz) => ['x', 'z'].map((axis) => {
+    const sign = axis === 'x' ? sx : sz;
+    let name = legName(n, axis, sign);
+    for (const o of name ? [] : junctions.filter((o) => o !== n && Math.hypot(o.x - n.x, o.z - n.z) < 25).sort((a, b) => Math.hypot(a.x - n.x, a.z - n.z) - Math.hypot(b.x - n.x, b.z - n.z))) {
+      if ((name = legName(o, axis, sign))) break;
+    }
+    return nameCell(name);
+  });
+  // the first free spot of the candidates; a pole stood there (a post, or with `arm` its mast arm over the road)
+  const stand = (cands, [sx, sz, rot, swap], arm, names) => {
+    let px, pz;
+    for (const [x, z] of cands) {
+      if (taken.some(([tx, tz]) => (tx - x) ** 2 + (tz - z) ** 2 < 42)) return; // (a corner another node has stood)
+      if (ctx.onSidewalk(x, z, 0.6)) { px = x; pz = z; break; }
+    }
+    if (px === undefined) return;
+    taken.push([px, pz]);
+    const id = ctx.poles.add(px, pz, 'signal', arm ? 6.5 : 4.4);
+    ctx.poles.collider(id, 0.35);
+    const y = groundAt(px, pz) + SLAB_H;
+    // a post's first blade spans its local x, its second its local z: the streets along x and z, or turned a quarter, z and x
+    const [nx, nz] = names;
+    if (!arm) { posts.push({ x: px, y, z: pz, rot, id, swap, cells: swap ? [nz, nx] : [nx, nz] }); return; }
+    // the arm over the half of the road its approach drives on (local −x, turned by rot)
+    const ax = swap ? 0 : -sx, az = swap ? -sz : 0, len = arm;
+    poles.push({ x: px, y, z: pz, rot, id, swap });
+    arms.push({ x: px, y, z: pz, rot, id, len });
+    heads.push({ x: px + ax * len, y, z: pz + az * len, rot, id, swap });
+    blades.push({ x: px + (ax * len) / 2, y, z: pz + (az * len) / 2, rot, id, cells: [swap ? nz : nx, 0] }); // (the arm spans the cross street's way)
+  };
+  for (const n of junctions) {
+    const [hwNS, hwEW] = halves(n), legs = slipLegs(n);
+    const big = Math.max(hwNS, hwEW) >= 9 || hwNS + hwEW >= 16;
+    for (const c of CORNERS) {
+      if (legs && !legs.some(([lx, lz]) => lx === c[0] || lz === c[1])) continue;
+      // the corner itself, or (a wide kerb radius, a kiosk in the way) slid back along either kerb a step or three
+      const [sx, sz, , swap] = c, cx = n.x + sx * (hwNS + 1.4), cz = n.z + sz * (hwEW + 1.4);
+      stand(SLIDES.map(([kx, kz]) => [cx + sx * kx, cz + sz * kz]), c, big && Math.min(6.5, (swap ? hwEW : hwNS) + 1), namesAt(n, sx, sz));
     }
   }
-  // the lenses as an instanced set per axis (props.js PropSet: only the ones in sight are drawn, lens by lens; never
-  // cut for size, as a lit lens still shows; no shadow), each one its pole's (a knocked-down pole's lens flies with it)
-  const group = new THREE.Group();
-  group.name = 'signal-lamps';
-  const lens = new THREE.BoxGeometry(0.5, 0.36, 0.5), M = new THREE.Matrix4();
-  for (const axis of ['NS', 'EW']) {
-    const list = lamps[axis];
-    if (!list.length) continue;
-    const set = new PropSet(lens, signalMaterials[axis], list, `signal-lamps-${axis}`, false, { cast: false, feat: Infinity });
-    list.forEach((l, i) => {
-      set.setMatrixAt(i, M.makeTranslation(l.x, groundAt(l.x, l.z) + l.y, l.z));
-      ctx.poles.list[l.id].inst.push({ mesh: set, i });
-    });
-    group.add(...set.meshes);
-    (ctx.propSets ??= []).push(set);
+  // the median noses: between two carriageway nodes, out past the crossing street's kerb on either side
+  for (const n of junctions) {
+    for (const { edge: e, other } of map.adjacency[n.id]) {
+      const o = map.nodes[other];
+      if (e.minor || e.len > 30 || other < n.id || !o.signal || o.major < 3) continue;
+      const mx = (n.x + o.x) / 2, mz = (n.z + o.z) / 2, [hwNS, hwEW] = halves(n);
+      const alongZ = Math.abs(o.z - n.z) > Math.abs(o.x - n.x); // the link runs N–S: the split road runs E–W
+      for (const s of [1, -1]) {
+        const cands = [0, 1.5, 3, 4.5, 6, 7.5].map((k) => alongZ ? [mx + s * (hwNS + 1.4 + k), mz] : [mx, mz + s * (hwEW + 1.4 + k)]);
+        const c = alongZ ? corner(s, -s) : corner(s, s);
+        stand(cands, c, 0, namesAt(n, c[0], c[1]));
+      }
+    }
   }
+  const group = new THREE.Group();
+  group.name = 'signals';
+  const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(), UPV = new THREE.Vector3(0, 1, 0);
+  const C = new THREE.Color();
+  const set = (geo, mat, list, name, opts, scale = () => 1, cells = false) => {
+    if (!list.length) return;
+    const ps = new PropSet(geo, mat, list, name, cells, opts);
+    list.forEach((l, i) => {
+      ps.setMatrixAt(i, M.compose(P.set(l.x, l.y, l.z), Q.setFromAxisAngle(UPV, l.rot), S.set(scale(l), 1, 1)));
+      if (cells) ps.setColorAt(i, C.setRGB(l.cells[0], l.cells[1], 0)); // (the atlas cells its blades show: street-names.js)
+      ctx.poles.list[l.id].inst.push({ mesh: ps, i });
+    });
+    group.add(...ps.meshes);
+    (ctx.propSets ??= []).push(ps);
+  };
+  const thin = thinLampMaterial();
+  set(signalPole(), thin, poles, 'signal-poles');
+  set(signalArm(), thin, arms, 'signal-arms', {}, (l) => l.len);
+  set(signalArmHead(), thin, heads, 'signal-heads');
+  set(signalBlade(), thin, blades, 'signal-blades');
+  set(armNames(), nameSignMaterial(), blades, 'signal-blade-names', { cast: false }, undefined, true);
+  // the lenses (never cut for size: a lit lens still shows; no shadow), one set per lens and state: an arm's heads show
+  // its road's state, its pole's head the other's; a post's first head the NS state and its second the EW, swapped on
+  // the corners turned a quarter
+  const lit = { cast: false, feat: Infinity };
+  const lenses = (at, list, name, first, second) => {
+    for (const [geo, mats, tag] of [[signalLenses(at), signalMaterials, ''], [signalHalos(at), signalHaloMaterials, '-glow']]) {
+      set(geo, mats[first], list.filter((l) => !l.swap), `${name}${tag}-${first}`, lit);
+      set(geo, mats[second], list.filter((l) => l.swap), `${name}${tag}-${second}`, lit);
+    }
+  };
+  lenses({ y: SIGNAL.armHead.y }, heads, 'signal-lamps', 'NS', 'EW');
+  lenses({ x: SIGNAL.poleHead.x, y: SIGNAL.poleHead.y, face: SIGNAL.poleHead.face }, poles, 'signal-pole-lamps', 'EW', 'NS');
+  set(signalPost(), thin, posts, 'signal-posts');
+  set(postNames(), nameSignMaterial(), posts, 'signal-post-names', { cast: false }, undefined, true);
+  lenses({ x: POST.ns.x, y: POST.y, z: POST.ns.z, face: POST.ns.face }, posts, 'signal-post-lamps-a', 'NS', 'EW');
+  lenses({ x: POST.ew.x, y: POST.y, z: POST.ew.z, face: POST.ew.face }, posts, 'signal-post-lamps-b', 'EW', 'NS');
   return group;
 }
 
 // --- lamp posts & trees --------------------------------------------------------------------------
-const LAMP_GLOW = '#ffdc9a'; // sodium-warm lamp heads after dark
-// thin street furniture (poles, arms, signposts) is marked so the comic filters keep the heavy outline off it
-const THIN = { thin: true };
 const POOL_DISC = new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2);
 // Michigan Ave, State St and Wacker Dr get Chicago's classic twin-globe iron lamps instead (every ~24 m)
 const TWIN_STREETS = /\b(Michigan|State|Wacker)\b/i;
 const TWIN_GAP = 24;
-const IRON_GREEN = '#22382c', IRON_BLACK = '#16181d', GLOBE = '#f6efe2';
-/**
- * One twin-globe lamp (local +x along the crossbar; base on the sidewalk at y 0): the dark-green / black
- * iron and two frosted globes, tagged as lamps so they glow warm white after dark (vehicleMaterial).
- */
-function twinLamp() {
-  const pb = new PartBuilder();
-  pb.box(0, 0.22, 0, 0.46, 0.44, 0.46, IRON_BLACK); // cast base
-  pb.box(0, 0.5, 0, 0.34, 0.14, 0.34, IRON_GREEN);
-  pb.box(0, 2.1, 0, 0.16, 3.1, 0.16, IRON_GREEN); // fluted post
-  pb.box(0, 3.62, 0, 0.24, 0.12, 0.24, IRON_BLACK); // collar under the crossbar
-  pb.box(0, 3.76, 0, 1.36, 0.1, 0.12, IRON_GREEN); // crossbar
-  for (const sx of [-1, 1]) {
-    pb.box(sx * 0.6, 3.6, 0, 0.06, 0.26, 0.06, IRON_GREEN); // scroll bracket under each end
-    pb.box(sx * 0.62, 3.86, 0, 0.2, 0.1, 0.2, IRON_BLACK); // globe holder
-  }
-  pb.box(0, 4.0, 0, 0.08, 0.36, 0.08, IRON_BLACK); // centre finial
-  pb.box(0, 4.22, 0, 0.14, 0.08, 0.14, IRON_BLACK);
-  const ball = new THREE.IcosahedronGeometry(0.27, 1);
-  for (const sx of [-1, 1]) {
-    const g = ball.clone().scale(1, 1.12, 1).translate(sx * 0.62, 4.17, 0);
-    g.computeVertexNormals(); // non-indexed: flat facets
-    const p = g.getAttribute('position'), n = g.getAttribute('normal'), c = new THREE.Color(GLOBE);
-    for (let i = 0; i < p.count; i++) { pb.pos.push(p.getX(i), p.getY(i), p.getZ(i)); pb.nrm.push(n.getX(i), n.getY(i), n.getZ(i)); pb.col.push(c.r, c.g, c.b); pb.lamp.push(LAMP.head); }
-    g.dispose();
-  }
-  ball.dispose();
-  return pb.build().geometry;
-}
 // the night pool under each lamp: two stacked discs of one additive material (the inner one doubles up)
 const TWIN_POOL = mergeGeometries([POOL_DISC.clone().scale(3.4, 1, 3.4).translate(0, 0.03, 0), POOL_DISC.clone().scale(1.9, 1, 1.9).translate(0, 0.04, 0)], false);
 
@@ -1590,10 +1648,24 @@ function buildTwinLamps(ctx, twins) {
   for (const set of [lamps, pools]) { (ctx.dynamic ??= []).push(...set.meshes); (ctx.propSets ??= []).push(set); }
 }
 
+/** The cream street lights as an instanced set (thin-furniture toon; the head's lens lights after dark), each its pole's. */
+function buildCobraLamps(ctx, cobras) {
+  if (!cobras.length) return;
+  const set = new PropSet(cobraLamp(), thinLampMaterial(), cobras, 'cobra-lamps', false);
+  const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(1, 1, 1), UPV = new THREE.Vector3(0, 1, 0);
+  cobras.forEach((l, i) => {
+    set.setMatrixAt(i, M.compose(P.set(l.x, l.y, l.z), Q.setFromAxisAngle(UPV, l.rot), S));
+    if (l.id != null) ctx.poles.list[l.id].inst.push({ mesh: set, i });
+  });
+  (ctx.dynamic ??= []).push(...set.meshes);
+  (ctx.propSets ??= []).push(set);
+}
+
 function buildFurniture(ctx) {
   const { map, B, world } = ctx;
   const nearL = (x, z) => distToL(map.elevated, x, z) < 10;
   const twins = []; // { x, z, rot }
+  const cobras = []; // { x, z, y, rot, id }: the cream street lights
   // tall cream lamp posts, swan-neck arm reaching over the road (every ~32 m along real streets)
   const t = {};
   const placed = [];
@@ -1629,14 +1701,11 @@ function buildFurniture(ctx) {
         if (dy > 0.03) {
           const pp = ctx.decks.parapetAt(deck, s, side);
           if (pp) {
-            const { x, z, y, top: base } = pp;
+            const { x, z, y } = pp;
             if (nearL(x, z) || placed.some(([px, pz]) => Math.abs(px - x) < 7 && Math.abs(pz - z) < 7)) continue;
             placed.push([x, z]);
-            const dx = t.dz * side, dz = -t.dx * side, top = y + 7.2, armY = y + 7.75;
-            B.box(x - 0.14, base, z - 0.14, x + 0.14, top, z + 0.14, PALETTE.lampPost, THIN);
-            B.beam(x, top - 0.1, z, x + dx * 0.9, armY, z + dz * 0.9, 0.16, PALETTE.lampPost, THIN);
-            B.beam(x + dx * 0.9, armY, z + dz * 0.9, x + dx * 3.5, armY, z + dz * 3.5, 0.16, PALETTE.lampPost, THIN);
-            B.obox(x + dx * 3.1, armY - 0.17, z + dz * 3.1, 0.48, 0.3, 1.3, Math.atan2(dx, dz), PALETTE.lampHead, { lit: LAMP_GLOW });
+            const dx = t.dz * side, dz = -t.dx * side;
+            cobras.push({ x, z, y: groundAt(x, z) + y + SLAB_H, rot: Math.atan2(dx, dz), id: null }); // (its foot inside the parapet)
             B.geometry(POOL_DISC, place(x + dx * 3.1, y + 0.05, z + dz * 3.1, 4.4, 1, 4.4), '#251c0e', { pool: true });
             B.geometry(POOL_DISC, place(x + dx * 3.1, y + 0.06, z + dz * 3.1, 2.5, 1, 2.5), '#1d160b', { pool: true });
             continue;
@@ -1651,11 +1720,7 @@ function buildFurniture(ctx) {
         const id = ctx.poles.add(x, z, 'lamp', 7.8);
         B.pid = id; // (smashable: poles.js)
         const dx = t.dz * side, dz = -t.dx * side; // arm points back toward the road centre
-        const top = 7.2, armY = 7.75;
-        B.box(x - 0.14, 0, z - 0.14, x + 0.14, top, z + 0.14, PALETTE.lampPost, THIN); // (the pole: light ink, see comic.js)
-        B.beam(x, top - 0.1, z, x + dx * 0.9, armY, z + dz * 0.9, 0.16, PALETTE.lampPost, THIN);
-        B.beam(x + dx * 0.9, armY, z + dz * 0.9, x + dx * 3.5, armY, z + dz * 3.5, 0.16, PALETTE.lampPost, THIN);
-        B.obox(x + dx * 3.1, armY - 0.17, z + dz * 3.1, 0.48, 0.3, 1.3, Math.atan2(dx, dz), PALETTE.lampHead, { lit: LAMP_GLOW });
+        cobras.push({ x, z, y: groundAt(x, z) + SLAB_H, rot: Math.atan2(dx, dz), id }); // (street-furniture.js: drawn as instances)
         // after dark: a flat two-step pool of lamplight under the head (no real light), floated just above
         // kerb height so it spills over the curb onto the sidewalk
         B.geometry(POOL_DISC, place(x + dx * 3.1, SLAB_H + 0.03, z + dz * 3.1, 4.4, 1, 4.4), '#251c0e', { pool: true });
@@ -1666,6 +1731,7 @@ function buildFurniture(ctx) {
     }
   }
   buildTwinLamps(ctx, twins);
+  buildCobraLamps(ctx, cobras);
   // Park trees only: a controlled, low-density scatter of stylised clusters inside park / garden lawns
   // (no OSM street trees), kept clear of lawn edges (so never on roads or sidewalks), landmarks,
   // plazas, water and buildings, with a minimum spacing between trunks.
@@ -1842,14 +1908,17 @@ function buildStreetDetails(ctx) {
     const L = Math.hypot(bx - ax, bz - az) || 1;
     return [(bx - ax) / L, (bz - az) / L];
   };
-  // Chicago street-name signs: green blades crossing on a corner post at every real intersection
+  // Chicago street-name signs: green blades crossing on a corner post at every real intersection without signals (a
+  // signalised one's posts carry their own blades: buildSignals), each blade the name of the street it runs along
   for (const n of map.nodes) {
-    if (n.major < 3) continue;
+    if (n.major < 3 || n.signal) continue;
     const arms = map.adjacency[n.id].filter((x) => !x.edge.minor);
     const [d1] = arms.map((a) => nodeDir(n, a.edge));
     if (!d1) continue;
-    const d2 = arms.map((a) => nodeDir(n, a.edge)).find((d) => Math.abs(d[0] * d1[0] + d[1] * d1[1]) < 0.6);
-    if (!d2) continue;
+    const a2 = arms.find((a) => { const d = nodeDir(n, a.edge); return Math.abs(d[0] * d1[0] + d[1] * d1[1]) < 0.6; });
+    if (!a2) continue;
+    const d2 = nodeDir(n, a2.edge);
+    const named = (a, d) => a.edge.name ?? arms.find((b) => b.edge.name && Math.abs(nodeDir(n, b.edge)[0] * d[0] + nodeDir(n, b.edge)[1] * d[1]) > 0.8)?.edge.name;
     const hw = Math.max(...arms.map((a) => a.edge.w)) / 2 + 1.6;
     // a corner between the two arms
     let cx = d1[0] + d2[0], cz = d1[1] + d2[1];
@@ -1861,7 +1930,7 @@ function buildStreetDetails(ctx) {
       if (!ctx.onSidewalk(px, pz, 0.5)) continue;
     }
     // the post itself is a smashable prop (props.js)
-    ctx.signPosts.push({ x: px, z: pz, rot: Math.atan2(d1[0], d1[1]) });
+    ctx.signPosts.push({ x: px, z: pz, rot: Math.atan2(d1[0], d1[1]), cells: [nameCell(named(arms[0], d1)), nameCell(named(a2, d2))] });
   }
   // green blades on the signal mast arms too (handled in buildSignals' coordinates)
   // CTA bus stops: blue-and-white sign on a pole at the curb, on the far side of busy junctions

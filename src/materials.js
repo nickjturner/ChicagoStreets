@@ -1,6 +1,7 @@
 // materials.js — the CJS2 "toy diorama" look: flat pastel colours, MeshToonMaterial with a hard
 // 3-step ramp, and cool violet shadows. No textures but one (the shop windows / blade signs: shop-atlas.js), no outlines.
 import * as THREE from 'three';
+import { noiseTexture } from './noise-tex.js';
 import { shopAtlas, ROOMS, ROOM_DEPTH, CUTOUT_DEPTH, SHOW_DEPTH, FLOOR_DEPTH, ATLAS_W, ATLAS_H, TILE } from './shop-atlas.js';
 
 // Palette k-means-sampled from Car Jack Streets 2 footage (~/Desktop/CJS): pastel facades, lavender-grey asphalt,
@@ -8,8 +9,8 @@ import { shopAtlas, ROOMS, ROOM_DEPTH, CUTOUT_DEPTH, SHOW_DEPTH, FLOOR_DEPTH, AT
 // (the violet comes from the lavender sky light filling everything the sun can't reach).
 export const PALETTE = {
   sky: '#cfc9e6',
-  asphalt: '#7c7ca0',
-  asphaltDark: '#6d6d92',
+  asphalt: '#9e9fa9', // (Chicago's pale weathered grey, lighter than the CJS2 footage's lavender)
+  asphaltDark: '#90919c',
   sidewalk: '#b5afcb',
   landBody: '#9893bd',
   dioramaBase: '#5f5888',
@@ -42,12 +43,12 @@ export const PALETTE = {
   waterTowerRoof: '#7f5a50',
   lampPost: '#f6dfe2',
   lampHead: '#fff4ea',
-  signalPole: '#4d4870',
+  signalPole: '#3b3839', // Chicago's signal poles, mast arms and sign posts: painted near-black, not the old lavender
   // Chicago street furniture
   curb: '#ddd8ea',
   sawhorseWood: '#b88a5c',
   treeGrate: '#5d5874',
-  streetSign: '#1f6e45', // Chicago's green street-name blades
+  streetSign: '#168a6a', // Chicago's teal-green street-name blades
   signText: '#f6f7f2',
   ctaBlue: '#1d5aa8',
   ctaDark: '#23262f',
@@ -112,6 +113,28 @@ export function getGradientMap() {
     gradientMap.needsUpdate = true;
   }
   return gradientMap;
+}
+
+let carGradientMap = null;
+/**
+ * The cars' own cel ramp (car-hq.js): the same three tones, but the lit step starts lower (dotNL 0.2, not 1/3) and each
+ * step's edge is softened a little. A winter sun is only ~25° up at noon (≥ 14° in the game), so a level hood sat right on
+ * the city ramp's lit edge, and the slight curve of a car's hood wandered it across the panel in a jagged line.
+ */
+export function getCarGradientMap() {
+  if (!carGradientMap) {
+    const N = 128, data = new Uint8Array(N), step = (e0, e1, x) => { const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
+    for (let i = 0; i < N; i++) {
+      const d = ((i + 0.5) / N) * 2 - 1; // (three's toon looks the ramp up at dotNL · 0.5 + 0.5)
+      data[i] = Math.round(150 * step(-0.26, -0.18, d) + 105 * step(0.16, 0.24, d));
+    }
+    carGradientMap = new THREE.DataTexture(data, N, 1, THREE.RedFormat);
+    carGradientMap.minFilter = THREE.LinearFilter;
+    carGradientMap.magFilter = THREE.LinearFilter;
+    carGradientMap.generateMipmaps = false;
+    carGradientMap.needsUpdate = true;
+  }
+  return carGradientMap;
 }
 
 // ---------------------------------------------------------------------------
@@ -206,6 +229,69 @@ export function dancerMaterial() {
         transformed.y += anim.y * abs( dS );
         transformed.xz += animAxis.xy * ( dStep * 0.07 ); // feet shifting from side to side
         transformed.xz += animAxis.xy * ( dS * anim.z * max( 0.0, transformed.y - anim.w ) );`);
+  }));
+}
+
+let crowdMat = null;
+/**
+ * The crowds (crowd.js): people.js's crowd cuts, instanced, every person their own colours and their own movement. Each
+ * vertex's `slot` picks the person's colour it wears (iTop, iBot, iSkin, iHair; slot 4 its own), the vertex colour
+ * shading it; its `part` says which limb it is on (1 / 2 legs, 3 / 4 arms), swung about the hip / shoulder by iAnim =
+ * (stride phase, stride: 0 standing … 1 walking, the person's own beat offset, temperament: 0 at ease, 1 a waver, 2 a
+ * cheerer, 3 a dancer) — a walker's real stride with a bob; at rest a slight sway; a waver's arm up now and then, a
+ * cheerer's both, a dancer bouncing with fists pumping. All on the crowd clock: nothing per frame for a crowd at rest.
+ */
+export function crowdMaterial() {
+  return (crowdMat ??= lampToonMaterial('cjs2-crowd-v4', (sh) => {
+    sh.uniforms.uTime = crowdTime;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', `#include <common>
+uniform float uTime;
+attribute float slot;
+attribute float part;
+attribute vec3 iTop;
+attribute vec3 iBot;
+attribute vec3 iSkin;
+attribute vec3 iHair;
+attribute vec4 iAnim;
+vec3 crowdTurn( vec3 p, float a ) { float c = cos( a ), s = sin( a ); return vec3( p.x, p.y * c - p.z * s, p.y * s + p.z * c ); }
+vec3 crowdTurnZ( vec3 p, float a ) { float c = cos( a ), s = sin( a ); return vec3( p.x * c - p.y * s, p.x * s + p.y * c, p.z ); }
+// a skater (temperament 4): the legs push out to the side in turn, the arms held a little out, swinging with them
+vec3 crowdSkate( vec3 q, float pt, float ph ) {
+  float s1 = max( 0.0, sin( ph ) ), s2 = max( 0.0, -sin( ph ) );
+  if ( pt > 0.5 && pt < 2.5 ) return crowdTurnZ( q, pt < 1.5 ? -0.34 * s1 : 0.34 * s2 );
+  if ( pt > 2.5 && pt < 4.5 ) { float side = pt < 3.5 ? -1.0 : 1.0; return crowdTurnZ( crowdTurn( q, 0.3 * sin( ph ) * side ), side * ( 0.3 + 0.06 * sin( ph ) ) ); }
+  return q;
+}
+float crowdAngle( float pt, vec4 an, float t ) {
+  float sw = sin( an.x ), off = an.z, kind = an.w;
+  if ( pt > 0.5 && pt < 2.5 ) return ( pt < 1.5 ? 1.0 : -1.0 ) * an.y * 0.42 * sw;
+  if ( pt > 4.5 ) return ( pt < 5.5 ? 1.0 : -1.0 ) * an.y * 0.3 * sw; // (legs under a skirt: a shorter stride)
+  if ( pt > 2.5 ) {
+    float right = step( 3.5, pt ), side = right > 0.5 ? 1.0 : -1.0;
+    float rest = side * ( -an.y * 0.34 * sw ) + 0.05 * sin( t * 1.1 + off + pt );
+    float up = smoothstep( 0.55, 0.8, sin( t * 0.33 + off * 1.7 ) ) * ( 1.0 - an.y );
+    float raised = -2.7 + 0.18 * sin( t * 5.0 + off );
+    if ( kind > 2.5 ) return mix( -0.35 - 0.45 * abs( sin( t * 3.3 + off ) ), -2.4 - 0.3 * abs( sin( t * 3.3 + off ) ), up );
+    if ( kind > 1.5 ) return mix( rest, raised, up );
+    if ( kind > 0.5 ) return mix( rest, raised, up * right );
+    return rest;
+  }
+  return 0.0;
+}`)
+      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+  float cAng = crowdAngle( part, iAnim, uTime );
+  objectNormal = iAnim.w > 3.5 ? crowdSkate( objectNormal, part, iAnim.x ) : crowdTurn( objectNormal, cAng );`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+  vec3 cPiv = part > 2.5 && part < 4.5 ? vec3( 0.0, 1.385, 0.0 ) : vec3( 0.0, 0.88, 0.0 );
+  if ( iAnim.w > 3.5 ) transformed = crowdSkate( transformed - cPiv, part, iAnim.x ) + cPiv;
+  else if ( part > 0.5 ) transformed = crowdTurn( transformed - cPiv, cAng ) + cPiv;
+  float cBob = iAnim.y * 0.025 * abs( cos( iAnim.x ) );
+  if ( iAnim.w > 2.5 && iAnim.w < 3.5 ) cBob += 0.045 * abs( sin( uTime * 3.3 + iAnim.z ) ) * ( 1.0 - iAnim.y );
+  transformed.y += cBob;
+  transformed.x += ( 1.0 - iAnim.y ) * 0.014 * sin( uTime * 0.7 + iAnim.z ) * clamp( transformed.y / 1.7, 0.0, 1.0 );`)
+      .replace('#include <color_vertex>', `#include <color_vertex>
+  vColor.rgb *= slot < 0.5 ? iTop : slot < 1.5 ? iBot : slot < 2.5 ? iSkin : slot < 3.5 ? iHair : vec3( 1.0 );`);
   }));
 }
 
@@ -543,6 +629,20 @@ export function toonThinVC() {
   return m;
 }
 
+let tier1VCMat = null;
+/** toonVC for static city geometry that should pop with the full Tier 1 line (builder.js `tier1`: Macy's clocks). */
+export function toonTier1VC() {
+  if (tier1VCMat) return tier1VCMat;
+  const m = (tier1VCMat = new THREE.MeshToonMaterial({ color: '#ffffff', gradientMap: getGradientMap(), vertexColors: true }));
+  m.blending = THREE.NoBlending; // (the tier tag in the alpha lands as written)
+  m.onBeforeCompile = (sh) => {
+    srgbVertexColors(sh);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `#include <opaque_fragment>\n\t${TIER1_MARK}`);
+  };
+  m.customProgramCacheKey = () => 'cjs2-tier1-vc';
+  return m;
+}
+
 let tier1Mat = null;
 /**
  * toon() for the active props the player works with in a mode (hydrants): marked as Tier 1 in the colour
@@ -689,11 +789,64 @@ export function xrayMaterials() {
 }
 
 // Traffic-signal lamps (unlit so they pop). Colors are driven by traffic.js Signals.
-export const SIGNAL_COLORS = { G: '#3ae374', Y: '#ffc312', R: '#ff3b30' };
-export const signalMaterials = {
-  NS: new THREE.MeshBasicMaterial({ color: SIGNAL_COLORS.G }),
-  EW: new THREE.MeshBasicMaterial({ color: SIGNAL_COLORS.R }),
-};
+export const SIGNAL_COLORS = { G: '#3dff86', Y: '#ffcb1f', R: '#ff3b2e' };
+// Each head has three lenses (street-furniture.js: an `aspect` per vertex, 0 red at the top, 1 amber, 2 green): the
+// one for the axis's state shows its colour, a near-white hot core in its middle (`rim` 0 at the centre), never fogged
+// (a lit signal reads down the street through the haze); the other two are dark glass with a hint of their own.
+const ASPECT = { R: 0, Y: 1, G: 2 };
+function signalMaterial(s) {
+  const m = new THREE.MeshBasicMaterial({ color: SIGNAL_COLORS[s], fog: false });
+  m.userData.state = { value: ASPECT[s] };
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uState = m.userData.state;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aspect;\nattribute float rim;\nvarying float vAspect;\nvarying float vRim;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvAspect = aspect;\nvRim = rim;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uState;\nvarying float vAspect;\nvarying float vRim;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        vec3 own = vAspect < 0.5 ? vec3( 1.0, 0.05, 0.03 ) : vAspect < 1.5 ? vec3( 1.0, 0.55, 0.01 ) : vec3( 0.04, 0.77, 0.17 );
+        if ( abs( vAspect - uState ) > 0.5 ) diffuseColor.rgb = own * 0.09 + vec3( 0.012, 0.013, 0.016 );
+        else diffuseColor.rgb = mix( mix( diffuseColor.rgb, vec3( 1.0 ), 0.62 ), diffuseColor.rgb, smoothstep( 0.3, 0.85, vRim ) );`);
+  };
+  m.customProgramCacheKey = () => 'signal-lens-aspect-v2';
+  return m;
+}
+export const signalMaterials = { NS: signalMaterial('G'), EW: signalMaterial('R') };
+// The lit lens's glow: a soft square of light round each lens (street-furniture.js signalHalos, `aspect` as the
+// lenses'), only the lit one's drawn, added onto the picture (never fogged; the alpha tags under it left as they are,
+// for the comic filter), brighter after dark. Shares its lenses' colour and state.
+function signalHaloMaterial(lens) {
+  const m = new THREE.MeshBasicMaterial({ fog: false, transparent: true, depthWrite: false, blending: THREE.CustomBlending });
+  m.color = lens.color;
+  m.blendEquation = THREE.AddEquation;
+  m.blendSrc = THREE.OneFactor;
+  m.blendDst = THREE.OneFactor;
+  m.blendSrcAlpha = THREE.ZeroFactor;
+  m.blendDstAlpha = THREE.OneFactor;
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uState = lens.userData.state;
+    sh.uniforms.uNight = nightLevel;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aspect;\nvarying float vAspect;\nvarying vec2 vQ;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvAspect = aspect;\nvQ = uv * 2.0 - 1.0;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uState;\nuniform float uNight;\nvarying float vAspect;\nvarying vec2 vQ;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        if ( abs( vAspect - uState ) > 0.5 ) discard;
+        float glow = pow( max( 0.0, 1.0 - length( vQ ) ), 2.4 );
+        diffuseColor.rgb *= glow * mix( 0.95, 1.2, uNight );`);
+  };
+  m.customProgramCacheKey = () => 'signal-lens-halo';
+  return m;
+}
+export const signalHaloMaterials = { NS: signalHaloMaterial(signalMaterials.NS), EW: signalHaloMaterial(signalMaterials.EW) };
+/** Show state s ('G' | 'Y' | 'R') on an axis's lenses (and so their glow). */
+export function showSignal(axis, s) {
+  const m = signalMaterials[axis];
+  m.color.set(SIGNAL_COLORS[s]);
+  m.userData.state.value = ASPECT[s];
+}
 
 // ---------------------------------------------------------------------------
 // Facade patterns for real OSM buildings. Per-vertex `facade` = (style, topY, baseY, raised) and
@@ -736,6 +889,16 @@ varying vec3 vFacadeW;
 varying vec3 vFacadeN;
 uniform float uNight;
 uniform sampler2D uShopAtlas;
+uniform sampler2D uNoise;
+/** The wall's own grain (noise-tex.js, u along the wall and h up it, in m): broad weathered patches, soft vertical
+ *  run-off streaks, a fine grain in the stone or render, and a little grime toward the street. No joints, no grid. */
+vec3 wallGrain( vec3 wall, float u, float h ) {
+  float broad = texture2D( uNoise, vec2( u / 31.0, h / 43.0 ) + 0.17 ).b;
+  float streak = texture2D( uNoise, vec2( u / 6.5, h / 58.0 ) + 0.53 ).g;
+  float fine = texture2D( uNoise, vec2( u, h ) / 5.5 + 0.31 ).r;
+  float grime = 1.0 - 0.07 * ( 1.0 - smoothstep( 0.0, 8.0, h ) );
+  return wall * ( 0.94 + broad * 0.08 + ( streak - 0.5 ) * 0.07 + ( fine - 0.5 ) * 0.07 ) * grime;
+}
 ${SHOP_GLSL}
 /** A point (0–1 across, 0–1 up) in the 256 px atlas cell at o (px, from the top left) as a texture uv. */
 vec2 shopUV( vec2 o, vec2 q ) {
@@ -984,7 +1147,7 @@ const FACADE_APPLY = /* glsl */ `
     float u = dot( vFacadeW.xz, tang );
     float h = vFacadeW.y - vFacade.z;
     float top = vFacade.y - vFacade.z;
-    vec3 wall = diffuseColor.rgb;
+    vec3 wall = wallGrain( diffuseColor.rgb, u, h );
     // cell size (m) and glazed fraction per style
     vec2 cell = vFacade.x < 1.5 ? vec2( 3.6, 3.9 ) : vFacade.x < 2.5 ? vec2( 4.0, 3.9 ) : vec2( 3.0, 3.9 );
     vec2 glaze = vFacade.x < 1.5 ? vec2( 0.46, 0.55 ) : vFacade.x < 2.5 ? vec2( 0.9, 0.5 ) : vec2( 0.88, 0.78 );
@@ -1062,8 +1225,9 @@ export function toonFacade() {
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += facadeGlow;');
     shader.uniforms.uNight = nightLevel;
     shader.uniforms.uShopAtlas = { value: shopAtlas() };
+    shader.uniforms.uNoise = { value: noiseTexture() };
   };
-  m.customProgramCacheKey = () => 'cjs2-facade-v8-vc';
+  m.customProgramCacheKey = () => 'cjs2-facade-v9-vc';
   return m;
 }
 
@@ -1077,6 +1241,8 @@ const SURFACE_COMMON = /* glsl */ `
 varying vec3 vSurfW;
 varying vec3 vSurfN;
 uniform float uTime;
+uniform sampler2D uNoise; // (noise-tex.js: R fine grain, G mid detail, B / A broad patches; tiles that never line up)
+vec4 sTex( vec2 p ) { return texture2D( uNoise, p ); }
 float sHash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
 float sNoise( vec2 p ) {
   vec2 i = floor( p ), f = fract( p );
@@ -1085,23 +1251,37 @@ float sNoise( vec2 p ) {
 }
 `;
 const SURFACE_APPLY = {
-  // winter: matte packed snow, soft drifts (low-frequency light / shade, the hollows a touch bluer)
+  // winter: matte packed snow — soft drifts (broad light / shade, the hollows bluer) and a fine packed grain
   snow: /* glsl */ `
     if ( vSurfN.y > 0.5 ) {
       vec2 p = vSurfW.xz;
-      float drift = sNoise( p / 16.0 ) * 0.6 + sNoise( p / 4.5 ) * 0.4;
-      diffuseColor.rgb *= 0.955 + drift * 0.06;
-      diffuseColor.b *= 1.0 + ( 1.0 - drift ) * 0.035;
+      vec4 a = sTex( p / 59.0 ), b = sTex( p / 13.3 + 0.37 ), c = sTex( p / 6.1 + 0.71 ), d = sTex( p / 2.3 + 0.13 );
+      float drift = a.b * 0.6 + b.g * 0.4;
+      float grain = ( c.r - 0.5 ) * 0.5 + ( d.r - 0.5 ) * 0.3 + ( c.g - 0.5 ) * 0.2;
+      diffuseColor.rgb *= 0.92 + drift * 0.11 + grain * 0.09;
+      diffuseColor.rgb *= vec3( 1.0 - ( 1.0 - drift ) * 0.025, 1.0 - ( 1.0 - drift ) * 0.012, 1.0 + ( 1.0 - drift ) * 0.04 );
     }
   `,
+  // asphalt: broad patching, mid-scale wear and a coarse aggregate grain (settling to its average far away)
   asphalt: /* glsl */ `
     if ( vSurfN.y > 0.5 ) {
       vec2 p = vSurfW.xz;
-      float patchy = sNoise( p / 23.0 ) * 0.6 + sNoise( p / 7.0 ) * 0.4;
-      float grain = sNoise( p * 1.7 );
-      float fw = fwidth( p.x * 1.7 );
-      float g = mix( grain, 0.5, smoothstep( 0.3, 0.9, fw ) );
-      diffuseColor.rgb *= 0.95 + patchy * 0.08 + ( g - 0.5 ) * 0.05;
+      vec4 a = sTex( p / 47.0 ), b = sTex( p / 9.3 + 0.21 ), c = sTex( p / 5.7 + 0.4 ), d = sTex( p / 2.2 + 0.13 );
+      float patchy = a.b * 0.55 + b.g * 0.45;
+      float grain = ( c.r - 0.5 ) * 0.45 + ( d.r - 0.5 ) * 0.3 + ( c.g - 0.5 ) * 0.25;
+      diffuseColor.rgb *= 0.91 + patchy * 0.14 + grain * 0.16;
+    }
+  `,
+  // winter streets: plowed and salted — the pale weathered asphalt with whitish salt blooms drying on it
+  wetAsphalt: /* glsl */ `
+    if ( vSurfN.y > 0.5 ) {
+      vec2 p = vSurfW.xz;
+      vec4 a = sTex( p / 53.0 ), b = sTex( p / 11.0 + 0.3 ), c = sTex( p / 5.7 + 0.6 ), d = sTex( p / 2.2 + 0.15 );
+      float patchy = a.b * 0.55 + b.g * 0.45;
+      float grain = ( c.r - 0.5 ) * 0.45 + ( d.r - 0.5 ) * 0.3 + ( c.g - 0.5 ) * 0.25;
+      diffuseColor.rgb *= 0.9 + patchy * 0.15 + grain * 0.16;
+      float salt = smoothstep( 0.58, 0.82, a.a * 0.65 + b.b * 0.35 ) * ( 0.75 + c.g * 0.5 );
+      diffuseColor.rgb = mix( diffuseColor.rgb, diffuseColor.rgb * 1.2 + vec3( 0.045, 0.045, 0.055 ), clamp( salt, 0.0, 1.0 ) * 0.5 );
     }
   `,
   paving: /* glsl */ `
@@ -1114,6 +1294,8 @@ const SURFACE_APPLY = {
       float settle = smoothstep( 0.12, 0.4, max( fw.x, fw.y ) );
       float slab = sHash( floor( q ) );
       diffuseColor.rgb *= mix( ( 0.97 + slab * 0.05 ) * ( 1.0 - joint * 0.1 ), 0.985, settle );
+      vec2 p = vSurfW.xz;
+      diffuseColor.rgb *= 0.95 + sTex( p / 21.0 ).b * 0.06 + ( sTex( p / 5.0 + 0.5 ).r - 0.5 ) * 0.09; // weathering, grain
     }
   `,
   lawn: /* glsl */ `
@@ -1160,6 +1342,7 @@ export function toonSurface(kind, { offset = 0 } = {}) {
   m.onBeforeCompile = (shader) => {
     srgbVertexColors(shader);
     shader.uniforms.uTime = surfaceTime;
+    shader.uniforms.uNoise = { value: noiseTexture() };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vSurfW;\nvarying vec3 vSurfN;')
       .replace('#include <project_vertex>', `#include <project_vertex>
@@ -1170,7 +1353,7 @@ export function toonSurface(kind, { offset = 0 } = {}) {
       .replace('#include <color_fragment>', '#include <color_fragment>\n' + SURFACE_APPLY[kind])
       .replace('#include <opaque_fragment>', `#include <opaque_fragment>\n\t${NATURAL_MARK}`);
   };
-  m.customProgramCacheKey = () => `cjs2-surface-vc-${kind}`;
+  m.customProgramCacheKey = () => `cjs2-surface-vc2-${kind}`;
   surfaceCache.set(key, m);
   return m;
 }

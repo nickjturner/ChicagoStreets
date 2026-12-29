@@ -2,7 +2,7 @@
 // on the vertices (the merging itself: mesh-work.js, off the main thread in the game: mesh-stream.js).
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { toonVC, toonFacade, toonSurface, toonLitVC, lightPoolVC, unlitVC, grateMaterial, toonFoliageVC, toonThinVC, treeShadowMaterial } from './materials.js';
+import { toonVC, toonFacade, toonSurface, toonLitVC, lightPoolVC, unlitVC, grateMaterial, toonFoliageVC, toonThinVC, toonTier1VC, treeShadowMaterial } from './materials.js';
 import { terrainGrid } from './terrain.js';
 import { WATER_Y } from './mapData.js';
 import { runPass } from './mesh-work.js';
@@ -57,8 +57,8 @@ export class StaticBuilder {
     for (let i = n0; i < b.pos.length; i += 9) b.size.push(size);
   }
 
-  bucket(color, { cast = true, receive = true, offset = 0, facade = false, glow = false, grate = false, surface = null, sunk = false, lit = null, pool = false, mass = false, foliage = false, thin = false, treeShadow = false } = {}) {
-    const key = `${color}|${cast}|${receive}|${offset}|${facade}|${glow}|${grate}|${surface}|${sunk}|${lit}|${pool}|${mass}|${foliage}|${thin}|${treeShadow}`;
+  bucket(color, { cast = true, receive = true, offset = 0, facade = false, glow = false, grate = false, surface = null, sunk = false, lit = null, pool = false, mass = false, foliage = false, thin = false, treeShadow = false, tier1 = false } = {}) {
+    const key = `${color}|${cast}|${receive}|${offset}|${facade}|${glow}|${grate}|${surface}|${sunk}|${lit}|${pool}|${mass}|${foliage}|${thin}|${treeShadow}|${tier1}`;
     let b = this.buckets.get(key);
     if (!b) {
       // lit = glow colour after dark (toonLit); pool = additive ground light pool (night only); mass = lots of
@@ -66,7 +66,7 @@ export class StaticBuilder {
       // foliage = tree canopies (flat shaded, and marked in the alpha for the comic filters); thin = thin street
       // furniture (lamp posts, signal arms, signposts: marked in the alpha too, so the comic filters keep the
       // outline off them); treeShadow = the soft dark patch on the ground under a tree
-      b = { color, cast: cast && !glow && !grate && !pool, receive: receive && !pool, offset, facade, glow, grate, surface, sunk, lit, pool, mass, foliage, thin, treeShadow, pos: [], nrm: [], geos: [] };
+      b = { color, cast: cast && !glow && !grate && !pool, receive: receive && !pool, offset, facade, glow, grate, surface, sunk, lit, pool, mass, foliage, thin, treeShadow, tier1, pos: [], nrm: [], geos: [] };
       this.buckets.set(key, b);
     }
     return b;
@@ -635,6 +635,7 @@ function classOf(b, hasPid, classes) {
   else if (b.treeShadow) { key = 'treeShadow'; make = () => treeShadowMaterial(); vc = false; silhouette = false; }
   else if (b.foliage) { key = 'foliage'; make = () => toonFoliageVC(); }
   else if (b.thin) { key = 'thin'; make = () => toonThinVC(); silhouette = false; }
+  else if (b.tier1) { key = 'tier1'; make = () => toonTier1VC(); } // (landmark details that pop: the full Tier 1 line)
   else if (facade) { key = 'facade'; make = () => toonFacade(); }
   else if (surface) { key = `surface|${surface}|${offset}`; make = () => toonSurface(surface, { offset }); }
   else { key = `toon|${offset}`; make = () => toonVC({ offset }); }

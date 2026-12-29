@@ -6,6 +6,7 @@
 //
 // The cards come from the mode manager's list (MODES), so a new vehicle + mode is one entry there.
 import * as THREE from 'three';
+import { withStudioEnv } from './car-hq.js';
 import { buildCarModel } from './car.js';
 
 const SWIPE = 40; // px of horizontal travel that counts as a swipe
@@ -337,7 +338,10 @@ function backdrop(center) {
 
 /** Render one car model (three-quarter view from the front, above) to a transparent PNG data URL, through
  *  the active comic filter when one is on, so the card shows the car in the look the game is using. */
-export function carPortrait(renderer, kind, color, comic, w = 520, h = 300, cropAspect = 0) {
+export function carPortrait(...args) {
+  return withStudioEnv(() => portrait(...args)); // (the high-detail cars reflect a fixed noon sky on the cards: car-hq.js)
+}
+function portrait(renderer, kind, color, comic, w = 520, h = 300, cropAspect = 0) {
   const scene = new THREE.Scene();
   scene.add(new THREE.HemisphereLight('#ffffff', '#9a8fc8', 1.5));
   const sun = new THREE.DirectionalLight('#ffffff', 2.4);

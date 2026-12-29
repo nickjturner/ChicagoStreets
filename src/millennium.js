@@ -9,6 +9,7 @@
 //   • Wrigley Square's peristyle (north-west), the Great Lawn under the Pritzker trellis (landmarks.js),
 //     Lurie Garden's hedges and planting (south-east), and only a handful of trees
 // Everything is static geometry in the shared builder; only the skaters move.
+import { Crowd } from './crowd.js';
 import * as THREE from 'three';
 import { GEO, place } from './builder.js';
 import { treeAt, treeRng } from './trees.js';
@@ -329,36 +330,27 @@ function iceRink(ctx, a, y) {
   if (ctx.map.millennium) ctx.map.millennium.rink = { x: cx, z: cz, x0: a.x0, x1: a.x1, z0: a.z0, z1: a.z1 }; // (the tree and the crowd zone go by it)
   const ICE = y + 0.06; // the ice slab's top, above street level
   const rinkTopY = (x, z) => groundAt(x, z) + ICE;
-  const kit = [
-    { coat: OUTFITS[0], legs: '#2c2f3c', skin: SKIN[0], hair: HAIR[3] }, { coat: OUTFITS[1], legs: '#3a3a4a', skin: SKIN[4], hair: HAIR[1] },
-    { coat: OUTFITS[3], legs: '#2c2f3c', skin: SKIN[7], hair: HAIR[6] }, { coat: OUTFITS[4], legs: '#24242e', skin: SKIN[11], hair: HAIR[0] },
-  ];
-  const PER = 3, BLADE = 0.07;
+  // (crowd.js people on blades, in winter clothes: their legs push out to the side in turn and their arms swing a
+  // little out for balance — the crowd shader's skater — in time with each one's own stride)
+  const PER = 12, BLADE = 0.07;
   const rng = mulberry32(1120);
-  const agents = [], meshes = [];
-  kit.forEach((o, v) => {
-    // the figure stands on its blades: boots lifted by the blade height, blades from the ice up to the boots
-    const pb = person({ ...o, scale: 0.95, arms: 'out' }); // arms out for balance
-    for (let i = 0; i < pb.pos.length; i += 3) pb.pos[i + 1] += BLADE;
-    for (const sx of [-1, 1]) pb.box(sx * pb.fig.feet, BLADE / 2, 0.06, 0.05, BLADE, 0.4, '#d9dce6'); // blades
-    const m = new THREE.InstancedMesh(pb.build().geometry, vehicleMaterial(), PER);
-    m.castShadow = true;
-    m.name = 'skaters';
-    m.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, rinkTopY(cx, cz) + 1, cz), Math.hypot(ra, rb) + 3); // they move: cull by the rink
-    meshes.push(m);
-    for (let i = 0; i < PER; i++) {
-      const k = 0.42 + rng() * 0.55; // orbit size (fraction of the rink)
-      agents.push({
-        m, i, k,
-        t: rng() * Math.PI * 2, // where round the rink they start
-        v: 2.2 + rng() * 2.4, // cruising speed, m/s
-        wa: 0.04 + rng() * 0.08, wf: 1 + Math.floor(rng() * 3), wp: rng() * 6.28, // the path wanders in and out
-        ecc: 0.9 + rng() * 0.2, // a rounder or longer ellipse than the next skater
-        sf: 0.75 + rng() * 0.5, sp: rng() * 6.28, // stride rate and phase
-        h: 0, lean: 0, dir: rng() < 0.85 ? 1 : -1, // a few go the other way round
-      });
-    }
-  });
+  const agents = [];
+  for (let i = 0; i < PER; i++) {
+    const k = 0.42 + rng() * 0.55; // orbit size (fraction of the rink)
+    agents.push({
+      k,
+      t: rng() * Math.PI * 2, // where round the rink they start
+      v: 2.2 + rng() * 2.4, // cruising speed, m/s
+      wa: 0.04 + rng() * 0.08, wf: 1 + Math.floor(rng() * 3), wp: rng() * 6.28, // the path wanders in and out
+      ecc: 0.9 + rng() * 0.2, // a rounder or longer ellipse than the next skater
+      sf: 0.75 + rng() * 0.5, sp: rng() * 6.28, // stride rate and phase
+      h: 0, lean: 0, dir: rng() < 0.85 ? 1 : -1, // a few go the other way round
+    });
+  }
+  const crowd = new Crowd(agents.map(() => ({ x: cx, y: rinkTopY(cx, cz) + BLADE, z: cz, rot: 0 })), mulberry32(1121), { mode: 'stand', season: 'winter', geo: 'skate', kind: 4, name: 'skaters' });
+  agents.forEach((s, j) => { s.p = crowd.people[j]; });
+  const meshes = crowd.meshes;
+  for (const m of meshes) m.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, rinkTopY(cx, cz) + 1, cz), Math.hypot(ra, rb) + 3); // they move: cull by the rink
   const group = new THREE.Group();
   group.name = 'ice-skaters';
   group.add(...meshes);
@@ -391,12 +383,13 @@ function iceRink(ctx, a, y) {
       s.h = h;
       // the stride: a push from side to side and a slight forward bend, in time with each skater's own rhythm
       const ph = clock * s.sf * Math.PI * 2 + s.sp;
-      dummy.position.set(p0[0], rinkTopY(p0[0], p0[1]), p0[1]);
-      dummy.rotation.set(0.1 + Math.abs(Math.sin(ph)) * 0.06, h, s.lean + Math.sin(ph) * 0.07);
+      dummy.position.set(p0[0], rinkTopY(p0[0], p0[1]) + BLADE, p0[1]);
+      dummy.rotation.set(0.12 + Math.abs(Math.sin(ph)) * 0.05, h, s.lean + Math.sin(ph) * 0.05);
       dummy.updateMatrix();
-      s.m.setMatrixAt(s.i, dummy.matrix);
+      s.p.mesh.setMatrixAt(s.p.i, dummy.matrix);
+      s.p.mesh.geometry.getAttribute('iAnim').setX(s.p.i, ph); // (the push and the arms' swing)
     }
-    for (const m of meshes) m.instanceMatrix.needsUpdate = true;
+    for (const m of meshes) { m.instanceMatrix.needsUpdate = true; m.geometry.getAttribute('iAnim').needsUpdate = true; }
   };
   update(0);
   (ctx.animated ??= []).push({ update });

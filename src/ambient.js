@@ -17,8 +17,8 @@
 //     passenger window;
 //   • a medical call — an ambulance at the kerb with its lights going and its back doors open, two EMTs at
 //     a stretcher behind it and a couple of passers-by watching from the sidewalk;
-//   • a breakdown — a car at the kerb on its hazards with the hood up and steam coming off the engine, a
-//     warning triangle out behind it and the driver on the sidewalk;
+//   • a breakdown — a car at the kerb on its hazards with the hood up and steam coming off the engine, and
+//     the driver on the sidewalk (no warning triangle: nobody puts one out in Chicago);
 //   • a sanitation stop — a city garbage truck standing at the kerb of a smaller street (three lanes at most in
 //     all, never beside curb parking), amber strobes going and a loader on the back step, with a dumpster on the sidewalk
 //     beside its hopper, only where the walk is wide and clear enough to hold one. The truck is solid and never
@@ -56,6 +56,7 @@
 import * as THREE from 'three';
 import { BOUNDARY_CLEAR } from './traffic.js';
 import { buildCarModel, PartBuilder } from './car.js';
+import { hoodOf } from './car-hq.js';
 import { groundAt } from './terrain.js';
 import { lampLevels, vehicleMaterial, tagTier1 } from './materials.js';
 import { Polyline } from './path.js';
@@ -165,9 +166,6 @@ export class AmbientEvents {
     this.dark = new THREE.MeshBasicMaterial({ color: '#14161e' }); // a roadblock's lens plate: opaque, so a flash reads on and off
     this.barGeo = new THREE.BoxGeometry(1, 1, 1); // (scaled to each lamp)
     this.hazardGeo = new THREE.BoxGeometry(0.3, 0.15, 0.1);
-    // the breakdown's warning triangle: a red reflector standing on its foot (apex up), shared by every one
-    this.triGeo = new THREE.CylinderGeometry(0.4, 0.4, 0.04, 3).rotateX(-Math.PI / 2).translate(0, 0.32, 0);
-    this.triMat = new THREE.MeshBasicMaterial({ color: '#ff3030' });
     // a soft additive glow round each side of a lightbar: two shared sprite materials (a radial falloff
     // drawn once), strong after dark, faint by day
     const glow = document.createElement('canvas');
@@ -404,7 +402,7 @@ export class AmbientEvents {
    * either side, parallel to the kerb (facing the way that side's traffic runs), its kerb-side flank 0.4 m
    * off the kerb — worked out from the street's centreline, so it is in the kerb lane whichever lane the
    * draw fell on. `front` / `back` m more of the street ahead of / behind it must be clear too (what stands
-   * with it: the stopped car, the stretcher, the warning triangle). Its whole footprint stays on the
+   * with it: the stopped car, the stretcher). Its whole footprint stays on the
    * carriageway, inside the block (clear of the junctions), out of every collider and away from the traffic;
    * `edgeOk` may rule streets out. Returns { x, z, fx, fz (facing), rx, rz (out to its kerb), cx, cz (the
    * centreline beside it), lat (centreline to its axis), walk (centreline to the sidewalk's edge, behind any
@@ -860,38 +858,35 @@ export class AmbientEvents {
   }
 
   /**
-   * A breakdown: a car at the kerb on its hazards with the hood up and steam curling off the engine, a red
-   * warning triangle out in the lane behind it, and the driver on the sidewalk beside it.
+   * A breakdown: a car at the kerb on its hazards with the hood up and steam curling off the engine, and the driver
+   * on the sidewalk beside it.
    */
   spawnBreakdown() {
     const civ = CIVIL.filter((c) => c[0] !== 'van')[(Math.random() * 5) | 0] ?? CIVIL[0];
-    const back = 8.5; // the triangle, out behind it
-    const spot = this.pickKerb(civ[0], { back });
+    const spot = this.pickKerb(civ[0], { back: 1.5 });
     if (!spot) return null;
     const { x, z, fx, fz, rx, rz } = spot;
     const car = this.addParked(civ[0], civ[1], x, z, Math.atan2(fx, fz), { hazards: true, kerb: true });
     const geos = [];
-    // the hood, hinged at the windscreen and propped up, over the dark engine bay
-    const bay = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.03, 1.0), new THREE.MeshLambertMaterial({ color: '#2a2b32' }));
-    bay.position.set(0, 1.25, 1.65);
+    // the hood, hinged at the windscreen's foot and propped up, over the dark engine bay: both on the body's own hood
+    // panel (car-hq.js hoodOf; the low-poly sedan's, ?hq=0)
+    const H = hoodOf(civ[0]) ?? { z0: 1.08, y0: 1.25, z1: 2.32, y1: 1.25, hw: 0.85 };
+    const hl = Math.hypot(H.z1 - H.z0, H.y1 - H.y0), tilt = Math.atan2(H.y0 - H.y1, H.z1 - H.z0);
+    const bay = new THREE.Mesh(new THREE.BoxGeometry(2 * H.hw, 0.02, hl - 0.06).translate(0, 0.013, hl / 2), new THREE.MeshLambertMaterial({ color: '#2a2b32' }));
+    bay.position.set(0, H.y0, H.z0);
+    bay.rotation.x = tilt; // (lying on the panel, down to the nose)
     car.model.root.add(bay);
     const hinge = new THREE.Group();
-    hinge.position.set(0, 1.25, 1.08);
+    hinge.position.set(0, H.y0 + 0.02, H.z0);
     hinge.rotation.x = -0.95;
     const hb = new PartBuilder();
-    hb.box(0, 0.03, 0.62, 1.8, 0.06, 1.24, civ[1]);
+    hb.box(0, 0.02, hl / 2, 2 * H.hw + 0.08, 0.04, hl, civ[1]);
     const hood = figure(hb);
     hinge.add(hood);
     car.model.root.add(hinge);
     geos.push(bay.geometry, hood.geometry);
     bay.material.userData.own = true;
-    // the warning triangle, facing the traffic coming up behind
-    const len = DIMS[civ[0]][0], tx = x - fx * (len / 2 + 6), tz = z - fz * (len / 2 + 6);
-    const tri = new THREE.Mesh(this.triGeo, this.triMat);
-    tri.position.set(tx, groundAt(tx, tz), tz);
-    tri.rotation.y = Math.atan2(-fx, -fz);
-    this.scene.add(tri);
-    const props = [tri], marks = [{ x: tx, z: tz }];
+    const props = [], marks = [];
     // the driver, on the phone on the sidewalk beside the car
     const out = spot.walk - spot.lat + 0.7;
     const at = [0.6, -0.9, 2.1, -2.4].map((a) => [x + fx * a + rx * out, z + fz * a + rz * out]).find(([px, pz]) => !this.city.world.hits(px, pz, 0.35));
@@ -1290,8 +1285,20 @@ export class AmbientEvents {
     car.model.root.traverse((o) => { if (o.material?.userData?.own) o.material.dispose(); });
   }
 
-  /** Four amber hazard lenses on the corners of a body, all on the one shared blinking material. */
+  /**
+   * Four amber hazard lenses on the corners of a body, all on the one shared blinking material: a high-detail car's
+   * over its own indicator lamps (car-hq.js hazards: the box round each, a hair proud), a low-poly one's at its corners.
+   */
   hazardLights(model) {
+    if (model.hazards?.length) {
+      for (const h of model.hazards) {
+        const m = new THREE.Mesh(this.hazardGeo, this.amber);
+        m.position.set(h.x, h.y, h.z + h.sz * 0.004);
+        m.scale.set((h.w + 0.012) / 0.3, (h.h + 0.012) / 0.15, (h.d + 0.016) / 0.1); // (hazardGeo is 0.3 × 0.15 × 0.1)
+        model.root.add(m);
+      }
+      return;
+    }
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
         const m = new THREE.Mesh(this.hazardGeo, this.amber);
@@ -1309,7 +1316,8 @@ export class AmbientEvents {
    * off, by day as well as by night.
    */
   lightbar(model, kind, strong = false) {
-    const B = BARS[kind] ?? BARS.police, [w, h, d] = B.size;
+    // (a high-detail cruiser says where its own bar is: car-hq.js, half a metre lower than the toy one's)
+    const B = model.bar && kind === 'police' ? { ...BARS.police, ...model.bar } : BARS[kind] ?? BARS.police, [w, h, d] = B.size;
     const other = kind === 'police' ? this.blue : this.white, otherHalo = kind === 'police' ? this.haloBlue : this.haloWhite;
     const lamp = (x, y, z, sx, sy, sz, mat) => {
       const m = new THREE.Mesh(this.barGeo, mat);
@@ -1412,8 +1420,8 @@ export class AmbientEvents {
       } else if (ev.smoke) {
         const c = ev.smoke.model.root, yaw = c.rotation.y, small = ev.smokeRate != null;
         for (ev.smokeT = (ev.smokeT ?? 0) + dt * (ev.smokeRate ?? 2.8); ev.smokeT >= 1; ev.smokeT--) {
-          const hx = c.position.x + Math.sin(yaw) * 1.5, hz = c.position.z + Math.cos(yaw) * 1.5;
-          this.effects.smoke.spawn(hx + (Math.random() - 0.5) * 0.6, c.position.y + (small ? 1.4 : 1.1), hz + (Math.random() - 0.5) * 0.6,
+          const ah = small ? 1.65 : 1.5, hx = c.position.x + Math.sin(yaw) * ah, hz = c.position.z + Math.cos(yaw) * ah; // (a breakdown's steam off its open bay)
+          this.effects.smoke.spawn(hx + (Math.random() - 0.5) * 0.6, c.position.y + (small ? 1.15 : 1.1), hz + (Math.random() - 0.5) * 0.6,
             (Math.random() - 0.5) * 0.6, 1.5 + Math.random() * 1.1, (Math.random() - 0.5) * 0.6, (0.6 + Math.random() * 0.4) * (small ? 0.7 : 1));
         }
       }

@@ -2,5 +2,5 @@
 export const EMS_DISPATCH_PROFILE = Object.freeze({
   id: 'ems-dispatch',
   name: 'EMS Dispatch',
-  portrait: new URL('./ems-dispatch-portrait.svg', import.meta.url).href,
+  portrait: new URL('./ems-dispatch-portrait.png', import.meta.url).href,
 });

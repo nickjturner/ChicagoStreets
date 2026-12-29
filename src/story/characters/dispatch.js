@@ -2,5 +2,5 @@
 export const DISPATCH_PROFILE = Object.freeze({
   id: 'dispatch',
   name: 'Dispatch',
-  portrait: new URL('./dispatch-portrait.svg', import.meta.url).href,
+  portrait: new URL('./dispatch-portrait.png', import.meta.url).href,
 });

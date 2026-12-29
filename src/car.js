@@ -7,6 +7,8 @@ import { angleDiff } from './path.js';
 import { groundAt, groundSlope } from './terrain.js';
 import { SLAB_H, WATER_Y } from './mapData.js';
 import { addTourCoach, TOUR_COACH } from './tour-coach.js';
+import { isHQ, buildHQModel, HQ_ON } from './car-hq.js';
+import { HEAVY as HEAVY_KINDS, wheel as heavyWheel, rbox, ambulanceDoor } from './car-heavy.js';
 
 // --- Vertex-coloured part builder (one draw call per vehicle body) -----------------------
 const HEX_FACES = [
@@ -45,6 +47,34 @@ export class PartBuilder {
         this.col.push(_c.r, _c.g, _c.b);
         this.lamp.push(lamp);
       }
+    }
+  }
+
+  /** One flat triangle, facing the way its winding turns. */
+  tri(p0, p1, p2, color) {
+    _c.set(color);
+    _a.fromArray(p1).sub(_b.fromArray(p0));
+    _n.fromArray(p2).sub(_b);
+    _n.crossVectors(_a, _n).normalize();
+    for (const p of [p0, p1, p2]) {
+      this.pos.push(p[0], p[1], p[2]);
+      this.nrm.push(_n.x, _n.y, _n.z);
+      this.col.push(_c.r, _c.g, _c.b);
+      this.lamp.push(0);
+    }
+  }
+
+  /** A flat quad through four corners [x,y,z] in order, facing the way their winding turns (two triangles). */
+  quad(p0, p1, p2, p3, color) {
+    _c.set(color);
+    _a.fromArray(p1).sub(_b.fromArray(p0));
+    _n.fromArray(p2).sub(_b);
+    _n.crossVectors(_a, _n).normalize();
+    for (const p of [p0, p1, p2, p0, p2, p3]) {
+      this.pos.push(p[0], p[1], p[2]);
+      this.nrm.push(_n.x, _n.y, _n.z);
+      this.col.push(_c.r, _c.g, _c.b);
+      this.lamp.push(0);
     }
   }
 
@@ -241,12 +271,44 @@ const TYRE = '#26233a';
 const BUMPER = '#e1dfea';
 const HUB = '#d8d6e4';
 const glowMats = new Map();
-/** Underglow: additive planes on the road (cached per colour / strength). */
+/**
+ * Underglow: one quad on the road per car, its light worked out per pixel (no texture, no hard edge): brightest in a
+ * band along the car's outline (the neon tubes under its sills), falling away smoothly out across the road and more
+ * faintly in towards the middle under the car, thinning round each tyre so the wheels stand on the ground, and gone well
+ * inside the quad's border. The car's footprint and wheels ride in a `dims` attribute (half width, half length, wheel
+ * x, wheel z); cached per colour / strength. Added onto the picture, the alpha tags under it left as they are (comic.js).
+ */
 function underglowMaterial(color, opacity) {
   const key = `${color}|${opacity}`;
   let m = glowMats.get(key);
   if (m) return m;
-  m = new THREE.MeshBasicMaterial({ color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+  m = new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, blending: THREE.CustomBlending });
+  m.blendEquation = THREE.AddEquation;
+  m.blendSrc = THREE.SrcAlphaFactor;
+  m.blendDst = THREE.OneFactor;
+  m.blendSrcAlpha = THREE.ZeroFactor;
+  m.blendDstAlpha = THREE.OneFactor;
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec4 dims;\nvarying vec4 vDims;\nvarying vec2 vP;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvDims = dims;\nvP = position.xz;')
+      // pulled 0.2 m toward the eye along its own line of sight (it lands on the same pixels): never cut off where the
+      // road's crown or a manhole rises past the flat quad
+      .replace('#include <project_vertex>', '#include <project_vertex>\nmvPosition.xyz *= max( 0.0, 1.0 - 0.2 / length( mvPosition.xyz ) );\ngl_Position = projectionMatrix * mvPosition;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec4 vDims;\nvarying vec2 vP;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        // signed distance to the car's footprint, well rounded (negative under the car); brightest just inside its
+        // edge, under the sills, so what shows round the car is already the falloff
+        vec2 q = abs( vP ) - ( vDims.xy - 0.85 );
+        float d = length( max( q, 0.0 ) ) + min( max( q.x, q.y ), 0.0 ) - 0.85 + 0.12;
+        float glow = d > 0.0 ? exp( -d * 3.0 ) * ( 1.0 - smoothstep( 0.8, 1.5, d ) ) : mix( 0.35, 1.0, exp( d * 3.0 ) );
+        // the tyres on the ground: the light thins round each contact patch
+        vec2 w = ( abs( vP ) - vDims.zw ) * vec2( 1.5, 1.0 );
+        glow *= mix( 0.1, 1.0, smoothstep( 0.2, 0.95, length( w ) ) );
+        diffuseColor.a *= glow;`);
+  };
+  m.customProgramCacheKey = () => 'underglow-soft-v2';
   m.userData.base = opacity;
   glowMats.set(key, m);
   return m;
@@ -316,7 +378,17 @@ function frontLenses(built, length, width) {
  */
 export function buildParkedLod(kind, color) {
   const pb = new PartBuilder();
-  if (kind === 'van') {
+  if (kind === 'van' && HQ_ON) { // (car-heavy.js's box truck)
+    const G = '#222b38', K = '#0d0d11';
+    pb.box(0, 0.3, 0, 2.2, 0.6, 4.5, TYRE); // wheels + underbody
+    pb.box(0, 0.5, 1.75, 2.24, 0.28, 2.1, K); // the cab's cladding and bumper
+    pb.box(0, 0.93, 1.75, 2.24, 0.58, 2.1, color); // the cab up to the hood
+    pb.box(0, 1.29, 2.3, 2.2, 0.14, 0.64, color); // the hood
+    pb.taper(1.36, 2.22, { x: 1.08, z0: 0.7, z1: 2.02 }, { x: 1.04, z0: 0.7, z1: 1.16 }, G); // the cab's glass and roof
+    pb.box(0, 2.2, 0.9, 2.2, 0.06, 0.44, color);
+    pb.box(0, 1.74, -1.09, 2.4, 2.32, 3.42, '#f3f2ee'); // the white cargo box
+    pb.box(0, 1.31, -1.09, 2.42, 0.5, 3.3, color); // its band of the paint
+  } else if (kind === 'van') {
     pb.box(0, 0.32, -0.1, 2.2, 0.62, 4.6, TYRE); // wheels + underbody
     pb.box(0, 0.85, 1.95, 2.3, 0.9, 1.6, color); // cab
     pb.taper(1.3, 2.15, { x: 1.12, z0: 1.15, z1: 2.55 }, { x: 1.05, z0: 1.15, z1: 2.1 }, GLASS);
@@ -350,6 +422,59 @@ export function buildParkedLod(kind, color) {
     pb.box(0, 0.66, 0, width + 0.12, 0.36, length + 0.42, BUMPER); // bumpers (one box, poking out both ends)
   }
   return pb.build().geometry; // (no lamp tags: lights off)
+}
+
+/**
+ * A vehicle's headlights: on a player model two SpotLights at its lens centres `lenses` ([{x, y, z}] model space) and
+ * a glow sprite at each; on anything else the soft wash on the road ahead (beamGeometry). Shared by the low-poly
+ * models and car-hq.js.
+ */
+function attachLamps(root, { steerable, lenses, length, width }) {
+  let beam = null;
+  const headlights = [], headGlows = [];
+  if (steerable) {
+    for (const lens of lenses) {
+      const side = lens.x < 0 ? -1 : 1;
+      const spot = new THREE.SpotLight(HEADLIGHT.color, 0, HEADLIGHT.distance, HEADLIGHT.angle, HEADLIGHT.penumbra, HEADLIGHT.decay);
+      spot.position.set(lens.x, lens.y + 0.06, lens.z + 0.1);
+      // low beam: aimed slightly forward and only a touch downward, splayed outward from its own lamp
+      spot.target.position.set(lens.x + side * HEADLIGHT.splay, HEADLIGHT.targetY, lens.z + HEADLIGHT.reach);
+      spot.castShadow = false;
+      spot.name = 'headlight-spot';
+      root.add(spot, spot.target);
+      headlights.push(spot);
+      const glow = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: headlightGlowTexture(), color: '#ffefc4', transparent: true, opacity: 0,
+        blending: THREE.AdditiveBlending, depthWrite: false,
+      }));
+      glow.position.set(lens.x, lens.y, lens.z + 0.12);
+      glow.scale.set(1.35, 1.35, 1);
+      glow.renderOrder = 3;
+      glow.name = 'headlight-glow';
+      root.add(glow);
+      headGlows.push(glow);
+    }
+  } else {
+    beam = new THREE.Mesh(beamGeometry(length, width), headlightBeamMaterial());
+    beam.renderOrder = 2;
+    beam.name = 'headlight-beam';
+    root.add(beam);
+  }
+  return { beam, headlights, headGlows };
+}
+
+/** Street tuners: a soft emissive underglow on the road beneath them (an additive plane, no lights). */
+function underglow(root, kind, variant, width, length, wheelX = width / 2 - 0.3, wheelZ = length / 2 - 0.95) {
+  if (kind !== 'import' && kind !== 'tuner') return;
+  const col = kind === 'import' ? '#36c8ff' : ['#3a7dff', '#ff3b4a', '#3dff7a'][variant % 3];
+  const hw = width / 2 - 0.1, hl = length / 2 - 0.08, M = 1.7; // (the footprint; the light reaches M m past it at most)
+  const g = new THREE.PlaneGeometry(2 * (hw + M), 2 * (hl + M)).rotateX(-Math.PI / 2);
+  g.setAttribute('dims', new THREE.Float32BufferAttribute(Array.from({ length: 4 }, () => [hw, hl, wheelX, wheelZ]).flat(), 4));
+  const glow = new THREE.Mesh(g, underglowMaterial(col, 0.62));
+  glow.position.y = 0.04;
+  glow.renderOrder = 2;
+  glow.name = 'underglow';
+  root.add(glow);
 }
 
 /**
@@ -506,6 +631,12 @@ function taxiLettering(pb, cy, cz, half) {
 }
 
 export function buildCarModel(kind, color, { steerable = false, variant = 0 } = {}) {
+  // the photoreal test's high-detail cars (car-hq.js; ?hq=0 for these low-poly ones)
+  if (isHQ(kind)) {
+    const m = buildHQModel(kind, color, { steerable, variant }, { contactShadow, attachLamps, brakeMaterial });
+    underglow(m.root, kind, variant, m.width, m.length, m.wheelX, m.wheelZ);
+    return m;
+  }
   const pb = new PartBuilder();
   const root = new THREE.Group();
   root.name = `car-${kind}`;
@@ -514,8 +645,15 @@ export function buildCarModel(kind, color, { steerable = false, variant = 0 } = 
   let extraAxle = null; // z of a third axle (the garbage truck's tandem rear)
   let wheelZRear = null; // asymmetric rear axle (the Dave Matthews easter-egg coach)
   let hubColor = HUB; // (the garbage truck's are bronze)
+  let heavy = null; // the big vehicles in the cars' graphic language (car-heavy.js)
 
-  if (kind === 'tourbus') {
+  if (HQ_ON && HEAVY_KINDS[kind]) {
+    heavy = HEAVY_KINDS[kind](pb, color, { LAMP, starOfLife, variant });
+    ({ length, width, wheelZ, wheelX, wheelR } = heavy);
+    seats = heavy.seats ?? null;
+    extraAxle = heavy.extraAxle ?? null;
+    wheelZRear = heavy.wheelZRear ?? null;
+  } else if (kind === 'tourbus') {
     // open-top double-decker sightseeing bus: maroon body, a cream waist stripe and cream band at the deck
     // line, dark lower-deck windows, an open upper deck — waist-high sides with a rail, rows of seats
     length = 11.2; width = 2.55; wheelZ = 3.4; wheelX = 1.06; wheelR = 0.55;
@@ -818,7 +956,7 @@ export function buildCarModel(kind, color, { steerable = false, variant = 0 } = 
     wheelZ = 1.5;
     wheelX = 1.04;
     const bodyTop = v === 'boxy' ? 1.12 : 1.02, cabTop = v === 'boxy' ? 1.66 : 1.56, TINT = '#262c3a';
-    const graphic = v === 'hero' ? '#8fe23a' : v === 'winged' ? '#6a2fb0' : '#1d1d24'; // (the hero's lime green flames)
+    const graphic = v === 'hero' ? '#8fe23a' : v === 'winged' ? '#e8b21f' : '#1d1d24'; // (the hero's lime green flames)
     const zRear = tunerBody(pb, { L: length, W: width, bodyTop, wheelZ, wheelR, color, flareColor: darker(color, 0.78) });
     pb.taper(bodyTop, cabTop,
       { x: width / 2 - 0.12, z0: v === 'boxy' ? -1.5 : -1.35, z1: 0.75 },
@@ -1062,17 +1200,18 @@ export function buildCarModel(kind, color, { steerable = false, variant = 0 } = 
     pbb.rim(x + s * 0.292, y, z, wheelR * 0.62, s, hubColor);
     pbb.rim(x + s * 0.304, y, z, wheelR * 0.2, s, capColor, 6);
   };
+  const wheelAt = heavy ? (pbb, x, y, z, s) => heavyWheel(pbb, x, y, z, wheelR, heavy.tyreW, s, heavy.wheel)
+    : (pbb, x, y, z, s) => { pbb.wheel(x, y, z, wheelR, 0.56, TYRE); hubs(pbb, x, y, z, s); };
   const rearZ = wheelZRear ?? -wheelZ;
-  for (const s of [-1, 1]) { wp.wheel(s * wheelX, wheelR, rearZ, wheelR, 0.56, TYRE); hubs(wp, s * wheelX, wheelR, rearZ, s); }
-  if (!steerable) for (const s of [-1, 1]) { wp.wheel(s * wheelX, wheelR, wheelZ, wheelR, 0.56, TYRE); hubs(wp, s * wheelX, wheelR, wheelZ, s); }
-  if (extraAxle != null) for (const s of [-1, 1]) { wp.wheel(s * wheelX, wheelR, extraAxle, wheelR, 0.56, TYRE); hubs(wp, s * wheelX, wheelR, extraAxle, s); }
+  for (const s of [-1, 1]) wheelAt(wp, s * wheelX, wheelR, rearZ, s);
+  if (!steerable) for (const s of [-1, 1]) wheelAt(wp, s * wheelX, wheelR, wheelZ, s);
+  if (extraAxle != null) for (const s of [-1, 1]) wheelAt(wp, s * wheelX, wheelR, extraAxle, s);
   root.add(assembleVehicle(wp.build()));
   const frontWheels = [];
   if (steerable) {
     for (const s of [-1, 1]) {
       const wb = new PartBuilder();
-      wb.wheel(0, 0, 0, wheelR, 0.56, TYRE);
-      hubs(wb, 0, 0, 0, s);
+      wheelAt(wb, 0, 0, 0, s);
       const w = assembleVehicle(wb.build());
       w.position.set(s * wheelX, wheelR, wheelZ);
       root.add(w);
@@ -1082,7 +1221,8 @@ export function buildCarModel(kind, color, { steerable = false, variant = 0 } = 
   root.add(contactShadow(length, width));
   // brake lights: a bright overlay just proud of the tail lenses, shown while braking (rides with the body)
   const bp = new PartBuilder();
-  if (kind === 'bus' || kind === 'tourbus' || kind === 'tourcoach' || kind === 'plow') for (const s of [-1, 1]) bp.box(s * (width / 2 - 0.3), kind === 'bus' ? 0.82 : kind === 'tourcoach' ? 0.9 : kind === 'plow' ? 0.95 : 0.85, -length / 2 - 0.06, 0.34, 0.44, 0.04, '#ffffff');
+  if (heavy) for (const [x, y, z, w, h] of heavy.brakes) bp.box(x, y, z - 0.065, w, h, 0.02, '#ffffff');
+  else if (kind === 'bus' || kind === 'tourbus' || kind === 'tourcoach' || kind === 'plow') for (const s of [-1, 1]) bp.box(s * (width / 2 - 0.3), kind === 'bus' ? 0.82 : kind === 'tourcoach' ? 0.9 : kind === 'plow' ? 0.95 : 0.85, -length / 2 - 0.06, 0.34, 0.44, 0.04, '#ffffff');
   else if (kind === 'van') for (const s of [-1, 1]) bp.box(s * 0.95, 0.95, -2.86, 0.44, 0.34, 0.04, '#ffffff');
   else if (kind === 'sport') for (const s of [-1, 1]) bp.box(s * 0.6, 0.92, -length / 2 - 0.085, 0.92, 0.24, 0.03, '#ffffff');
   else if (kind === 'fire') for (const s of [-1, 1]) bp.box(s * (width / 2 - 0.25), 1.05, -length / 2 + 0.13, 0.36, 0.36, 0.03, '#ffffff');
@@ -1098,53 +1238,19 @@ export function buildCarModel(kind, color, { steerable = false, variant = 0 } = 
   // Headlights. Player models (steerable): exactly two real SpotLights at the lamp housings (castShadow off: no
   // extra shadow pass) and a soft radial glow sprite at each lens — no beams, fans or cones. All other vehicles
   // (AI traffic, buses, parked alarms) get one shared soft elliptical ground pool instead (night only).
-  let beam = null;
-  const headlights = [], headGlows = [];
-  if (steerable) {
-    for (const lens of frontLenses(built, length, width)) {
-      const side = lens.x < 0 ? -1 : 1;
-      const spot = new THREE.SpotLight(HEADLIGHT.color, 0, HEADLIGHT.distance, HEADLIGHT.angle, HEADLIGHT.penumbra, HEADLIGHT.decay);
-      spot.position.set(lens.x, lens.y + 0.06, lens.z + 0.1);
-      // low beam: aimed slightly forward and only a touch downward, splayed outward from its own lamp
-      spot.target.position.set(lens.x + side * HEADLIGHT.splay, HEADLIGHT.targetY, lens.z + HEADLIGHT.reach);
-      spot.castShadow = false;
-      spot.name = 'headlight-spot';
-      root.add(spot, spot.target);
-      headlights.push(spot);
-      const glow = new THREE.Sprite(new THREE.SpriteMaterial({
-        map: headlightGlowTexture(), color: '#ffefc4', transparent: true, opacity: 0,
-        blending: THREE.AdditiveBlending, depthWrite: false,
-      }));
-      glow.position.set(lens.x, lens.y, lens.z + 0.12);
-      glow.scale.set(1.35, 1.35, 1);
-      glow.renderOrder = 3;
-      glow.name = 'headlight-glow';
-      root.add(glow);
-      headGlows.push(glow);
-    }
-  } else {
-    beam = new THREE.Mesh(beamGeometry(length, width), headlightBeamMaterial());
-    beam.renderOrder = 2;
-    beam.name = 'headlight-beam';
-    root.add(beam);
-  }
-  // street tuners: a soft emissive underglow on the road beneath them (an additive plane, no lights)
-  if (kind === 'import' || kind === 'tuner') {
-    const col = kind === 'import' ? '#36c8ff' : ['#3a7dff', '#ff3b4a', '#b45cff'][variant % 3];
-    for (const [grow, op] of [[0.4, 0.4], [1.3, 0.2]]) { // a bright core and a fainter halo: a soft edge without textures
-      const glow = new THREE.Mesh(new THREE.PlaneGeometry(width + grow, length + grow).rotateX(-Math.PI / 2), underglowMaterial(col, op));
-      glow.position.y = 0.07;
-      glow.renderOrder = 2;
-      glow.name = 'underglow';
-      root.add(glow);
-    }
-  }
+  const { beam, headlights, headGlows } = attachLamps(root, { steerable, lenses: steerable ? frontLenses(built, length, width) : null, length, width });
+  underglow(root, kind, variant, width, length);
   // the fire engine's deck gun: a turret on the roof (yaw on the group, barrel raised 25°), nozzle at `nozzle`
   let turret = null, nozzle = null;
   if (kind === 'fire') {
     const tb = new PartBuilder(), up = (25 * Math.PI) / 180, L = 1.5;
-    tb.box(0, 0.12, 0, 0.62, 0.24, 0.62, '#cfd2da');
-    tb.box(0, 0.36, 0, 0.3, 0.3, 0.3, '#c8202a');
+    if (heavy) {
+      rbox(tb, 0, 0.12, 0, 0.62, 0.24, 0.62, 0.06, '#c3c8d0');
+      rbox(tb, 0, 0.38, 0, 0.32, 0.32, 0.32, 0.08, '#c8202a');
+    } else {
+      tb.box(0, 0.12, 0, 0.62, 0.24, 0.62, '#cfd2da');
+      tb.box(0, 0.36, 0, 0.3, 0.3, 0.3, '#c8202a');
+    }
     const c = [], bx = 0.1, by = 0.1;
     for (let i = 0; i < 8; i++) { // barrel: a long box tipped up by `up`
       const t = i & 4 ? L : 0, sx = i & 1 ? bx : -bx, sy = i & 2 ? by : -by;
@@ -1163,13 +1269,17 @@ export function buildCarModel(kind, color, { steerable = false, variant = 0 } = 
   let doors = null;
   if (kind === 'ambulance') {
     doors = [-1, 1].map((sx) => {
-      const db = new PartBuilder(), w = width / 2 - 0.02;
-      db.box((-sx * w) / 2, 1.75, -0.04, w, 2.5, 0.08, '#f4f4f0');
-      db.box((-sx * w) / 2, 1.45, -0.09, w, 0.34, 0.02, '#d42a30'); // stripe
-      db.box((-sx * w) / 2, 2.35, -0.09, w * 0.6, 0.6, 0.02, '#2c3442'); // window
+      // (car-heavy.js's module has corner posts with the tail lamps up them: its doors close between those)
+      const db = new PartBuilder(), w = heavy ? width / 2 - 0.22 : width / 2 - 0.02;
+      if (heavy) ambulanceDoor(db, sx, w);
+      else {
+        db.box((-sx * w) / 2, 1.75, -0.04, w, 2.5, 0.08, '#f4f4f0');
+        db.box((-sx * w) / 2, 1.45, -0.09, w, 0.34, 0.02, '#d42a30'); // stripe
+        db.box((-sx * w) / 2, 2.35, -0.09, w * 0.6, 0.6, 0.02, '#2c3442'); // window
+      }
       const g = new THREE.Group();
       g.name = sx < 0 ? 'door-left' : 'door-right';
-      g.position.set(sx * (width / 2), 0, -length / 2 + 0.05);
+      g.position.set(sx * (heavy ? w + 0.01 : width / 2), 0, -length / 2 + 0.05);
       g.add(assembleVehicle(db.build()));
       g.userData.side = sx;
       shell.add(g);
@@ -1407,7 +1517,8 @@ export class PlayerCar {
   }
 
   update(dt, input, traffic) {
-    if (this.locked) { this.hold(dt); return; }
+    this._input = input; // (updateVisual turns the wheels from it: a burnout spins the rears, the handbrake locks them)
+    if (this.locked) { this._input = null; this.hold(dt); return; }
     const steps = Math.max(1, Math.ceil(dt / (1 / 120)));
     const h = dt / steps;
     this.impact = 0;
@@ -1828,12 +1939,30 @@ export class PlayerCar {
     this.pitch += (pitchT - this.pitch) * Math.min(1, dt * 16);
     this.model.body.rotation.z = this.roll;
     this.model.body.rotation.x = this.pitch;
-    for (const w of this.model.frontWheels) w.rotation.y = this.steer * 0.45;
+    if (this.model.setWheels) this.turnWheels(dt);
+    else for (const w of this.model.frontWheels) w.rotation.y = this.steer * 0.45;
     // headlights follow the night: intensity 0 by day, full after dark (lights stay visible so the shader
     // never recompiles at dusk)
     const lit = lampLevels.head.value;
     for (const s of this.model.headlights) s.intensity = HEADLIGHT.intensity * lit;
     for (const g of this.model.headGlows) g.material.opacity = 0.45 * lit;
+  }
+
+  /**
+   * The high-detail models' wheels (car-hq.js): the fronts steer as the old ones did (±0.45 rad at full lock) and
+   * roll with the car's speed along its nose. The rears follow the drive: locked on the handbrake, spinning up well
+   * past the road speed in a burnout (the same test as emitEffects' smoke), turning a little faster than the road in
+   * a power slide.
+   */
+  turnWheels(dt) {
+    const R = this.model.wheelR, inp = this._input, v = this.speed, TAU = Math.PI * 2;
+    let vr = v;
+    if (inp?.handbrake && Math.abs(v) > 0.5) vr = 0;
+    else if (inp?.throttle && v >= 0 && v < 7 && !this.flying) vr = Math.max(v, 17);
+    else if (this.drifting && inp?.throttle) vr = v * 1.12 + 2;
+    this.wheelSpinF = ((this.wheelSpinF ?? 0) + (v * dt) / R) % TAU;
+    this.wheelSpinR = ((this.wheelSpinR ?? 0) + (vr * dt) / R) % TAU;
+    this.model.setWheels(this.steer * 0.45, this.wheelSpinF, this.wheelSpinR);
   }
 
   emitEffects(dt, input) {

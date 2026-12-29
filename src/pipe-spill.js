@@ -39,6 +39,7 @@ import { logEvent } from './event-log.js';
 import { pipeGeom, PIPE_R } from './crane-drop.js';
 import { PipeSim, PIPE_CELL } from './pipe-physics.js';
 import { IMPACT_MAJOR } from './modes/collisions.js';
+import { HQ_ON } from './car-hq.js';
 
 const TRUCK_L = 11.8, TRUCK_W = 2.55; // m: the flatbed, bumper to under-ride bar (local +z forward, the cab at the front)
 const DECK = 1.45, BUNK = 1.55; // m: the bed's floor, and the top of the timber bunks the load rests on
@@ -49,6 +50,8 @@ const LENGTH = [6.4, 8.2]; // m: each length's own length (the crane's 600 mm st
 const LOADS = { 9: [4, 3, 2], 10: [4, 3, 2, 1], 11: [4, 3, 4], 12: [4, 3, 4, 1] }; // (a row of four on three)
 const CAR_MASS = 0.67; // a sedan's mass in lengths of pipe (a length weighs about one and a half sedans)
 const TOPS = { car: 1.45, suv: 1.7, pickup: 1.55, van: 2.3, bus: 3.0, tourbus: 3.0, tourcoach: 3.6, fire: 2.8, garbage: 3.2, ambulance: 2.8, plow: 2.8, dumpster: 1.35 }; // m: roof heights
+// (the photoreal test's cars sit at real heights, half a metre under the toy ones: car-hq.js)
+if (HQ_ON) Object.assign(TOPS, { car: 0.9, suv: 1.17, pickup: 1.25 });
 const SPILL_HIT = IMPACT_MAJOR; // m/s: closing speed of a hit that bursts the load (15 mph: a Major hit)
 const CLEAR = 200; // m: drive this far off and the spill packs up (truck, marks and pipes)
 const HAZARD_BLINK = 1.1; // Hz
