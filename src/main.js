@@ -20,6 +20,7 @@ import { DrawDistance } from './draw-distance.js';
 import { Sight } from './sight.js';
 import { HUD } from './hud.js';
 import { Input } from './input.js';
+import { GamepadControls } from './gamepad.js';
 import { TouchControls, isTouchDevice } from './touch-controls.js';
 import { Winter } from './winter.js';
 import { PipeSpill } from './pipe-spill.js';
@@ -297,6 +298,8 @@ void RE_IndirectDiffuse_Toon(`,
   hud.onCameraClick = () => cycleCamera();
   hud.setCamera(camMode);
   const touch = new TouchControls(input); // invisible two-thumb driving on phones / tablets
+  // game controller (browser and iOS PWA): left stick steers, A / R2 gas, X / L2 brake, Y camera, Start pause
+  let gamepad; // (made once togglePause exists below; polled every frame even while the pause menu holds the game loop)
   // procedural sound (no audio files): starts on the first key / click / tap
   const { GameAudio } = await audioReady;
   const audio = new GameAudio({ hud });
@@ -851,6 +854,28 @@ void RE_IndirectDiffuse_Toon(`,
   hud.onPauseClick = () => { if (!carSelect.open && !storyScreen.open && !hud.bigOpen) pauseMenu.show(); };
   const togglePause = () => { if (!carSelect.open && !storyScreen.open && !hud.bigOpen) pauseMenu.toggle(); };
   input.on('KeyP', togglePause); // (P pauses; Esc stays free for the browser's fullscreen exit)
+  gamepad = new GamepadControls(input, {
+    onCamera: () => { if (!input.menu) cycleCamera(); }, // (other menus keep their own buttons)
+    onPause: () => togglePause(),
+    onRadio: () => { if (!input.menu) audio.nextStation(); },
+    onMap: () => { if (!carSelect.open && !pauseMenu.open && !storyScreen.open) hud.toggleBigMap(); },
+    isMenuOpen: () => pauseMenu.open || carSelect.open || storyScreen.open,
+    onMenuNav: (dx, dy) => {
+      if (pauseMenu.open) pauseMenu.gamepadNav(dx, dy);
+      else if (carSelect.open) carSelect.gamepadNav(dx, dy);
+      else if (storyScreen.open) storyScreen.gamepadNav(dx, dy);
+    },
+    onMenuConfirm: () => {
+      if (pauseMenu.open) pauseMenu.gamepadConfirm();
+      else if (carSelect.open) carSelect.gamepadConfirm();
+      else if (storyScreen.open) storyScreen.gamepadConfirm();
+    },
+    onMenuBack: () => {
+      if (pauseMenu.open) pauseMenu.gamepadBack();
+      else if (carSelect.open) carSelect.gamepadBack();
+      else if (storyScreen.open) storyScreen.gamepadBack();
+    },
+  });
 
   // Dev handle for debugging / automated checks.
   if (import.meta.env.DEV) window.__chicago = {

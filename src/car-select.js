@@ -193,6 +193,26 @@ export class CarSelect {
     return true;
   }
 
+  /** Game controller: left / right browses the cards. */
+  gamepadNav(dx) {
+    if (!this.open || this.busy || this.statsOpen || !dx) return;
+    this.step(dx);
+  }
+
+  /** Game controller: A picks the focused card, or closes the stats card. */
+  gamepadConfirm() {
+    if (!this.open || this.busy) return;
+    if (this.statsOpen) this.hideStats();
+    else this.choose();
+  }
+
+  /** Game controller: B closes the stats card, the screen, or a loading mission. */
+  gamepadBack() {
+    if (!this.open) return;
+    if (this.statsOpen) { this.hideStats(); return; }
+    this.hide();
+  }
+
   step(d) {
     if (this.busy) return;
     const n = this.list.length;

@@ -300,6 +300,50 @@ export class PauseMenu {
     if (this.open) this.hide(); else this.show();
   }
 
+  /** Game controller: up / down moves the focus, left / right changes a slider or select. */
+  gamepadNav(dx, dy) {
+    if (!this.open) return;
+    if (dy) {
+      const list = this.focusables();
+      if (!list.length) return;
+      const i = list.indexOf(document.activeElement);
+      const next = i < 0 ? 0 : (i + dy + list.length) % list.length;
+      list[next].focus({ preventScroll: true });
+      return;
+    }
+    if (!dx) return;
+    const el = document.activeElement;
+    if (!el || !this.panel?.contains?.(el)) return;
+    if (el.classList.contains('pm-range')) {
+      const min = Number(el.min ?? 0), max = Number(el.max ?? 100);
+      const next = Math.max(min, Math.min(max, Number(el.value) + dx * 5));
+      if (next !== Number(el.value)) {
+        el.value = String(next);
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    } else if (el.tagName === 'SELECT') {
+      const n = el.options.length;
+      const next = (el.selectedIndex + dx + n) % n;
+      if (next !== el.selectedIndex) {
+        el.selectedIndex = next;
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    }
+  }
+
+  /** Game controller: A presses the focused button. */
+  gamepadConfirm() {
+    if (!this.open) return;
+    const el = document.activeElement;
+    if (el && this.panel?.contains?.(el) && el.tagName === 'BUTTON' && !el.disabled) el.click();
+  }
+
+  /** Game controller: B closes the pause menu. */
+  gamepadBack() {
+    if (this.open) this.hide();
+  }
+
   /** Keys while open (returns true = consumed, nothing reaches the car or the other shortcuts). */
   key(e) {
     if (e.type !== 'keydown') return true;

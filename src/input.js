@@ -11,6 +11,8 @@ export class Input {
     // analog, written by TouchControls. `turretAim` is the aim stick's angle relative to the truck and
     // `turretFire` is true while the thumb is displaced past its deadzone (Fire Dispatch turret mode)
     this.touch = { steer: 0, throttle: 0, brake: 0, handbrake: false, turretAim: 0, turretFire: false };
+    // analog, written by GamepadControls (game controller): steer +1 = left, pedals 0 … 1
+    this.pad = { steer: 0, throttle: 0, brake: 0, handbrake: false };
     this.touchDevice = false; // set by TouchControls on a phone / tablet
     this.assist = null; // { steer, throttle } from kids-control.js: the auto driver, used under the player's own controls
     this.vehicleSpeed = 0; // the player's forward speed (car.js writes it): touch braking turns into the handbrake at speed
@@ -44,7 +46,7 @@ export class Input {
   get steerAxis() {
     if (this.blocked) return 0;
     const kb = (this.has('KeyA', 'ArrowLeft') ? 1 : 0) - (this.has('KeyD', 'ArrowRight') ? 1 : 0);
-    const player = Math.max(-1, Math.min(1, kb + this.touch.steer));
+    const player = Math.max(-1, Math.min(1, kb + this.touch.steer + this.pad.steer));
     if (Math.abs(player) > 0.04) return player;
     return this.assist?.steer ?? 0;
   }
@@ -57,21 +59,21 @@ export class Input {
   /** 0 … 1. The player's throttle or brake overrides the assist's throttle. */
   get throttleAxis() {
     if (this.blocked || this.throttleLock) return 0;
-    const player = Math.max(this.has('KeyW', 'ArrowUp') ? 1 : 0, this.touch.throttle);
+    const player = Math.max(this.has('KeyW', 'ArrowUp') ? 1 : 0, this.touch.throttle, this.pad.throttle);
     if (player > 0.04) return player;
-    if (Math.max(this.has('KeyS', 'ArrowDown') ? 1 : 0, this.touch.brake) > 0.04) return 0;
+    if (Math.max(this.has('KeyS', 'ArrowDown') ? 1 : 0, this.touch.brake, this.pad.brake) > 0.04) return 0;
     return this.assist?.throttle ?? 0;
   }
   /** 0 … 1: the throttle held while it's locked (a race countdown) — the engine revs against the start line. */
   get revAxis() {
-    return this.throttleLock && !this.blocked ? Math.max(this.has('KeyW', 'ArrowUp') ? 1 : 0, this.touch.throttle) : 0;
+    return this.throttleLock && !this.blocked ? Math.max(this.has('KeyW', 'ArrowUp') ? 1 : 0, this.touch.throttle, this.pad.throttle) : 0;
   }
   /** 0 … 1. The player's brake or throttle overrides the assist's brake. */
   get brakeAxis() {
     if (this.blocked) return 0;
-    const player = Math.max(this.has('KeyS', 'ArrowDown') ? 1 : 0, this.touch.brake);
+    const player = Math.max(this.has('KeyS', 'ArrowDown') ? 1 : 0, this.touch.brake, this.pad.brake);
     if (player > 0.04) return player;
-    if (Math.max(this.has('KeyW', 'ArrowUp') ? 1 : 0, this.touch.throttle) > 0.04) return 0;
+    if (Math.max(this.has('KeyW', 'ArrowUp') ? 1 : 0, this.touch.throttle, this.pad.throttle) > 0.04) return 0;
     return this.assist?.brake ?? 0;
   }
   get throttle() {
@@ -87,6 +89,6 @@ export class Input {
     return this.steerAxis < -0.04;
   }
   get handbrake() {
-    return !this.blocked && (this.has('Space') || !!this.touch.handbrake);
+    return !this.blocked && (this.has('Space') || !!this.touch.handbrake || !!this.pad.handbrake);
   }
 }
