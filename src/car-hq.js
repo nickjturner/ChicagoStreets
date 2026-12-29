@@ -38,6 +38,18 @@ const DETAIL = {
   parked: { name: 'parked', curve: 2, bevel: 1, steps: 3, arch: 8, lathe: 14, rim: 12, pc: 1, pb: 1, tess: 0.3, body: 0.4, inside: false, fine: false, seals: false, min: true },
   lod: { name: 'lod', curve: 1, bevel: 0, steps: 1, arch: 5, lathe: 8, rim: 6, pc: 1, pb: 0, tess: 0, body: 0.6, inside: false, fine: false, seals: false, min: true, bare: true },
 };
+// The lean kits (a spec with `lean: true`: the sedan family). A cel-shaded car needs its silhouette, its big shapes and
+// its graphics, not modelled detail: no cabin (the glass is dark and solid), no seals, plates without bevels, livery and
+// shut lines as single faces, and the body cut only where it bends (leanCuts: `body` = the step between levels down the
+// flank under the shoulder line, `end` = across and along the ends, `round` = levels through the rounded top edges). Budgets (triangles, wheels in):
+// hero ~10k, traffic ~5k, parked ~3k, lod ~1k.
+const LEAN = {
+  hero: { name: 'hero', curve: 4, bevel: 2, steps: 1, arch: 14, lathe: 28, rim: 20, pc: 2, pb: 1, tess: 0.25, body: 0.16, end: 0.3, zstep: 0.12, round: 4, win: 10, inside: false, fine: true, seals: false },
+  traffic: { name: 'traffic', curve: 3, bevel: 1, steps: 1, arch: 8, lathe: 16, rim: 12, pc: 1, pb: 0, tess: 0.3, body: 0.22, end: 0.5, zstep: 0.2, round: 3, win: 8, inside: false, fine: false, seals: false },
+  parked: { name: 'parked', curve: 2, bevel: 1, steps: 1, arch: 6, lathe: 12, rim: 8, pc: 1, pb: 0, tess: 0.4, body: 0.66, end: 0.7, zstep: 0.3, round: 2, win: 5, inside: false, fine: false, seals: false, min: true },
+  lod: { name: 'lod', curve: 1, bevel: 0, steps: 1, arch: 5, lathe: 8, rim: 6, pc: 1, pb: 0, tess: 0, body: 0.66, end: 1.05, zstep: 0.5, round: 1, win: 3, inside: false, fine: false, seals: false, min: true, bare: true },
+};
+const detailOf = (spec, name) => (spec.lean ? LEAN : DETAIL)[name];
 
 // finishes for the vertex-coloured parts material: colour, roughness, metalness (clear: a parked car's clearcoat)
 const FIN = {
@@ -71,6 +83,8 @@ const FIN = {
   mirror: { color: '#b7c1cb', rough: 0.02, metal: 1 },
   exhaust: { color: '#d3d5da', rough: 0.14, metal: 1 },
   white: { color: '#f1f1ee', rough: 0.4, metal: 0 },
+  cover: { color: '#e2e4e9', rough: 0.3, metal: 0 }, // (a modern sedan's flat disc wheel cover, near white: the user's reference)
+  coverDark: { color: '#33363d', rough: 0.35, metal: 0 }, // (the cruiser's, in dark steel grey)
   ink: { color: '#141418', rough: 0.45, metal: 0 },
 };
 const CALIPER = { red: '#b81b20', grey: '#5a5d64', black: '#18181c', gold: '#b88a2a' };
@@ -107,19 +121,21 @@ function shapeOf(pts, holes = []) {
  * A shape extruded along +z, z ∈ [0, depth], its edges rounded over `bevel` in `segs` rings. `capTess`: cut the two
  * faces (not the thin walls round them) into triangles no longer than that, so a plate laid on a curved panel follows it.
  */
-function extrude(shape, depth, bevel, d, steps = 1, curve = d.curve, segs = d.bevel, capTess = 0) {
+function extrude(shape, depth, bevel, d, steps = 1, curve = d.curve, segs = d.bevel, capTess = 0, zip = false, drop = 0) {
   const bt = segs > 0 ? Math.min(bevel, depth * 0.45) : 0;
-  const g = new THREE.ExtrudeGeometry(shape, {
+  let g = new THREE.ExtrudeGeometry(shape, {
     depth: Math.max(1e-4, depth - 2 * bt), steps: Math.max(1, steps), curveSegments: Math.max(1, curve),
     bevelEnabled: bt > 1e-5, bevelThickness: bt, bevelSize: bt, bevelOffset: -bt, bevelSegments: Math.max(1, segs),
   });
   g.translate(0, 0, bt);
-  const lids = capTess > 0 ? g.groups.find((gr) => gr.materialIndex === 0) : null; // (ExtrudeGeometry: lids first, then the walls)
+  if (zip) g = zipLids(g);
+  if (drop) g = dropLid(g, drop === 1 ? 0 : depth); // (a plate's face buried in the body: never seen)
+  const lids = typeof capTess === 'function' || capTess > 0 ? g.groups.find((gr) => gr.materialIndex === 0) : null; // (ExtrudeGeometry: lids first, then the walls)
   if (!lids) return clean(g);
   const a = g.getAttribute('position').array, cut = lids.count * 3;
   const caps = new THREE.BufferGeometry();
   caps.setAttribute('position', new THREE.Float32BufferAttribute(a.slice(lids.start * 3, lids.start * 3 + cut), 3));
-  const fine = tessellate(caps, capTess).getAttribute('position').array, rest = a.slice(lids.start * 3 + cut);
+  const fine = (typeof capTess === 'function' ? capTess(caps) : tessellate(caps, capTess)).getAttribute('position').array, rest = a.slice(lids.start * 3 + cut);
   const out = new THREE.BufferGeometry(), all = new Float32Array(fine.length + rest.length);
   all.set(fine);
   all.set(rest, fine.length);
@@ -128,15 +144,89 @@ function extrude(shape, depth, bevel, d, steps = 1, curve = d.curve, segs = d.be
   return out;
 }
 /** A side profile (shape x = car z, y up) extruded across the car from x0 to x1. */
-function extrudeAcross(shape, x0, x1, bevel, d, steps = 1, curve = d.curve, segs = d.bevel, capTess = 0) {
-  const g = extrude(shape, x1 - x0, bevel, d, steps, curve, segs, capTess);
+function extrudeAcross(shape, x0, x1, bevel, d, steps = 1, curve = d.curve, segs = d.bevel, capTess = 0, zip = false, drop = 0) {
+  const g = extrude(shape, x1 - x0, bevel, d, steps, curve, segs, capTess, zip, drop);
   g.rotateY(-Math.PI / 2); // x' = -z, z' = x
   g.translate(x1, 0, 0);
   return g;
 }
+/**
+ * Re-triangulate an extrusion's two lids — a profile that only runs one way along x (each vertical line crosses it once) —
+ * as a zipper between its upper and lower edges, so every triangle spans only from one edge point to the next along x:
+ * none of earcut's long slivers across the whole shape (which a bend then creases). The lids' own boundary points are
+ * kept, so they still meet the walls. A lid that doubles back on itself is left as it was.
+ */
+function zipLids(g) {
+  const lids = g.groups.find((gr) => gr.materialIndex === 0);
+  if (!lids) return g;
+  const a = g.getAttribute('position').array, s0 = lids.start * 3, s1 = s0 + lids.count * 3, sides = new Map();
+  for (let i = s0; i < s1; i += 9) { const k = Math.round(a[i + 2] * 1e4); (sides.get(k) ?? sides.set(k, []).get(k)).push(i); }
+  const lidOut = [];
+  for (const tris of sides.values()) {
+    const z = a[tris[0] + 2], key = (i) => `${a[i].toFixed(5)},${a[i + 1].toFixed(5)}`, at = new Map(), edges = new Map();
+    let facing = 0;
+    for (const i of tris) {
+      const ids = [i, i + 3, i + 6].map((j) => { const k = key(j); at.set(k, [a[j], a[j + 1]]); return k; });
+      facing += (a[i + 3] - a[i]) * (a[i + 7] - a[i + 1]) - (a[i + 4] - a[i + 1]) * (a[i + 6] - a[i]);
+      for (let e = 0; e < 3; e++) { const p = ids[e], q = ids[(e + 1) % 3], k = p < q ? `${p}|${q}` : `${q}|${p}`; edges.set(k, (edges.get(k) ?? 0) + 1); }
+    }
+    const nb = new Map();
+    for (const [k, n] of edges) if (n === 1) { const [p, q] = k.split('|'); (nb.get(p) ?? nb.set(p, []).get(p)).push(q); (nb.get(q) ?? nb.set(q, []).get(q)).push(p); }
+    const fail = () => { for (const i of tris) lidOut.push(...a.slice(i, i + 9)); };
+    if ([...nb.values()].some((v) => v.length !== 2)) { fail(); continue; }
+    const loop = [nb.keys().next().value];
+    for (let prev = null, cur = loop[0]; ;) { const nx = nb.get(cur).find((q) => q !== prev); if (nx === loop[0] || loop.length > nb.size) break; loop.push(nx); prev = cur; cur = nx; }
+    if (loop.length !== nb.size) { fail(); continue; }
+    const P = loop.map((k) => at.get(k)), n = P.length;
+    let lo = 0, hi = 0;
+    for (let i = 1; i < n; i++) { if (P[i][0] < P[lo][0]) lo = i; if (P[i][0] > P[hi][0]) hi = i; }
+    const walk = (dir) => { const out = [P[lo]]; for (let i = lo; i !== hi;) { i = (i + dir + n) % n; out.push(P[i]); } return out; };
+    let A = walk(1), B = walk(-1);
+    const mono = (c) => c.every((p, i) => i === 0 || p[0] >= c[i - 1][0] - 1e-6);
+    if (!mono(A) || !mono(B)) { fail(); continue; }
+    if (A.reduce((t, p) => t + p[1], 0) / A.length < B.reduce((t, p) => t + p[1], 0) / B.length) [A, B] = [B, A];
+    const put = (p, q, r) => {
+      const ar = (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+      if (Math.abs(ar) < 1e-10) return;
+      if (ar > 0 === facing > 0) lidOut.push(p[0], p[1], z, q[0], q[1], z, r[0], r[1], z); else lidOut.push(p[0], p[1], z, r[0], r[1], z, q[0], q[1], z);
+    };
+    for (let i = 0, j = 0; i < A.length - 1 || j < B.length - 1;) {
+      if (j === B.length - 1 || (i < A.length - 1 && A[i + 1][0] <= B[j + 1][0])) { put(A[i], A[i + 1], B[j]); i++; } else { put(A[i], B[j + 1], B[j]); j++; }
+    }
+  }
+  const rest = [...a.slice(0, s0), ...a.slice(s1)], out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute([...lidOut, ...rest], 3));
+  out.addGroup(0, lidOut.length / 3, 0);
+  out.addGroup(lidOut.length / 3, rest.length / 3, 1);
+  g.dispose();
+  return out;
+}
+/** An extrusion without its lid at z (its groups kept: lids, then walls). */
+function dropLid(g, z) {
+  const lids = g.groups.find((gr) => gr.materialIndex === 0);
+  if (!lids) return g;
+  const a = g.getAttribute('position').array, s0 = lids.start * 3, s1 = s0 + lids.count * 3, keepL = [];
+  for (let i = s0; i < s1; i += 9) if (Math.abs(a[i + 2] - z) > 1e-4 || Math.abs(a[i + 5] - z) > 1e-4 || Math.abs(a[i + 8] - z) > 1e-4) keepL.push(...a.slice(i, i + 9));
+  const rest = [...a.slice(0, s0), ...a.slice(s1)], out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute([...keepL, ...rest], 3));
+  out.addGroup(0, keepL.length / 3, 0);
+  out.addGroup(keepL.length / 3, rest.length / 3, 1);
+  g.dispose();
+  return out;
+}
 function flipWinding(g) {
   const a = g.getAttribute('position').array;
   for (let i = 0; i < a.length; i += 9) for (let k = 0; k < 3; k++) { const t = a[i + 3 + k]; a[i + 3 + k] = a[i + 6 + k]; a[i + 6 + k] = t; }
+  return g;
+}
+/** Turn a flat piece (all its faces one way) to face +axis (0 = x, 1 = y, 2 = z). */
+function faceOut(g, axis) {
+  const a = g.getAttribute('position').array;
+  for (let i = 0; i < a.length; i += 9) {
+    const u = [a[i + 3] - a[i], a[i + 4] - a[i + 1], a[i + 5] - a[i + 2]], v = [a[i + 6] - a[i], a[i + 7] - a[i + 1], a[i + 8] - a[i + 2]];
+    const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]][axis];
+    if (Math.abs(n) > 1e-9) return n < 0 ? flipWinding(g) : g;
+  }
   return g;
 }
 function mirrorX(g) {
@@ -151,8 +241,354 @@ function mirrorX(g) {
  */
 function tessellate(g, maxLen) {
   if (!maxLen) return g;
-  const a = g.getAttribute('position').array, out = [], m2 = maxLen * maxLen;
-  const long = (p, q) => (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 + (p[2] - q[2]) ** 2 > m2;
+  const m2 = maxLen * maxLen;
+  return splitEdges(g, (p, q) => (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 + (p[2] - q[2]) ** 2 > m2);
+}
+// --- the lean kits' shape: a rounded section -----------------------------------------------------------------------------
+// A lean body (the sedan family) is still its side profile extruded across the car, but then bent into a rounded section
+// (leanBodyWarp): its top edge — over the hood, the doors' shoulders, the trunk — rolled over a big radius (round.endR over
+// the hood and trunk, round.cabR along the cabin, where the glass rises out of it), the flanks bulging out at the shoulder
+// line and rolling in under it to the sills, the nose and tail narrowing (pinch) and curving back (endK) in plan. The
+// glasshouse (leanGlassWarp) rolls its roof into the side glass the same way (round.glass) and leans in (th). Every cut
+// these bends need is made by sliceFields (leanCuts), and no others.
+/** A table of a line y(z) for quick lookups, every 2 cm from z0 to z1 (clamped past them). */
+function lineTable(fn, z0, z1, step = 0.02) {
+  const n = Math.ceil((z1 - z0) / step), v = new Float32Array(n + 1);
+  for (let i = 0; i <= n; i++) v[i] = fn(z0 + i * step);
+  return (z) => { const t = Math.max(0, Math.min(n, (z - z0) / step)), i = Math.min(n - 1, Math.floor(t)); return v[i] + (v[i + 1] - v[i]) * (t - i); };
+}
+/**
+ * Round a box's edge in its section: a point (ax = |x|, y) inside the square R in from the side face (x = cx + R) and the
+ * top (y = cy + R) is pushed out along the ray from its centre (cx, cy) so that the box's own corner — rounded over b in
+ * `segs` flat steps, as ExtrudeGeometry bevels it — lands on the circle of radius R. Outside the square: unchanged.
+ */
+function roundCorner(ax, y, cx, cy, R, b, segs) {
+  if (ax <= cx || y <= cy) return [ax, y];
+  const dx = ax - cx, dy = y - cy, t = Math.hypot(dx, dy), c = dx / t, sn = dy / t;
+  const pts = [[R, 0]]; // the square's boundary: up the side, round the bevel, along the top
+  if (b > 0 && segs > 0) for (let j = 0; j <= segs; j++) { const q = ((j / segs) * Math.PI) / 2; pts.push([R - b + b * Math.cos(q), R - b + b * Math.sin(q)]); }
+  else pts.push([R, R]);
+  pts.push([0, R]);
+  let tb = t;
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const [px, py] = pts[i], ex = pts[i + 1][0] - px, ey = pts[i + 1][1] - py, det = ex * sn - c * ey;
+    if (Math.abs(det) < 1e-12) continue;
+    const hit = (ex * py - px * ey) / det, u = (c * py - sn * px) / det;
+    if (u >= -1e-9 && u <= 1 + 1e-9 && hit > 0) { tb = hit; break; }
+  }
+  const k = R / tb;
+  return [cx + dx * k, cy + dy * k];
+}
+const smooth01 = (t) => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
+/** The lean body's bend (see above). */
+function leanBodyWarp(kit) {
+  const s = kit.s, zs = s.L / 2 - s.endLen, S = s.shoulder, H = s.haunch;
+  return (g) => {
+    const { top, R, nose, tail } = kit.leanBody(), a = g.getAttribute('position').array, segs = kit.d.bevel;
+    for (let i = 0; i < a.length; i += 3) {
+      const x = a[i], y0 = a[i + 1], z0 = a[i + 2], r0 = R(z0);
+      // the nose's and tail's corners rounded in plan (over the hood's and trunk's radius), then the top edge in section.
+      // (Everything after the first rounding goes by where a point was rounded to, not where it began: a flank's point
+      // and a face's point that meet at a rounded corner started 7 cm apart, and must be bent alike there, or it folds.)
+      let ax = Math.abs(x), z = z0;
+      if (z0 > 0) [ax, z] = roundCorner(ax, z0, s.hw - r0, nose(y0) - r0, r0, s.bevel, segs);
+      else { let m; [ax, m] = roundCorner(ax, -z0, s.hw - r0, -tail(y0) - r0, r0, s.bevel, segs); z = -m; }
+      const T = top(z), r = R(z), u = ax / s.hw; // (u: the curve back in plan goes by this, not by height: no shear up the flank)
+      let y;
+      [ax, y] = roundCorner(ax, y0, s.hw - r, T - r, r, s.bevel, segs);
+      let k = 1;
+      if (y < S) k -= s.roll * (1 - Math.max(0, (y - s.yB) / (S - s.yB))) ** 2; // (rolling in to the sills)
+      else k -= s.lean * Math.min(1, (y - S) / Math.max(0.05, T - S)) ** 2; // (and a little over the shoulder)
+      const E = z < 0 ? s.rearEnd ?? s : s, f = Math.max(0, Math.min(1, (Math.abs(z) - zs) / s.endLen)), f2 = f * f;
+      k *= 1 - E.pinch * f2;
+      if (H) { // the haunches: the flank swelling out over each wheel, from over the arch's foot up through the shoulder
+        const t = Math.min(1, Math.abs(Math.abs(z) - s.wheelZ) / H.w);
+        k *= 1 + H.b * (0.5 + 0.5 * Math.cos(Math.PI * t)) * smooth01((y - s.yB - 0.12) / 0.45);
+      }
+      a[i] = Math.sign(x) * ax * k;
+      a[i + 1] = y;
+      a[i + 2] = z - Math.sign(z) * E.endK * f2 * Math.min(1.5, u * u);
+    }
+  };
+}
+/** The lean glasshouse's bend: the roof rolled into the side glass, the glass leaning in, the ends' plan as the body's. */
+function leanGlassWarp(kit) {
+  const s = kit.s, zs = s.L / 2 - s.endLen, r = s.round.glass;
+  return (g) => {
+    const { gtop } = kit.leanGlass(), a = g.getAttribute('position').array, segs = kit.d.bevel;
+    for (let i = 0; i < a.length; i += 3) {
+      const x = a[i], z = a[i + 2], T = gtop(z);
+      const [ax, y] = roundCorner(Math.abs(x), a[i + 1], s.ghHW - r, T - r, r, 0.045, segs), u = ax / s.hw;
+      const E = z < 0 ? s.rearEnd ?? s : s, f = Math.max(0, Math.min(1, (Math.abs(z) - zs) / s.endLen)), f2 = f * f;
+      const k = (1 - s.th * Math.max(0, Math.min(1, (y - s.belt) / (s.roof - s.belt)))) * (1 - E.pinch * f2);
+      a[i] = Math.sign(x) * ax * k;
+      a[i + 1] = y;
+      a[i + 2] = z - Math.sign(z) * E.endK * f2 * Math.min(1.5, u * u);
+    }
+  };
+}
+/**
+ * The lean kits' cuts, for sliceFields: the body ({ body }) at levels down the flank under the shoulder line (d.body
+ * apart), through the rounded top edge (d.round levels, both ways), and across and along the ends (d.end apart); the
+ * glasshouse ({ glass }) through its rounded roof edge and the ends. `body.across(g, z)`: a plate built flat for the
+ * nose (z > 0) or tail, cut through the rounding there and across the car.
+ */
+function leanCuts(kit) {
+  const s = kit.s, d = kit.d, zs = s.L / 2 - s.endLen, S = s.shoulder;
+  const ys = [S], ny = Math.max(1, Math.ceil((S - s.yB) / d.body));
+  for (let k = 1; k < ny; k++) ys.push(S - ((S - s.yB) * k) / ny);
+  const zl = [], nz = Math.max(1, Math.ceil(s.endLen / d.end));
+  for (let k = 0; k < nz; k++) { const z = zs + (s.endLen * k) / nz; zl.push(z, -z); }
+  const span = (a, b, n) => { for (let k = 0; k <= n; k++) zl.push(a + ((b - a) * k) / n); };
+  const r = s.round, nr = Math.max(1, Math.round(r.ramp / (d.end / 3)));
+  span(r.cab[1], r.cab[1] + r.ramp, nr); // (through the top edge's radius growing from the cabin's to the hood's and trunk's)
+  span(r.cab[0] - r.ramp, r.cab[0], nr);
+  if (s.haunch) for (const zw of [-s.wheelZ, s.wheelZ]) span(zw - s.haunch.w, zw + s.haunch.w, 2 * Math.max(1, Math.round(s.haunch.w / d.end)));
+  zl.sort((p, q) => p - q);
+  for (let k = zl.length - 1; k > 0; k--) if (zl[k] - zl[k - 1] < 0.03) zl.splice(k, 1); // (planes all but on top of each other: one)
+  const xl = [], nx = Math.max(2, Math.round((2 * s.hw) / d.end));
+  for (let k = 1; k < nx; k++) xl.push(-s.hw + (2 * s.hw * k) / nx);
+  const band = Array.from({ length: d.round }, (_, k) => (k + 1) / d.round);
+  // (the curve in plan across the ends: not under the car, where nobody looks)
+  const inEnd = (poly) => (Math.abs(poly.reduce((t, p) => t + p[2], 0) / poly.length) > zs && poly.reduce((t, p) => t + p[1], 0) / poly.length > s.yB + 0.06 ? [[(p) => p[0], xl]] : []);
+  // (the cuts across a rounded top edge only where it rounds: 4 cm under it, the field runs away so no level is met)
+  const edge = (hw, T, r, p, sx) => (hw - sx * p[0]) / r + 8 * Math.max(0, T - r - 0.04 - p[1]);
+  const body = (g) => {
+    const { top, R, nose, tail } = kit.leanBody(), f = (sx) => (p) => edge(s.hw, top(p[2]), R(p[2]), p, sx);
+    return sliceFields(g, [[(p) => p[1], ys], [(p) => (top(p[2]) - p[1]) / R(p[2]), band], [f(1), band], [f(-1), band],
+      [(p) => (nose(p[1]) - p[2]) / R(p[2]), band], [(p) => (p[2] - tail(p[1])) / R(p[2]), band], [(p) => p[2], zl]], inEnd);
+  };
+  body.across = (g, z) => { // (on a nose or tail face the corners round in plan at every height: cut through them all the way down)
+    const { top, R } = kit.leanBody(), T = top(z), r = R(z);
+    return sliceFields(g, [[(p) => (T - p[1]) / r, band], [(p) => (s.hw - p[0]) / r, band], [(p) => (s.hw + p[0]) / r, band], [(p) => p[0], xl]]);
+  };
+  const glass = (g) => {
+    const { gtop } = kit.leanGlass(), r = s.round.glass, f = (sx) => (p) => edge(s.ghHW, gtop(p[2]), r, p, sx);
+    return sliceFields(g, [[(p) => (gtop(p[2]) - p[1]) / r, band], [f(1), band], [f(-1), band], [(p) => p[2], zl]], inEnd);
+  };
+  return { body, glass };
+}
+/** A closed outline [[z, y]…] (counter-clockwise) moved in by d, each corner along its bisector (a mitre, held to 3d). */
+function insetPoly(P, d) {
+  const n = P.length;
+  return P.map((p, i) => {
+    const a = P[(i + n - 1) % n], c = P[(i + 1) % n];
+    const e0 = [p[0] - a[0], p[1] - a[1]], e1 = [c[0] - p[0], c[1] - p[1]], l0 = Math.hypot(...e0) || 1, l1 = Math.hypot(...e1) || 1;
+    const n0 = [-e0[1] / l0, e0[0] / l0], n1 = [-e1[1] / l1, e1[0] / l1]; // (inward: left of a counter-clockwise run)
+    let mx = n0[0] + n1[0], my = n0[1] + n1[1];
+    const ml = Math.hypot(mx, my) || 1;
+    mx /= ml; my /= ml;
+    const k = d / Math.max(1 / 3, mx * n0[0] + my * n0[1]);
+    return [p[0] + mx * k, p[1] + my * k];
+  });
+}
+/** Triangles between two runs of points ordered along `ax` (0 = z of [z, y], or an index into [x, y, z]), each step the
+ *  shorter: a zipper. Both runs start together and end together. */
+function zipRuns(A, C, ax, out) {
+  for (let i = 0, j = 0; i < A.length - 1 || j < C.length - 1;) {
+    if (j === C.length - 1 || (i < A.length - 1 && A[i + 1][ax] <= C[j + 1][ax])) { out.push([A[i], A[i + 1], C[j]]); i++; } else { out.push([A[i], C[j + 1], C[j]]); j++; }
+  }
+}
+/**
+ * A lean kit's extruded profile built as a grid, with vertices only where the bend needs them (the extrusion
+ * ExtrudeGeometry would make, cut up, has them everywhere): the outline [[z, y]…] (closed; it must run one way along z,
+ * each vertical line crossing it once) extruded across the car from −hw to hw, its edges rounded over b in `segs` steps
+ * as ExtrudeGeometry bevels them. Each flank is stations (along z: `stations`, and the outline's own points within
+ * `keep` of either end) × rows (`rows(z, bot, top)`: the same number of heights at every station), its edges following
+ * the outline point by point; each wall (the outline's run, across the car) has `cols(z, y)` x's besides the bevel's, and
+ * `skip(z, y)` leaves one out (a floor nobody sees). Returns [{ t: [[x, y, z] ×3], cap: ±1 } | { t, wall: true }], every
+ * triangle facing out.
+ */
+function gridProfile(outline, { hw, b, segs, stations = [], keep = 0, rows, cols, skip = () => false }) {
+  let P = outline.map((p) => [p[0], p[1]]);
+  let area = 0;
+  for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length]; area += p[0] * q[1] - q[0] * p[1]; }
+  if (area < 0) P.reverse();
+  const n = P.length, nr = b > 0 && segs > 0 ? segs : 0, rings = [];
+  for (let k = 0; k <= nr; k++) { const th = nr ? ((k / nr) * Math.PI) / 2 : Math.PI / 2; rings.push({ x: nr ? hw - b + b * Math.cos(th) : hw, pts: nr ? insetPoly(P, b * (1 - Math.sin(th))) : P }); }
+  const C = rings[0].pts; // the flanks' edge
+  let i0 = 0, i1 = 0;
+  for (let i = 1; i < n; i++) { if (C[i][0] < C[i0][0]) i0 = i; if (C[i][0] > C[i1][0]) i1 = i; }
+  const z0 = C[i0][0], z1 = C[i1][0];
+  // (counter-clockwise: the lower run goes forward from the back tip, the upper one comes back over the top)
+  const runL = [], runU = [];
+  for (let i = i0; ; i = (i + 1) % n) { runL.push(i); if (i === i1) break; }
+  for (let i = i1; ; i = (i + 1) % n) { runU.push(i); if (i === i0) break; }
+  for (const run of [runL, runU]) for (let k = 1; k < run.length; k++) {
+    const dz = C[run[k]][0] - C[run[k - 1]][0];
+    if (run === runL ? dz < -1e-6 : dz > 1e-6) { console.warn('gridProfile: the outline doubles back near', C[run[k]]); break; }
+  }
+  const Z = new Set([z0, z1]), near = (z) => C.some((p) => Math.abs(p[0] - z) < 3e-3); // (a station a hair off a point of the outline: slivers)
+  for (const z of stations) if (z > z0 + 1e-4 && z < z1 - 1e-4 && !near(z)) Z.add(z);
+  for (const i of [...runL, ...runU]) if (C[i][0] < z0 + keep || C[i][0] > z1 - keep) Z.add(C[i][0]);
+  const hit = (run, z) => { // (both runs are in the outline's own order: each step is the edge from run[k])
+    for (let k = 0; k + 1 < run.length; k++) {
+      const a = run[k], c = run[k + 1], za = C[a][0], zc = C[c][0];
+      if ((z - za) * (z - zc) > 0 || za === zc) continue;
+      const t = (z - za) / (zc - za); // (a hair from a point of the outline: that point, not a sliver beside it)
+      return t < 1e-4 ? { e: a, t: 0 } : t > 1 - 1e-4 ? { e: c, t: 0 } : { e: a, t };
+    }
+    const i = z <= z0 + 1e-9 ? i0 : i1;
+    return { e: i, t: 0 };
+  };
+  const on = (r, { e, t }) => { const a = rings[r].pts[e], c = rings[r].pts[(e + 1) % n]; return [a[0] + (c[0] - a[0]) * t, a[1] + (c[1] - a[1]) * t]; };
+  const key = ({ e, t }) => (t >= 1 - 1e-7 ? `${(e + 1) % n}:${(0).toFixed(7)}` : `${e}:${t.toFixed(7)}`);
+  let samples, capTris;
+  // (built, then checked: where the outline between two stations strays past the nearest row — an arch rising through
+  // the lowest, a nose dropping through the highest — the offending point becomes a station too, and it's built again)
+  for (let pass = 0; pass < 8; pass++) {
+    const st = [...Z].sort((p, q) => p - q).filter((z, k, a) => k === 0 || z - a[k - 1] > 1e-5);
+    const H = st.map((z) => ({ z, L: hit(runL, z), U: hit(runU, z) }));
+    const cuts = Array.from({ length: n }, () => [0]);
+    for (const h of H) for (const { e, t } of [h.L, h.U]) if (t > 1e-7 && t < 1 - 1e-7) cuts[e].push(t);
+    samples = [];
+    for (let e = 0; e < n; e++) for (const t of [...new Set(cuts[e])].sort((p, q) => p - q)) samples.push({ e, t });
+    const at = new Map(samples.map((sm, k) => [key(sm), k]));
+    const runBetween = (ka, kb) => {
+      if (ka === undefined || kb === undefined) throw new Error('gridProfile: a station missed the outline');
+      const r = [];
+      for (let k = ka; ; k = (k + 1) % samples.length) { r.push(on(0, samples[k])); if (k === kb || r.length > samples.length) break; }
+      return r;
+    };
+    capTris = [];
+    const stray = [];
+    for (let k = 0; k + 1 < H.length; k++) {
+      const A = H[k], B = H[k + 1];
+      const bA = on(0, A.L), tA = on(0, A.U), bB = on(0, B.L), tB = on(0, B.U);
+      // (each station's rows: those clear of its edges by 5 mm, at least one; a tip, where the edges meet, is its own row)
+      const rowsAt = (z, b, t) => {
+        if (t[1] - b[1] < 0.012) return [[z, (b[1] + t[1]) / 2]];
+        const ys = rows(z, b[1], t[1]).filter((y) => y > b[1] + 0.005 && y < t[1] - 0.005).sort((p, q) => p - q).filter((y, k, a) => k === 0 || y - a[k - 1] > 0.005);
+        return (ys.length ? ys : [(b[1] + t[1]) / 2]).map((y) => [z, y]);
+      };
+      const rA = rowsAt(A.z, bA, tA), rB = rowsAt(B.z, bB, tB);
+      const low = runBetween(at.get(key(A.L)), at.get(key(B.L))); // (forward along the lower run: z rising)
+      const high = runBetween(at.get(key(B.U)), at.get(key(A.U))).reverse();
+      const cell = [], ladder = [];
+      zipRuns(low, [rA[0], rB[0]], 0, cell);
+      zipRuns([rA[rA.length - 1], rB[rB.length - 1]], high, 0, cell);
+      zipRuns(rA, rB, 1, ladder); // (the rows between the two stations, rung by rung up the heights: always sound)
+      // (every triangle against the edges turns counter-clockwise in (z, y) in a sound cell; one that turns back means the
+      // outline strayed past a row or bent in towards them — an arch — between these stations: its points become stations)
+      if (cell.some(([p, q, r]) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]) < -1e-9)) for (const v of [...low.slice(1, -1), ...high.slice(1, -1)]) stray.push(v[0]);
+      cell.push(...ladder);
+      capTris.push(...cell);
+    }
+    if (!stray.length) break;
+    for (const z of stray) Z.add(z);
+  }
+  const out = [];
+  for (const [p, q, r] of capTris) {
+    const ar = (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+    if (Math.abs(ar) < 2e-5) continue; // (under 0.1 cm²: a sliver, whose facing a bend can flip)
+    for (const sx of [-1, 1]) { // (seen from +x, z runs left to right: counter-clockwise in (z, y) faces −x)
+      const T = [p, q, r].map((v) => [sx * hw, v[1], v[0]]);
+      out.push({ t: (ar > 0) === (sx < 0) ? T : [T[0], T[2], T[1]], cap: sx });
+    }
+  }
+  // the walls: the outline's run, across the car from one flank's edge round the bevel to the other's
+  const across = (s, k) => { // (cols gets the run's outward normal's y there: a wall facing down — a wheel well's roof, under a bumper — needs none)
+    const m = on(nr, s), pv = on(nr, samples[(k + samples.length - 1) % samples.length]), nx = on(nr, samples[(k + 1) % samples.length]);
+    const ez = nx[0] - pv[0], ey = nx[1] - pv[1], up = -ez / (Math.hypot(ez, ey) || 1);
+    const xs = cols(m[0], m[1], up).filter((x) => Math.abs(x) < rings[nr].x - 1e-4).sort((p, q) => p - q), list = [];
+    for (let r = 0; r <= nr; r++) { const v = on(r, s); list.push([-rings[r].x, v[1], v[0]]); }
+    for (const x of xs) list.push([x, m[1], m[0]]);
+    for (let r = nr; r >= 0; r--) { const v = on(r, s); list.push([rings[r].x, v[1], v[0]]); }
+    return list;
+  };
+  const lists = samples.map((sm, k) => across(sm, k));
+  for (let k = 0; k < samples.length; k++) {
+    const A = lists[k], B = lists[(k + 1) % samples.length], a = on(nr, samples[k]), c = on(nr, samples[(k + 1) % samples.length]);
+    if (skip((a[0] + c[0]) / 2, (a[1] + c[1]) / 2)) continue;
+    const oy = -(c[0] - a[0]), oz = c[1] - a[1], tris = []; // (outward: right of a counter-clockwise run, in (y, z))
+    zipRuns(A, B, 0, tris);
+    // (a zipper winds every triangle of its strip the same way: which way is settled once, by the strip as a whole)
+    let dot = 0;
+    const ok = tris.filter(([p, q, r]) => {
+      const u = [q[0] - p[0], q[1] - p[1], q[2] - p[2]], v = [r[0] - p[0], r[1] - p[1], r[2] - p[2]];
+      const nx = u[1] * v[2] - u[2] * v[1], ny = u[2] * v[0] - u[0] * v[2], nz = u[0] * v[1] - u[1] * v[0];
+      dot += ny * oy + nz * oz;
+      return nx * nx + ny * ny + nz * nz > 1e-16;
+    });
+    for (const [p, q, r] of ok) out.push({ t: dot >= 0 ? [p, q, r] : [p, r, q], wall: true });
+  }
+  return out;
+}
+/** Triangles from gridProfile (or any [{ t }]) as a position-only geometry. */
+function trisGeometry(list) {
+  const pos = new Float32Array(list.length * 9);
+  list.forEach(({ t }, i) => { for (let k = 0; k < 3; k++) pos.set(t[k], i * 9 + k * 3); });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  return g;
+}
+/** Is a quad [a, b, c, d] flat (its two halves' normals agree) and convex (every corner turns the same way)? */
+function flatConvex(q) {
+  const nrm = (p, r, t) => { const u = [r[0] - p[0], r[1] - p[1], r[2] - p[2]], v = [t[0] - p[0], t[1] - p[1], t[2] - p[2]]; return [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; };
+  const ns = [0, 1, 2, 3].map((k) => nrm(q[k], q[(k + 1) % 4], q[(k + 3) % 4]));
+  const len = (n) => Math.hypot(n[0], n[1], n[2]);
+  for (let k = 1; k < 4; k++) {
+    const l = len(ns[0]) * len(ns[k]);
+    if (l < 1e-14 || (ns[0][0] * ns[k][0] + ns[0][1] * ns[k][1] + ns[0][2] * ns[k][2]) / l < 0.9995) return false;
+  }
+  return true;
+}
+/**
+ * Cut every triangle along level sets of scalar fields — `fields`: [[f(p), levels], …] — then each piece along `more(piece)`
+ * (fields of position alone). A field is taken as linear across each triangle (its corners' values, interpolated), so every
+ * piece stays convex, and an edge two faces share is cut at the same points from both sides (no cracks). A wall quad (two
+ * triangles abd, bcd whose a, d and b, c differ only in x, as ExtrudeGeometry's across-the-car walls) is cut whole.
+ */
+function sliceFields(g, fields, more = () => []) {
+  const a = g.getAttribute('position').array, out = [], nf = fields.length;
+  const less = (p, q) => p[0] < q[0] || (p[0] === q[0] && (p[1] < q[1] || (p[1] === q[1] && p[2] < q[2])));
+  const split = (poly, val, lv) => {
+    let below = false, above = false;
+    for (const P of poly) { const v = val(P); if (v < lv - 1e-7) below = true; else if (v > lv + 1e-7) above = true; }
+    if (!below || !above) return [poly];
+    const lo = [], hi = [];
+    for (let i = 0; i < poly.length; i++) {
+      const P = poly[i], Q = poly[(i + 1) % poly.length], dp = val(P) - lv, dq = val(Q) - lv;
+      if (dp <= 1e-7) lo.push(P);
+      if (dp >= -1e-7) hi.push(P);
+      if ((dp < -1e-7 && dq > 1e-7) || (dp > 1e-7 && dq < -1e-7)) {
+        const [U, W] = less(P.p, Q.p) ? [P, Q] : [Q, P], vu = val(U), t = (lv - vu) / (val(W) - vu); // (from the same end on both sides)
+        const M = { p: [0, 1, 2].map((k) => U.p[k] + (W.p[k] - U.p[k]) * t), v: U.v.map((x, k) => x + (W.v[k] - x) * t) };
+        lo.push(M);
+        hi.push(M);
+      }
+    }
+    return [lo, hi].filter((x) => x.length >= 3);
+  };
+  const mk = (i) => { const p = [a[i], a[i + 1], a[i + 2]]; return { p, v: fields.map(([f]) => f(p)) }; };
+  const same = (i, j) => a[i] === a[j] && a[i + 1] === a[j + 1] && a[i + 2] === a[j + 2];
+  const yz = (i, j) => Math.abs(a[i + 1] - a[j + 1]) < 1e-6 && Math.abs(a[i + 2] - a[j + 2]) < 1e-6;
+  for (let i = 0; i < a.length; i += 9) {
+    let poly = [mk(i), mk(i + 3), mk(i + 6)];
+    if (i + 17 < a.length && same(i + 9, i + 3) && same(i + 15, i + 6) && yz(i, i + 6) && yz(i + 3, i + 12)) {
+      const q = [mk(i), mk(i + 3), mk(i + 12), mk(i + 6)];
+      if (flatConvex(q.map((P) => P.p))) { poly = q; i += 9; }
+    }
+    let polys = [poly];
+    for (let f = 0; f < nf; f++) for (const lv of fields[f][1]) polys = polys.flatMap((P) => split(P, (Q) => Q.v[f], lv));
+    for (let P of polys) {
+      let pieces = [P];
+      for (const [f, lvs] of more(P.map((Q) => Q.p))) for (const lv of lvs) pieces = pieces.flatMap((Q) => split(Q, (V) => f(V.p), lv));
+      for (const poly2 of pieces) for (let k = 1; k + 1 < poly2.length; k++) {
+        const p = poly2[0].p, q = poly2[k].p, r = poly2[k + 1].p;
+        const ux = q[0] - p[0], uy = q[1] - p[1], uz = q[2] - p[2], vx = r[0] - p[0], vy = r[1] - p[1], vz = r[2] - p[2];
+        if ((uy * vz - uz * vy) ** 2 + (uz * vx - ux * vz) ** 2 + (ux * vy - uy * vx) ** 2 < 1e-14) continue;
+        out.push(...p, ...q, ...r);
+      }
+    }
+  }
+  const n = new THREE.BufferGeometry();
+  n.setAttribute('position', new THREE.Float32BufferAttribute(out, 3));
+  return n;
+}
+/** Split triangles in half along every edge `long(p, q)` says is too long (conforming: it looks at the edge alone). */
+function splitEdges(g, long) {
+  const a = g.getAttribute('position').array, out = [];
   const mid = (p, q) => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2];
   const rec = (p, q, r, depth) => {
     const sa = long(p, q), sb = long(q, r), sc = long(r, p);
@@ -170,6 +606,47 @@ function tessellate(g, maxLen) {
   const n = new THREE.BufferGeometry();
   n.setAttribute('position', new THREE.Float32BufferAttribute(out, 3));
   return n;
+}
+/**
+ * Normals smooth across edges gentler than `crease` (radians), each face weighted by its area — so a sliver (a bent
+ * grid's thin pieces, whose facing means nothing) counts for nothing; toCreasedNormals counts every face alike.
+ */
+function areaNormals(g, crease) {
+  const a = g.getAttribute('position').array, n = a.length / 9, fn = new Float32Array(n * 3), unit = new Float32Array(n * 3);
+  for (let t = 0; t < n; t++) {
+    const i = t * 9, ux = a[i + 3] - a[i], uy = a[i + 4] - a[i + 1], uz = a[i + 5] - a[i + 2], vx = a[i + 6] - a[i], vy = a[i + 7] - a[i + 1], vz = a[i + 8] - a[i + 2];
+    const x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx, l = Math.hypot(x, y, z) || 1;
+    fn.set([x, y, z], t * 3);
+    unit.set([x / l, y / l, z / l], t * 3);
+  }
+  const key = (i) => `${Math.round(a[i] * 1e4)},${Math.round(a[i + 1] * 1e4)},${Math.round(a[i + 2] * 1e4)}`, at = new Map();
+  for (let v = 0; v < n * 3; v++) { const k = key(v * 3); (at.get(k) ?? at.set(k, []).get(k)).push(Math.floor(v / 3)); }
+  // (a sliver's own facing is noise: it takes its reference from the sound faces round the point instead)
+  const sound = new Uint8Array(n);
+  for (let t = 0; t < n; t++) {
+    const i = t * 9, e = (p, q) => (a[i + q] - a[i + p]) ** 2 + (a[i + q + 1] - a[i + p + 1]) ** 2 + (a[i + q + 2] - a[i + p + 2]) ** 2;
+    sound[t] = (2 * Math.sqrt(3) * Math.hypot(fn[t * 3], fn[t * 3 + 1], fn[t * 3 + 2])) / (e(0, 3) + e(3, 6) + e(6, 0) || 1) > 0.05 ? 1 : 0;
+  }
+  const out = new Float32Array(n * 9), dot = Math.cos(crease);
+  for (let v = 0; v < n * 3; v++) {
+    const t = Math.floor(v / 3), near = at.get(key(v * 3));
+    let rx = unit[t * 3], ry = unit[t * 3 + 1], rz = unit[t * 3 + 2];
+    if (!sound[t]) {
+      let sx = 0, sy = 0, sz = 0;
+      for (const o of near) if (sound[o]) { sx += fn[o * 3]; sy += fn[o * 3 + 1]; sz += fn[o * 3 + 2]; }
+      const l = Math.hypot(sx, sy, sz);
+      if (l > 1e-12) { rx = sx / l; ry = sy / l; rz = sz / l; }
+    }
+    let x = 0, y = 0, z = 0;
+    for (const o of near) {
+      if (unit[o * 3] * rx + unit[o * 3 + 1] * ry + unit[o * 3 + 2] * rz < dot) continue;
+      x += fn[o * 3]; y += fn[o * 3 + 1]; z += fn[o * 3 + 2];
+    }
+    const l = Math.hypot(x, y, z);
+    if (l > 1e-12) out.set([x / l, y / l, z / l], v * 3); else out.set(unit.subarray(t * 3, t * 3 + 3), v * 3);
+  }
+  g.setAttribute('normal', new THREE.BufferAttribute(out, 3));
+  return g;
 }
 /** Normals: smooth across edges gentler than `crease` (radians), else faceted. */
 function withNormals(g, crease = 0) {
@@ -214,10 +691,15 @@ function offsetPoly(pts, d) {
     return [p[0] + mx * k, p[1] + my * k, (p[2] ?? 0) + d];
   });
 }
-/** Points round a wheel arch (car z, y) from its back foot over the top to its front foot, on the floor line yB. */
-function archPts(zc, yc, R, yB, segs) {
+/** Points round a wheel arch (car z, y) from its back foot over the top to its front foot, on the floor line yB. `upright`:
+ *  under the axle its sides drop straight (a hair outward) to the floor instead of curving back in under the wheel — so
+ *  the outline runs one way along z (gridProfile). */
+function archPts(zc, yc, R, yB, segs, upright = false) {
   const a0 = Math.asin(Math.max(-1, Math.min(1, (yB - yc) / R))), out = [];
-  for (let i = 0; i <= segs; i++) { const a = Math.PI - a0 - ((Math.PI - 2 * a0) * i) / segs; out.push([zc + R * Math.cos(a), yc + R * Math.sin(a), 0]); }
+  for (let i = 0; i <= segs; i++) {
+    const a = Math.PI - a0 - ((Math.PI - 2 * a0) * i) / segs, y = yc + R * Math.sin(a);
+    out.push([upright && y < yc ? zc + Math.sign(Math.cos(a)) * (R + 1e-3 * (yc - y)) : zc + R * Math.cos(a), y, 0]);
+  }
   return out;
 }
 
@@ -273,17 +755,40 @@ class Kit {
     this.partsB = [];
     this.tails = [];
     this.heads = [];
-    this.warpFn = makeWarp(spec);
+    this.warpFn = spec.lean ? leanBodyWarp(this) : makeWarp(spec);
+    this.ghWarpFn = spec.lean ? leanGlassWarp(this) : this.warpFn; // (the glasshouse: glass, frames, roof panel)
+    const cuts = spec.lean ? leanCuts(this) : null; // (a lean kit's body, glasshouse and plates: cut only where they bend)
+    this.cut = cuts?.body ?? null;
+    this.ghCut = cuts?.glass ?? null;
+  }
+  /** A lean kit's body lines, once the profile's built: its top line, and the radius its top edge rounds over at a z. */
+  leanBody() {
+    if (this._lb) return this._lb;
+    const s = this.s, r = s.round, [ta, tb] = s.topZ, body = this.body;
+    const top = lineTable((z) => body.yAt(Math.max(ta, Math.min(tb, z)), true), -s.L / 2 - 0.3, s.L / 2 + 0.3); // (past topZ the nose and tail fall away: not 'top')
+    const R = (z) => r.cabR + (r.endR - r.cabR) * smooth01((z > r.cab[1] ? z - r.cab[1] : z < r.cab[0] ? r.cab[0] - z : 0) / r.ramp);
+    // the nose's and tail's faces, z at a height (held from faceY up: over it is the hood or the trunk, not a face)
+    // (one line each, the nose's and tail's furthest points: a corner that rounded about a face sloping with height
+    // would shear the flank up and down it, and fold its thin pieces over)
+    const zf = Math.max(...s.body.map((p) => p[0])), zr = Math.min(...s.body.map((p) => p[0]));
+    const nose = () => zf, tail = () => zr;
+    return (this._lb = { top, R, nose, tail });
+  }
+  /** …and its glasshouse's top line. */
+  leanGlass() {
+    if (this._lg) return this._lg;
+    const zs = this.s.gh.map((p) => p[0]), z0 = Math.min(...zs) + 1e-3, z1 = Math.max(...zs) - 1e-3, gh = this.gh;
+    return (this._lg = { gtop: lineTable((z) => gh.yAt(Math.max(z0, Math.min(z1, z)), true), z0 - 0.3, z1 + 0.3) });
   }
   shape(g, { warp = true, tess = 0, crease = 0 } = {}) {
-    if (tess) g = tessellate(g, tess);
-    if (warp) this.warpFn(g);
+    if (tess) g = typeof tess === 'function' ? tess(g) : tessellate(g, tess);
+    if (warp === 'gh') this.ghWarpFn(g); else if (warp) this.warpFn(g);
     if (this.stats) { // (kitStats: triangles by the function that made them)
       const at = new Error().stack.split('\n').slice(3).find((l) => !/ (Kit\.|tessellate|colorize)/.test(l)) ?? '?';
       const k = at.trim().split(' ')[1] ?? '?';
       this.stats[k] = (this.stats[k] ?? 0) + g.getAttribute('position').count / 3;
     }
-    return withNormals(g, crease);
+    return this.s.lean && crease > 0 ? areaNormals(g, crease) : withNormals(g, crease); // (a lean kit's bent grids have slivers)
   }
   paint(g, key = 'body', o = {}) {
     g = this.shape(g, { crease: 0.7, ...o });
@@ -291,7 +796,7 @@ class Kit {
     return g;
   }
   glass(g, key = 'clear', o = {}) {
-    g = this.shape(g, { crease: 0.9, ...o });
+    g = this.shape(g, { crease: 0.9, warp: 'gh', tess: this.ghCut ?? 0, ...o });
     (this.glassB.get(key) ?? this.glassB.set(key, []).get(key)).push(g);
     return g;
   }
@@ -306,7 +811,7 @@ class Kit {
   front(pts, t, fin, { inset = 0, bevel = 0.004, holes = [], key = null, both = true, crease = 0.6 } = {}) {
     for (const sx of both ? [-1, 1] : [1]) {
       const P = sx < 0 ? pts.map(([x, y, r]) => [-x, y, r]) : pts, H = sx < 0 ? holes.map((h) => h.map(([x, y, r]) => [-x, y, r])) : holes;
-      const g = extrude(shapeOf(P, H), t, bevel, this.d, 1, this.d.pc, this.d.pb, this.d.tess || 0.4), a = g.getAttribute('position').array;
+      const g = extrude(shapeOf(P, H), t, bevel, this.d, 1, this.d.pc, this.d.pb, this.cut ? (c) => this.cut.across(c, (this.s.L / 2 - 0.05)) : this.d.tess || 0.4, false, this.cut ? 1 : 0), a = g.getAttribute('position').array;
       for (let i = 0; i < a.length; i += 3) a[i + 2] = this.body.zAt(a[i + 1], true) - inset + a[i + 2];
       if (key) this.paint(g, key, { crease }); else this.part(g, fin, { crease });
     }
@@ -315,7 +820,7 @@ class Kit {
   rear(pts, t, fin, { inset = 0, bevel = 0.004, holes = [], key = null, both = true, crease = 0.6 } = {}) {
     for (const sx of both ? [-1, 1] : [1]) {
       const P = sx < 0 ? pts.map(([x, y, r]) => [-x, y, r]) : pts, H = sx < 0 ? holes.map((h) => h.map(([x, y, r]) => [-x, y, r])) : holes;
-      const g = extrude(shapeOf(P, H), t, bevel, this.d, 1, this.d.pc, this.d.pb, this.d.tess || 0.4), a = g.getAttribute('position').array;
+      const g = extrude(shapeOf(P, H), t, bevel, this.d, 1, this.d.pc, this.d.pb, this.cut ? (c) => this.cut.across(c, -(this.s.L / 2 - 0.05)) : this.d.tess || 0.4, false, this.cut ? 1 : 0), a = g.getAttribute('position').array;
       for (let i = 0; i < a.length; i += 3) a[i + 2] = this.body.zAt(a[i + 1], false) + inset - a[i + 2];
       flipWinding(g);
       if (key) this.paint(g, key, { crease }); else this.part(g, fin, { crease });
@@ -324,14 +829,30 @@ class Kit {
   /** A plate on both flanks: outline [[z, y, r]…], from x0 to x1 outside the body's side (hw). */
   side(pts, x0, x1, fin, { bevel = 0.004, holes = [], key = null, crease = 0.6, warp = true, both = true, only = 1, fine = false } = {}) {
     for (const sx of both ? [-1, 1] : [only]) {
-      const g = extrudeAcross(shapeOf(pts, holes), this.s.hw + x0, this.s.hw + x1, bevel, this.d, 1, this.d.pc, this.d.pb);
+      const lean = this.cut && warp; // (a lean kit's plate: its outer face cut where the flank bends, its inner one left out)
+      const g = extrudeAcross(shapeOf(pts, holes), this.s.hw + x0, this.s.hw + x1, bevel, this.d, 1, this.d.pc, this.d.pb, lean ? this.cut : 0, false, lean ? 2 : 0);
       if (sx < 0) mirrorX(g);
       // (a tall plate is cut fine, so it bends with the flank's rolled section: flat, its middle sank inside the door; a
       // small one, or any on a parked car, stays as it is)
       // (`fine`: a long band, cut fine along it too, so it follows the flank's curve in towards nose and tail)
       const ys = pts.map((p) => p[1]), tall = Math.max(...ys) - Math.min(...ys) > 0.2;
-      const tess = warp && (tall || fine) && !this.d.min ? Math.min(this.d.body ?? 0.3, 0.15) : 0;
+      const tess = !warp || this.cut ? 0 : (tall || fine) && !this.d.min ? Math.min(this.d.body ?? 0.3, 0.15) : 0;
       if (key) this.paint(g, key, { crease, warp, tess }); else this.part(g, fin, { crease, warp, tess });
+    }
+  }
+  /**
+   * A flat decal on both flanks (or on `only` one): outline [[z, y, r]…] `off` outside the side, one face and no
+   * thickness (livery, lettering, shut lines), cut where the flank bends (lean kits). `glass`: on the side glass instead.
+   */
+  decal(pts, fin, { off = 0.004, both = true, only = 1, key = null, glass = false } = {}) {
+    const x = (glass ? this.s.ghHW : this.s.hw) + off;
+    for (const sx of both ? [-1, 1] : [only]) {
+      const g = clean(new THREE.ShapeGeometry(shapeOf(pts), this.d.pc)), a = g.getAttribute('position').array;
+      for (let i = 0; i < a.length; i += 3) { a[i + 2] = a[i]; a[i] = x; } // (the outline's x is the car's z)
+      faceOut(g, 0);
+      if (sx < 0) mirrorX(g);
+      const o = glass ? { crease: 0.6, warp: 'gh', tess: this.ghCut ?? 0 } : { crease: 0.6, tess: this.cut ?? 0 };
+      if (key) this.paint(g, key, o); else this.part(g, fin, o);
     }
   }
   /** A part lying on the body's top: profile [[z, y, r]…] (y up from the panel), across x ∈ ±hx. */
@@ -376,11 +897,12 @@ const glassHW = (s, y, hw = s.ghHW) => hw * (1 - s.th * Math.max(0, Math.min(1, 
 function buildShell(kit) {
   const s = kit.s, d = kit.d;
   // the lower body: the profile's top run, then the floor line with its two arches
-  const arches = [-s.wheelZ, s.wheelZ].map((zc) => archPts(zc, s.wheelR, s.archR, s.yB, d.arch));
+  const arches = [-s.wheelZ, s.wheelZ].map((zc) => archPts(zc, s.wheelR, s.archR, s.yB, d.arch, !!s.lean));
   const outline = [...s.body, ...arches[0], ...arches[1]];
   const bodyShape = shapeOf(outline);
   kit.body = new Outline(bodyShape);
   kit.arches = arches;
+  if (s.lean) return buildLeanShell(kit, bodyShape, arches);
   // (cut fine all over — flanks, rounded edges and walls alike, by the one conforming rule — so it bends round the
   // section without streaks or cracks where a fine flank meets its coarser edge: makeWarp)
   kit.paint(extrudeAcross(bodyShape, -s.hw, s.hw, s.bevel ?? 0.06, d, d.steps), 'body', { crease: 0.7, tess: d.body });
@@ -388,13 +910,13 @@ function buildShell(kit) {
   const ghShape = shapeOf(s.gh);
   kit.gh = new Outline(ghShape);
   kit.glass(extrudeAcross(ghShape, -s.ghHW, s.ghHW, 0.045, d, Math.max(1, d.steps >> 1)), s.glassKey ?? 'clear');
-  const wins = s.windows.map(([z0, z1]) => windowPoly(kit.gh, z0, z1, s.yb, s.fw, d.fine ? 28 : d.bare ? 4 : 12)).filter(Boolean);
+  const wins = s.windows.map(([z0, z1]) => windowPoly(kit.gh, z0, z1, s.yb, s.fw, d.win ?? (d.fine ? 28 : d.bare ? 4 : 12))).filter(Boolean);
   kit.wins = wins;
   const frame = shapeOf(s.gh, wins);
   for (const sx of [-1, 1]) {
     const g = extrudeAcross(frame, s.ghHW + 0.004, s.ghHW + 0.026, 0.008, d, 1, d.pc + 1, d.pb);
     if (sx < 0) mirrorX(g);
-    kit.paint(g, s.pillarKey ?? 'body', { crease: 0.7 });
+    kit.paint(g, s.pillarKey ?? 'body', { crease: 0.7, warp: 'gh', tess: kit.ghCut ?? 0 });
   }
   if (d.seals) for (const w of wins) for (const sx of [-1, 1]) { // black rubber round each window
     const g = extrudeAcross(shapeOf(offsetPoly(w, 0.016), [w]), s.ghHW + 0.025, s.ghHW + 0.031, 0.002, d, 1, d.pc, 0);
@@ -404,9 +926,13 @@ function buildShell(kit) {
   // the roof panel over the glass, from the windscreen's header to the back window's
   const [z0, z1] = s.roofZ, n = Math.max(4, d.curve * 3), top = [], bot = [];
   for (let i = 0; i <= n; i++) { const z = z0 + ((z1 - z0) * i) / n, y = kit.gh.yAt(z, true); top.push([z, y + 0.007, 0]); bot.push([z, y - 0.045, 0]); }
-  kit.paint(extrudeAcross(shapeOf([...top, ...bot.reverse()]), -(s.ghHW + 0.034), s.ghHW + 0.034, 0.022, d, d.steps), s.roofKey ?? 'body', { crease: 0.7 });
+  kit.paint(extrudeAcross(shapeOf([...top, ...bot.reverse()]), -(s.ghHW + 0.034), s.ghHW + 0.034, 0.022, d, d.steps), s.roofKey ?? 'body', { crease: 0.7, warp: 'gh', tess: kit.ghCut ?? 0 });
   kit.roofAt = (z) => kit.gh.yAt(z, true) + 0.007;
-  // the wheel wells: a black wall inboard and a black lining over the tyre (no body colour inside an arch)
+  wheelWells(kit, arches);
+}
+/** The wheel wells: a black wall inboard and a black lining over the tyre (no body colour inside an arch). */
+function wheelWells(kit, arches) {
+  const s = kit.s, d = kit.d;
   const linerX = s.linerX ?? s.wheelX - 0.38;
   for (const pts of arches) {
     const wall = shapeOf(pts);
@@ -415,8 +941,84 @@ function buildShell(kit) {
       if (sx < 0) mirrorX(g);
       kit.part(g, FIN.liner);
     }
-    for (const sx of [-1, 1]) kit.part(archLining(pts, sx * linerX, sx * (s.hw - 0.012), s.wheelZ * Math.sign(pts[0][0] + pts[pts.length - 1][0]), s.wheelR, 0.006), FIN.liner);
+    if (!(s.lean && d.bare)) for (const sx of [-1, 1]) kit.part(archLining(pts, sx * linerX, sx * (s.hw - 0.012), s.wheelZ * Math.sign(pts[0][0] + pts[pts.length - 1][0]), s.wheelR, 0.006), FIN.liner);
   }
+}
+/**
+ * A lean kit's shell (the sedan family), as grids (gridProfile) bent by leanBodyWarp / leanGlassWarp: the body with rows
+ * only where its section bends (the roll to the sills, the shoulder line, through the rounded top edge) and columns
+ * across only through its rounded edges and over the ends' curve in plan; no floor. The glasshouse in one grid too, each
+ * cell painted or glazed where it lies: the side glass between the sill line (yb) and a frame's width (fw) under the
+ * roof line, from the windscreen's pillar back to the C-pillar; the B-pillar and the quarter light's divider gloss black;
+ * the roof and the pillars in the paint; the windscreen and back glass glazed, the pillars rolling round their sides.
+ */
+function buildLeanShell(kit, bodyShape, arches) {
+  const s = kit.s, d = kit.d, zs = s.L / 2 - s.endLen, S = s.shoulder, n = d.round;
+  const pts = (shape) => { const p = shape.extractPoints(d.curve).shape.map((v) => [v.x, v.y]), a = p[0], b = p[p.length - 1]; if (Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-6) p.pop(); return p; };
+  const planes = [];
+  for (let k = 0, nz = Math.max(1, Math.ceil(s.endLen / d.end)); k < nz; k++) { const z = zs + (s.endLen * k) / nz; planes.push(z, -z); }
+  const xl = [];
+  for (let k = 1, nx = Math.max(2, Math.round((2 * s.hw) / d.end)); k < nx; k++) xl.push(-s.hw + (2 * s.hw * k) / nx);
+  const span = (list, a, b, m) => { for (let k = 0; k <= m; k++) list.push(a + ((b - a) * k) / m); };
+  // the body
+  const { top, R, nose, tail } = kit.leanBody(), r = s.round, ny = Math.max(1, Math.ceil((S - s.yB) / d.body));
+  // (stations: one even run over each end, d.zstep apart, from where the first bend starts — a haunch, the top edge's
+  // radius growing, the curve in plan — to the tip; none along the middle, where nothing bends along the car)
+  const bodySt = [];
+  const from = Math.min(zs, r.cab[1], s.haunch ? s.wheelZ - s.haunch.w : zs), till = s.L / 2;
+  const m = Math.max(1, Math.round((till - from) / d.zstep));
+  span(bodySt, from, till, m);
+  const fromR = Math.min(zs, -r.cab[0], s.haunch ? s.wheelZ - s.haunch.w : zs);
+  span(bodySt, -till, -fromR, Math.max(1, Math.round((till - fromR) / d.zstep)));
+  // (and through the nose's and tail's corners, which round in plan over endR back from their faces)
+  for (let j = 1; j <= n; j++) bodySt.push(nose() - (r.endR * j) / n, tail() + (r.endR * j) / n);
+  const bodyRows = (z) => {
+    const T = top(z), rr = R(z), out = [S];
+    for (let k = 1; k < ny; k++) out.push(S - ((S - s.yB) * k) / ny);
+    for (let j = 1; j <= n; j++) out.push(T - (rr * j) / n);
+    return out.sort((p, q) => p - q);
+  };
+  const bodyCols = (z, y, up) => {
+    const out = [], rr = R(z);
+    if (up < -0.3) return out; // (facing down: a wheel well's roof, the underside of a bumper)
+    if (y > top(z) - rr - 0.04 || nose(y) - z < rr || z - tail(y) < rr) for (let j = 1; j <= n; j++) out.push(s.hw - (rr * j) / n, -(s.hw - (rr * j) / n));
+    if (Math.abs(z) > zs && y > s.yB + 0.06) out.push(...xl);
+    out.sort((p, q) => p - q);
+    return out.filter((x, k) => k === 0 || x - out[k - 1] > 0.03);
+  };
+  // (no station at each point of the near-vertical nose and tail faces: they lie millimetres apart, and the flank between
+  // would be full-height slivers; the faces bulge outward, so the cells hold without them — and get one where not)
+  const body = gridProfile(pts(bodyShape), { hw: s.hw, b: s.bevel, segs: d.bevel, stations: bodySt, rows: bodyRows, cols: bodyCols, skip: (z, y) => y < s.yB + 0.005 });
+  kit.paint(trisGeometry(body), 'body', { crease: 0.86 }); // (smooth across the bevels' 45° steps: they're curves, not edges)
+  // the glasshouse
+  const ghShape = shapeOf(s.gh);
+  kit.gh = new Outline(ghShape);
+  const { gtop } = kit.leanGlass(), rg = r.glass, base = Math.min(...s.gh.map((p) => p[1]));
+  const ghSt = [...planes, s.windows[0][0], s.windows[0][1], ...s.roofZ, ...s.pillars.flat()];
+  const ghRows = (z) => { const T = gtop(z), out = [s.yb, T - s.fw]; for (let j = 1; j <= n; j++) out.push(T - (rg * j) / n); return out.sort((p, q) => p - q); };
+  const ghCols = (z, y) => {
+    const out = [];
+    if (y > gtop(z) - rg - 0.04) for (let j = 1; j <= n; j++) out.push(s.ghHW - (rg * j) / n, -(s.ghHW - (rg * j) / n));
+    if (Math.abs(z) > zs) out.push(...xl);
+    out.sort((p, q) => p - q);
+    return out.filter((x, k) => k === 0 || x - out[k - 1] > 0.03);
+  };
+  const gh = gridProfile(pts(ghShape), { hw: s.ghHW, b: 0.045, segs: d.bevel, stations: ghSt, rows: ghRows, cols: ghCols, skip: (z, y) => y < base + 0.005 });
+  const paint = [], glass = [], black = [], [w0, w1] = s.windows[0], [r0, r1] = s.roofZ;
+  for (const tri of gh) {
+    const z = (tri.t[0][2] + tri.t[1][2] + tri.t[2][2]) / 3, y = (tri.t[0][1] + tri.t[1][1] + tri.t[2][1]) / 3, x = Math.abs(tri.t[0][0] + tri.t[1][0] + tri.t[2][0]) / 3;
+    if (tri.cap) {
+      if (y < s.yb - 1e-4 || y > gtop(z) - s.fw + 1e-4 || z < w1 || z > w0) paint.push(tri);
+      else if (s.pillars.some(([a, b]) => z < a && z > b)) black.push(tri);
+      else glass.push(tri);
+    } else if ((z < r0 && z > r1) || x > s.ghHW - rg / n - 1e-4) paint.push(tri);
+    else glass.push(tri);
+  }
+  kit.paint(trisGeometry(paint), s.pillarKey ?? 'body', { crease: 0.86, warp: 'gh' });
+  kit.glass(trisGeometry(glass), s.glassKey ?? 'clear', { tess: 0 });
+  if (black.length) kit.part(trisGeometry(black), FIN.gloss, { warp: 'gh', crease: 0.6 });
+  kit.roofAt = (z) => gtop(z);
+  wheelWells(kit, arches);
 }
 /** The inside of an arch: a strip along its curve from x0 to x1, faced towards the wheel, `inset` inside the cut. */
 function archLining(pts, x0, x1, zc, yc, inset) {
@@ -501,6 +1103,7 @@ function buildInterior(kit) {
 // --- wheels -------------------------------------------------------------------------------------------------------------
 /** One wheel, its axle along x, the face out at +x: a lathed tyre, a spoked face in a lathed rim, a centre cap. */
 function buildWheel(s, d) {
+  if (s.rim === 'aero') return aeroWheel(s, d);
   const R = s.wheelR, w = s.tyreW, h = w / 2, rr = R * s.rimFrac, parts = [];
   const lathe = (pts, segs, fin) => {
     const g = new THREE.LatheGeometry(pts.map(([r, a]) => new THREE.Vector2(r, a)), segs).rotateZ(-Math.PI / 2);
@@ -541,6 +1144,37 @@ function buildWheel(s, d) {
   }
   return finishWheel(parts);
 }
+/**
+ * A modern car's wheel under a flat disc cover (the sedan family, after the user's reference photo): a plain tyre, the
+ * disc dished gently in to a small cap, a ring of dark slots near its edge; a dark cover over the inner side. Nothing
+ * behind it (no barrel, no brakes: the disc hides them).
+ */
+function aeroWheel(s, d) {
+  const R = s.wheelR, h = s.tyreW / 2, rr = R * s.rimFrac, parts = [], n = d.lathe;
+  const lathe = (pts, segs, fin) => parts.push(colorize(withNormals(clean(new THREE.LatheGeometry(pts.map(([r, a]) => new THREE.Vector2(r, a)), segs).rotateZ(-Math.PI / 2)), 0.75), fin));
+  // (each profile runs round the tyre's section the same way — in at the inner side, over the tread, out at the face —
+  // so every lathe faces outward)
+  const wall = (sgn) => d.fine ? [[rr, sgn * (h - 0.025)], [rr + 0.03, sgn * h], [R - 0.035, sgn * h]] : [[rr, sgn * (h - 0.02)], [R - 0.03, sgn * h]];
+  lathe([[0.001, -h + 0.03], [rr, -h + 0.03]], n, FIN.liner); // the inner side, closed
+  lathe([...wall(-1), [R, -h + 0.045], [R, h - 0.045], ...wall(1).reverse()], n, FIN.tyre);
+  const disc = d.bare ? [[rr + 0.004, h - 0.02], [0.001, h - 0.03]]
+    : [[rr + 0.004, h - 0.02], [rr - 0.012, h - 0.004], [rr * 0.6, h - 0.018], [rr * 0.24, h - 0.012], [0.001, h - 0.01]];
+  lathe(disc, n, FIN[s.rimFin]);
+  if (d.bare) return finishWheel(parts);
+  lathe([[rr * 0.24, h - 0.012], [rr * 0.17, h + 0.002], [0.001, h + 0.004]], Math.max(8, n >> 1), s.capFin ? FIN[s.capFin] : FIN.chrome);
+  if (!d.min) { // the slots: flat dark arcs just proud of the dish (its face is linear between the profile's points)
+    const faceAt = (r) => { for (let i = 1; i < disc.length; i++) { const [r0, x0] = disc[i - 1], [r1, x1] = disc[i]; if (r <= r0 && r >= r1) return x0 + ((x1 - x0) * (r0 - r)) / (r0 - r1); } return h - 0.01; };
+    const out = [], N = 5, half = 0.2, r0 = rr * 0.66, r1 = rr * 0.86, k = d.fine ? 4 : 2;
+    for (let j = 0; j < N; j++) {
+      const c = (j / N) * Math.PI * 2, P = (r, t) => { const a = c - half + (2 * half * t) / k; return [faceAt(r) + 0.003, Math.sin(a) * r, Math.cos(a) * r]; };
+      for (let t = 0; t < k; t++) out.push(...P(r0, t), ...P(r1, t), ...P(r1, t + 1), ...P(r0, t), ...P(r1, t + 1), ...P(r0, t + 1));
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(out, 3));
+    parts.push(colorize(withNormals(faceOut(g, 0), 0.6), FIN.liner));
+  }
+  return finishWheel(parts);
+}
 function finishWheel(parts) {
   const g = mergeGeometries(parts);
   for (const p of parts) p.dispose();
@@ -573,7 +1207,7 @@ function rimHoles(style, rr, d) {
 /** What stays still behind a wheel: the brake disc and, on top, the caliper (both sides alike, so one geometry serves). */
 function buildHardware(s, d) {
   const rr = s.wheelR * s.rimFrac, parts = [];
-  if (d.bare) return null;
+  if (d.bare || s.rim === 'aero') return null; // (a disc cover hides the brakes)
   const disc = new THREE.LatheGeometry([[rr * 0.32, -0.036], [rr * 0.8, -0.036], [rr * 0.8, -0.01], [rr * 0.32, -0.01], [rr * 0.32, 0.015], [0.04, 0.015]].map(([r, a]) => new THREE.Vector2(r, a)), Math.max(10, d.lathe >> 1)).rotateZ(-Math.PI / 2);
   parts.push(colorize(withNormals(clean(disc), 0.7), FIN.disc));
   const span = 0.42, pts = [];
@@ -587,25 +1221,28 @@ function buildHardware(s, d) {
 }
 
 // --- the kinds ------------------------------------------------------------------------------------------------------------
-// A modern sedan (after a reference photo of today's family sedans): a tall, nearly upright, broad nose under a high and
-// nearly level hood (no wedge), the beltline rising to a short high trunk, one arched roofline flowing into a long back screen, big rims filling the
-// arches; the flanks lean in over a crisp shoulder line and roll in under it (roll / lean: makeWarp), so they read lit
-// above it and in shade below, and don't look like a slab.
+// A modern family sedan, after the user's reference photo (2026-12-29: a yellow cab on a smooth, rounded body): a low
+// rounded nose under a hood that slopes down to it, swept lamps on its corners, a trapezoid grille over a wide lower
+// intake; a long raked windscreen and one arched roofline running into the back glass and a short trunk with a lip;
+// tall flanks rolling in under a shoulder line through the handles; dark glass with a black B-pillar; flat disc wheel
+// covers. Lean (LEAN): no cabin behind the dark glass, only the triangles a cel-shaded car shows.
 const SEDAN = {
-  L: 4.85, W: 2.3, hw: 1.05, yB: 0.2, wheelR: 0.36, wheelZ: 1.45, wheelX: 0.84, tyreW: 0.3, rimFrac: 0.68, archR: 0.415, bevel: 0.05,
-  // (the nose short, thick and round — not the coupe's long flat hood: a tall front face rounding over into a high hood
-  // that meets the windscreen well forward, its corners curving back in plan (endK; the tail keeps its own, rearEnd))
-  body: [[2.21, 0.2, 0.05], [2.34, 0.27, 0.1], [2.38, 0.42, 0.12], [2.38, 0.72, 0.14], [2.29, 0.95, 0.2], [1.85, 1.01, 0.3], [1.25, 1.02, 0.1],
-    [-1.45, 1.04, 0.2], [-2.22, 1.07, 0.1], [-2.4, 0.98, 0.1], [-2.44, 0.58, 0.1], [-2.32, 0.2, 0.04]],
-  belt: 1.0, roof: 1.53, th: 0.26, endK: 0.16, pinch: 0, endLen: 1.0, tuck: 0, sill: 0.42, shoulder: 0.88, roll: 0.09, lean: 0.04,
-  rearEnd: { endK: 0.07, pinch: 0 },
-  gh: [[1.25, 0.96, 0], [0.36, 1.43, 0.24], [-0.4, 1.53, 0.45], [-1.15, 1.44, 0.3], [-1.66, 1.05, 0.06], [-1.66, 0.93, 0]],
-  ghHW: 0.93, windows: [[1.3, -0.32], [-0.4, -1.02], [-1.08, -1.62]], fw: 0.05, yb: 1.02, roofZ: [0.14, -1.05],
-  rim: 'split10', rimFin: 'alloy', caliper: 'grey',
-  cabin: { floor: 1.04, z0: 0.88, z1: -1.42, dashZ: 0.5, dashH: 0.12, driverX: 0.4, wheelZ: 0.4,
-    rows: [{ z: -0.12, xs: [-0.4, 0.4], back: 0.36, head: 0.13, cushion: true }, { z: -0.98, xs: [0], w: 1.45, back: 0.26, head: 0.1, heads: [-0.48, 0, 0.48] }] },
-  mirror: { z: 0.98, y: 1.05 }, handles: [0.24, -0.74], doors: [1.0, -0.4, -1.02],
-  hood: { z0: 1.18, y0: 1.03, z1: 2.15, y1: 0.97, hw: 0.85 }, // (its panel on the body above, for a breakdown's raised hood: hoodOf)
+  lean: true, glassKey: 'solid',
+  L: 4.85, W: 2.3, hw: 1.05, yB: 0.2, wheelR: 0.36, wheelZ: 1.45, wheelX: 0.84, tyreW: 0.28, rimFrac: 0.74, archR: 0.415, bevel: 0.07,
+  // (every outward corner rounded at least as much as the bevel (0.07): a tighter one folds over when the flank is set in)
+  body: [[2.18, 0.21, 0.08], [2.36, 0.28, 0.1], [2.43, 0.46, 0.14], [2.425, 0.72, 0.1], [2.37, 0.94, 0.2], [1.85, 1.0, 0.35], [1.15, 1.015, 0.12],
+    [-1.5, 1.07, 0.2], [-2.15, 1.1, 0.12], [-2.38, 1.115, 0.08], [-2.45, 0.98, 0.08], [-2.46, 0.6, 0.14], [-2.36, 0.22, 0.08]],
+  belt: 1.04, roof: 1.54, th: 0.28, endK: 0.22, pinch: 0.1, endLen: 1.0, tuck: 0, sill: 0.42, shoulder: 0.86, roll: 0.15, lean: 0.02,
+  haunch: { w: 0.7, b: 0.035 }, // (the flank swelling 3.5 cm over each wheel, fading out 0.7 m either side)
+  rearEnd: { endK: 0.1, pinch: 0.07 },
+  // (the rounded section: the top edge over endR at the hood and trunk, cabR along the cabin (z in `cab`, blending over
+  // `ramp`), the roof into the side glass over `glass`; topZ: where the top line ends and the nose and tail fall away)
+  round: { endR: 0.22, cabR: 0.14, cab: [-1.85, 1.2], ramp: 0.45, glass: 0.18 }, topZ: [-2.37, 2.33],
+  gh: [[1.22, 0.96, 0], [0.22, 1.47, 0.3], [-0.42, 1.54, 0.5], [-1.1, 1.47, 0.35], [-1.86, 1.07, 0.08], [-1.88, 0.96, 0]],
+  ghHW: 0.9, windows: [[0.8, -1.45]], pillars: [[-0.33, -0.42], [-1.08, -1.115]], fw: 0.05, yb: 1.06, roofZ: [0.17, -1.03],
+  rim: 'aero', rimFin: 'cover', capFin: 'chrome',
+  mirror: { z: 0.96, y: 1.0 }, handles: [0.2, -0.78], doors: [[1.0, 0.27], [-0.375, 0.26], [-1.1, 0.6]],
+  hood: { z0: 1.16, y0: 1.02, z1: 2.24, y1: 0.97, hw: 0.8 }, // (its panel on the body above, for a breakdown's raised hood: hoodOf)
 };
 // The hero: the game icon's late-'60s muscle coupe — a blunt grille face and a long, nearly flat hood, a short roof, the
 // rear glass sloping down to a short flat trunk deck that kicks up in a ducktail, and big, fat wheels under the haunches.
@@ -684,8 +1321,8 @@ const TUNERS = {
 const SPECS = {
   ...TUNERS,
   sedan: SEDAN,
-  police: { ...SEDAN, rim: 'steel', rimFin: 'steel', capFin: 'chrome', caliper: 'black', finish: 'solid', paint: '#f3f4f1' }, // (Chicago's: white, whatever paint it's given)
-  taxi: { ...SEDAN, rim: 'steel', rimFin: 'steel', capFin: 'chrome', caliper: 'black', finish: 'solid' }, // (a Chicago cab's plain black steel wheels)
+  police: { ...SEDAN, rimFin: 'coverDark', finish: 'solid', paint: '#f3f4f1' }, // (Chicago's: white, whatever paint it's given; dark wheel covers)
+  taxi: { ...SEDAN, finish: 'solid' }, // (the reference photo's cab: light disc covers)
   sport: SPORT,
   suv: SUV,
   pickup: PICKUP,
@@ -737,7 +1374,7 @@ function wipers(kit) {
   for (const x of [-0.05, -0.62]) kit.raw(new THREE.BoxGeometry(0.62, 0.016, 0.03).translate(0.29, 0, 0).rotateY(-0.12).rotateX(-ang).translate(x, y + 0.012, z - 0.03), FIN.black, 0.3);
 }
 function antenna(kit, z) {
-  if (!kit.d.inside) return;
+  if (kit.s.lean ? kit.d.min : !kit.d.inside) return;
   const fin = shapeOf([[0.08, 0, 0], [0.02, 0.055, 0.02], [-0.07, 0.06, 0.02], [-0.08, 0, 0]]);
   const g = extrudeAcross(fin, -0.025, 0.025, 0.008, kit.d, 1);
   const a = g.getAttribute('position').array;
@@ -753,69 +1390,86 @@ function exhaust(kit, xs, y, r = 0.034) {
   }
 }
 
-/** The sedan family's nose and tail (sedan, police cruiser, cab). */
 /**
- * The game icon's graphic language on a modern car: bold lamps on gloss black. A tail band in gloss black right across
- * the car with the wraparound lamps joined by a full-width light bar (the icon's glowing bars, done the modern way);
- * slim LED headlamps, a running-light strip over each lens, in black housings; a wide black grille under a silver
- * line; a silver lip; the dark plate.
+ * The sedan family's nose and tail (sedan, police cruiser, cab), after the user's reference photo: swept lamps on the
+ * nose's corners (a gloss-black housing, the lens, a dark inner strip, the flasher at the outer foot); a trapezoid grille
+ * in a silver surround with three silver bars and a plain oval badge; a wide lower intake with a bar, silver-barred vents
+ * at its corners, a black chin. The tail keeps the icon's graphic: a gloss-black band right across, big lamps at its ends
+ * wrapping onto the flanks, the light bar between them; the flashers and reversing lamps under them, a black lower bumper,
+ * the dark plate. (No front plate: the reference has none.)
  */
 function sedanEnds(kit) {
   const min = kit.d.min;
-  // the nose: big squared-off lamp clusters at the top corners of the tall front face, reaching up onto the hood's
-  // edge, in gloss-black housings (two projectors, a running-light brow along the top, the flasher upright at the outer
-  // end); the grille between and under them, a silver line over it; the lower intake, its silver lip
-  const head = [[0.39, 0.6, 0.026], [0.95, 0.61, 0.04], [0.97, 0.86, 0.04], [0.41, 0.847, 0.026]];
-  kit.front(offsetPoly(head, 0.018), 0.016, FIN.gloss, { inset: 0.008 });
-  kit.front(head, 0.014, FIN.head, { inset: 0.004 });
-  for (const x of [0.525, 0.74]) roundLamp(kit, x, 0.716, 0.062, FIN.bowl, { lift: 0.008 });
-  if (!min) kit.front([[0.44, 0.812, 0.005], [0.94, 0.822, 0.005], [0.945, 0.837, 0.005], [0.45, 0.827, 0.005]], 0.006, FIN.drl, { inset: -0.006 });
-  kit.front([[0.865, 0.63, 0.012], [0.935, 0.635, 0.012], [0.94, 0.79, 0.012], [0.87, 0.785, 0.012]], 0.01, FIN.ind, { inset: -0.01 });
-  kit.side(rect(1.94, 0.7, 2.13, 0.74, 0.015), -0.004, 0.012, FIN.ind, { bevel: 0.003 }); // the amber side marker
-  kit.front(rect(-0.35, 0.4, 0.35, 0.68, 0.05), 0.012, FIN.gloss, { inset: 0.006, both: false });
-  if (!min) for (let i = 0; i < 4; i++) kit.front(rect(-0.31, 0.445 + i * 0.058, 0.31, 0.457 + i * 0.058, 0.004), 0.008, FIN.darkAlloy, { inset: -0.005, both: false });
-  kit.front(rect(-0.36, 0.685, 0.36, 0.7, 0.006), 0.012, FIN.chrome, { inset: 0.004, both: false });
-  kit.front(rect(-0.7, 0.25, 0.7, 0.36, 0.04), 0.012, FIN.black, { inset: 0.008, both: false });
-  kit.front(rect(-0.6, 0.235, 0.6, 0.25, 0.006), 0.01, FIN.chrome, { inset: 0.004, both: false });
-  plate(kit, 0.31);
-  // the tail: a deep gloss-black band right across, big lamps at its ends wrapping onto the flanks, the full-width light
-  // bar between them, an L of hot core in each lamp, the flashers and reversing lamps under them
-  kit.rear(rect(-0.99, 0.76, 0.99, 0.99, 0.05), 0.012, FIN.gloss, { inset: 0.008, both: false });
-  const tail = [[0.36, 0.78, 0.03], [0.98, 0.77, 0.05], [0.995, 0.965, 0.05], [0.4, 0.97, 0.03]];
-  kit.rear(tail, 0.014, FIN.tail, { inset: 0.004 });
-  kit.rear(rect(-0.38, 0.85, 0.38, 0.9, 0.012), 0.012, FIN.tail, { inset: 0.004, both: false });
+  const head = [[0.36, 0.672, 0.012], [0.68, 0.642, 0.04], [0.97, 0.618, 0.05], [1.0, 0.772, 0.05], [0.64, 0.758, 0.04], [0.37, 0.722, 0.012]];
+  kit.front(offsetPoly(head, 0.014), 0.014, FIN.gloss, { inset: 0.006 });
+  kit.front(head, 0.012, FIN.head, { inset: 0.002 });
+  const bare = kit.d.bare; // (a parked car down the street: the lamps, the grille and the tail band, nothing finer)
+  if (!min) kit.front([[0.56, 0.682, 0.012], [0.9, 0.656, 0.012], [0.905, 0.696, 0.012], [0.57, 0.718, 0.012]], 0.006, FIN.darkAlloy, { inset: -0.008 });
+  kit.front([[0.84, 0.626, 0.006], [0.965, 0.62, 0.006], [0.968, 0.656, 0.006], [0.846, 0.66, 0.006]], 0.006, FIN.ind, { inset: -0.008 });
+  const grille = [[-0.28, 0.5, 0.05], [0.28, 0.5, 0.05], [0.35, 0.71, 0.03], [-0.35, 0.71, 0.03]];
+  if (!bare) kit.front(offsetPoly(grille, 0.016), 0.012, FIN.chrome, { inset: 0.006, both: false });
+  kit.front(grille, 0.012, FIN.gloss, { inset: 0.002, both: false });
   if (!min) {
-    kit.rear(rect(0.42, 0.855, 0.93, 0.895, 0.008), 0.006, FIN.tailCore, { inset: -0.008 });
-    kit.rear(rect(0.89, 0.8, 0.93, 0.94, 0.008), 0.006, FIN.tailCore, { inset: -0.008 });
+    for (let i = 0; i < 3; i++) { const y = 0.545 + i * 0.055, x = 0.285 + i * 0.019; kit.front(rect(-x, y, x, y + 0.014, 0.004), 0.006, FIN.chrome, { inset: -0.008, both: false }); }
+    const oval = Array.from({ length: 10 }, (_, i) => { const t = (i / 10) * Math.PI * 2; return [Math.cos(t) * 0.065, 0.607 + Math.sin(t) * 0.04, 0]; });
+    kit.front(oval, 0.008, FIN.chrome, { inset: -0.014, both: false }); // (a plain badge: no maker's mark)
   }
-  kit.side(rect(-2.38, 0.78, -2.1, 0.96, 0.03), -0.004, 0.012, FIN.gloss, { bevel: 0.004 }); // the wrap onto each flank
-  kit.side(rect(-2.36, 0.8, -2.14, 0.94, 0.02), -0.004, 0.018, FIN.tail, { bevel: 0.004 });
-  kit.rear(rect(0.64, 0.67, 0.93, 0.73, 0.01), 0.012, FIN.ind, { inset: 0.004 });
-  if (!min) kit.rear(rect(0.44, 0.67, 0.6, 0.73, 0.01), 0.012, FIN.reverse, { inset: 0.004 });
-  kit.rear(rect(-0.92, 0.2, 0.92, 0.34, 0.03), 0.012, FIN.black, { inset: 0.008, both: false });
-  kit.rear(rect(-0.72, 0.34, 0.72, 0.355, 0.006), 0.01, FIN.chrome, { inset: 0.004, both: false });
-  plate(kit, 0.55, { rear: true });
-  exhaust(kit, [-0.6], 0.28);
+  kit.front([[-0.52, 0.3, 0.04], [0.52, 0.3, 0.04], [0.48, 0.44, 0.04], [-0.48, 0.44, 0.04]], 0.012, FIN.gloss, { inset: 0.006, both: false }); // (clear of where the bumper tucks under)
+  if (!min) kit.front(rect(-0.47, 0.345, 0.47, 0.36, 0.004), 0.006, FIN.darkAlloy, { inset: -0.006, both: false });
+  // (the corner vents kept in from the corners, which round away in plan under them)
+  if (!bare) kit.front([[0.56, 0.31, 0.02], [0.76, 0.32, 0.03], [0.8, 0.44, 0.03], [0.6, 0.44, 0.02]], 0.012, FIN.gloss, { inset: 0.006 });
+  if (!min) for (const y of [0.36, 0.395]) kit.front(rect(0.61, y, 0.77, y + 0.013, 0.004), 0.006, FIN.chrome, { inset: -0.006 });
+  // the tail
+  kit.rear(rect(-0.99, 0.8, 0.99, 0.99, 0.05), 0.012, FIN.gloss, { inset: 0.008, both: false });
+  kit.rear([[0.4, 0.815, 0.03], [0.985, 0.805, 0.05], [1.0, 0.975, 0.05], [0.43, 0.98, 0.03]], 0.014, FIN.tail, { inset: 0.004 });
+  kit.rear(rect(-0.4, 0.88, 0.4, 0.915, 0.012), 0.012, FIN.tail, { inset: 0.004, both: false });
+  if (!min) kit.rear(rect(0.46, 0.875, 0.94, 0.915, 0.008), 0.006, FIN.tailCore, { inset: -0.008 });
+  if (!bare) kit.decal(rect(-2.4, 0.81, -2.12, 0.98, 0.03), FIN.gloss, { off: 0.004 }); // the wrap onto each flank (painted on:
+  kit.decal(rect(-2.38, 0.83, -2.16, 0.96, 0.02), FIN.tail, { off: 0.008 }); // a plate's walls can't follow the corner's curve)
+  kit.rear(rect(0.66, 0.7, 0.94, 0.76, 0.01), 0.012, FIN.ind, { inset: 0.004 });
+  if (!min) kit.rear(rect(0.46, 0.7, 0.62, 0.76, 0.01), 0.012, FIN.reverse, { inset: 0.004 });
+  if (!bare) kit.rear(rect(-0.9, 0.22, 0.9, 0.36, 0.03), 0.012, FIN.black, { inset: 0.008, both: false });
+  plate(kit, 0.56, { rear: true });
+}
+/** The flanks: the doors' shut lines (flat dark decals), handles in the body colour on the shoulder line. */
+function sedanFlanks(kit) {
+  const s = kit.s, d = kit.d; // (the B-pillar and the quarter light's divider: cells of the glasshouse, buildLeanShell)
+  if (d.min) return;
+  for (const [z, y0] of s.doors) kit.decal(rect(z - 0.004, y0, z + 0.004, s.yb - 0.025, 0), FIN.liner, { off: 0.0055 });
+  const hy = s.shoulder + 0.02;
+  for (const z of s.handles) kit.side(rect(z - 0.1, hy, z + 0.04, hy + 0.032, 0.014), -0.002, 0.01, null, { key: 'body' });
+}
+/** Gloss-black door mirrors on short stalks, at the front of the side glass. */
+function sedanMirrors(kit) {
+  const s = kit.s, d = kit.d, { z, y } = s.mirror;
+  const cap = shapeOf([[z - 0.06, y + 0.02, 0.02], [z + 0.06, y + 0.025, 0.045], [z + 0.05, y + 0.13, 0.035], [z - 0.06, y + 0.12, 0.02]]);
+  for (const sx of [-1, 1]) { // (close in by the glass, as on a modern car: no long arm out from the door)
+    const g = extrudeAcross(cap, s.hw - 0.01, s.hw + 0.12, 0.02, d, 1, d.min ? 1 : 2, d.fine ? 1 : 0);
+    if (sx < 0) mirrorX(g);
+    kit.part(g, FIN.gloss, { warp: false, crease: 0.7 });
+    if (!d.bare) kit.raw(new THREE.BoxGeometry(0.16, 0.06, 0.06).translate(sx * (s.ghHW + 0.06), y + 0.045, z - 0.01), FIN.gloss, 0.3);
+  }
 }
 
 function dressSedan(kit, kind) {
   const s = kit.s, d = kit.d;
   sedanEnds(kit);
-  flanks(kit);
-  mirrors(kit, 'body');
-  wipers(kit);
-  if (kind !== 'taxi') antenna(kit, -0.78);
+  sedanFlanks(kit);
+  sedanMirrors(kit); // (no wipers: a modern car's park under the hood's edge, as in the reference)
+  if (kind !== 'taxi') antenna(kit, -0.85);
   if (kind === 'police') {
     // Chicago's: white all over, a blue band along each flank at the handles, a blue-and-white checker block where it
     // ends on the rear quarter, CHICAGO and POLICE in red on the doors under it (no emblem, no motto: no real branding);
-    // the lightbar and an A-pillar spotlight
+    // the lightbar and an A-pillar spotlight. The livery is painted on (decals), not plates.
     const BLUE = { color: '#1d5fc6', rough: 0.35, metal: 0 }, RED = { color: '#cf2027', rough: 0.35, metal: 0 };
     const y0 = 0.785, y1 = 0.905; // (a broad band: from just over the arches' tops to under the shoulder)
-    kit.side(rect(-1.74, y0, 2.0, y1, 0), -0.0015, 0.003, BLUE, { bevel: 0, fine: true });
-    const cols = d.bare ? 1 : 9, rows = d.bare ? 1 : 3, cz0 = -2.18, cz1 = -1.74, cy0 = 0.77, cy1 = 0.92;
-    for (let i = 0; i < cols; i++) for (let r = 0; r < rows; r++) {
+    kit.decal(rect(-1.74, y0, 2.0, y1, 0), BLUE);
+    const cols = 9, rows = 3, cz0 = -2.18, cz1 = -1.74, cy0 = 0.77, cy1 = 0.92;
+    kit.decal(rect(cz0, cy0, cz1, cy1, 0), BLUE);
+    if (!d.bare) for (let i = 0; i < cols; i++) for (let r = 0; r < rows; r++) {
+      if ((i + r) % 2) continue;
       const za = cz0 + ((cz1 - cz0) * i) / cols, zb = cz0 + ((cz1 - cz0) * (i + 1)) / cols, ya = cy0 + ((cy1 - cy0) * r) / rows, yb = cy0 + ((cy1 - cy0) * (r + 1)) / rows;
-      kit.side(rect(za, ya, zb, yb, 0), -0.0015, 0.003, d.bare || (i + r) % 2 ? BLUE : FIN.white, { bevel: 0 });
+      kit.decal(rect(za, ya, zb, yb, 0), FIN.white, { off: 0.005 });
     }
     if (!d.min) {
       // (CHICAGO POLICE as each side reads, left to right: on the right flank CHICAGO is on the front door, on the left on the rear)
@@ -825,42 +1479,53 @@ function dressSedan(kit, kind) {
     const zb = -0.32, yb = kit.roofAt(zb);
     kit.raw(new THREE.BoxGeometry(0.06, 0.05, 0.22).translate(-0.5, yb + 0.02, zb), FIN.black);
     kit.raw(new THREE.BoxGeometry(0.06, 0.05, 0.22).translate(0.5, yb + 0.02, zb), FIN.black);
-    const bar = (w, h, dz, x, y, z, fin) => kit.raw(d.bare ? new THREE.BoxGeometry(w, h, dz).translate(x, y, z) : new RoundedBoxGeometry(w, h, dz, d.fine ? 2 : 1, Math.min(h, dz) * 0.35).translate(x, y, z), fin, 0.8);
+    const bar = (w, h, dz, x, y, z, fin) => kit.raw(d.fine ? new RoundedBoxGeometry(w, h, dz, 2, Math.min(h, dz) * 0.35).translate(x, y, z) : new THREE.BoxGeometry(w, h, dz).translate(x, y, z), fin, 0.8);
     bar(1.3, 0.06, 0.3, 0, yb + 0.07, zb, FIN.gloss);
     bar(0.56, 0.09, 0.27, 0.34, yb + 0.14, zb, { color: '#d81f2a', rough: 0.08, metal: 0, lamp: TAG.policeR, clear: 1 });
     bar(0.56, 0.09, 0.27, -0.34, yb + 0.14, zb, { color: '#2350d8', rough: 0.08, metal: 0, lamp: TAG.policeB, clear: 1 });
     bar(0.11, 0.08, 0.25, 0, yb + 0.135, zb, FIN.reverse);
     kit.bar = { y: yb + 0.14, z: zb };
-    if (!d.bare) kit.raw(new THREE.CylinderGeometry(0.05, 0.05, 0.11, 12).rotateX(Math.PI / 2).translate(0.86, s.yb + 0.09, s.mirror.z + 0.1), FIN.chrome, 0.8); // A-pillar spotlight
+    if (!d.min) kit.raw(new THREE.CylinderGeometry(0.05, 0.05, 0.11, d.fine ? 12 : 8).rotateX(Math.PI / 2).translate(0.86, s.yb + 0.09, s.mirror.z + 0.1), FIN.chrome, 0.8); // A-pillar spotlight
   }
   if (kind === 'taxi') {
     // Chicago's cab: plain yellow (no checker band: that's New York's look), its cab number in black on each rear door
     // under the window (no company emblem or phone number: no real branding), and the roof sign (lit for hire on the
-    // player's cab: taxi.js)
+    // player's cab: taxi.js) — a rounded wedge, as in the reference photo
     if (!d.min) {
       sideText(kit, '2417', -0.71, 0.705, 0.029, FIN.ink); // (big, as the medallion number is painted; under the handle)
       // a plain round badge under it (black, CAB in the cab's yellow: a generic mark, not a company's)
-      const nd = d.fine ? 28 : 16, disc = Array.from({ length: nd }, (_, i) => { const t = (i / nd) * Math.PI * 2; return [-0.71 + Math.cos(t) * 0.115, 0.545 + Math.sin(t) * 0.115, 0]; });
-      kit.side(disc, -0.0015, 0.0025, FIN.ink, { bevel: 0 });
-      sideText(kit, 'CAB', -0.71, 0.5, 0.018, { color: '#f7c51e', rough: 0.4, metal: 0 }, 0.0045);
+      const nd = d.fine ? 24 : 14, disc = Array.from({ length: nd }, (_, i) => { const t = (i / nd) * Math.PI * 2; return [-0.71 + Math.cos(t) * 0.115, 0.545 + Math.sin(t) * 0.115, 0]; });
+      kit.decal(disc, FIN.ink);
+      sideText(kit, 'CAB', -0.71, 0.5, 0.018, { color: '#f7c51e', rough: 0.4, metal: 0 }, 0.0055);
     }
-    const zt = -0.36, yt = kit.roofAt(zt);
-    kit.raw(new THREE.BoxGeometry(0.46, 0.05, 0.18).translate(0, yt + 0.02, zt), FIN.black);
+    const zt = -0.36, yt = kit.roofAt(zt), lo = yt + 0.04, hi = yt + 0.25, db = 0.15, dt = 0.105;
+    kit.raw(new THREE.BoxGeometry(0.46, 0.05, 0.2).translate(0, yt + 0.02, zt), FIN.black);
     const sign = { color: '#fff1bd', rough: 0.3, metal: 0, lamp: kit.steerable ? TAG.topper : TAG.sign };
-    kit.raw(d.bare ? new THREE.BoxGeometry(0.8, 0.22, 0.26).translate(0, yt + 0.15, zt) : new RoundedBoxGeometry(0.8, 0.22, 0.26, 2, 0.04).translate(0, yt + 0.15, zt), sign, 0.8); // (a modest topper: the user found the bigger one too big)
-    if (!d.bare) taxiLetters(kit, yt + 0.15, zt, 0.13, 0.032);
+    const wedge = shapeOf([[zt + db, lo, 0.015], [zt + dt, hi, 0.04], [zt - dt, hi, 0.04], [zt - db, lo, 0.015]]);
+    kit.part(extrudeAcross(wedge, -0.4, 0.4, 0.03, d, 1, d.min ? 1 : 2, d.bare ? 0 : 1), sign, { warp: false, crease: 0.8 }); // (a modest topper: the user found a bigger one too big)
+    if (!d.bare) taxiLetters(kit, (lo + hi) / 2, zt, (y) => db + ((dt - db) * (y - lo)) / (hi - lo) + 0.004, 0.028);
   }
 }
 const TAXI_FONT = { T: ['###', '.#.', '.#.', '.#.', '.#.'], A: ['.#.', '#.#', '###', '#.#', '#.#'], X: ['#.#', '#.#', '.#.', '#.#', '#.#'], I: ['###', '.#.', '.#.', '.#.', '###'] };
-function taxiLetters(kit, cy, cz, half, px = 0.034) {
-  const cols = 15, parts = [];
-  [...'TAXI'].forEach((ch, li) => TAXI_FONT[ch].forEach((row, ry) => [...row].forEach((c, rx) => {
-    if (c !== '#') return;
-    const x = (-cols / 2 + li * 4 + rx + 0.5) * px, y = cy + (2 - ry) * px;
-    parts.push(new THREE.BoxGeometry(px * 0.94, px * 0.94, 0.01).translate(x, y, cz + half + 0.004));
-    parts.push(new THREE.BoxGeometry(px * 0.94, px * 0.94, 0.01).translate(-x, y, cz - half - 0.004));
-  })));
-  kit.raw(mergeGeometries(parts.map(clean)), FIN.ink, 0.3);
+/** TAXI on the topper's front and back faces (`off(y)`: how far each face stands from its centre zc at a height), each
+ *  row's touching pixels as one flat quad; the back's mirrored so it reads from behind. */
+function taxiLetters(kit, cy, zc, off, px = 0.034) {
+  const cols = 15, pos = [];
+  [...'TAXI'].forEach((ch, li) => TAXI_FONT[ch].forEach((row, ry) => {
+    for (let rx = 0; rx < 3; rx++) {
+      if (row[rx] !== '#' || (rx && row[rx - 1] === '#')) continue;
+      let n = 1;
+      while (rx + n < 3 && row[rx + n] === '#') n++;
+      const x0 = (-cols / 2 + li * 4 + rx) * px, x1 = x0 + n * px, y0 = cy + (2 - ry) * px - px / 2, y1 = y0 + px;
+      for (const sg of [1, -1]) { // (mirroring x for the back turns its winding round too: both face out)
+        const P = (x, y) => [sg * x, y, zc + sg * off(y)];
+        pos.push(...P(x0, y0), ...P(x1, y0), ...P(x1, y1), ...P(x0, y0), ...P(x1, y1), ...P(x0, y1));
+      }
+    }
+  }));
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  kit.raw(g, FIN.ink, 0.3);
 }
 
 // A blocky 3 × 5 face for the lettering on the cars' flanks (sideText)
@@ -873,9 +1538,10 @@ const SIDE_FONT = {
   6: ['###', '#..', '###', '#.#', '###'], 7: ['###', '..#', '.#.', '.#.', '.#.'], 8: ['###', '#.#', '###', '#.#', '###'],
   9: ['###', '#.#', '###', '..#', '###'],
 };
-/** Lettering on both flanks, centred on z = zc (or [right flank's, left's]) with its foot at y0 (pixels px m), reading
- *  front to back on the right flank and back to front on the left, as each is seen; a row's touching pixels as one plate. */
-function sideText(kit, text, at, y0, px, fin, depth = 0.0035) {
+/** Lettering painted on both flanks (decals), centred on z = zc (or [right flank's, left's]) with its foot at y0 (pixels
+ *  px m), reading front to back on the right flank and back to front on the left, as each is seen; a row's touching
+ *  pixels as one quad. */
+function sideText(kit, text, at, y0, px, fin, off = 0.0045) {
   const w = text.length * 4 - 1;
   for (const sx of [1, -1]) {
     const dir = sx > 0 ? -1 : 1, zc = Array.isArray(at) ? at[sx > 0 ? 0 : 1] : at; // (along z, the way it reads from that side)
@@ -885,7 +1551,7 @@ function sideText(kit, text, at, y0, px, fin, depth = 0.0035) {
         let n = 1;
         while (rx + n < 3 && row[rx + n] === '#') n++;
         const a = zc + dir * ((li * 4 + rx - w / 2) * px), b = a + dir * n * px, y = y0 + (4 - ry) * px;
-        kit.side(rect(Math.min(a, b), y, Math.max(a, b), y + px, 0), -0.0015, depth, fin, { bevel: 0, both: false, only: sx });
+        kit.decal(rect(Math.min(a, b), y, Math.max(a, b), y + px, 0), fin, { off, both: false, only: sx });
       }
     }));
   }
@@ -1095,7 +1761,7 @@ const DRESS = { sedan: dressSedan, police: dressSedan, taxi: dressSedan, sport: 
 const KITS = new Map();
 /** Dev: build a kind's kit afresh and say which functions its triangles come from. */
 export function kitStats(kind, detail) {
-  const kit = new Kit(SPECS[kind], DETAIL[detail]);
+  const kit = new Kit(SPECS[kind], detailOf(SPECS[kind], detail));
   kit.stats = {};
   kit.steerable = detail === 'hero';
   buildShell(kit);
@@ -1106,7 +1772,7 @@ export function kitStats(kind, detail) {
 function kitFor(kind, detail) {
   const key = `${kind}|${detail}`;
   if (KITS.has(key)) return KITS.get(key);
-  const spec = SPECS[kind], d = DETAIL[detail], kit = new Kit(spec, d);
+  const spec = SPECS[kind], d = detailOf(spec, detail), kit = new Kit(spec, d);
   kit.steerable = detail === 'hero';
   buildShell(kit);
   if (d.inside) buildInterior(kit);
@@ -1176,13 +1842,19 @@ export function paintMaterial(color, finish = 'metallic') {
   return m;
 }
 const glassMats = new Map();
-const GLASS_TINT = '#1b2029', GLASS_OPACITY = 0.8;
+const GLASS_TINT = '#1b2029', GLASS_OPACITY = 0.8, GLASS_SOLID = '#262a33';
 /**
  * Car glass: a dark tint you see the cabin faintly through, cel-shaded, no reflections. Blended by a constant (its
  * opacity), so the alpha channel can still carry the Tier 1 tag: the glass outlines with the body.
  */
 export function glassMaterial(key = 'clear') {
   if (glassMats.has(key)) return glassMats.get(key);
+  if (key === 'solid') { // (the lean kits' dark glass, as the reference photo's: nothing seen through it, so no blending)
+    const m = vehiclePatch(toonOf({ color: GLASS_SOLID }), 'hq-glass-solid');
+    m.name = 'hq-glass-solid';
+    glassMats.set(key, m);
+    return m;
+  }
   const m = vehiclePatch(toonOf({ color: key === 'clear' ? GLASS_TINT : key, transparent: true }), 'hq-glass-toon');
   m.blending = THREE.CustomBlending;
   m.blendEquation = THREE.AddEquation;
