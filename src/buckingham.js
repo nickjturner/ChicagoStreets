@@ -6,15 +6,16 @@
 // drives, four little statue fountains (Crane Girl, Fisher Boy, Turtle Boy, Dove Girl), green-roofed
 // pavilions on the corners, lamp posts, and the circular rose gardens north of the plaza.
 //
-// Everything is merged static geometry in the toon palette (jets and lamp heads glow at night); no lights.
+// The stone, bronze and planting are merged static geometry in the toon palette (lamp heads glow at night); the
+// water that moves — the central jet, every arc, the foam and spray where it comes down — is fountain-water.js.
 import { GEO, place } from './builder.js';
 import { treeAt, treeRng } from './trees.js';
 import { PALETTE } from './materials.js';
 import { SLAB_H } from './mapData.js';
+import { buildFountainWater } from './fountain-water.js';
 
-const WATERFX = { cast: false, glow: true }; // falling / jetting water: flat bright white, day and night
 const PINK = '#e6b6a6', PINK_EDGE = '#d29c8b', MARBLE = '#f0c2b0', MARBLE_DARK = '#d9a28f', CREAM = '#f1e5cf';
-const HEDGE = '#4f7d3a', BRONZE = '#4f8a76', JET = '#f2fbff', ROOF = '#3f8a72', PATH = '#e3d6c6';
+const HEDGE = '#4f7d3a', BRONZE = '#4f8a76', ROOF = '#3f8a72', PATH = '#e3d6c6';
 const FLOWERS = ['#e04a6a', '#f2c94c', '#f4f0f6', '#b45cd6', '#ff8a4c'];
 const Y0 = SLAB_H; // everything stands on the park's sidewalk slab
 
@@ -143,24 +144,14 @@ export function buildBuckingham(ctx) {
   B.geometry(GEO.cyl8, place(fx, yw + 7.9, fz, 1.1, 2.0, 1.1), MARBLE);
   B.geometry(GEO.ico, place(fx, yw + 9.1, fz, 0.9, 0.7, 0.9), MARBLE_DARK);
   world.addCircle(fx, fz, 16.4);
-  // jets: the central column of water, falls off every tier, and the sea horses' arcs
+  // the water (fountain-water.js): the great central jet, the falls off every tier, the ring of jets, the sea
+  // horses' and the statues' spouts, with foam where each comes down. Collected here, built once the layout is done.
   const top = yw + 9.2;
-  // the great central jet: a tapering white column with a plume of spray where it tops out
-  for (const [y0, y1, r] of [[0, 6, 1.35], [6, 13, 1.05], [13, 19, 0.8], [19, 23, 0.6]]) B.geometry(GEO.cyl8, place(fx, top + (y0 + y1) / 2, fz, r, y1 - y0, r), JET, WATERFX);
-  for (let i = 0; i < 9; i++) {
-    const a = i * 2.39996, d = 0.6 + (i % 3) * 0.7, h = 22 + (i % 4) * 0.8;
-    B.geometry(GEO.ico, place(fx + Math.cos(a) * d, top + h, fz + Math.sin(a) * d, 1.3 - (i % 3) * 0.25, 1.0, 1.3 - (i % 3) * 0.25, a), JET, WATERFX);
-  }
-  B.geometry(GEO.cyl16, place(fx, yw + 6.96, fz, 2.6, 0.08, 2.6), JET, WATERFX); // foam on the top bowl
-  const arc = (ax, ay, az, bx, by, bz, peak, w = 0.32) => {
-    const n = 6;
-    let px = ax, py = ay, pz = az;
-    for (let i = 1; i <= n; i++) {
-      const t = i / n, x = ax + (bx - ax) * t, z = az + (bz - az) * t, y = ay + (by - ay) * t + peak * 4 * t * (1 - t);
-      B.beam(px, py, pz, x, y, z, w, JET, WATERFX);
-      px = x; py = y; pz = z;
-    }
-  };
+  const arcs = [];
+  const arc = (ax, ay, az, bx, by, bz, peak, w = 0.32) => arcs.push({ ax, ay, az, bx, by, bz, peak, w });
+  const pools = [ // the water surfaces drops come down on (the first that holds a point wins)
+    { x: fx, z: fz, r: 3.5, y: yw + 6.91 }, { x: fx, z: fz, r: 8.7, y: yw + 4.31 }, { x: fx, z: fz, r: 15.4, y: yw + 1.41 },
+  ];
   for (let k = 0; k < 16; k++) { // the upper tiers spill outward
     const a = (k / 16) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
     if (k % 2 === 0) arc(fx + c * 9.3, yw + 4.3, fz + s * 9.3, fx + c * 12.5, yw + 1.4, fz + s * 12.5, 0.8, 0.26);
@@ -281,6 +272,7 @@ export function buildBuckingham(ctx) {
       B.geometry(GEO.ico, place(sxp, Y0 + 2.85, szp, 0.3, 0.3, 0.3), BRONZE);
       B.beam(sxp + 0.2, Y0 + 2.3, szp, sxp + 0.7, Y0 + 3.0, szp + 0.3, 0.12, BRONZE); // (the bird / fish / turtle held up)
       arc(sxp, Y0 + 2.9, szp, sxp + nx * 2.2, Y0 + 0.7, szp + nz * 2.2, 0.8, 0.14);
+      pools.push({ x: sxp, z: szp, r: 2.8, y: Y0 + 0.66 });
       world.addCircle(sxp, szp, 3.3);
     }
     // the pavilion: across the plaza corner from the statue
@@ -312,6 +304,17 @@ export function buildBuckingham(ctx) {
   // the minimap: lawns green, the plaza paving
   map.parks.push({ outer: areaRing, holes: [plaza] }, { outer: lawnOut, holes: [lawnIn] });
   (map.plazas ??= []).push({ outer: plaza, holes: [lawnEdge] });
+
+  // the moving water: the central jet, every arc, foam where each comes down (on whichever pool is under it)
+  const poolY = (x, z) => pools.find((p) => (x - p.x) ** 2 + (z - p.z) ** 2 < p.r * p.r)?.y ?? yw;
+  const spots = [
+    { x: fx, y: yw + 6.91, z: fz, r: 2.6 }, // (the top bowl, under the central jet's rain)
+    ...arcs.map((a) => ({ x: a.bx, y: poolY(a.bx, a.bz), z: a.bz, r: Math.min(2.2, Math.max(1.0, a.w * 7)) })),
+  ];
+  buildFountainWater(ctx, {
+    x: fx, z: fz, jet: { y0: top, h: 22, r0: 0.75, r1: 1.5 }, arcs, spots,
+    pools: [...pools, { x: fx, z: fz, r: 44, y: yw }], ground: Y0 + 0.1,
+  });
 }
 
 /** A bronze sea horse rearing up, ~4 m tall, facing `yaw` (radians, in the xz plane). */

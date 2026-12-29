@@ -21,7 +21,7 @@ import * as THREE from 'three';
 import { noiseTexture } from './noise-tex.js';
 import { groundAt } from './terrain.js';
 import { SLAB_H } from './mapData.js';
-import { NATURAL_TAG } from './materials.js';
+import { NATURAL_TAG, nightLevel } from './materials.js';
 
 const MAX_BURSTS = 8;
 const RISE_TIME = 0.35; // s for the column to shoot up to full height
@@ -41,7 +41,8 @@ const rand = (a, b) => a + Math.random() * (b - a);
 const COL_ROWS = 22, COL_SEG = 20; // column rows (the last few round over the crown) × faces round it
 const CAP_S = 1.25; // s runs 0 … 1 up the column (outlet → top), then 1 … CAP_S over the rounded crown
 
-function buildWaterGeometry() {
+/** The column's geometry (unit rows: shaped by the material). Set its boundingSphere to where it stands. */
+export function buildWaterGeometry() {
   const aP = [], idx = [];
   for (let j = 0; j <= COL_ROWS; j++) {
     const s = (j / COL_ROWS) * CAP_S;
@@ -61,7 +62,7 @@ function buildWaterGeometry() {
 }
 
 const WATER_VERT_PARS = /* glsl */ `
-uniform float uTime, uH, uROut, uRTop, uCapH, uWob, uSeed;
+uniform float uTime, uY0, uH, uROut, uRTop, uCapH, uWob, uSeed;
 uniform vec2 uLean;
 attribute vec2 aP; // s along the flow, angle round the axis
 varying vec2 vP;
@@ -73,9 +74,9 @@ const WATER_VERT_SHAPE = /* glsl */ `
   float y, r, dy, dr;
   if ( s <= 1.0 ) {
     // narrow at the broken pipe, widening as it slows; surges run up it and its section is never quite round
-    y = mix( ${STUB_TOP.toFixed(2)} - 0.04, uH, s );
+    y = mix( uY0, uH, s );
     r = mix( uROut, uRTop, pow( s, 1.6 ) );
-    dy = uH - ${STUB_TOP.toFixed(2)};
+    dy = uH - uY0;
     dr = ( uRTop - uROut ) * 1.6 * pow( max( s, 0.001 ), 0.6 );
     r *= 1.0 + uWob * ( 0.16 * sin( y * 2.4 - uTime * 12.0 + uSeed ) + 0.08 * sin( ang * 3.0 + y * 1.9 - uTime * 8.0 + uSeed ) );
   } else {
@@ -86,7 +87,7 @@ const WATER_VERT_SHAPE = /* glsl */ `
     dy = uCapH * cos( q );
     dr = -uRTop * sin( q );
   }
-  float h = clamp( y / max( uH, 0.01 ), 0.0, 1.3 );
+  float h = clamp( ( y - uY0 ) / max( uH - uY0, 0.01 ), 0.0, 1.3 );
   vec2 off = uLean * h * h + uWob * 0.05 * h * vec2( sin( y * 1.3 - uTime * 5.0 + uSeed ), cos( y * 1.1 - uTime * 4.3 ) );
   vec3 wPos = vec3( dir.x * r + off.x, y, dir.y * r + off.y );
   vec3 objectNormal = normalize( vec3( dir.x * dy, -dr, dir.y * dy ) );
@@ -95,7 +96,7 @@ const WATER_VERT_SHAPE = /* glsl */ `
 
 const WATER_FRAG_PARS = /* glsl */ `
 uniform sampler2D uNoise;
-uniform float uScroll, uLeak;
+uniform float uScroll, uLeak, uGlow, uNight;
 uniform vec3 uAqua;
 varying vec2 vP;
 varying float vAlong;`;
@@ -116,10 +117,12 @@ const WATER_FRAG_CUT = /* glsl */ `
     diffuseColor.rgb = mix( uAqua, vec3( 1.0 ), white );
   }`;
 
-function makeWaterMaterial() {
+/** The column's material: per-use uniforms in `mat.userData.u` (uY0 / uH: outlet and top, m; uGlow: after-dark glow). */
+export function makeWaterMaterial() {
   const mat = new THREE.MeshToonMaterial({ color: '#ffffff', side: THREE.DoubleSide });
   const u = (mat.userData.u = {
-    uTime: { value: 0 }, uScroll: { value: 0 }, uH: { value: JET_H }, uROut: { value: 0.12 }, uRTop: { value: 0.36 },
+    uTime: { value: 0 }, uScroll: { value: 0 }, uY0: { value: STUB_TOP - 0.04 }, uH: { value: JET_H }, uROut: { value: 0.12 }, uRTop: { value: 0.36 },
+    uGlow: { value: 0 }, uNight: nightLevel,
     uCapH: { value: 0.3 }, uWob: { value: 1 }, uSeed: { value: 0 }, uLean: { value: new THREE.Vector2() }, uLeak: { value: 0 },
     uAqua: { value: new THREE.Color('#a6dcf4') }, uNoise: { value: noiseTexture() },
   });
@@ -131,9 +134,10 @@ function makeWaterMaterial() {
       .replace('#include <begin_vertex>', 'vec3 transformed = wPos;');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>\n${WATER_FRAG_PARS}`)
-      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${WATER_FRAG_CUT}`);
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${WATER_FRAG_CUT}`)
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance += diffuseColor.rgb * uGlow * uNight;');
   };
-  mat.customProgramCacheKey = () => 'hydrant-water-v9';
+  mat.customProgramCacheKey = () => 'hydrant-water-v10';
   return mat;
 }
 
@@ -301,7 +305,7 @@ function buildStubGeometry() {
 }
 
 // --- shared drops and foam puffs ------------------------------------------------------------------------------
-class Spray {
+export class Spray {
   constructor(parent, max, geometry, material, colors, { gravity = 9.8, drag = 0.25 } = {}) {
     this.mesh = new THREE.InstancedMesh(geometry, material, max);
     this.mesh.frustumCulled = false;
@@ -369,7 +373,7 @@ class Spray {
 }
 
 // a drop: stretched along its flight, longer the faster it goes
-function dropShape(p, P, Q, S, V, UP) {
+export function dropShape(p, P, Q, S, V, UP) {
   P.set(p.x, p.y, p.z);
   const sp = Math.hypot(p.vx, p.vy, p.vz) || 1;
   Q.setFromUnitVectors(UP, V.set(p.vx / sp, p.vy / sp, p.vz / sp));
@@ -378,7 +382,7 @@ function dropShape(p, P, Q, S, V, UP) {
 }
 
 // a foam puff: pops up to size, then shrinks away as it drifts
-function puffShape(p, P, Q, S) {
+export function puffShape(p, P, Q, S) {
   P.set(p.x, p.y, p.z);
   Q.setFromAxisAngle(_Y, p.rot + p.age * 2);
   const t = p.age / p.life, g = t < 0.22 ? 1 - (1 - t / 0.22) ** 2 : 1 - ((t - 0.22) / 0.78) ** 2;
@@ -386,6 +390,39 @@ function puffShape(p, P, Q, S) {
   S.set(w, w * 0.85, w);
 }
 const _Y = new THREE.Vector3(0, 1, 0);
+
+/**
+ * A pair of shared particle pools: drops (stretched along their flight, no ink) and foam bubbles. `glow`: how much
+ * they glow after dark (0 for hydrants; Buckingham's floodlit water uses its own).
+ */
+export function makeSprays(parent, { drops = 720, puffs = 320, name = 'water', glow = 0 } = {}) {
+  const nightGlow = (mat) => {
+    if (!glow) return;
+    const prev = mat.onBeforeCompile;
+    mat.onBeforeCompile = (sh, r) => {
+      prev?.call(mat, sh, r);
+      sh.uniforms.uNight = nightLevel;
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform float uNight;')
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n\ttotalEmissiveRadiance += diffuseColor.rgb * ${glow.toFixed(2)} * uNight;`);
+    };
+  };
+  const dropMat = new THREE.MeshToonMaterial({ color: '#ffffff' });
+  dropMat.blending = THREE.NoBlending; // (the tag lands as written)
+  dropMat.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `#include <opaque_fragment>\n\tgl_FragColor.a = ${NATURAL_TAG.toFixed(2)}; // (comic.js: no ink)`);
+  };
+  nightGlow(dropMat);
+  dropMat.customProgramCacheKey = () => `water-drop-v2-${glow}`;
+  const foamMat = new THREE.MeshToonMaterial({ color: '#ffffff' });
+  nightGlow(foamMat);
+  if (glow) foamMat.customProgramCacheKey = () => `water-foam-v1-${glow}`;
+  const d = new Spray(parent, drops, new THREE.IcosahedronGeometry(1, 0), dropMat, ['#ffffff', '#ffffff', '#ffffff', '#d4f0fc']);
+  d.mesh.name = `${name}-drops`;
+  const p = new Spray(parent, puffs, new THREE.IcosahedronGeometry(1, 1), foamMat, ['#ffffff', '#ffffff', '#eaf8ff'], { gravity: 1.2, drag: 1.6 });
+  p.mesh.name = `${name}-foam`;
+  return { drops: d, puffs: p };
+}
 
 // --- the pooled bursts ------------------------------------------------------------------------------------------
 export class HydrantBursts {
@@ -434,17 +471,7 @@ export class HydrantBursts {
     this._zero = new THREE.Matrix4().makeScale(0, 0, 0);
     for (let i = 0; i < MAX_BURSTS; i++) this.stubs.setMatrixAt(i, this._zero);
     parent.add(this.stubs);
-    const toonW = new THREE.MeshToonMaterial({ color: '#ffffff' });
-    const dropMat = new THREE.MeshToonMaterial({ color: '#ffffff' });
-    dropMat.blending = THREE.NoBlending; // (the tag lands as written)
-    dropMat.onBeforeCompile = (sh) => {
-      sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `#include <opaque_fragment>\n\tgl_FragColor.a = ${NATURAL_TAG.toFixed(2)}; // (comic.js: no ink)`);
-    };
-    dropMat.customProgramCacheKey = () => 'hydrant-drop-v1';
-    this.drops = new Spray(parent, 720, new THREE.IcosahedronGeometry(1, 0), dropMat, ['#ffffff', '#ffffff', '#ffffff', '#d4f0fc']);
-    this.drops.mesh.name = 'hydrant-drops';
-    this.puffs = new Spray(parent, 320, new THREE.IcosahedronGeometry(1, 1), toonW, ['#ffffff', '#ffffff', '#eaf8ff'], { gravity: 1.2, drag: 1.6 });
-    this.puffs.mesh.name = 'hydrant-foam';
+    ({ drops: this.drops, puffs: this.puffs } = makeSprays(parent, { drops: 720, puffs: 320, name: 'hydrant' }));
     this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._p = new THREE.Vector3(); this._one = new THREE.Vector3(1, 1, 1);
     this._onLand = (p) => this.splash(p);
   }
