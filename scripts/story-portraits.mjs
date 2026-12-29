@@ -36,7 +36,8 @@ const SETUP = `
     if (badge) onTorso(pb, f, 1.27, 1.33, 0.095, 0.045, badge, { lift: 0.016 });
     if (patch) onTorso(pb, f, 1.27, 1.33, -0.095, 0.05, patch, { lift: 0.016 });
     if (stripe) torsoBand(pb, f, 1.2, 0.028, stripe, 0.014);
-    if (boards) for (const sx of [-1, 1]) pb.box(sx * (f.shoulder[0] - 0.01), f.sh + 0.012, 0, 0.07, 0.014, 0.1, boards);
+    // the shoulder boards: a strap of colour over each shoulder, from the collar out, in the jacket's cloth (not on it)
+    if (boards) for (const sx of [-1, 1]) { const xa = sx * 0.075, xb = sx * (f.shoulder[0] + 0.012); f.paint(pb, [[Math.min(xa, xb), -0.03], [Math.max(xa, xb), -0.03], [Math.max(xa, xb), 0.026], [Math.min(xa, xb), 0.026]], boards, { top: true }); }
   };
   const looks = {
     rob: { bg: '#66507f', make: () => createRob() },

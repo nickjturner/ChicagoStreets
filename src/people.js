@@ -182,10 +182,12 @@ function clipConvex(subject, clip) {
 /**
  * A flat pattern on a torso: the convex polygon `poly` ([x, y], seen from the front, or from behind with `back`) cut to
  * each of the torso's own facets and laid on that facet, just proud of it (`lift`) — so it reads as part of the cloth,
- * not a piece on it. `rows`: the torso's drawn rings [[y, points]], bottom to top.
+ * not a piece on it (every piece lifted the same way, toward the viewer, so they meet across the facets' folds with no
+ * crack between). `rows`: the torso's drawn rings [[y, points]], bottom to top. With `top`, `poly` is [x, z] seen from
+ * above, laid on the facets facing up (a strap over a shoulder).
  */
-function paintOn(pb, rows, poly, color, { back = false, lift = 0.0018 } = {}) {
-  const sg = back ? -1 : 1, py = poly.map((p) => p[1]), y0 = Math.min(...py), y1 = Math.max(...py);
+function paintOn(pb, rows, poly, color, { back = false, top = false, lift = 0.0018 } = {}) {
+  const sg = back ? -1 : 1, py = poly.map((p) => p[1]), y0 = top ? -Infinity : Math.min(...py), y1 = top ? Infinity : Math.max(...py);
   for (let r = 0; r + 1 < rows.length; r++) {
     const [ya, A] = rows[r], [yb, B] = rows[r + 1];
     if (yb <= y0 + 1e-6 || ya >= y1 - 1e-6) continue;
@@ -196,10 +198,16 @@ function paintOn(pb, rows, poly, color, { back = false, lift = 0.0018 } = {}) {
       const l = Math.hypot(n[0], n[1], n[2]) || 1;
       n = n.map((v) => v / l);
       if (n[0] * (m[0] - C[0]) + n[2] * (m[2] - C[2]) < 0) n = n.map((v) => -v); // (outward)
+      if (top) { // (`top`: the polygon in [x, z] seen from above, onto the facets facing up: over the shoulders)
+        if (n[1] < 0.3) continue;
+        const piece = clipConvex(poly, Q.map((p) => [p[0], p[2]]));
+        if (piece.length >= 3) facetTo(pb, piece.map(([x, z]) => [x, m[1] - (n[0] * (x - m[0]) + n[2] * (z - m[2])) / n[1] + lift * 1.4, z]), color, n);
+        continue;
+      }
       if (n[2] * sg < 0.3) continue; // (facing the way it's painted from)
       const piece = clipConvex(poly, Q.map((p) => [p[0], p[1]]));
       if (piece.length < 3) continue;
-      facetTo(pb, piece.map(([x, y]) => { const z = m[2] - (n[0] * (x - m[0]) + n[1] * (y - m[1])) / n[2]; return [x + n[0] * lift, y + n[1] * lift, z + n[2] * lift]; }), color, n);
+      facetTo(pb, piece.map(([x, y]) => [x, y, m[2] - (n[0] * (x - m[0]) + n[1] * (y - m[1])) / n[2] + sg * lift * 1.4]), color, n);
     }
   }
 }
@@ -416,21 +424,22 @@ export function buildPerson(o = {}) {
     }
     if (top === 'tracksuit') paint(rect(-0.005, 0.005, hemY + 0.05, 1.44), mix(col, '#ffffff', 0.6)); // the zip
     if (top === 'jacket') { // open over a T-shirt (up to its neck), its edges a darker shade
-      paint(rect(-0.055, 0.055, hemY + 0.05, ny), W.under);
-      for (const sx of [-1, 1]) paint(rect(sx * 0.075, sx * 0.055, hemY + 0.05, ny), shade(col, 0.86));
+      paint(rect(-0.055, 0.055, hemY + 0.05, ny + 0.012), W.under);
+      for (const sx of [-1, 1]) paint(rect(sx * 0.075, sx * 0.055, hemY + 0.05, ny + 0.012), shade(col, 0.86));
     }
     if (top === 'suit' || top === 'coat') { // the shirt's V between the lapels, the tie
       const vb = top === 'suit' ? 1.15 : 1.2; // (the V's foot: the jacket buttoned under it)
-      paint([[-0.07, 1.44], [0.07, 1.44], [0, vb]], o.shirt ?? '#f2f0ea');
+      const vx = (0.07 * (ny + 0.012 - vb)) / (1.44 - vb); // (the shirt's V right up to the collar: no band of jacket between)
+      paint([[-vx, ny + 0.012], [vx, ny + 0.012], [0, vb]], o.shirt ?? '#f2f0ea');
       for (const sx of [-1, 1]) paint([[sx * 0.072, 1.445], [sx * 0.115, 1.39], [sx * 0.012, vb - 0.02], [sx * 0.002, vb]], shade(col, 0.8), 0.0026);
       // the tie down the shirt's V, its tip tucked in behind where the jacket closes (inside the V all the way)
       if (top === 'suit') paint([[-0.016, 1.435], [0.016, 1.435], [0.019, 1.26], [0, 1.205], [-0.019, 1.26]], o.tie ?? W.under, 0.003);
     }
     if (top === 'shirt') paint(rect(-0.01, 0.01, 1.0, 1.42), shade(col, 0.9)); // the placket
     // the neckline: a round neck (on most tees), a V, a sleeveless top's deeper scoop
-    if (top === 'tank') paint([[-0.07, ny - 0.004], [0.07, ny - 0.004], [0.055, ny - 0.04], [0.025, ny - 0.06], [-0.025, ny - 0.06], [-0.055, ny - 0.04]], skin);
-    else if ((top === 'tee' || top === 'dress') && W.neck === 'v') paint([[-0.055, ny - 0.015], [0.055, ny - 0.015], [0, ny - 0.07]], skin);
-    else if (top === 'tee' || top === 'dress') paint([[-0.05, ny - 0.006], [0.05, ny - 0.006], [0.04, ny - 0.028], [0.02, ny - 0.04], [-0.02, ny - 0.04], [-0.04, ny - 0.028]], skin);
+    if (top === 'tank') paint([[-0.07, ny + 0.012], [0.07, ny + 0.012], [0.055, ny - 0.04], [0.025, ny - 0.06], [-0.025, ny - 0.06], [-0.055, ny - 0.04]], skin);
+    else if ((top === 'tee' || top === 'dress') && W.neck === 'v') paint([[-0.058, ny + 0.012], [0.058, ny + 0.012], [0, ny - 0.07]], skin);
+    else if (top === 'tee' || top === 'dress') paint([[-0.05, ny + 0.012], [0.05, ny + 0.012], [0.04, ny - 0.028], [0.02, ny - 0.04], [-0.02, ny - 0.04], [-0.04, ny - 0.028]], skin);
   }
   // the collar (a ring round the neck's foot) only on what has one: a shirt's (a suit's shirt's), a track top's zip-up
   // collar, a puffer's stand-up one; a hood down behind it or up round the head, a coat's skirt
@@ -706,10 +715,10 @@ export function crowdCut(cut, pose = 'stand') {
   const rectC = (x0, x1, y0, y1) => [[Math.min(x0, x1), y0], [Math.max(x0, x1), y0], [Math.max(x0, x1), y1], [Math.min(x0, x1), y1]];
   if (base === 'jacket') plate(rectC(-0.006, 0.006, hem + 0.05, 1.44), FIX, '#cfcdc6');
   if (base === 'hoodie') { plate([[-0.12, 0.9], [0.12, 0.9], [0.1, 1.06], [-0.1, 1.06]], TOP, '#d4d4d4'); for (const sx of [-1, 1]) plate(rectC(sx * 0.034, sx * 0.045, 1.25, 1.43), FIX, '#eeece6'); }
-  if (base === 'coat') plate([[-0.07, 1.44], [0.07, 1.44], [0, 1.22]], FIX, '#e6e3dc');
   const ny = tor[tor.length - 1][0] - dy; // (the neck's foot: a tee's round neck, a sleeveless top's deeper scoop, no straps)
-  if (base === 'tee') plate([[-0.05, ny - 0.006], [0.05, ny - 0.006], [0.04, ny - 0.028], [0.02, ny - 0.04], [-0.02, ny - 0.04], [-0.04, ny - 0.028]], SKIN, W);
-  if (base === 'tank') plate([[-0.07, ny - 0.004], [0.07, ny - 0.004], [0.055, ny - 0.04], [0.025, ny - 0.06], [-0.025, ny - 0.06], [-0.055, ny - 0.04]], SKIN, W);
+  if (base === 'coat') { const vx = (0.07 * (ny + 0.012 - 1.22)) / 0.22; plate([[-vx, ny + 0.012], [vx, ny + 0.012], [0, 1.22]], FIX, '#e6e3dc'); }
+  if (base === 'tee') plate([[-0.05, ny + 0.012], [0.05, ny + 0.012], [0.04, ny - 0.028], [0.02, ny - 0.04], [-0.02, ny - 0.04], [-0.04, ny - 0.028]], SKIN, W);
+  if (base === 'tank') plate([[-0.07, ny + 0.012], [0.07, ny + 0.012], [0.055, ny - 0.04], [0.025, ny - 0.06], [-0.025, ny - 0.06], [-0.055, ny - 0.04]], SKIN, W);
   if (base === 'coat') { const Tc = at(tor, Y(0.88)); b.as(TOP, 0, () => loft(b, [ring(N, Y(0.5), 0.22, 0.155, 0, 0, 2.4), ring(N, Y(0.88), Tc.a + 0.016, Tc.b + 0.016, 0, Tc.cz, 2.6)], W, { capStart: true })); }
   if (base === 'puffer') b.as(TOP, 0, () => loft(b, [ring(N, Y(1.43), 0.095, 0.076, 0, -0.004, 2.4), ring(N, Y(1.5), 0.075, 0.068, 0, -0.008, 2.4)], '#d0d0d0')); // (its stand-up collar; nothing else has one)
   if (base === 'hoodie') b.as(TOP, 0, () => loft(b, [ring(N, Y(1.39), 0.13, 0.065, 0, -0.09, 2.4), ring(N, Y(1.5), 0.11, 0.058, 0, -0.105, 2.4)], W, { capEnd: true }));
