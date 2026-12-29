@@ -144,7 +144,7 @@ export function planShopfronts(ctx) {
     let fr = memo.get(b);
     if (fr) return fr;
     memo.set(b, (fr = []));
-    if ((b.H ?? 0) < 4.6 || b.m || b.sullivan || isPostOffice(b)) return fr;
+    if ((b.H ?? 0) < 4.6 || b.m || b.sullivan || b.sig || isPostOffice(b)) return fr; // (b.sig: the churches, the casino: signature.js)
     // where the drawn walls are: the outline, unless its mapped parts stand back from it (city.js: no podium then)
     const ground = b.parts && groundCoverage(b) >= 0.75 ? b.parts.filter((p) => (p.m ?? 0) < 1) : null;
     const solid = ground ? (x, z) => ground.some((p) => inRing(x, z, p.o)) : () => true;

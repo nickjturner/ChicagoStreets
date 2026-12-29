@@ -854,7 +854,8 @@ export function showSignal(axis, s) {
 // position — no textures, no extra geometry:
 //   1 = punched windows (limestone / brick), 2 = ribbon windows (mid-rise), 3 = glass curtain wall (towers);
 //   0.75 = slit-windowed precast concrete, laid out per face (the MCC: mcc.js);
-//   0.55 = a round drum's tall narrow windows, laid out per face (the Sullivan Center's corner: shopfronts.js).
+//   0.55 = a round drum's tall narrow windows, laid out per face (the Sullivan Center's corner: shopfronts.js);
+//   0.62 = plain coursed stone, 0.66 = one painted opening (a lancet, a rose, a door…) per quad (churches.js, casino.js).
 // Far away the grid fades to its average tone so big facades never shimmer. Street level is a lobby (glass between
 // piers, now and then a recessed entry, a muted trim band); shops and restaurants get real fronts (shopfronts.js),
 // whose windows and blade signs ride in the same meshes as style 4 + 2 × tile + lit (builder.js shopQuad): its left
@@ -1073,6 +1074,110 @@ const FACADE_APPLY = /* glsl */ `
       // (a supermarket's cool white light; a show window's warm spots, a department store's bright floor)
       vec3 warm = grocer ? vec3( 0.94, 0.98, 1.04 ) : show ? vec3( 1.06, 0.92, 0.76 ) : dept ? vec3( 1.0, 0.97, 0.92 ) : mix( vec3( 1.0, 0.92, 0.8 ), vec3( 1.1, 0.8, 0.46 ), dining );
       facadeGlow = ( room * warm * ( 1.0 - panel * 0.85 ) + vec3( 1.0, 0.9, 0.72 ) * lamp * 0.5 ) * mix( ( dept ? 0.34 : 0.24 ) * open, 0.95 * lit, uNight ) * ( 1.0 - clamp( sheen, 0.0, 0.85 ) * 0.7 );
+    }
+  } else if ( vFacade.x > 0.6 && vFacade.x < 0.7 && abs( vFacadeN.y ) < 0.5 ) {
+    // styles 0.62 / 0.66: the churches' and the casino's walls (churches.js, casino.js). 0.62 = plain coursed stone or
+    // brick (a B.building shell): the wall's grain and faint bed joints. 0.66 = one opening painted on its own quad a
+    // hair proud of such a wall (builder facadeQuad): vFacadeColor = (its left edge along u, its signed width, its
+    // kind); the quad's foot and top bound it, and outside the opening it is the same wall, so it doesn't show.
+    // Kinds: 0 a lancet (a pointed arch of lead lights, stone mullions and an oculus when it is wide), 1 a rose
+    // (spokes, a ring and a hub), 2 a door (a pointed arch of planks with iron straps), 3 a belfry opening (louvres),
+    // 4 a horseshoe arch over a lattice screen, 5 a round-headed window, 6 an open pointed arch (a cloister walk in
+    // shadow), 7 a pointed shop window with a poster behind it. Each opening has a dark reveal inside its edge
+    // and a moulding round it. Far off it settles to its average. After dark the stained glass glows, as do the
+    // lattices and windows (the casino never closes).
+    vec2 tang = normalize( vec2( -vFacadeN.z, vFacadeN.x ) + 1e-5 );
+    float u = dot( vFacadeW.xz, tang ), hw = vFacadeW.y;
+    vec3 wall = wallGrain( diffuseColor.rgb, u, hw );
+    float cj = hw / 0.62, cjw = fwidth( cj );
+    wall *= 1.0 - facadePulse( fract( cj ), -0.04, 0.04, cjw ) * ( 1.0 - smoothstep( 0.12, 0.35, cjw ) ) * 0.08;
+    diffuseColor.rgb = wall;
+    if ( vFacade.x > 0.64 ) {
+      float W = abs( vFacadeColor.y ), Hq = vFacade.y - vFacade.z, r = W * 0.5;
+      float x = ( u - vFacadeColor.x ) * sign( vFacadeColor.y ) - r; // m from the centre line
+      float y = hw - vFacade.z; // m up from the foot
+      float kind = floor( vFacadeColor.z + 0.5 );
+      float aa = max( fwidth( x ), fwidth( y ) ) * 0.75 + 1e-4;
+      float far = smoothstep( 0.07, 0.22, aa / max( min( W, Hq ), 0.3 ) );
+      float d, ys = Hq - r * 1.732;
+      vec2 q = vec2( x, y - Hq * 0.5 );
+      if ( kind > 0.5 && kind < 1.5 ) d = min( r, Hq * 0.5 ) - length( q );
+      else if ( kind > 3.5 && kind < 5.5 ) { ys = Hq - r; d = min( y > ys ? r - length( vec2( x, y - ys ) ) : r - abs( x ), y ); }
+      else d = min( y > ys ? 2.0 * r - length( vec2( abs( x ) + r, y - ys ) ) : r - abs( x ), y );
+      float open = smoothstep( -aa, aa, d );
+      float rev = 1.0 - smoothstep( 0.05, 0.14 + aa, d );
+      float mould = ( 1.0 - open ) * ( 1.0 - smoothstep( 0.03, 0.22 + aa, -d ) );
+      vec3 c, avgC, glow = vec3( 0.0 );
+      float tr = 0.0; // stone tracery over the opening
+      if ( kind < 1.5 ) {
+        // lead lights: little panes of deep colour between dark cames; dim by day, glowing after dark
+        vec2 cell = vec2( x, y ) / 0.4, cid = floor( cell ), cf = fract( cell ), cw = fwidth( cell );
+        float hs = facadeHash( vec3( cid, 13.0 + floor( abs( vFacadeColor.x ) ) ) );
+        vec3 pane = hs < 0.38 ? vec3( 0.16, 0.26, 0.62 ) : hs < 0.62 ? vec3( 0.66, 0.14, 0.15 ) : hs < 0.8 ? vec3( 0.78, 0.56, 0.16 ) : hs < 0.9 ? vec3( 0.16, 0.48, 0.28 ) : vec3( 0.55, 0.55, 0.62 );
+        float came = 1.0 - facadePulse( cf.x, 0.07, 0.93, cw.x ) * facadePulse( cf.y, 0.07, 0.93, cw.y );
+        came *= 1.0 - smoothstep( 0.2, 0.5, max( cw.x, cw.y ) );
+        c = mix( mix( vec3( 0.1, 0.11, 0.15 ), pane * 0.42, 0.42 ), vec3( 0.045 ), came * 0.8 ); // (by day, from outside: dark, a hint of colour)
+        avgC = vec3( 0.13, 0.12, 0.19 );
+        glow = mix( pane * 1.25, vec3( 0.55, 0.42, 0.32 ), far ) * ( 1.0 - came * ( 1.0 - far ) );
+        if ( kind < 0.5 ) {
+          float n = max( 1.0, floor( W / 1.05 + 0.5 ) ), lx = ( x + r ) / W * n;
+          float dm = abs( lx - floor( lx + 0.5 ) ) * W / n;
+          if ( n > 1.5 ) {
+            tr = ( 1.0 - smoothstep( 0.07, 0.07 + aa, dm ) ) * step( 0.5, lx ) * step( lx, n - 0.5 ) * step( y, ys + r * 0.25 );
+            float oc = length( vec2( x, y - ys - r * 0.78 ) );
+            tr = max( tr, 1.0 - smoothstep( 0.06, 0.06 + aa, abs( oc - r * 0.4 ) ) );
+          }
+          if ( Hq > 6.0 ) tr = max( tr, ( 1.0 - smoothstep( 0.07, 0.07 + aa, abs( y - ys * 0.55 ) ) ) );
+        } else {
+          float R = min( r, Hq * 0.5 ), L = length( q ), a = atan( q.y, q.x ) * 1.909859; // (12 spokes: 12 / 2π)
+          float sp = abs( a - floor( a + 0.5 ) ) * 0.5236 * L; // m to the nearest spoke
+          tr = ( 1.0 - smoothstep( 0.07, 0.07 + aa, sp ) ) * step( R * 0.2, L );
+          tr = max( tr, 1.0 - smoothstep( 0.07, 0.07 + aa, abs( L - R * 0.55 ) ) );
+          tr = max( tr, 1.0 - smoothstep( R * 0.18, R * 0.18 + aa, L ) );
+        }
+      } else if ( kind < 2.5 ) {
+        float pl = ( x + r ) / 0.21, pw = fwidth( pl );
+        c = vec3( 0.3, 0.19, 0.13 ) * ( 1.0 - facadePulse( fract( pl ), -0.06, 0.06, pw ) * 0.35 );
+        c *= 1.0 - ( 1.0 - smoothstep( 0.03, 0.03 + aa, abs( x ) ) ) * 0.6; // (the two leaves)
+        float st = min( abs( y - Hq * 0.3 ), abs( y - Hq * 0.62 ) );
+        c = mix( c, vec3( 0.07, 0.07, 0.08 ), ( 1.0 - smoothstep( 0.05, 0.05 + aa, st ) ) * 0.85 );
+        avgC = vec3( 0.25, 0.16, 0.11 );
+      } else if ( kind < 3.5 ) {
+        float sl = y / 0.32, sw = fwidth( sl );
+        c = mix( vec3( 0.06, 0.06, 0.075 ), wall * 0.42, facadePulse( fract( sl ), 0.0, 0.32, sw ) );
+        avgC = vec3( 0.1, 0.1, 0.11 );
+      } else if ( kind < 4.5 ) {
+        // a lattice screen (diagonal bars) over warm light
+        vec2 lg = vec2( x + y, x - y ) / 0.5, lf = fract( lg ), lw = fwidth( lg );
+        float bar = max( 1.0 - facadePulse( lf.x, 0.14, 0.86, lw.x ), 1.0 - facadePulse( lf.y, 0.14, 0.86, lw.y ) ) * ( 1.0 - smoothstep( 0.25, 0.5, max( lw.x, lw.y ) ) );
+        c = mix( vec3( 0.12, 0.09, 0.07 ), wall * 0.95, bar * 0.9 );
+        avgC = mix( vec3( 0.12, 0.09, 0.07 ), wall, 0.45 );
+        glow = vec3( 1.0, 0.72, 0.38 ) * 0.55 * ( 1.0 - bar * ( 1.0 - far ) );
+      } else if ( kind < 5.5 ) {
+        float py = y / max( Hq, 0.1 );
+        c = mix( vec3( 0.2, 0.24, 0.33 ), vec3( 0.42, 0.47, 0.56 ), step( 0.55, py ) );
+        tr = ( 1.0 - smoothstep( 0.05, 0.05 + aa, abs( x ) ) ) + ( 1.0 - smoothstep( 0.05, 0.05 + aa, abs( y - ys ) ) );
+        avgC = vec3( 0.27, 0.31, 0.4 );
+        glow = vec3( 1.0, 0.78, 0.45 ) * 0.8 * step( facadeHash( vec3( floor( vFacadeColor.x ), floor( vFacade.z ), 31.0 ) ), 0.7 );
+      } else if ( kind < 6.5 ) {
+        // kind 6: an open arch (a cloister walk): the shadowed walk inside, its back wall a little lighter low down
+        c = mix( wall * 0.3, wall * 0.42, 1.0 - smoothstep( 0.0, Hq * 0.45, y ) );
+        avgC = wall * 0.36;
+      } else {
+        // kind 7: a pointed shop window (the casino's street floor): dark glass catching the sky up top, a red poster
+        // standing behind it, warm light inside after dark
+        float py = y / max( Hq, 0.1 );
+        c = mix( vec3( 0.16, 0.19, 0.26 ), vec3( 0.38, 0.43, 0.52 ), step( 0.62, py ) );
+        float poster = step( abs( x ), r * 0.62 ) * step( 0.12, py ) * step( py, 0.55 );
+        c = mix( c, mix( vec3( 0.62, 0.1, 0.12 ), vec3( 0.9, 0.86, 0.8 ), step( 0.44, py ) * step( py, 0.48 ) ), poster );
+        avgC = vec3( 0.3, 0.2, 0.24 );
+        glow = mix( vec3( 1.0, 0.8, 0.5 ) * 0.7, vec3( 1.0, 0.25, 0.2 ) * 0.8, poster );
+      }
+      tr = clamp( tr, 0.0, 1.0 ) * ( 1.0 - far );
+      c = mix( c, wall * 0.86, tr ) * ( 1.0 - rev * 0.55 );
+      c = mix( c, avgC, far );
+      diffuseColor.rgb = mix( wall * ( 1.0 - mould * 0.16 ), c, open );
+      if ( uNight > 0.001 ) facadeGlow = glow * open * ( 1.0 - tr ) * ( 1.0 - rev * 0.6 ) * uNight;
     }
   } else if ( vFacade.x > 0.52 && vFacade.x < 0.6 && abs( vFacadeN.y ) < 0.5 ) {
     // style 0.55: a face of a round drum (the Sullivan Center's corner, shopfronts.js), laid out per face (builder

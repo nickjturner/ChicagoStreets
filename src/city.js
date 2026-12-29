@@ -37,6 +37,7 @@ import { buildArcade } from './arcades.js';
 import { CLASSIC_FRONTS, buildClassicFront } from './lasalle.js';
 import { buildJewelersSign } from './jewelers.js';
 import { buildCongressHotel } from './congress-hotel.js';
+import { SIGNATURE, prepSignature } from './signature.js';
 import { planEisenhower, buildEisenhower } from './eisenhower.js';
 import { planShopfronts, emitShopfronts, prepShoppingStreets } from './shopfronts.js';
 import { EasterEggs, SEASON, KELLY_GREEN } from './easter-eggs.js';
@@ -136,6 +137,8 @@ function paletteFor(b, rng) {
   const classic = CLASSIC_FRONTS.get(b.id); // the LaSalle banks' pale limestone (lasalle.js)
   if (classic) return { fam: FAMILIES.stone, wall: classic.wall };
   if (b.id === MCC_ID) return { fam: FAMILIES.stone, wall: MCC_WALL }; // the MCC's tan precast (mcc.js)
+  const sig = SIGNATURE.get(b.id); // the churches, the casino, 35 E Wacker, 150 N Michigan (signature.js)
+  if (sig?.wall) return { fam: FAMILIES[sig.fam ?? 'stone'], wall: sig.wall };
   if (b.c) {
     const w = nearestWall(b.c);
     return { fam: FAMILIES[w.fam], wall: w.hex };
@@ -164,6 +167,7 @@ export async function buildCity(map, { focus = null } = {}) {
   prepFreight(map); // the freight corridor round the edge: streets and buildings trimmed back from it
   await breathe();
   prepKerbs(map); // the street-parking bays the bake stepped back into the sidewalks (map.curbAt for curb furniture)
+  prepSignature(map); // the churches, the casino, two skyline tops: their real heights, no shop fronts on the churches (signature.js)
   const terrain = initTerrain(map); // must exist before anything is draped
   await breathe();
   const B = new StaticBuilder();
@@ -261,6 +265,7 @@ export async function buildCity(map, { focus = null } = {}) {
   await breathe();
   ctx.postOffice = buildOldPostOffice(ctx); // the Eisenhower tunnels through it
   ctx.shopfronts = planShopfronts(ctx); // which fronts get shops / places to eat: the State St + Mag Mile corridors, OSM-mapped shops, Printer's Row (built below)
+  ctx.shopfronts.overhangs.push(...(ctx.sigOverhangs ?? [])); // (the casino's banners and marquee: no scaffold up through them)
   for (const [p, q] of ctx.porticoes) ctx.shopfronts.take(p, q); // (the LaSalle banks' columns stay clear)
   ctx.jewelersSign = buildJewelersSign(ctx); // the Jewelers Center's neon blade sign on Wabash (on the overhang list before any scaffold is planned)
   ctx.congressHotel = buildCongressHotel(ctx); // the Congress Plaza Hotel's canopy over its Michigan layby, and the doors under it (ditto; before the furniture: no lamps under it)
@@ -742,7 +747,8 @@ function roofline(B, ring, top, wall, trim) { // eslint-disable-line no-unused-v
   return top + 0.85;
 }
 
-function buildBuildings({ map, B, occluders, overheads, keepClear, porticoes }) {
+function buildBuildings(ctx) {
+  const { map, B, occluders, overheads, keepClear, porticoes } = ctx;
   // every wall ring as drawn — a building's outline, or its parts and the podium round them — so a wall that two of
   // them share goes to the taller one (coplanarInsets)
   const rings = [], slot = map.buildings.map((b) => {
@@ -760,6 +766,24 @@ function buildBuildings({ map, B, occluders, overheads, keepClear, porticoes }) 
   for (const [bi, b] of map.buildings.entries()) {
     if (isPostOffice(b)) continue; // drawn whole, tunnel and all, by post-office.js
     const at = slot[bi];
+    const sig = SIGNATURE.get(b.id);
+    if (sig?.build) {
+      // a building drawn its own way (signature.js): on its footprint, or its parts, as the walls it shares are pulled in
+      const part = (k) => (b.parts?.[k] ? shell(b.parts[k].o, at.parts?.[k]) : null);
+      const r = sig.build(B, b, { keepClear, overheads, part, ring: shell(b.o, at.o), dynamic: (ctx.dynamic ??= []) });
+      if (r) {
+        const box = (o, y0, y1) => {
+          let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+          for (const [x, z] of o) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+          return { minX: x0, maxX: x1, minY: y0, maxY: y1, minZ: z0, maxZ: z1 };
+        };
+        occluders.push(box(b.o, 0, r.top));
+        for (const t of r.boxes ?? []) occluders.push(box(t.ring, r.top, t.top)); // (a tower and its spire over the roof)
+        if (r.overhangs) (ctx.sigOverhangs ??= []).push(...r.overhangs);
+        if (B.solids && r.solid) B.solids.push({ o: b.o, y1: r.solid }); // (what it hides: occlusion.js)
+        continue;
+      }
+    }
     const rng = mulberry32((b.id % 2147483646) + 1);
     const { fam, wall } = paletteFor(b, rng);
     const style = fam.style === 3 && b.H < 110 ? 2 : fam.style; // mid-rise modern → ribbon windows

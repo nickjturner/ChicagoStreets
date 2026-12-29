@@ -139,7 +139,7 @@ function wallIndex(map) {
   };
   for (const b of map.buildings ?? []) {
     const H = b.H ?? 0;
-    if (H < 10 || b.m) continue; // low sheds and the bake's modifiers are no frontage for a scaffold
+    if (H < 10 || b.m || b.sig) continue; // low sheds and the bake's modifiers are no frontage for a scaffold (nor a church: signature.js)
     const ring = b.o ?? [];
     for (let i = 0; i < ring.length; i++) {
       const wall = arcadeTrim(b, ...ring[i], ...ring[(i + 1) % ring.length]); // (no scaffold across an arcade)

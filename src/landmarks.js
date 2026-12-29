@@ -444,6 +444,13 @@ function arch(B, ax, az, bx, bz, y0, h, w, color) {
 }
 
 // =================================================================================================
+// the Wrigley Building's clock tower and the south building round it, as OSM's building:parts have them (ways 686197567
+// and 686197572): the tower's square on the river face (its first edge is that face), the block with it cut out
+const WRIGLEY_TOWER = [[120, -408.3], [126.9, -418.4], [117, -425.1], [110.1, -415]];
+const WRIGLEY_BLOCK = [[120, -408.3], [118.3, -405.8], [114.6, -400.3], [111.8, -396.1], [88.9, -392.9], [88.8, -395.4], [88, -420.1],
+  [113.4, -426.4], [114.7, -426.8], [115.8, -427], [128, -429.7], [130.8, -430.4], [132.9, -430.8], [133.9, -431], [134.7, -430.1],
+  [126.9, -418.4], [117, -425.1], [110.1, -415]];
+const LONDON_CUPOLA = [103.0, -252.5]; // (the London Guarantee's round part, OSM way 443449381)
 const BUILDERS = {
   // Willis Tower: nine bundled square tubes stepping back at floors 50 / 66 / 90 / 108.
   willis({ B, world, occluders }, w) {
@@ -888,60 +895,132 @@ const BUILDERS = {
 
   // Wrigley Building: glazed white terracotta twins and the clock tower facing the river. The mesh is
   // built from the canonical OSM outlines/obbs; lm.frontage and lm.raceAnchor carry the N Michigan Ave
-  // frontage anchors (see data/chicago-loop.json and src/landmark-anchor.js).
+  // frontage anchors (see data/chicago-loop.json and src/landmark-anchor.js). The clock tower stands where OSM's
+  // building:parts put it — a 12 m square set into the middle of the south building's river face, looking out over
+  // the bridge — rising from the street flush with that face: the square shaft with its four clock faces and corner
+  // piers above the roof, a cornice, a smaller square stage with urns on its corners, the round colonnade, then a
+  // drum, a little dome, its lantern and the spike. The twins' roofs carry a cornice and a parapet.
   wrigley({ B, occluders }, lm) {
-    const white = '#f6f3ec';
+    const white = '#f6f3ec', trim = '#e6e0d4', shade = '#e8e3d8';
     const H = (lm.H ?? 100) * HEIGHT_SCALE;
     const roofY = H * 0.8;
-    lm.outlines.forEach((o) => B.building({ outer: o, holes: [] }, 0, roofY, white, stone('#7d8aa3'), '#e6e0d4'));
-    const ob = lm.obbs.reduce((a, b) => (a.cz > b.cz ? a : b)); // southern (river-side) tower
-    const fr = frame(ob);
-    const s = fr.face(0, 1);
-    const [sx, sz] = fr.at(s.a * 0.55, s.b * 0.55);
-    const T = Math.min(15, ob.hw * 1.2, ob.hd * 1.2);
-    let y = roofY;
-    for (const [h, w] of [[16, T], [8, T * 0.86], [6, T * 0.62]]) {
-      B.building({ outer: rectRing(sx, sz, w, w, ob.rot), holes: [] }, y, y + h, white, stone('#7d8aa3'), '#e6e0d4');
-      y += h;
+    const T = WRIGLEY_TOWER, [tcx, tcz] = T.reduce((a, [x, z]) => [a[0] + x / 4, a[1] + z / 4], [0, 0]);
+    const south = lm.outlines.find((o) => inside(tcx, tcz, o));
+    const rim = (ring, y) => {
+      // the cornice under the roof's edge and the parapet round it, a beam along each wall
+      for (let i = 0; i < ring.length; i++) {
+        const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length];
+        if (Math.hypot(bx - ax, bz - az) < 0.8) continue;
+        B.beam(ax, y - 0.8, az, bx, y - 0.8, bz, 0.9, trim, { depth: 1.0, size: 30 });
+        B.beam(ax, y + 0.55, az, bx, y + 0.55, bz, 0.35, white, { depth: 1.1, size: 30 });
+      }
+    };
+    for (const o of lm.outlines) {
+      const ring = o === south ? WRIGLEY_BLOCK : o; // (the south building with the tower's square cut out of it)
+      B.building({ outer: ring, holes: [] }, 0, roofY, white, stone('#7d8aa3'), '#e6e0d4');
+      rim(ring, roofY);
     }
-    // four clock faces on the shaft
-    const cy = roofY + 11;
-    for (let k = 0; k < 4; k++) {
-      const a = ob.rot + (k * Math.PI) / 2, fx = Math.sin(a), fz = Math.cos(a);
-      const r = T / 2 + 0.08;
-      B.geometry(GEO.cyl16, place(sx + fx * r, cy, sz + fz * r, 3, 0.12, 3, a, Math.PI / 2), '#fbf8ee');
-      B.beam(sx + fx * (r + 0.1), cy, sz + fz * (r + 0.1), sx + fx * (r + 0.1), cy + 2.2, sz + fz * (r + 0.1), 0.22, '#2b2b2e', { cast: false });
+    if (south) {
+      // the tower's frame: u along its river face, v into the building
+      const [p0, p1] = [T[0], T[1]], L = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]), S = L;
+      const ux = (p1[0] - p0[0]) / L, uz = (p1[1] - p0[1]) / L;
+      const rot = Math.atan2(-uz, ux); // (a box's local x along u)
+      const shaftTop = roofY + 23, stage2 = shaftTop + 1.2, stage2Top = stage2 + 7.3;
+      B.building({ outer: T, holes: [] }, 0, shaftTop, white, stone('#7d8aa3'), trim);
+      const box = (y0, y1, w, color) => B.obox(tcx, (y0 + y1) / 2, tcz, w, y1 - y0, w, rot, color, { size: w });
+      // the corner piers up the shaft over the roof, and its cornice
+      const half = S / 2, axis = (a, b) => [tcx + ux * a - uz * b, tcz + uz * a + ux * b];
+      for (const [sa, sb] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+        const [x, z] = axis(sa * (half - 0.35), sb * (half - 0.35));
+        B.obox(x, (roofY + shaftTop) / 2, z, 1.2, shaftTop - roofY, 1.2, rot, shade, { size: 20 });
+      }
+      box(shaftTop, stage2, S + 1.4, trim);
+      // four clock faces high on the shaft: a dark rim, the dial, two hands
+      const cy = shaftTop - 6.2;
+      for (let k = 0; k < 4; k++) {
+        const a = rot + (k * Math.PI) / 2, fx = Math.cos(a), fz = -Math.sin(a), nx = -fz, nz = fx; // (each face's outward normal)
+        const ox = tcx + nx * (half + 0.62), oz = tcz + nz * (half + 0.62);
+        const turn = Math.atan2(nx, nz);
+        B.geometry(GEO.cyl16, place(ox, cy, oz, 3.0, 0.1, 3.0, turn, Math.PI / 2), '#2f3138');
+        B.geometry(GEO.cyl16, place(ox + nx * 0.06, cy, oz + nz * 0.06, 2.75, 0.1, 2.75, turn, Math.PI / 2), '#fbf8ee');
+        B.beam(ox + nx * 0.14, cy, oz + nz * 0.14, ox + nx * 0.14, cy + 2.1, oz + nz * 0.14, 0.2, '#25262b', { cast: false });
+        B.beam(ox + nx * 0.14, cy, oz + nz * 0.14, ox + nx * 0.14 + fx * 1.4, cy - 0.5, oz + nz * 0.14 + fz * 1.4, 0.2, '#25262b', { cast: false });
+      }
+      // the second stage, its urns, the colonnade, the drum, the dome and the spike
+      box(stage2, stage2Top, S * 0.78, white);
+      box(stage2Top, stage2Top + 0.9, S * 0.78 + 0.8, trim);
+      for (const [sa, sb] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+        const [x, z] = axis(sa * (S * 0.39 - 0.2), sb * (S * 0.39 - 0.2));
+        B.geometry(GEO.cyl8, place(x, stage2Top + 1.5, z, 0.45, 1.2, 0.45), white);
+        B.geometry(GEO.cone6, place(x, stage2Top + 2.6, z, 0.35, 1.0, 0.35), white);
+      }
+      const c0 = stage2Top + 0.9, c1 = c0 + 7, R = S * 0.31;
+      B.geometry(GEO.cyl16, place(tcx, (c0 + c1) / 2, tcz, R * 0.74, c1 - c0, R * 0.74), shade);
+      for (let i = 0; i < 8; i++) {
+        const t = (i / 8) * Math.PI * 2 + Math.PI / 8, x = tcx + Math.cos(t) * R, z = tcz + Math.sin(t) * R;
+        B.beam(x, c0, z, x, c1, z, 0.5, white, { size: 8 });
+      }
+      B.geometry(GEO.cyl16, place(tcx, c1 + 0.5, tcz, R + 0.45, 1.0, R + 0.45), trim);
+      B.geometry(GEO.cyl16, place(tcx, c1 + 2.5, tcz, R * 0.7, 3.0, R * 0.7), white);
+      B.geometry(GEO.dome, place(tcx, c1 + 4.0, tcz, R * 0.74, R * 0.62, R * 0.74), white);
+      B.geometry(GEO.cyl8, place(tcx, c1 + 4.0 + R * 0.62 + 0.7, tcz, 0.55, 1.4, 0.55), white);
+      B.geometry(GEO.cone6, place(tcx, c1 + 4.0 + R * 0.62 + 2.9, tcz, 0.4, 3.0, 0.4), '#e7c46a');
+      occlude(occluders, [T], c1 + 10);
     }
-    B.geometry(GEO.cyl8, place(sx, y + 3, sz, T * 0.22, 6, T * 0.22), white);
-    B.geometry(GEO.cone6, place(sx, y + 9, sz, T * 0.2, 6, T * 0.2), '#e7c46a');
     // the enclosed skybridges joining the twins across the plaza: 3rd floor (1924) and 14th (1931)
-    const south = lm.outlines[lm.obbs.indexOf(ob)], north = lm.outlines.find((o) => o !== south);
-    const span = south && north && gapSpan(south, north, 6, 9);
+    const ob = lm.obbs.reduce((a, b) => (a.cz > b.cz ? a : b)); // southern (river-side) building
+    const southRing = lm.outlines[lm.obbs.indexOf(ob)], north = lm.outlines.find((o) => o !== southRing);
+    const span = southRing && north && gapSpan(southRing, north, 6, 9);
     if (span) for (const [y0, h] of [[8.6, 4.2], [roofY * 0.62, 4.4]]) {
       B.building({ outer: span, holes: [] }, y0, y0 + h, white, stone('#7d8aa3'), '#e6e0d4');
     }
-    occlude(occluders, lm.outlines, y + 12);
+    occlude(occluders, lm.outlines, roofY + 2);
   },
 
-  // London Guarantee Building: limestone block with its domed temple cupola on the river corner.
+  // London Guarantee Building (360 N Michigan, now the LondonHouse hotel): limestone, its concave front on the river
+  // corner. The top storeys stand behind a colonnade of tall columns under a heavy cornice, a parapet round the roof,
+  // and the domed tempietto where OSM's round building:part has it — over the middle of the curved Wacker front,
+  // set well back from the edge: a plinth, a ring of columns round its core, the entablature, the dome and lantern.
   london({ B, occluders }, lm) {
+    const lime = '#e3d7bf', limeSh = '#d2c5aa', dome = '#cbc6b6';
     const H = (lm.H ?? 97) * HEIGHT_SCALE;
-    const roofY = H * 0.86;
-    for (const o of lm.outlines) B.building({ outer: o, holes: [] }, 0, roofY, '#e3d7bf', stone(), '#cfc4ad');
-    const ob = lm.obbs[0];
-    const corner = frame(ob).corners().reduce((a, b) => (a[0] + a[1] < b[0] + b[1] ? a : b)); // north-west corner
-    const dx = ob.cx - corner[0], dz = ob.cz - corner[1], L = Math.hypot(dx, dz) || 1;
-    const cx = corner[0] + (dx / L) * 9, cz = corner[1] + (dz / L) * 9;
-    const R = 6;
-    B.geometry(GEO.cyl16, place(cx, roofY + 1.5, cz, R + 0.6, 3, R + 0.6), '#e3d7bf');
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2;
-      B.beam(cx + Math.cos(a) * R, roofY + 3, cz + Math.sin(a) * R, cx + Math.cos(a) * R, roofY + 11, cz + Math.sin(a) * R, 0.55, '#f2ece0');
+    const roofY = H - 15;
+    for (const o of lm.outlines) B.building({ outer: o, holes: [] }, 0, roofY, lime, stone(), '#cfc4ad');
+    const ring = lm.outlines[0];
+    for (let i = 0; i < ring.length; i++) {
+      const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length], L = Math.hypot(bx - ax, bz - az);
+      if (L < 0.8) continue;
+      B.beam(ax, roofY - 1.0, az, bx, roofY - 1.0, bz, 1.2, limeSh, { depth: 1.3, size: 30 }); // the cornice
+      B.beam(ax, roofY + 0.55, az, bx, roofY + 0.55, bz, 0.35, lime, { depth: 1.1, size: 30 }); // the parapet
+      // the colonnade over the street fronts (not the walls against the hotel's new tower behind)
+      let nx = (bz - az) / L, nz = -(bx - ax) / L;
+      if (inside((ax + bx) / 2 + nx * 0.5, (az + bz) / 2 + nz * 0.5, ring)) { nx = -nx; nz = -nz; }
+      if (L < 4 || nz > 0.4) continue;
+      const n = Math.max(1, Math.round(L / 3.2));
+      for (let k = 0; k < n; k++) {
+        const t = (k + 0.5) / n, x = ax + (bx - ax) * t + nx * 0.4, z = az + (bz - az) * t + nz * 0.4;
+        B.beam(x, roofY - 12.5, z, x, roofY - 1.6, z, 0.75, lime, { size: 11 });
+      }
     }
-    B.geometry(GEO.cyl16, place(cx, roofY + 11.6, cz, R + 0.5, 1.2, R + 0.5), '#e3d7bf');
-    B.geometry(GEO.dome, place(cx, roofY + 12.2, cz, R, R * 0.8, R), '#7aa190');
-    B.geometry(GEO.cyl8, place(cx, roofY + 12.2 + R * 0.8 + 1, cz, 0.8, 2, 0.8), '#7aa190');
-    occlude(occluders, lm.outlines, roofY + 20);
+    // the tempietto: on OSM's round part (its centre 103.0, −252.5, r 4.4), else 9 m in from the front's middle
+    let [cx, cz] = LONDON_CUPOLA;
+    if (!inside(cx, cz, ring)) {
+      const f = frontEdge(ring, 0, -1) ?? { x: lm.obb.cx, z: lm.obb.cz, nx: 0, nz: 0 };
+      cx = f.x - f.nx * 9; cz = f.z - f.nz * 9;
+    }
+    const R = 4.3, y0 = roofY + 0.2;
+    B.geometry(GEO.cyl16, place(cx, y0 + 1.2, cz, R + 0.8, 2.4, R + 0.8), lime);
+    B.geometry(GEO.cyl16, place(cx, y0 + 5.6, cz, R * 0.78, 6.4, R * 0.78), limeSh);
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2;
+      B.beam(cx + Math.cos(a) * R, y0 + 2.4, cz + Math.sin(a) * R, cx + Math.cos(a) * R, y0 + 8.8, cz + Math.sin(a) * R, 0.5, '#f2ece0', { size: 7 });
+    }
+    B.geometry(GEO.cyl16, place(cx, y0 + 9.35, cz, R + 0.5, 1.1, R + 0.5), lime);
+    B.geometry(GEO.cyl16, place(cx, y0 + 10.3, cz, R - 0.1, 0.8, R - 0.1), limeSh);
+    B.geometry(GEO.dome, place(cx, y0 + 10.7, cz, R - 0.1, 3.4, R - 0.1), dome);
+    B.geometry(GEO.cyl8, place(cx, y0 + 14.9, cz, 0.9, 1.6, 0.9), lime);
+    B.geometry(GEO.cone6, place(cx, y0 + 16.4, cz, 0.45, 1.4, 0.45), dome);
+    occlude(occluders, lm.outlines, roofY + 18);
   },
 
   // Merchandise Mart: the Art Deco limestone riverside colossus — a wide 18-storey block with corner
