@@ -32,7 +32,7 @@
 // side, never jumped across it. Walkers see it standing on the sidewalk ahead and go round it, or back. Out on a
 // crosswalk the same (any car's: the traffic's too), the kerb a draw. Nothing here adds a collider.
 import * as THREE from 'three';
-import { crowdCut, CROWD_FEAT } from './people.js';
+import { crowdCut, CROWD_FEAT, CLOSE_FEAT } from './people.js';
 import { crowdMaterial } from './materials.js';
 import { WARDROBE, gaitStep, gaitAttr, strideScale, GAIT_APART, STRIDE_MAX } from './crowd.js';
 import { groundAt } from './terrain.js';
@@ -46,8 +46,8 @@ import { Crosswalks } from './crosswalks.js';
 // kept (m); spawn: new ones a bookkeeping tick at most; shadowR: within this a walker casts (m from the camera); animR:
 // past this one stands still in the shader; group: the most waiting at one kerb to cross.
 const BUDGET = {
-  desktop: { active: 320, radius: 130, spawn: 10, shadowR: 38, animR: 50, buildMs: 3, group: 10 },
-  phone: { active: 160, radius: 95, spawn: 6, shadowR: 34, animR: 45, buildMs: 2, group: 6 },
+  desktop: { active: 320, radius: 130, spawn: 10, shadowR: 38, animR: 50, buildMs: 3, group: 10, close: 28 },
+  phone: { active: 160, radius: 95, spawn: 6, shadowR: 34, animR: 45, buildMs: 2, group: 6, close: 12 },
 };
 const CROSS_P = 0.6; // the chance a walker going by a crossing's kerb turns off to cross
 const isPhone = () => typeof document !== 'undefined' && !!document.documentElement?.classList.contains('touch-device');
@@ -300,13 +300,14 @@ export class SidewalkCrowd {
     const mat = crowdMaterial(), cap = this.B.active;
     this.group = new THREE.Group();
     this.group.name = 'sidewalk-crowd';
-    const make = (cn, far) => {
-      const geo = crowdCut(cn, 'stand', far).clone(), attr = (k) => new THREE.InstancedBufferAttribute(new Float32Array(cap * k), k).setUsage(THREE.DynamicDrawUsage);
+    const make = (cn, tier) => {
+      const far = tier === true, close = tier === 'close';
+      const geo = crowdCut(cn, 'stand', tier).clone(), attr = (k) => new THREE.InstancedBufferAttribute(new Float32Array(cap * k), k).setUsage(THREE.DynamicDrawUsage);
       const A = { iTop: attr(3), iBot: attr(3), iSkin: attr(3), iHair: attr(3), iAnim: attr(4) };
       for (const [k, a] of Object.entries(A)) geo.setAttribute(k, a);
       const m = new THREE.InstancedMesh(geo, mat, cap);
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      m.name = far ? 'sidewalk-walkers-far' : 'sidewalk-walkers';
+      m.name = far ? 'sidewalk-walkers-far' : close ? 'sidewalk-walkers-close' : 'sidewalk-walkers';
       m.count = 0;
       m.frustumCulled = false; // (each walker is culled on its own: cull)
       m.castShadow = !far;
@@ -315,12 +316,13 @@ export class SidewalkCrowd {
       m.userData.attrs = [A.iTop, A.iBot, A.iSkin, A.iHair, A.iAnim];
       m.userData.near = 0;
       // the sun's shadow pass draws only the near ones: they're first in the list (cull)
-      if (!far) { m.onBeforeShadow = function () { this.userData.all = this.count; this.count = this.userData.near; }; m.onAfterShadow = function () { this.count = this.userData.all; }; }
+      if (!far && !close) { m.onBeforeShadow = function () { this.userData.all = this.count; this.count = this.userData.near; }; m.onAfterShadow = function () { this.count = this.userData.all; }; }
       this.group.add(m);
       return m;
     };
     this.meshes = this.cuts.map((cn) => make(cn, false));
     this.farMeshes = this.cuts.map((cn) => make(cn, true)); // (the far builds: cull)
+    this.closeMeshes = this.cuts.map((cn) => make(cn, 'close')); // (the close builds, the nearest few: cull)
     this.walkers = [];
     this.free = []; // (walker objects kept for reuse)
     this.clock = 0;
@@ -1334,9 +1336,11 @@ export class SidewalkCrowd {
     this._occ = occ;
     this.culled = true;
     _fr.setFromProjectionMatrix(_vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-    const P = _fr.planes, lists = this._lists ?? (this._lists = this.meshes.map(() => ({ near: [], far: [], lod: [] })));
-    for (const L of lists) { L.near.length = 0; L.far.length = 0; L.lod.length = 0; }
+    const P = _fr.planes, lists = this._lists ?? (this._lists = this.meshes.map(() => ({ close: [], near: [], far: [], lod: [] })));
+    for (const L of lists) { L.close.length = 0; L.near.length = 0; L.far.length = 0; L.lod.length = 0; }
     const lodR = Math.max(B.shadowR, minAngle > 0 ? CROWD_FEAT / minAngle : Infinity); // (the far build: past this, never casting)
+    const closeR = Math.min(B.shadowR, minAngle > 0 ? CLOSE_FEAT / minAngle : 0), closeList = this._close ?? (this._close = []); // (the close build: the painted face over a pixel)
+    closeList.length = 0;
     let vis = 0, cast = 0;
     for (const p of this.walkers) {
       const dx = p.x - cam.x, dy = p.y + 0.9 - cam.y, dz = p.z - cam.z, d = Math.hypot(dx, dy, dz);
@@ -1349,9 +1353,13 @@ export class SidewalkCrowd {
         if (occ.hidden(_box)) continue;
       }
       p.d = d;
-      (d < B.shadowR ? lists[p.cut].near : d > lodR ? lists[p.cut].lod : lists[p.cut].far).push(p);
+      if (d < closeR) closeList.push(p);
+      else (d < B.shadowR ? lists[p.cut].near : d > lodR ? lists[p.cut].lod : lists[p.cut].far).push(p);
       vis++;
     }
+    // the nearest B.close in their close build; any more (a packed corner) in the everyday one, still casting
+    if (closeList.length > B.close) closeList.sort((a, b) => a.d - b.d);
+    closeList.forEach((p, i) => (i < B.close ? lists[p.cut].close : lists[p.cut].near).push(p));
     const fill = (m, first, then = null) => {
       const A = m.userData.A;
       let n = 0;
@@ -1375,6 +1383,9 @@ export class SidewalkCrowd {
       m.castShadow = L.near.length > 0; // (no near ones in this cut: no shadow draw at all)
       cast += L.near.length;
       fill(this.farMeshes[ci], L.lod);
+      fill(this.closeMeshes[ci], L.close);
+      this.closeMeshes[ci].castShadow = L.close.length > 0;
+      cast += L.close.length;
     });
     this.stats.visible = vis;
     this.stats.casting = cast;

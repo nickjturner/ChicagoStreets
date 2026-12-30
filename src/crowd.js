@@ -14,7 +14,7 @@
 // sidewalk crowd draws its walkers. (A crowd built with `cull: false` keeps every person in a fixed slot of one mesh
 // a cut, for a caller that moves them itself: millennium.js's skaters.)
 import * as THREE from 'three';
-import { crowdCut, CROWD_FEAT } from './people.js';
+import { crowdCut, CROWD_FEAT, CLOSE_FEAT } from './people.js';
 import { crowdMaterial } from './materials.js';
 
 const SUMMER_TOPS = ['#c8323c', '#2f6fd6', '#2f7a4a', '#e0b33a', '#d86a2c', '#f4f2ec', '#1f4f7a', '#3fae6b', '#24242c', '#8a8f9c', '#4fb3bf', '#efe3c8', '#e85a8a', '#3a3b44'];
@@ -59,6 +59,8 @@ export const gaitAttr = (p) => (p.amp * (p.sl ?? 1.44)) / 1.44;
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1), _up = new THREE.Vector3(0, 1, 0), _c = new THREE.Color();
 const _fr = new THREE.Frustum(), _vp = new THREE.Matrix4(), _box = { x0: 0, x1: 0, z0: 0, z1: 0, y1: 0 };
 const LIVE = new Set(); // the crowds drawn person by person (cullCrowds)
+/** The most of one crowd drawn in their close cut at once (the nearest; any more in the everyday one). */
+const closeMax = () => (typeof document !== 'undefined' && document.documentElement?.classList.contains('touch-device') ? 10 : 24);
 /** A culled mesh drawing its first n instances: only those uploaded. */
 const drawn = (m, n) => {
   m.count = n;
@@ -111,12 +113,12 @@ export class Crowd {
     for (const p of this.people) { p.col = new Float32Array(12); [p.top, p.bot, p.skin, p.hair].forEach((c, k) => { _c.set(c); p.col.set([_c.r, _c.g, _c.b], k * 3); }); p.mx = new Float32Array(16); }
     // per cut: its mesh (culled: and its far build's), sized for all its people
     const make = (list, far) => {
-      const geo = crowdCut(cuts[list[0].cut], geoPose, far).clone(), n = list.length;
+      const geo = crowdCut(cuts[list[0].cut], geoPose, far).clone(), n = far === 'close' ? Math.min(list.length, closeMax()) : list.length;
       const attr = (k) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(n * k), k); if (cull) a.setUsage(THREE.DynamicDrawUsage); return a; };
       const A = { iTop: attr(3), iBot: attr(3), iSkin: attr(3), iHair: attr(3), iAnim: attr(4) };
       for (const [k, a] of Object.entries(A)) geo.setAttribute(k, a);
       const m = new THREE.InstancedMesh(geo, mat, n);
-      m.name = far ? `${name}-far` : name;
+      m.name = far === 'close' ? `${name}-close` : far ? `${name}-far` : name;
       m.castShadow = false;
       m.receiveShadow = true;
       m.userData.A = A;
@@ -124,13 +126,13 @@ export class Crowd {
       if (cull) { m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.count = 0; } // (each person culled on their own)
       return m;
     };
-    this.meshes = []; this.full = []; this.far = [];
+    this.meshes = []; this.full = []; this.far = []; this.close = [];
     cuts.forEach((cn, ci) => {
       const list = this.people.filter((p) => p.cut === ci);
       if (!list.length) return;
       const m = make(list, false);
       this.meshes.push(m); this.full[ci] = m;
-      if (cull) { this.meshes.push((this.far[ci] = make(list, true))); for (const p of list) this.place(p); return; }
+      if (cull) { this.meshes.push((this.far[ci] = make(list, true)), (this.close[ci] = make(list, 'close'))); for (const p of list) this.place(p); return; }
       list.forEach((p, i) => { p.mesh = m; p.i = i; this.write(m, i, p); });
       m.instanceMatrix.needsUpdate = true;
     });
@@ -180,8 +182,11 @@ export class Crowd {
     if (on && !fr.intersectsSphere(this.sphere)) on = false;
     if (on && occ && this.box && occ.hidden(this.box)) on = false; // (the whole place behind the buildings)
     if (!on) { if (this.drawn) this.hide(); return; }
-    const lodR = minAngle > 0 ? CROWD_FEAT / minAngle : Infinity, P = fr.planes, nFull = this._nF ?? (this._nF = []), nFar = this._nR ?? (this._nR = []);
-    for (let ci = 0; ci < this.full.length; ci++) { nFull[ci] = 0; nFar[ci] = 0; }
+    const lodR = minAngle > 0 ? CROWD_FEAT / minAngle : Infinity, P = fr.planes, nFull = this._nF ?? (this._nF = []), nFar = this._nR ?? (this._nR = []), nNear = this._nC ?? (this._nC = []);
+    for (let ci = 0; ci < this.full.length; ci++) { nFull[ci] = 0; nFar[ci] = 0; nNear[ci] = 0; }
+    const seen = this._seen ?? (this._seen = []), closeR = minAngle > 0 ? CLOSE_FEAT / minAngle : 0;
+    seen.length = 0;
+    let nClose = 0;
     for (const p of this.people) {
       const dx = p.x - cam.x, dy = p.y + 0.9 - cam.y, dz = p.z - cam.z, d = Math.hypot(dx, dy, dz);
       if (d > 0 && 1.75 / d < minAngle) continue;
@@ -192,10 +197,20 @@ export class Crowd {
         _box.x0 = p.x - 0.45; _box.x1 = p.x + 0.45; _box.z0 = p.z - 0.45; _box.z1 = p.z + 0.45; _box.y1 = p.y + 1.8;
         if (occ.hidden(_box)) continue;
       }
-      if (d > lodR) this.write(this.far[p.cut], nFar[p.cut]++, p);
+      p.d = d;
+      if (d < closeR) nClose++;
+      seen.push(p);
+    }
+    // the close cut for the nearest few (closeMax) inside closeR (painted faces over a pixel), the far cut past lodR
+    let cut = closeR;
+    const most = (this._closeMax ??= closeMax());
+    if (nClose > most) { const ds = seen.filter((p) => p.d < closeR).map((p) => p.d).sort((a, b) => a - b); cut = ds[most - 1] + 1e-6; }
+    for (const p of seen) {
+      if (p.d < cut && nNear[p.cut] < this.close[p.cut].instanceMatrix.count) this.write(this.close[p.cut], nNear[p.cut]++, p);
+      else if (p.d > lodR) this.write(this.far[p.cut], nFar[p.cut]++, p);
       else this.write(this.full[p.cut], nFull[p.cut]++, p);
     }
-    for (let ci = 0; ci < this.full.length; ci++) if (this.full[ci]) { drawn(this.full[ci], nFull[ci]); drawn(this.far[ci], nFar[ci]); }
+    for (let ci = 0; ci < this.full.length; ci++) if (this.full[ci]) { drawn(this.full[ci], nFull[ci]); drawn(this.far[ci], nFar[ci]); drawn(this.close[ci], nNear[ci]); }
     this.drawn = true;
   }
   /** Off to somewhere new: a stall's front (to browse it) or a free spot about the place. */
