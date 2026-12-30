@@ -121,7 +121,7 @@ body,
   align-items: flex-end;
   gap: 8px;
 }
-/* the mode + radio pills and the station name line, stacked under the clock */
+/* the pause + radio pills and the station name line, stacked under the clock */
 .hud-pills {
   display: flex;
   flex-direction: column;
@@ -141,45 +141,14 @@ html.debug-mode:not(.touch-device) .hud-fps {
   white-space: pre;
   text-align: right;
 }
-.hud-mode {
-  pointer-events: auto;
-  cursor: pointer;
-  font: inherit;
-  font-size: 12px;
-  letter-spacing: 0.06em;
-  color: #fff;
-  background: rgba(74, 45, 125, 0.82);
-  border: 3px solid #fff;
-  border-radius: 999px;
-  padding: 0 10px;
-  box-shadow: 0 3px 0 var(--purple);
-  -webkit-tap-highlight-color: transparent;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 46px;
-  min-height: 44px;
-  gap: 0;
-}
-.hud-mode:hover {
-  background: rgba(98, 62, 160, 0.9);
-}
-.hud-mode-icon {
-  width: 28px;
-  height: 19px;
-  flex: none;
-}
-/* icon only: no CARS / STORY / PAUSE / RADIO words on any device */
-.hud-mode-label,
-.hud-mode-short,
-.hud-story-label,
+/* icon only: no PAUSE / RADIO words on any device */
 .hud-pause-label,
 .hud-radio-label,
 .hud-radio-short {
   display: none;
 }
 
-/* the radio: a round button under the mode button, and a brief station-name line */
+/* the radio: a round button under the pause button, and a brief station-name line */
 .hud-radio {
   pointer-events: auto;
   cursor: pointer;
@@ -220,36 +189,6 @@ html.debug-mode:not(.touch-device) .hud-fps {
   opacity: 1;
   transform: none;
 }
-/* the Story Mode pill: under the CARS pill (opens the greybox episode screen) */
-.hud-story {
-  pointer-events: auto;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0;
-  min-width: 46px;
-  min-height: 44px;
-  font: inherit;
-  font-size: 12px;
-  letter-spacing: 0.06em;
-  color: #fff;
-  background: rgba(74, 45, 125, 0.82);
-  border: 3px solid #fff;
-  border-radius: 999px;
-  padding: 0 10px;
-  box-shadow: 0 3px 0 var(--purple);
-  -webkit-tap-highlight-color: transparent;
-}
-.hud-story:hover {
-  background: rgba(98, 62, 160, 0.9);
-}
-.hud-story svg {
-  width: 22px;
-  height: 18px;
-  flex: none;
-}
-
 /* the pause button: the top icon of the stack on every device */
 .hud-pause {
   pointer-events: auto;
@@ -308,9 +247,7 @@ html.debug-mode:not(.touch-device) .hud-fps {
 .touch-device .hud-camera {
   display: inline-flex;
 }
-/* every HUD icon button matches the car button's original icon-only pill width */
-.hud-mode,
-.hud-story,
+/* every HUD icon button: the same icon-only pill width */
 .hud-pause,
 .hud-radio,
 .hud-camera {
@@ -1384,7 +1321,7 @@ body:has(#story-screen.show) #hud {
 }
 
 /* touch devices: the bottom left belongs to the throttle / brake thumb alone. The minimap takes the top
-   right under the clock, the CARS / RADIO pills sit at the top left under the road name, and the keyboard
+   right under the clock, the PAUSE / RADIO / CAMERA pills sit at the top left under the road name, and the keyboard
    hints go. (The clock, FPS and pills are placed on their own, so the column box is dropped.) */
 .touch-device .hud-tr {
   display: contents;
@@ -1411,7 +1348,7 @@ body:has(#story-screen.show) #hud {
   position: absolute;
   top: 78px; /* just under the road name on a tablet */
   left: calc(12px + env(safe-area-inset-left));
-  flex-direction: column; /* the icon buttons (cars, pause, radio), one above the other */
+  flex-direction: column; /* the icon buttons (pause, radio, camera), one above the other */
   align-items: stretch; /* all icons get the same width */
   gap: 8px;
 }
@@ -1898,7 +1835,7 @@ body:has(#pause-menu.show) #hud {
 }
 .pm-panel {
   box-sizing: border-box; /* max-height includes the padding and border, so the panel stays inside short screens */
-  width: min(780px, 96vw);
+  width: min(560px, 96vw);
   min-height: 0; /* let max-height win over the flex item's min-content size, so the panel scrolls on short screens */
   max-height: 94vh;
   overflow-y: auto;
@@ -1928,11 +1865,34 @@ body:has(#pause-menu.show) #hud {
   letter-spacing: 0.18em;
   opacity: 0.9;
 }
-.pm-actions {
+/* the menu's pages: the list it opens on, settings, controls, debug (one shown at a time) */
+.pm-panel[data-page='main'] {
+  width: min(400px, 96vw);
+}
+.pm-page {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
+  flex-direction: column;
+  gap: 12px;
+}
+.pm-list {
+  display: grid;
+  grid-template-columns: 1fr;
   gap: 10px;
+}
+.pm-list .pm-btn {
+  width: 100%;
+}
+.pm-page[hidden],
+.pm-foot[hidden],
+.pm-sub[hidden] {
+  display: none;
+}
+.pm-foot {
+  display: flex;
+  justify-content: center;
+}
+.pm-btn.pm-debug-btn {
+  background: #c8323c;
 }
 .pm-btn {
   font: inherit;
@@ -1968,12 +1928,6 @@ body:has(#pause-menu.show) #hud {
 }
 .pm-btn.pm-primary:hover {
   background: #ffe680;
-}
-.pm-grid {
-  display: grid;
-  grid-template-columns: 1.15fr 0.85fr;
-  gap: 12px;
-  align-items: start;
 }
 .pm-section {
   display: flex;
@@ -2016,6 +1970,7 @@ body:has(#pause-menu.show) #hud {
   outline-offset: 2px;
 }
 .pm-row .pm-camera-btn,
+.pm-row .pm-kids-btn,
 .pm-row .pm-perf-btn {
   grid-column: 2;
   grid-row: 1;
@@ -2056,22 +2011,9 @@ body:has(#pause-menu.show) #hud {
   opacity: 0.85;
   text-align: right;
 }
-/* debug mode (debug-mode.js): the debug panel in place of the controls list */
-.pm-panel:not(.pm-debug-on) .pm-debug,
-.pm-panel.pm-debug-on .pm-controls {
-  display: none;
-}
+/* debug mode (debug-mode.js): the debug page */
 .pm-debug {
   gap: 10px;
-}
-.pm-debug-title {
-  font-size: 13px;
-  letter-spacing: 0.12em;
-  color: #fff;
-  background: #c8323c;
-  align-self: flex-start;
-  padding: 2px 10px;
-  border-radius: 999px;
 }
 .pm-debug-group {
   display: flex;
@@ -2130,18 +2072,13 @@ body:has(#pause-menu.show) #hud {
   letter-spacing: 0.08em;
   opacity: 0.9;
 }
-@media (max-width: 640px) {
-  .pm-grid {
-    grid-template-columns: 1fr;
-  }
-}
-/* short landscape phones: two compact columns, no title/subtitle, still scrollable if it ever needs it */
+/* short landscape phones: compact, the list and the controls in two columns, no subtitle, still scrollable */
 @media (max-height: 520px) {
   #pause-menu {
     padding: 8px;
   }
   .pm-panel {
-    width: min(900px, 97vw);
+    width: min(560px, 97vw);
     max-height: 96vh;
     gap: 8px;
     padding: 10px 14px;
@@ -2152,6 +2089,25 @@ body:has(#pause-menu.show) #hud {
   }
   .pm-sub {
     display: none;
+  }
+  .pm-panel[data-page='controls'] .pm-sub:not([hidden]) {
+    display: block; /* (which controls: keyboard, touch screen or game controller) */
+  }
+  .pm-panel[data-page='main'] {
+    width: min(480px, 97vw);
+  }
+  .pm-panel[data-page='controls'] {
+    width: min(760px, 97vw);
+  }
+  .pm-list {
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .pm-list .pm-primary {
+    grid-column: 1 / -1;
+  }
+  .pm-page {
+    gap: 8px;
   }
   .pm-btn {
     min-height: 38px;
@@ -2172,7 +2128,8 @@ body:has(#pause-menu.show) #hud {
     height: 22px;
   }
   .pm-keys {
-    gap: 0;
+    grid-template-columns: 1fr 1fr;
+    gap: 0 18px;
     font-size: 11px;
   }
   .pm-key-row {

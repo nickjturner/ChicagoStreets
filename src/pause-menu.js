@@ -1,8 +1,10 @@
-// pause-menu.js — the pause overlay: resume, restart (mission modes only), change vehicle, and the
-// player's volume settings, with a controls reference that matches the platform — or, in debug mode (five taps on
-// the HUD clock: debug-mode.js), a debug panel in its place: perf test modes, time of day, month and comic filter. Opening it pauses the
-// game loop and sound through main.js's onOpen callback (syncPause). P is the pause key; Esc is left to
-// the browser, which uses it to exit fullscreen.
+// pause-menu.js — the pause overlay. It opens on a list: resume, restart (mission modes only), change car (the car
+// screen), story mode (the story screen), settings and controls. Settings is its own page (the volumes, the camera
+// view, kids control); controls is another, showing the controller's buttons when a game controller is connected, the
+// thumb gestures on a touch screen, or the keys on a computer. In debug mode (five taps on the HUD clock:
+// debug-mode.js) the list adds a debug page: perf test modes, time of day, month and comic filter. Opening it pauses
+// the game loop and sound through main.js's onOpen callback (syncPause). P is the pause key; Esc is left to the
+// browser, which uses it to exit fullscreen. Back (the button, Backspace or the controller's B) leaves a page.
 import { loadSettings, normalizeSettings, saveSettings } from './settings.js';
 import { PERF_MODES, PERF_LABELS, FILTER_LABELS, MONTH_LABELS } from './debug-mode.js';
 
@@ -14,7 +16,7 @@ const KEYBOARD_CONTROLS = [
   ['N', 'NOS (race)'],
   ['R', 'Radio'],
   ['H', 'Horn / Siren'],
-  ['M', 'Change vehicle'],
+  ['M', 'Change car'],
   ['C', 'Switch camera: heli / low chase'],
   ['K', 'Kids control on / off'],
   ['V', 'Comic look on / off'],
@@ -26,10 +28,32 @@ const TOUCH_CONTROLS = [
   ['RIGHT THUMB', 'Drag left / right to steer'],
   ['BRAKE + STEER', 'Handbrake slide at speed'],
   ['NOS', 'Boost button (race)'],
-  ['TOP-RIGHT ICONS', 'Car: change vehicle · radio: next station · camera: switch view'],
+  ['RADIO ICON', 'Next station'],
+  ['CAMERA ICON', 'Switch camera: heli / low chase'],
   ['MAP', 'Tap the radar to view the map'],
   ['PAUSE ICON', 'Top left: open this menu'],
 ];
+// gamepad.js: the controller reports its face buttons in Nintendo label order
+const PAD_CONTROLS = [
+  ['LEFT STICK', 'Steer'],
+  ['A / R2', 'Gas'],
+  ['B / L2', 'Brake / reverse'],
+  ['Y', 'Handbrake'],
+  ['R1', 'NOS (race)'],
+  ['X', 'Switch camera: heli / low chase'],
+  ['L1', 'Radio'],
+  ['PRESS RIGHT STICK', 'Kids control on / off'],
+  ['SELECT', 'View map'],
+  ['START', 'Pause'],
+  ['D-PAD / STICK + A', 'Menus: move and pick'],
+  ['B', 'Menus: back'],
+];
+const CONTROL_SETS = {
+  pad: { label: 'GAME CONTROLLER', rows: PAD_CONTROLS },
+  touch: { label: 'TOUCH SCREEN', rows: TOUCH_CONTROLS },
+  keys: { label: 'KEYBOARD', rows: KEYBOARD_CONTROLS },
+};
+const PAGE_TITLES = { main: 'PAUSED', settings: 'SETTINGS', controls: 'CONTROLS', debug: 'DEBUG' };
 // keys a focused button or slider inside the panel may use natively (Tab is trapped by the menu)
 const NATIVE_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown', 'Enter', 'NumpadEnter', 'Space']);
 const FOCUSABLE = 'button, input, select, [href], [tabindex]:not([tabindex="-1"])';
@@ -40,41 +64,43 @@ export class PauseMenu {
   /**
    * @param {{ input: import('./input.js').Input, audio?: { setVolumes?: Function },
    *   canRestart?: () => boolean, onOpen?: (open: boolean) => void,
-   *   onRestart?: () => void, onChangeVehicle?: () => void,
-   *   getCameraMode?: () => string, onCameraToggle?: () => void,
+   *   onRestart?: () => void, onChangeVehicle?: () => void, onStory?: () => void,
+   *   hasGamepad?: () => boolean, getCameraMode?: () => string, onCameraToggle?: () => void,
    *   getKidsControl?: () => boolean, onKidsToggle?: () => void, debug?: DebugControls }} deps
+   *   (onChangeVehicle / onStory: the pause menu has already dismissed itself, so the game stays paused into that screen)
    *
    * @typedef {{ isOn: () => boolean, realMonth: number, perf: () => string, setPerf: (m: string) => void,
    *   tod: () => string, setTod: (m: string) => void, month: () => number, setMonth: (m: number) => void,
    *   filter: () => number, setFilter: (n: number) => void, exit: () => void }} DebugControls
    *   (main.js: the perf mode and the month are applied by reloading, the time of day and the filter live)
    */
-  constructor({ input, audio, canRestart, onOpen, onRestart, onChangeVehicle, getCameraMode, onCameraToggle, getKidsControl, onKidsToggle, debug } = {}) {
-    Object.assign(this, { input, audio, canRestart, onOpen, onRestart, onChangeVehicle, getCameraMode, onCameraToggle, getKidsControl, onKidsToggle, debug });
+  constructor({ input, audio, canRestart, onOpen, onRestart, onChangeVehicle, onStory, hasGamepad, getCameraMode, onCameraToggle, getKidsControl, onKidsToggle, debug } = {}) {
+    Object.assign(this, { input, audio, canRestart, onOpen, onRestart, onChangeVehicle, onStory, hasGamepad, getCameraMode, onCameraToggle, getKidsControl, onKidsToggle, debug });
     this.settings = loadSettings();
     this.open = false;
+    this.page = 'main';
     this._saveT = null;
     this._prevFocus = null;
-
-    // Keyboard on desktop; thumb gestures and HUD buttons on a phone / tablet (TouchControls sets input.touchDevice first).
-    const touch = !!input?.touchDevice;
-    const controls = touch ? TOUCH_CONTROLS : KEYBOARD_CONTROLS;
-    const hint = touch ? 'TAP RESUME OR OUTSIDE TO GO BACK' : 'P TO RESUME';
+    this._controlsKind = null;
 
     const el = (this.el = document.createElement('div'));
     el.id = 'pause-menu';
     el.innerHTML = `
-      <div class="pm-panel" role="dialog" aria-modal="true" aria-labelledby="pm-title">
+      <div class="pm-panel" role="dialog" aria-modal="true" aria-labelledby="pm-title" data-page="main">
         <div class="pm-head">
           <div class="pm-title outline-y" id="pm-title">PAUSED</div>
           <div class="pm-sub outline-w">CHICAGO STREETS</div>
         </div>
-        <div class="pm-actions">
+        <div class="pm-page pm-list" data-page="main">
           <button class="pm-btn pm-primary" type="button" data-act="resume">RESUME</button>
           <button class="pm-btn" type="button" data-act="restart" hidden>RESTART</button>
-          <button class="pm-btn" type="button" data-act="vehicle">CHANGE VEHICLE</button>
+          <button class="pm-btn" type="button" data-act="vehicle">CHANGE CAR</button>
+          <button class="pm-btn" type="button" data-act="story">STORY MODE</button>
+          <button class="pm-btn" type="button" data-go="settings">SETTINGS</button>
+          <button class="pm-btn" type="button" data-go="controls">CONTROLS</button>
+          <button class="pm-btn pm-debug-btn" type="button" data-go="debug" hidden>DEBUG</button>
         </div>
-        <div class="pm-grid">
+        <div class="pm-page" data-page="settings" hidden>
           <section class="pm-section">
             ${RANGE_KEYS.map((key) => `
               <label class="pm-row">
@@ -91,13 +117,14 @@ export class PauseMenu {
               <button class="pm-btn pm-kids-btn" type="button" data-act="kids" title="Kids control (K)" aria-label="Kids control">OFF</button>
             </div>
           </section>
+        </div>
+        <div class="pm-page" data-page="controls" hidden>
           <section class="pm-section pm-controls">
-            <div class="pm-keys">
-              ${controls.map(([keys, what]) => `<div class="pm-key-row"><kbd>${keys}</kbd><span>${what}</span></div>`).join('')}
-            </div>
+            <div class="pm-keys"></div>
           </section>
+        </div>
+        <div class="pm-page" data-page="debug" hidden>
           <section class="pm-section pm-debug" aria-label="Debug">
-            <div class="pm-debug-title">DEBUG</div>
             <div class="pm-debug-group">
               <span class="pm-label">PERF TEST · RELOADS</span>
               <div class="pm-chips">${PERF_MODES.map((m) => `<button class="pm-chip" type="button" data-perf="${m}">${PERF_LABELS[m]}</button>`).join('')}</div>
@@ -120,11 +147,20 @@ export class PauseMenu {
             <button class="pm-btn pm-debug-exit" type="button" data-act="debug-exit">EXIT DEBUG MODE</button>
           </section>
         </div>
-        <div class="pm-hint outline-w">${hint}</div>
+        <div class="pm-foot" hidden>
+          <button class="pm-btn pm-back" type="button" data-act="back">BACK</button>
+        </div>
+        <div class="pm-hint outline-w"></div>
       </div>`;
     document.body.appendChild(el);
 
     this.panel = el.querySelector('.pm-panel');
+    this.titleEl = el.querySelector('.pm-title');
+    this.subEl = el.querySelector('.pm-sub');
+    this.hintEl = el.querySelector('.pm-hint');
+    this.footEl = el.querySelector('.pm-foot');
+    this.keysEl = el.querySelector('.pm-keys');
+    this.debugBtn = el.querySelector('[data-go="debug"]');
     this.resumeBtn = el.querySelector('[data-act="resume"]');
     this.restartBtn = el.querySelector('[data-act="restart"]');
     this.resumeBtn.addEventListener('click', () => this.hide());
@@ -133,10 +169,12 @@ export class PauseMenu {
       this.hide();
       this.onRestart?.();
     });
-    el.querySelector('[data-act="vehicle"]').addEventListener('click', () => {
-      if (this.onChangeVehicle) { this.dismiss(false); this.onChangeVehicle(); } // (the car screen takes over; the game stays paused)
-      else this.hide();
-    });
+    // another full-screen menu takes over: close this one without resuming, so the game stays paused into it
+    const handOff = (fn) => { if (fn) { this.dismiss(false); fn(); } else this.hide(); };
+    el.querySelector('[data-act="vehicle"]').addEventListener('click', () => handOff(this.onChangeVehicle));
+    el.querySelector('[data-act="story"]').addEventListener('click', () => handOff(this.onStory));
+    for (const b of el.querySelectorAll('[data-go]')) b.addEventListener('click', () => this.go(b.dataset.go));
+    el.querySelector('[data-act="back"]').addEventListener('click', () => this.back());
     el.addEventListener('click', (e) => { if (e.target === el) this.hide(); }); // tap the backdrop = resume
     this.cameraBtn = el.querySelector('[data-act="camera"]');
     this.cameraBtn.addEventListener('click', () => {
@@ -167,7 +205,7 @@ export class PauseMenu {
     el.querySelector('[data-act="debug-exit"]').addEventListener('click', () => {
       this.flushSave();
       dbg?.exit();
-      this.sync();
+      this.sync(); // (the DEBUG list button hides, and the page goes back to the list)
       this.resumeBtn.focus({ preventScroll: true });
     });
     for (const range of el.querySelectorAll('.pm-range')) {
@@ -202,9 +240,10 @@ export class PauseMenu {
     if (kids !== this.settings.kids) this.settings = normalizeSettings({ ...this.settings, kids });
     const kidsLabel = kids ? 'ON' : 'OFF';
     if (this.kidsBtn && this.kidsBtn.textContent !== kidsLabel) this.kidsBtn.textContent = kidsLabel;
-    // debug mode: the debug panel in place of the controls list, showing what's in effect
+    // debug mode: a DEBUG entry in the list, and its page showing what's in effect
     const dbg = this.debug, on = !!dbg?.isOn();
-    this.panel.classList.toggle('pm-debug-on', on);
+    this.debugBtn.hidden = !on;
+    if (!on && this.page === 'debug') this.go('main');
     if (on) {
       const press = (sel, key, value) => { for (const b of this.el.querySelectorAll(sel)) b.setAttribute('aria-pressed', String(b.dataset[key] === String(value))); };
       press('[data-perf]', 'perf', dbg.perf());
@@ -212,6 +251,68 @@ export class PauseMenu {
       press('[data-filter]', 'filter', dbg.filter());
       this.monthSelect.value = String(dbg.month());
     }
+  }
+
+  /**
+   * Which controls the Controls page shows: a connected game controller first, then a touch screen, else the
+   * keyboard (TouchControls sets input.touchDevice before the menu is built).
+   */
+  controlsKind() {
+    if (this.hasGamepad?.()) return 'pad';
+    return this.input?.touchDevice ? 'touch' : 'keys';
+  }
+
+  /** Fill the Controls page for the current platform (only rebuilt when that changes). */
+  renderControls() {
+    const kind = this.controlsKind();
+    if (kind !== this._controlsKind) {
+      this._controlsKind = kind;
+      this.keysEl.innerHTML = CONTROL_SETS[kind].rows.map(([keys, what]) => `<div class="pm-key-row"><kbd>${keys}</kbd><span>${what}</span></div>`).join('');
+    }
+    if (this.page === 'controls') this.subEl.textContent = CONTROL_SETS[kind].label;
+  }
+
+  /** The line under the panel: how to resume (and go back) with what the player is holding. */
+  syncHint() {
+    const kind = this.controlsKind(), sub = this.page !== 'main';
+    const text = kind === 'pad' ? (sub ? 'B TO GO BACK · START TO RESUME' : 'START TO RESUME')
+      : kind === 'touch' ? 'TAP OUTSIDE TO RESUME'
+      : ''; // (keyboard: no hint line; P still resumes and Backspace still goes back)
+    if (this.hintEl.textContent !== text) this.hintEl.textContent = text;
+    this.hintEl.hidden = !text;
+  }
+
+  /** gamepad.js: a controller came or went. The Controls page and the hint follow it while the menu is up. */
+  padsChanged() {
+    if (!this.open) return;
+    this.renderControls();
+    this.syncHint();
+  }
+
+  /** Show one page of the menu: the list (main), settings, controls or debug. */
+  go(page) {
+    if (!PAGE_TITLES[page] || (page === 'debug' && !this.debug?.isOn())) page = 'main';
+    const from = this.page;
+    this.page = page;
+    this.panel.dataset.page = page;
+    for (const p of this.panel.querySelectorAll('.pm-page')) p.hidden = p.dataset.page !== page;
+    this.footEl.hidden = page === 'main';
+    this.titleEl.textContent = PAGE_TITLES[page];
+    this.subEl.textContent = page === 'main' ? 'CHICAGO STREETS' : '';
+    this.subEl.hidden = page !== 'main' && page !== 'controls';
+    if (page === 'controls') this.renderControls();
+    this.syncHint();
+    this.panel.scrollTop = 0;
+    if (!this.open || page === from) return;
+    // keyboard / controller focus: the page's first control, or back on the list button that opened the page
+    const target = page === 'main' ? this.panel.querySelector(`[data-go="${from}"]`) : this.focusables()[0];
+    (target && target.offsetParent !== null ? target : this.resumeBtn).focus({ preventScroll: true });
+  }
+
+  /** Back: from a page to the list; from the list, resume. */
+  back() {
+    if (this.page !== 'main') this.go('main');
+    else this.hide();
   }
 
   /** One setting changed: clamp, apply live, refresh the readouts and save (debounced while dragging). */
@@ -261,6 +362,7 @@ export class PauseMenu {
     if (this.open) return;
     // Restart is a mission action: it is hidden in Free Drive and anywhere no mission is running.
     this.restartBtn.hidden = !this.canRestart?.();
+    this.go('main'); // (always opens on the list)
     this.open = true;
     this._prevFocus = document.activeElement;
     this.input.menu = true;
@@ -300,9 +402,10 @@ export class PauseMenu {
     if (this.open) this.hide(); else this.show();
   }
 
-  /** Game controller: up / down moves the focus, left / right changes a slider or select. */
+  /** Game controller: up / down moves the focus, left / right changes a slider or select (on the list: moves too). */
   gamepadNav(dx, dy) {
     if (!this.open) return;
+    if (!dy && this.page === 'main') dy = dx; // (the list wraps into two columns on a short landscape phone)
     if (dy) {
       const list = this.focusables();
       if (!list.length) return;
@@ -339,9 +442,9 @@ export class PauseMenu {
     if (el && this.panel?.contains?.(el) && el.tagName === 'BUTTON' && !el.disabled) el.click();
   }
 
-  /** Game controller: B closes the pause menu. */
+  /** Game controller: B goes back a page, or closes the pause menu from the list. */
   gamepadBack() {
-    if (this.open) this.hide();
+    if (this.open) this.back();
   }
 
   /** Keys while open (returns true = consumed, nothing reaches the car or the other shortcuts). */
@@ -351,6 +454,11 @@ export class PauseMenu {
     if (e.code === 'KeyP') {
       e.preventDefault();
       if (!e.repeat) this.hide();
+      return true;
+    }
+    if (e.code === 'Backspace') { // back a page (the list: nothing — P resumes)
+      e.preventDefault();
+      if (!e.repeat && this.page !== 'main') this.go('main');
       return true;
     }
     if (e.code === 'Tab') { // modal: Tab cycles inside the panel, never into the hidden HUD

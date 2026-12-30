@@ -445,8 +445,6 @@ void RE_IndirectDiffuse_Toon(`,
     return true;
   };
   input.on('KeyM', () => { if (storyScreen.open) return; hud.toggleBigMap(false); carSelect.show(); });
-  hud.onModeClick = () => { if (storyScreen.open) return; hud.toggleBigMap(false); carSelect.toggle(); };
-  hud.onStoryClick = () => { if (carSelect.open) return; hud.toggleBigMap(false); storyScreen.toggle(); };
   // the big map (north up): Tab, or tap / click the minimap; driving waits while it's open
   input.on('Tab', () => { if (!carSelect.open && !pauseMenu?.open && !storyScreen.open) hud.toggleBigMap(); });
   hud.onBigMap = (open) => {
@@ -855,6 +853,8 @@ void RE_IndirectDiffuse_Toon(`,
       rig.snap(player);
     },
     onChangeVehicle: () => { carSelect.show(); }, // the pause menu already dismissed itself; the car screen keeps the game paused
+    onStory: () => { storyScreen.show(); }, // (likewise the story screen)
+    hasGamepad: () => !!gamepad?.connected, // the Controls page shows the controller's buttons while one is connected
   });
   hud.onPauseClick = () => { if (!carSelect.open && !storyScreen.open && !hud.bigOpen) pauseMenu.show(); };
   const togglePause = () => { if (!carSelect.open && !storyScreen.open && !hud.bigOpen) pauseMenu.toggle(); };
@@ -864,7 +864,9 @@ void RE_IndirectDiffuse_Toon(`,
     onPause: () => togglePause(),
     onRadio: () => { if (!input.menu) audio.nextStation(); },
     onMap: () => { if (!carSelect.open && !pauseMenu.open && !storyScreen.open) hud.toggleBigMap(); },
+    onKids: () => { if (!input.menu) setKidsControl(!kidsOn); }, // (R3, pressing the right stick: like K)
     isMenuOpen: () => pauseMenu.open || carSelect.open || storyScreen.open,
+    onPadsChange: () => pauseMenu.padsChanged(), // (a controller came or went: the open pause menu's controls follow)
     onMenuNav: (dx, dy) => {
       if (pauseMenu.open) pauseMenu.gamepadNav(dx, dy);
       else if (carSelect.open) carSelect.gamepadNav(dx, dy);

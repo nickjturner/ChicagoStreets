@@ -8,12 +8,15 @@
 //   A (0) / R2 (7)                    accelerate
 //   B (1) / L2 (6)                    brake / reverse
 //   Y (3)                             handbrake
+//   R1 (5)                            NOS (race; held like the N key, so each boost is a fresh press)
 //   X (2)                             change camera
 //   L1 (4)                            next radio station
+//   R3 (11, press the right stick)    kids control on / off (hard to hit by accident mid-drive)
 //   Select / Back (8)                 open / close the big map
 //   Start (9)                         open / close the pause menu
 // While the pause menu is open: D-pad / left stick up-down moves the focus, left-right changes a
-// slider or select, A presses the focused button, B closes the menu.
+// slider or select, A presses the focused button, B goes back a page (from the list: closes the menu).
+// The pause menu's Controls page lists these buttons while a controller is connected (`connected`).
 // More buttons can be added with `onButton(index, fn)`.
 const STICK_DEAD = 0.18; // left stick deadzone
 const STICK_EXPO = 1.8; // >1 = gentler near the centre, so small pushes make small turns
@@ -23,7 +26,7 @@ const MENU_DELAY = 0.4; // s held before a direction repeats
 const MENU_REPEAT = 0.12; // s between repeats
 
 // standard (positional) mapping button indices
-export const PAD_BUTTON = { A: 0, B: 1, X: 2, Y: 3, L1: 4, R1: 5, L2: 6, R2: 7, BACK: 8, START: 9, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15 };
+export const PAD_BUTTON = { A: 0, B: 1, X: 2, Y: 3, L1: 4, R1: 5, L2: 6, R2: 7, BACK: 8, START: 9, L3: 10, R3: 11, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15 };
 // Nintendo face labels: the controller reports them in label order (A = 0, B = 1, X = 2, Y = 3)
 export const NINTENDO_BUTTON = { A: PAD_BUTTON.A, B: PAD_BUTTON.B, X: PAD_BUTTON.X, Y: PAD_BUTTON.Y };
 
@@ -36,25 +39,34 @@ const btnValue = (buttons, i) => {
 export class GamepadControls {
   /**
    * @param {import('./input.js').Input} input
-   * @param {{ onCamera?: () => void, onPause?: () => void, onRadio?: () => void, onMap?: () => void,
+   * @param {{ onCamera?: () => void, onPause?: () => void, onRadio?: () => void, onMap?: () => void, onKids?: () => void,
    *   isMenuOpen?: () => boolean, onMenuNav?: (dx: number, dy: number) => void,
-   *   onMenuConfirm?: () => void, onMenuBack?: () => void }} [actions]
+   *   onMenuConfirm?: () => void, onMenuBack?: () => void, onPadsChange?: (count: number) => void }} [actions]
+   *   (onPadsChange: the number of connected controllers changed)
    */
-  constructor(input, { onCamera, onPause, onRadio, onMap, isMenuOpen, onMenuNav, onMenuConfirm, onMenuBack } = {}) {
+  constructor(input, { onCamera, onPause, onRadio, onMap, onKids, isMenuOpen, onMenuNav, onMenuConfirm, onMenuBack, onPadsChange } = {}) {
     this.input = input;
     this.actions = new Map(); // button index → one-shot action (on press edge)
     if (onCamera) this.actions.set(NINTENDO_BUTTON.X, onCamera);
     if (onPause) this.actions.set(PAD_BUTTON.START, onPause);
     if (onRadio) this.actions.set(PAD_BUTTON.L1, onRadio);
     if (onMap) this.actions.set(PAD_BUTTON.BACK, onMap);
+    if (onKids) this.actions.set(PAD_BUTTON.R3, onKids);
     this.isMenuOpen = isMenuOpen;
     this.onMenuNav = onMenuNav;
     this.onMenuConfirm = onMenuConfirm;
     this.onMenuBack = onMenuBack;
+    this.onPadsChange = onPadsChange;
+    this.count = 0; // controllers connected (as the browser reports them: Safari may wait for a first button press)
     this.menu = { x: 0, y: 0, t: 0, confirm: false, back: false }; // menu navigation state
     this.pressed = new Map(); // gamepad index → Uint8Array of the buttons held last frame
     this._tick = this._tick.bind(this);
     this._raf = requestAnimationFrame(this._tick);
+  }
+
+  /** A controller is connected. */
+  get connected() {
+    return this.count > 0;
   }
 
   /** Add another button action later (standard mapping index, fires once per press). */
@@ -74,7 +86,7 @@ export class GamepadControls {
     const pads = navigator.getGamepads?.() ?? [];
     const out = this.input.pad;
     const menuOpen = !!this.isMenuOpen?.();
-    let steer = 0, throttle = 0, brake = 0, handbrake = false;
+    let steer = 0, throttle = 0, brake = 0, handbrake = false, nos = false;
     let menuX = 0, menuY = 0, menuConfirm = false, menuBack = false;
     const seen = new Set();
     for (const gp of pads) {
@@ -93,6 +105,7 @@ export class GamepadControls {
       throttle = Math.max(throttle, Math.min(1, up));
       brake = Math.max(brake, Math.min(1, down));
       if (btnValue(b, NINTENDO_BUTTON.Y) > 0.5) handbrake = true;
+      if (btnValue(b, PAD_BUTTON.R1) > 0.5) nos = true;
 
       // pause menu navigation (D-pad or left stick; A = confirm, B = back)
       if (menuOpen) {
@@ -118,6 +131,7 @@ export class GamepadControls {
     }
     // forget controllers that went away
     for (const i of [...this.pressed.keys()]) if (!seen.has(i)) this.pressed.delete(i);
+    if (seen.size !== this.count) { this.count = seen.size; this.onPadsChange?.(this.count); }
 
     // apply menu navigation with press + hold repeat
     const m = this.menu;
@@ -144,5 +158,6 @@ export class GamepadControls {
     out.throttle = throttle;
     out.brake = brake;
     out.handbrake = handbrake;
+    out.nos = nos;
   }
 }

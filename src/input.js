@@ -12,7 +12,7 @@ export class Input {
     // `turretFire` is true while the thumb is displaced past its deadzone (Fire Dispatch turret mode)
     this.touch = { steer: 0, throttle: 0, brake: 0, handbrake: false, turretAim: 0, turretFire: false };
     // analog, written by GamepadControls (game controller): steer +1 = left, pedals 0 … 1
-    this.pad = { steer: 0, throttle: 0, brake: 0, handbrake: false };
+    this.pad = { steer: 0, throttle: 0, brake: 0, handbrake: false, nos: false };
     this.touchDevice = false; // set by TouchControls on a phone / tablet
     this.assist = null; // { steer, throttle } from kids-control.js: the auto driver, used under the player's own controls
     this.vehicleSpeed = 0; // the player's forward speed (car.js writes it): touch braking turns into the handbrake at speed
@@ -51,9 +51,9 @@ export class Input {
     return this.assist?.steer ?? 0;
   }
   /** 0 … 1 */
-  /** Race NOS: N, or the touch NOS button. */
+  /** Race NOS: N, the touch NOS button, or the controller's R1. */
   get nos() {
-    return !this.blocked && (this.has('KeyN') || !!this.touch.nos);
+    return !this.blocked && (this.has('KeyN') || !!this.touch.nos || !!this.pad.nos);
   }
 
   /** 0 … 1. The player's throttle or brake overrides the assist's throttle. */
