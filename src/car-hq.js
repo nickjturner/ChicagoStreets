@@ -261,9 +261,9 @@ function rampFrom(K, sgn) {
 }
 /** The lean body's bend (see above). */
 function leanBodyWarp(kit) {
-  const s = kit.s, zs = s.L / 2 - s.endLen, S = s.shoulder, H = s.haunch;
+  const s = kit.s, zs = s.L / 2 - s.endLen, S = s.shoulder, H = s.haunch, P = s.tailPanel;
   return (g) => {
-    const { top, R, nose, tail } = kit.leanBody(), a = g.getAttribute('position').array, segs = kit.d.bevel;
+    const { top, R, nose, tail, rearAt } = kit.leanBody(), a = g.getAttribute('position').array, segs = kit.d.bevel;
     for (let i = 0; i < a.length; i += 3) {
       const x = a[i], y0 = a[i + 1], z0 = a[i + 2], r0 = R(z0);
       // the nose's and tail's corners rounded in plan (over the hood's and trunk's radius), then the top edge in section.
@@ -282,11 +282,14 @@ function leanBodyWarp(kit) {
       k *= 1 - E.pinch * f2;
       if (H) { // the haunches: the flank swelling out over each wheel, from over the arch's foot up through the shoulder
         const t = Math.min(1, Math.abs(Math.abs(z) - s.wheelZ) / H.w);
-        k *= 1 + H.b * (0.5 + 0.5 * Math.cos(Math.PI * t)) * smooth01((y - s.yB - 0.12) / 0.45);
+        k *= 1 + (z < 0 ? H.rb ?? H.b : H.b) * (0.5 + 0.5 * Math.cos(Math.PI * t)) * smooth01((y - s.yB - 0.12) / 0.45); // (rb: the rear hips, if fuller)
       }
       a[i] = Math.sign(x) * ax * k;
       a[i + 1] = y;
       a[i + 2] = z - Math.sign(z) * E.endK * f2 * Math.min(1.5, u * u);
+      // the tail panel sunk into the tail (s.tailPanel): what's on the tail face (or laid on it) inside the panel's
+      // window moves in by d, the deck's lip over it and the quarters' ends beside it standing proud (a frame round it)
+      if (P && z0 < 0 && Math.abs(x) <= P.x + 1e-4 && y0 >= P.y0 - 1e-4 && y0 <= P.y1 + 1e-4 && z0 < rearAt(y0) + 0.03) a[i + 2] += P.d;
     }
   };
 }
@@ -299,9 +302,11 @@ function leanGlassWarp(kit) {
       const x = a[i], z = a[i + 2], T = gtop(z);
       const [ax, y] = roundCorner(Math.abs(x), a[i + 1], s.ghHW - r, T - r, r, 0.045, segs), u = ax / s.hw;
       const E = z < 0 ? s.rearEnd ?? s : s, f = Math.max(0, Math.min(1, (Math.abs(z) - zs) / s.endLen)), f2 = f * f;
-      const k = (1 - s.th * Math.max(0, Math.min(1, (y - s.belt) / (s.roof - s.belt)))) * (1 - E.pinch * f2);
+      const up = Math.max(0, Math.min(1, (y - s.belt) / (s.roof - s.belt)));
+      const k = (1 - s.th * up) * (1 - E.pinch * f2);
       a[i] = Math.sign(x) * ax * k;
-      a[i + 1] = y;
+      // (s.crown: the roof bowed across the car, the windscreen's and back glass's top edges with it; nothing at the sides)
+      a[i + 1] = s.crown ? y + s.crown * up * (1 - Math.min(1, ax / s.ghHW) ** 2) : y;
       a[i + 2] = z - Math.sign(z) * E.endK * f2 * Math.min(1.5, u * u);
     }
   };
@@ -737,7 +742,8 @@ class Kit {
     // would shear the flank up and down it, and fold its thin pieces over)
     const zf = Math.max(...s.body.map((p) => p[0])), zr = Math.min(...s.body.map((p) => p[0]));
     const nose = () => zf, tail = () => zr;
-    return (this._lb = { top, R, nose, tail });
+    const rearAt = lineTable((y) => body.zAt(y, false), s.yB - 0.05, 1.6, 0.005); // (the tail face's z at a height, as the profile has it)
+    return (this._lb = { top, R, nose, tail, rearAt });
   }
   /** …and its glasshouse's top line. */
   leanGlass() {
@@ -900,7 +906,13 @@ function buildLeanShell(kit, bodyShape, arches) {
     if (y > top(z) - rr - 0.04 || nose(y) - z < rr || z - tail(y) < rr) for (let j = 1; j <= n; j++) out.push(s.hw - (rr * j) / n, -(s.hw - (rr * j) / n));
     if (Math.abs(z) > zs && y > s.yB + 0.06) out.push(...xl);
     out.sort((p, q) => p - q);
-    return out.filter((x, k) => k === 0 || x - out[k - 1] > 0.03);
+    let cols = out.filter((x, k) => k === 0 || x - out[k - 1] > 0.03);
+    const P = s.tailPanel; // (the sunk tail panel's sides: a column on its edge and one 12 mm out, the step between them)
+    if (P && z - tail(y) < 0.1 && y > P.y0 - 0.03 && y < P.y1 + 0.03) {
+      const e = [P.x, P.x + 0.012, -P.x, -P.x - 0.012];
+      cols = [...cols.filter((x) => e.every((c) => Math.abs(x - c) > 0.01)), ...e].sort((p, q) => p - q);
+    }
+    return cols;
   };
   // (no station at each point of the near-vertical nose and tail faces: they lie millimetres apart, and the flank between
   // would be full-height slivers; the faces bulge outward, so the cells hold without them — and get one where not)
@@ -912,28 +924,30 @@ function buildLeanShell(kit, bodyShape, arches) {
   const { gtop } = kit.leanGlass(), rg = r.glass, base = Math.min(...s.gh.map((p) => p[1]));
   const pillars = s.pillars ?? [], ghSt = [...planes, ...s.windows.flat(), ...s.roofZ, ...pillars.flat()];
   const ghRows = (z) => { const T = gtop(z), out = [s.yb, T - s.fw]; for (let j = 1; j <= n; j++) out.push(T - (rg * j) / n); return out.sort((p, q) => p - q); };
+  const [r0, r1] = s.roofZ, frameW = (z) => (!s.frame ? 0 : z < r1 ? s.frame.back : z > r0 ? s.frame.front : 0); // (s.frame: the pillars round the back glass and the windscreen, so wide)
   const ghCols = (z, y) => {
-    const out = [];
+    const out = [], fw = frameW(z);
     if (y > gtop(z) - rg - 0.04) for (let j = 1; j <= n; j++) out.push(s.ghHW - (rg * j) / n, -(s.ghHW - (rg * j) / n));
+    if (fw) out.push(s.ghHW - fw, -(s.ghHW - fw));
     if (Math.abs(z) > zs) out.push(...xl);
     out.sort((p, q) => p - q);
     return out.filter((x, k) => k === 0 || x - out[k - 1] > 0.03);
   };
   const gh = gridProfile(pts(ghShape), { hw: s.ghHW, b: 0.045, segs: d.bevel, stations: ghSt, rows: ghRows, cols: ghCols, skip: (z, y) => y < base + 0.005 });
-  const paint = [], glass = [], black = [], [r0, r1] = s.roofZ, inWindow = (z) => s.windows.some(([a, b]) => z < a && z > b);
+  const paint = [], glass = [], black = [], inWindow = (z) => s.windows.some(([a, b]) => z < a && z > b);
   for (const tri of gh) {
     const z = (tri.t[0][2] + tri.t[1][2] + tri.t[2][2]) / 3, y = (tri.t[0][1] + tri.t[1][1] + tri.t[2][1]) / 3, x = Math.abs(tri.t[0][0] + tri.t[1][0] + tri.t[2][0]) / 3;
     if (tri.cap) {
       if (y < s.yb - 1e-4 || y > gtop(z) - s.fw + 1e-4 || !inWindow(z)) paint.push(tri); // (between windows: a pillar in the paint)
       else if (pillars.some(([a, b]) => z < a && z > b)) black.push(tri);
       else glass.push(tri);
-    } else if ((z < r0 && z > r1) || x > s.ghHW - rg / n - 1e-4) paint.push(tri);
+    } else if ((z < r0 && z > r1) || x > s.ghHW - Math.max(rg / n, frameW(z)) - 1e-4) paint.push(tri);
     else glass.push(tri);
   }
   kit.paint(trisGeometry(paint), s.pillarKey ?? 'body', { crease: 0.86, warp: 'gh', area: true });
   kit.glass(trisGeometry(glass), 'glass', { tess: 0, area: true });
   if (black.length) kit.part(trisGeometry(black), FIN.gloss, { warp: 'gh', crease: 0.6, area: true });
-  kit.roofAt = (z) => gtop(z);
+  kit.roofAt = (z) => gtop(z) + (s.crown ?? 0) * Math.max(0, Math.min(1, (gtop(z) - s.belt) / (s.roof - s.belt))); // (on the middle of the roof: its crown in)
   wheelWells(kit, arches);
 }
 /** The inside of an arch: a strip along its curve from x0 to x1, faced towards the wheel, `inset` inside the cut. */
@@ -1097,16 +1111,26 @@ const SEDAN = {
 };
 // The hero: the game icon's late-'60s muscle coupe — a blunt grille face and a long, nearly flat hood, a short roof, the
 // rear glass sloping down to a short flat trunk deck that kicks up in a ducktail, and big, fat wheels under the haunches.
+// Round and full rather than slab-sided (the user, after the sedans' rework): the flanks roll in under the shoulder and swell
+// over the rear wheels (the hips), the top edges round over 10–14 cm; the cabin leans in (tumblehome) under a crowned roof
+// rolled into the side glass, broad sail panels round the back glass. The tail as on the icon: a black panel sunk between
+// the deck's lip and the quarters' ends (tailPanel), a lamp at each end of it, a heavy chrome bumper with the plate in it.
 const SPORT = {
   L: 5.0, W: 2.4, hw: 1.08, yB: 0.2, wheelR: 0.41, wheelZ: 1.55, wheelX: 0.9, tyreW: 0.33, rimFrac: 0.6, archR: 0.5, bevel: 0.022,
-  body: [[2.38, 0.2, 0.03], [2.48, 0.3, 0.05], [2.5, 0.5, 0.03], [2.5, 0.86, 0.03], [2.42, 0.93, 0.07], [0.62, 0.97, 0.14],
-    [-1.6, 0.98, 0.1], [-2.32, 1.04, 0.03], [-2.46, 1.0, 0.03], [-2.5, 0.64, 0.04], [-2.48, 0.34, 0.05], [-2.36, 0.2, 0.05]], // (that last corner kept wide: tighter, earcut bridged the rear arch)
-  belt: 0.96, roof: 1.37, th: 0.09, endK: 0.06, pinch: 0, endLen: 1.0, // (the cabin wide on the shoulders, little tumblehome: no bubble)
-  shoulder: 0.84, roll: 0.07, leanIn: 0.035, haunch: { w: 0.6, b: 0.025 }, // (the hips over the wheels)
-  // (the top edge rounded over 11 cm on the hood and deck, only 7 along the cabin: its glass is all but as wide as the body)
-  round: { knots: [[-2.1, 0.11], [-1.7, 0.07], [0.8, 0.07], [1.2, 0.11]], glass: 0.07 }, topZ: [-2.44, 2.4],
-  gh: [[0.72, 0.88, 0], [-0.12, 1.35, 0.14], [-0.72, 1.37, 0.26], [-1.62, 0.99, 0.06], [-1.62, 0.88, 0]],
-  ghHW: 1.01, windows: [[0.84, -0.78], [-0.86, -1.36]], fw: 0.058, yb: 0.99, roofZ: [-0.06, -0.94],
+  // (the tail face: points (r 0) at the sunk panel's top and bottom and 12 mm outside them, rows for its step)
+  // (the nose 12 cm shorter than the 5 m the car is counted as (user): L stays, so its handling and collisions don't change)
+  body: [[2.26, 0.2, 0.03], [2.36, 0.3, 0.05], [2.38, 0.5, 0.03], [2.38, 0.86, 0.03], [2.3, 0.93, 0.07], [0.62, 0.97, 0.14],
+    [-1.6, 0.98, 0.1], [-2.3, 1.045, 0.03], [-2.47, 1.005, 0.025], [-2.477, 0.962, 0], [-2.479, 0.95, 0], [-2.49, 0.64, 0], [-2.4905, 0.628, 0],
+    [-2.5, 0.5, 0.04], [-2.48, 0.34, 0.05], [-2.36, 0.2, 0.05]], // (that last corner kept wide: tighter, earcut bridged the rear arch)
+  belt: 0.96, roof: 1.43, th: 0.22, crown: 0.05, endK: 0.06, pinch: 0, endLen: 1.0, rearEnd: { endK: 0.06, pinch: 0.025 },
+  // (the cabin's foot all but as wide as the body — no bubble — leaning in 22% to the roof)
+  shoulder: 0.84, roll: 0.1, leanIn: 0.03, haunch: { w: 0.6, b: 0.03, rb: 0.055 }, // (the hips over the rear wheels fuller)
+  // (the top edge rounded over 13 cm on the hood and deck, 10 along the cabin: no more than hw − ghHW, or the glass overhangs it)
+  round: { knots: [[-2.1, 0.13], [-1.7, 0.1], [0.8, 0.1], [1.2, 0.13]], glass: 0.15 }, topZ: [-2.44, 2.28],
+  gh: [[0.72, 0.88, 0], [-0.12, 1.41, 0.14], [-0.72, 1.43, 0.26], [-1.62, 0.99, 0.06], [-1.62, 0.88, 0]], // (the roof 6 cm up (user))
+  ghHW: 0.975, windows: [[0.84, -0.78], [-0.86, -1.36]], fw: 0.058, yb: 0.99, roofZ: [-0.06, -0.94],
+  frame: { back: 0.16, front: 0.05 }, // (broad sail panels round the back glass; the windscreen's pillars)
+  tailPanel: { x: 0.88, y0: 0.64, y1: 0.95, d: 0.06 }, // (sunk 6 cm: |x| ≤ x, y0 ≤ y ≤ y1 — on the body's tail face's rows)
   rim: 'mag5', rimFin: 'alloy', caliper: 'red', dish: 0.03,
   mirror: { z: 0.5, y: 1.04 }, handles: [-0.44], doors: [0.92, -0.84],
 };
@@ -1417,7 +1441,7 @@ function sideText(kit, text, at, y0, px, fin, off = 0.0045) {
 function dressSport(kit) {
   const s = kit.s, d = kit.d;
   // the hood's power bulge
-  kit.top([[2.05, -0.03, 0], [1.75, 0.032, 0.3], [0.95, 0.05, 0.08], [0.86, -0.03, 0]], 0.4, null, { key: 'body', bevel: 0.03 });
+  kit.top([[1.94, -0.03, 0], [1.66, 0.032, 0.3], [0.95, 0.05, 0.08], [0.86, -0.03, 0]], 0.4, null, { key: 'body', bevel: 0.03 });
   // the nose: a black grille across it, quad round headlamps, a chrome bumper blade
   kit.front(rect(-0.95, 0.5, 0.95, 0.78, 0.04), 0.012, FIN.gloss, { inset: 0.006, both: false });
   if (!d.min) for (let i = 0; i < 3; i++) kit.front(rect(-0.25, 0.55 + i * 0.075, 0.25, 0.565 + i * 0.075, 0.005), 0.008, FIN.chrome, { inset: -0.005, both: false });
@@ -1425,18 +1449,41 @@ function dressSport(kit) {
   bumperBlade(kit, 0.36, 0.5, 1.07, true);
   plate(kit, 0.27);
   kit.front(rect(0.87, 0.53, 0.94, 0.6, 0.01), 0.01, FIN.ind, { inset: -0.004 });
-  // the tail, as on the icon: a black panel, two wide solid lamps with a hot core, a silver bumper blade, a dark plate
-  // under it, twin pipes
-  kit.rear(rect(-0.98, 0.66, 0.98, 0.94, 0.04), 0.012, FIN.gloss, { inset: 0.006, both: false });
-  kit.rear(rect(0.1, 0.69, 0.93, 0.91, 0.03), 0.012, FIN.tailHero, { inset: 0.0 });
-  if (!d.min) kit.rear(rect(0.18, 0.765, 0.85, 0.835, 0.02), 0.006, FIN.tailCore, { inset: -0.008 });
-  bumperBlade(kit, 0.44, 0.6, 1.08, false);
-  plate(kit, 0.33, { rear: true, inset: 0.0, dark: true });
-  exhaust(kit, [-0.62, 0.62], 0.23, 0.04);
+  // the tail, as on the icon: the black panel sunk between the deck's lip and the quarters' ends (s.tailPanel: the warp sinks
+  // all of this with it), a lamp at each end of it — two glowing red-orange bars, a hot core in each — and the panel black
+  // between them; a heavy chrome bumper under it, wrapping the corners, the plate in a dark notch in its middle; a black
+  // valance under that (no pipes in sight: the icon shows none)
+  const P = s.tailPanel;
+  kit.rear(rect(-P.x, P.y0, P.x, P.y1, 0), 0.008, FIN.gloss, { inset: 0.004, both: false });
+  for (const [y0, y1] of [[0.69, 0.79], [0.804, 0.904]]) {
+    kit.rear(rect(0.39, y0, 0.84, y1, 0.012), 0.012, FIN.tailHero, { inset: 0 });
+    if (!d.min) kit.rear(rect(0.43, y0 + 0.03, 0.8, y1 - 0.03, 0.008), 0.006, FIN.tailCore, { inset: -0.008 });
+  }
+  heavyBumper(kit, 0.33, 0.626, 1.08, { out: 0.1, notch: { x: 0.21, y: 0.5 } });
+  kit.rear(rect(-0.23, 0.31, 0.23, 0.52, 0.01), 0.03, FIN.black, { inset: 0.004, both: false }); // (the notch's back)
+  plate(kit, 0.415, { rear: true, w: 0.3, h: 0.15, inset: -0.026, dark: false });
+  kit.rear(rect(-0.96, 0.21, 0.96, 0.345, 0.03), 0.012, FIN.black, { inset: 0.008, both: false });
   flanks(kit, { handle: FIN.chrome, skirtTop: 0.27 });
   mirrors(kit, FIN.chrome);
   wipers(kit);
-  if (!d.min) for (const [z, fin] of [[1.95, FIN.marker], [-2.05, FIN.tail]]) kit.side(rect(z - 0.07, 0.6, z + 0.07, 0.64, 0.015), -0.003, 0.008, fin, { bevel: 0.003 });
+  if (!d.min) for (const [z, fin] of [[2.11, FIN.marker], [-2.05, FIN.tail]]) kit.side(rect(z - 0.07, 0.6, z + 0.07, 0.64, 0.015), -0.003, 0.008, fin, { bevel: 0.003 });
+}
+/**
+ * The hero's heavy chrome bumper across the tail, as on the icon: tall, standing `out` proud of the tail, its face upright,
+ * its foot tucked under, a flat top that catches the light, its ends wrapping round the corners (cut where they bend);
+ * `notch` ({ x, y }): a notch in its middle, |x| < x under y, for the plate.
+ */
+function heavyBumper(kit, y0, y1, hx, { out = 0.1, notch = null } = {}) {
+  const d = kit.d, zs = (y) => kit.body.zAt(y, false), zm = Math.min(zs(y0), zs(y1), zs((y0 + y1) / 2));
+  const top = [[zm - out, y1 - 0.025, 0.02], [zm - out + 0.012, y1, 0.012], [zm + 0.03, y1, 0.01]];
+  const full = [[zm + 0.03, y0, 0.01], [zm - out * 0.65, y0 + 0.012, 0.02], [zm - out, y0 + 0.07, 0.03], ...top];
+  const tess = (g) => kit.cut.across(g, -(kit.s.L / 2 - 0.05));
+  // (no bevel round the pieces' ends: where they meet over the notch it would cut a groove across the face)
+  const piece = (prof, x0, x1) => kit.part(extrudeAcross(shapeOf(prof), x0, x1, 0, d, 1, d.pc + 1, 0), FIN.chrome, { crease: 0.7, tess });
+  if (!notch) return piece(full, -hx, hx);
+  piece(full, notch.x, hx);
+  piece(full, -hx, -notch.x);
+  piece([[zm + 0.03, notch.y, 0.005], [zm - out, notch.y, 0.012], ...top], -notch.x, notch.x); // (over the notch: the same face, cut flat under)
 }
 /** A chrome bumper blade across the nose or tail, from y0 to y1, standing proud of the panel. */
 function bumperBlade(kit, y0, y1, hx, front) {
