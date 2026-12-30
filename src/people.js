@@ -131,7 +131,7 @@ const lineAt = (K, psi) => {
  * columns — each from its own point on the hairline up to the crown, so no face folds — whose foot sits on the head
  * (no gap under the edge) wherever there's head under it. `quiff`: the front lifted. Returns rings, bottom to top.
  */
-function shellRings(N, K, t, top, { drop = null, flare = 0, quiff = false, far = false, steps = far ? 4 : N >= 16 ? 9 : 7 } = {}) {
+function shellRings(N, K, t, top, { drop = null, flare = 0, quiff = false, wavy = false, far = false, steps = far ? 4 : N >= 16 ? 9 : 7 } = {}) {
   const H = far ? HEAD_FAR.map((i) => HEAD[i]) : HEAD;
   let prof = [];
   for (let i = 1; i < H.length; i++) {
@@ -155,6 +155,10 @@ function shellRings(N, K, t, top, { drop = null, flare = 0, quiff = false, far =
       const S = at(onHead ? H : prof, y), e = onHead ? 0.001 : 0;
       let p = [(S.a + e) * dx, y, S.cz + (S.b + e) * dz];
       if (quiff) { const q = Math.max(0, Math.cos(psi)) ** 2 * Math.min(1, Math.max(0, (y - 1.655) / 0.05)) * 0.02; p = [p[0], p[1] + q, p[2] + q * 0.6]; }
+      if (wavy && !onHead) { // (soft ridges running round the head, so the short hair reads as tousled, not a smooth cap)
+        const f = 1 + Math.sin(((k / steps) * Math.PI) / 2) * 0.06 * Math.sin(3 * psi + 15 * y) * Math.sin(2 * psi - 12 * y + 0.7);
+        p = [p[0] * f, p[1] + Math.max(0, Math.sin(((k / steps) * Math.PI) / 2)) * 0.008 * Math.sin(4 * psi + 11 * y), p[2] * f];
+      }
       col.push(p);
     }
     cols.push(col);
@@ -479,6 +483,7 @@ export function buildPerson(o = {}) {
     if (hs === 'long' || hs === 'fringe') shell(LINES[hs], 0.012, 0.02, hc, { drop: 1.35, flare: 0.012 });
     else if (hs === 'bob') shell(LINES.bob, 0.016, 0.022, hc, { drop: 1.49, flare: 0.016 });
     else if (hs === 'afro') shell(LINES.short, 0.032, 0.05, hc);
+    else if (hs === 'tousled') shell(LINES.short, 0.016, 0.03, hc, { wavy: true }); // short, wavy, a little fuller
     else shell(LINES.short, { buzz: 0.003, crop: 0.006, ponytail: 0.008, bun: 0.008 }[hs] ?? 0.01, { buzz: 0.004, crop: 0.009, ponytail: 0.012, bun: 0.012 }[hs] ?? 0.018, hc, { quiff: hs === 'side' });
     if (hs === 'ponytail') tube(pb, [[0, P(1.676), -0.098], [0, P(1.6), -0.132], [0, P(1.47), -0.135]], [[0.03, 0.026], [0.034, 0.03], [0.014, 0.014]], hc, far ? 4 : 6, { capStart: true, capEnd: true });
     if (hs === 'bun') loft(pb, [[1.664, 0.022], [1.684, 0.04], [1.712, 0.04], [1.73, 0.02]].map(([y, r]) => ring(far ? 6 : 8, P(y), r, r * 0.9, 0, -0.112, 2.2)), hc, { capStart: true, capEnd: true });

@@ -7,8 +7,8 @@
 //               • an old black-and-white cruiser with two singers in black suits, hats and dark glasses
 //                 dancing at their mic stands: always out, somewhere inside the L's loop (a new spot each visit)
 //               • the beef sandwich shop at 666 N Orleans, on the west side (Mr. Beef's low-poly brick
-//                 stand with its white single-storey wing along the south wall, its sign a beef sandwich
-//                 instead of the name), a little car park south of it, and Sydney and Carmy in the lot
+//                 stand with its white single-storey wing along the south wall, its signs a beef sandwich
+//                 and a hanging BEEF blade), a little car park south of it, and Sydney and Carmy in the lot
 //               • the Bucket Boys: five seated street drummers on the east Michigan Ave sidewalk a block
 //                 south of Millennium Park, across from the Art Institute, beating upside-down 5-gallon
 //                 buckets (a bucket groove fades in with distance — see bucketCue in audio/music.js)
@@ -706,19 +706,45 @@ function preacher() {
 }
 
 /**
- * A cook in a white tee and a blue apron, standing at their feet facing +z (Sydney's hair in braids,
- * Carmy's stubbled). Built on the shared person() figure, so the proportions match every pedestrian.
+ * A cook in a white tee and a blue apron, standing at their feet facing +z: Sydney with her braids and
+ * a bead at each end, Carmy with his short, wavy brown hair. Built on the near (lod 0) figure from
+ * people.js, the most detailed pedestrian model, so the proportions match every pedestrian.
  */
 function apronCook(o = {}) {
-  const pb = person({ ...o, coat: '#f4f2ec', sleeve: 'short', sex: o.braids ? 'f' : 'm', hairStyle: o.braids ? 'crop' : undefined }), f = pb.fig, k = f.k, H = f.head, hs = H.w / 0.2;
-  const apron = o.apron ?? '#2f5f9e', tie = '#24487a', hem = f.T[0].y, waist = f.hip + 0.1 * k, chest = f.T[1].y;
+  const pb = person({
+    ...o, lod: 0, style: 'tee', coat: '#f4f2ec', sleeve: 'short', hat: false,
+    sex: o.braids ? 'f' : 'm', hairStyle: o.hairStyle ?? (o.braids ? 'crop' : 'short'),
+  });
+  const f = pb.fig, k = f.k, H = f.head, hair = o.hair ?? '#1f1815';
+  const apron = o.apron ?? '#2f5f9e', tie = shade(apron, 0.78), hem = f.T[0].y, waist = f.hip + 0.1 * k, chest = f.T[1].y;
   const front = (y, lift) => { const t = torsoAt(f, y); return t.z + t.d / 2 + lift; };
   onTorso(pb, f, waist, chest - 0.02 * k, 0, 0.28 * k * f.g, apron); // bib
   frustum(pb, hem - 0.42 * k, waist, { w: 0.48 * k * f.g, d: 0.02, z: front(hem, 0.03) }, { w: 0.46 * k * f.g, d: 0.02, z: front(waist, 0.014) }, apron); // skirt, out over the trousers
   torsoBand(pb, f, waist, 0.07 * k, tie); // the strings, round the waist …
   onTorso(pb, f, waist - 0.26 * k, waist, 0, 0.1 * k, tie, { back: true }); // … tied at the back
   for (const s of [-1, 1]) onTorso(pb, f, chest - 0.02 * k, f.T[2].y, s * 0.11 * k, 0.05 * k, apron); // neck straps
-  if (o.braids) for (const s of [-1, 1]) limb(pb, [s * 0.08 * hs, H.brow, -0.09 * hs], [s * 0.1 * k, chest - 0.2 * k, -front(chest, 0.04)], [0.07 * k, 0.07 * k], [0.06 * k, 0.06 * k], o.hair ?? '#1f1815');
+  if (o.braids) { // Sydney's braids: two each side, over the shoulders and down the chest, a bead at each end
+    for (const sx of [-1, 1]) for (const [out, back, drop, w] of [[0.92, 0, 0, 0.032], [1.08, 0.045, 0.06, 0.027]]) {
+      const x = sx * 0.08 * out;
+      const p0 = [sx * 0.065, H.brow - 0.02, -0.018 - back * 0.3];
+      const p1 = [x, H.y0 + 0.01, 0.028 - back * 0.6];
+      const y2 = chest + 0.05 - drop, p2 = [x * 1.05, y2, front(y2, 0.03 + back * 0.5)];
+      const y3 = chest - (0.2 + drop) * k, p3 = [x, y3, front(y3, 0.035 + back * 0.5)];
+      limb(pb, p0, p1, [w, w], [w, w], hair);
+      limb(pb, p1, p2, [w, w], [w * 0.95, w * 0.95], hair);
+      limb(pb, p2, p3, [w * 0.95, w * 0.95], [w * 0.7, w * 0.7], hair);
+      geo(pb, ICO, mat(p3[0], p3[1] - 0.014, p3[2], 0.018, 0.024, 0.018), '#c9a35a');
+    }
+  }
+  if (o.dorag) { // Sydney's red durag: the wrap over the crown, the band round the brow, and the knot and tails at the back
+    const red = o.dorag, darkRed = shade(red, 0.78), cy = H.brow + 0.012, cz = -0.006;
+    geo(pb, new THREE.SphereGeometry(1, 14, 8, 0, Math.PI * 2, 0, 1.75), mat(0, cy, cz, 0.087, 0.1, 0.107), red);
+    geo(pb, new THREE.CylinderGeometry(0.087, 0.089, 0.05, 16, 1, true), mat(0, H.brow + 0.005, cz, 1, 1, 1.23), darkRed);
+    geo(pb, ICO, mat(0.01, H.brow + 0.005, -0.116, 0.03, 0.026, 0.025), darkRed); // the knot
+    limb(pb, [0.01, H.brow, -0.118], [-0.015, H.y0 - 0.01, -0.135], [0.03, 0.018], [0.028, 0.014], red);
+    limb(pb, [0.02, H.brow - 0.01, -0.115], [0.05, H.y0 - 0.02, -0.12], [0.028, 0.018], [0.022, 0.012], darkRed);
+  }
+  if (o.height) for (let i = 1; i < pb.pos.length; i += 3) pb.pos[i] *= o.height; // (a shorter figure, feet still on the ground)
   return pb;
 }
 
@@ -748,6 +774,31 @@ function beefSandwichSign(w = 4.6, h = 2.4, frame = '#b5342f') {
   pb.box(0, cy + 0.62, 0.16, 2 * hw - 0.5, 0.16, 0.09, bun);
   for (let i = 0; i < 6; i++) pb.box(-hw + 0.34 + (i / 5) * (2 * hw - 0.68), cy + 0.7 - (i % 2) * 0.02, 0.23, 0.09, 0.05, 0.03, crumb); // sesame seeds
   return pb;
+}
+
+// Letters for the hanging blade sign: a chunky 5×7 pixel font (B, E and F only).
+const BEEF_FONT = {
+  B: ['####.', '#...#', '#...#', '####.', '#...#', '#...#', '####.'],
+  E: ['#####', '#....', '#....', '####.', '#....', '#....', '#####'],
+  F: ['#####', '#....', '#....', '####.', '#....', '#....', '#....'],
+};
+/** The word BEEF in raised pixel letters on both faces (±x) of the blade sign at (bx, by, bz). */
+function beefBladeLetters(pb, bx, by, bz, cell, color) {
+  const word = 'BEEF', cols = word.length * 6 - 1, thick = 0.03;
+  for (const s of [-1, 1]) for (let li = 0; li < word.length; li++) {
+    const rows = BEEF_FONT[word[li]];
+    rows.forEach((row, r) => {
+      for (let c = 0; c < row.length; c++) {
+        if (row[c] !== '#') continue;
+        let e = c;
+        while (e + 1 < row.length && row[e + 1] === '#') e++;
+        const a0 = (li * 6 - cols / 2 + c) * cell, a1 = (li * 6 - cols / 2 + e + 1) * cell;
+        const z = bz + s * (a0 + a1) / 2; // (reads left to right on each face after mirrorX)
+        pb.box(bx + s * 0.105, by + (3 - r) * cell, z, thick, cell, a1 - a0, color);
+        c = e;
+      }
+    });
+  }
 }
 
 // The cooks in the car park (final frame: +z faces Orleans, +x runs north): just south of the white
@@ -834,19 +885,14 @@ function beefShop() {
   }
   merge(pb, beefSandwichSign(4.6, 2.4), -7, 5.2, 0.02); // the shop's sign: a beef sandwich
 
-  // a projecting blade sign at the south corner, a little sandwich on both faces
+  // a projecting blade sign at the south corner, BEEF lettered on both faces
   const bx = -1.1, bz = 1.35, by = 5.9;
-  beam(pb, [bx, by + 0.55, 0.04], [bx, by + 0.55, bz], 0.1, steel);
-  beam(pb, [bx, by - 0.6, 0.04], [bx, by + 0.3, bz], 0.08, steel);
-  pb.box(bx, by, bz, 0.14, 1.9, 1.4, red);
-  pb.box(bx, by, bz, 0.18, 1.64, 1.14, '#f3ecda', LAMP.sign);
-  for (const s of [-1, 1]) {
-    pb.box(bx + s * 0.11, by - 0.24, bz, 0.04, 0.24, 0.9, '#d9a45f');
-    pb.box(bx + s * 0.11, by, bz, 0.04, 0.16, 0.96, '#6f3a22');
-    pb.box(bx + s * 0.11, by + 0.24, bz, 0.04, 0.26, 0.86, '#d9a45f');
-    pb.box(bx + s * 0.11, by - 0.02, bz + 0.34, 0.04, 0.1, 0.1, '#3f7a3a');
-  }
-  pb.box(bx, by - 1.0, bz, 0.12, 0.12, 0.12, '#fff1c8', LAMP.head);
+  beam(pb, [bx, by + 0.45, 0.04], [bx, by + 0.45, bz], 0.1, steel);
+  beam(pb, [bx, by - 0.5, 0.04], [bx, by + 0.25, bz], 0.08, steel);
+  pb.box(bx, by, bz, 0.14, 1.25, 2.0, red);
+  pb.box(bx, by, bz, 0.18, 1.05, 1.72, '#f3ecda', LAMP.sign);
+  beefBladeLetters(pb, bx, by, bz, 0.065, '#7a221e');
+  pb.box(bx, by - 0.95, bz, 0.12, 0.12, 0.12, '#fff1c8', LAMP.head);
 
   // --- the south wall, facing the car park ------------------------------------------------------
   merge(pb, beefSandwichSign(4.2, 2.1, '#9c6a3c'), 0.06, 4.6, -6, Math.PI / 2); // a painted sandwich
@@ -883,12 +929,14 @@ function beefShop() {
   for (const y of [0.55, 1.1]) pb.box(14.4, y, -9.5, 0.06, 0.06, 19.0, dark);
   pb.box(4.6, 1.8, -1.2, 0.1, 3.6, 0.1, '#9aa1ad'); // the P sign on its mast
   pb.box(4.6, 3.75, -1.2, 1.3, 1.3, 0.1, '#2459c9');
-  for (const [px, py, pw, ph] of [[-0.28, 0, 0.16, 0.9], [-0.02, 0.3, 0.36, 0.2], [-0.02, 0, 0.36, 0.2], [-0.24, 0.15, 0.2, 0.56]]) pb.box(4.6 + px, 3.75 + py, -1.14, pw, ph, 0.04, '#ffffff');
+  // a capital P: the stem on the left, the bowl closed on the upper half (px is flipped so it reads
+  // correctly after mirrorX)
+  for (const [px, py, pw, ph] of [[0.30, 0, 0.2, 1.0], [-0.10, 0.4, 0.6, 0.2], [-0.10, 0, 0.6, 0.2], [-0.30, 0.25, 0.2, 0.5]]) pb.box(4.6 + px, 3.75 + py, -1.14, pw, ph, 0.04, '#ffffff');
 
   // --- Sydney and Carmy, out front in their whites and blues ------------------------------------
   const cooks = [
-    { skin: SKIN[8], hair: HAIR[1], braids: true, apron: '#2f5f9e', legs: '#33415c', shoes: '#f2f0e8' },
-    { skin: SKIN[2], hair: HAIR[3], stubble: true, apron: '#24548c', legs: '#2b2f3a', shoes: '#1f2128' },
+    { skin: SKIN[10], hair: HAIR[1], braids: true, hairStyle: 'crop', dorag: '#b3262b', apron: '#2f5f9e', legs: '#33415c', shoes: '#f2f0e8' }, // Sydney
+    { skin: SKIN[2], hair: HAIR[3], hairStyle: 'tousled', seed: 'carmy2', girth: 1.03, height: 0.94, apron: '#24548c', legs: '#2b2f3a', shoes: '#1f2128' }, // Carmy
   ];
   return { pb, cooks };
 }
