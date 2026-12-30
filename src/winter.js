@@ -2,7 +2,8 @@
 //   • Snow: sidewalks, plazas, lawns and parks go matte off-white (the paving and mowing patterns swap for
 //     soft drifts), the streets are plowed and salted (a pale weathered grey, salt blooms), flat roofs carry snow, trees are frosted, planters
 //     wear snow caps (riverwalk.js / street-dining.js).
-//   • Tire tracks: the player's rear wheels — and the cars near you — print darker tracks on the road. They
+//   • Tire tracks: the player's rear wheels — and the cars near you — print darker tracks on snow-covered
+//     surfaces (sidewalks, plazas, park decks), never on the plowed asphalt. They
 //     live in one ring buffer (an InstancedMesh of 1800 marks; the oldest are overwritten), so driving all
 //     day never adds a draw call.
 //   • One Streets & Sanitation salt / plow truck works the main routes (plow-patrol.js), on the flatbed pipe
@@ -43,7 +44,7 @@ export function applyWinterLook(families) {
 export class Winter {
   constructor(scene, traffic, city) {
     this.clock = 0;
-    this.tracks = WINTER ? new TireTracks(scene) : null;
+    this.tracks = WINTER ? new TireTracks(scene, city?.surface) : null;
     this.patrol = WINTER ? new PlowPatrol({ traffic, city }) : null;
   }
 
@@ -59,8 +60,9 @@ export class Winter {
 
 /** Tire tracks in the slush: a ring buffer of flat dark marks, one draw call however far you drive. */
 class TireTracks {
-  constructor(scene, cap = 1800) {
+  constructor(scene, surface, cap = 1800) {
     this.cap = cap;
+    this.surface = surface;
     const geo = new THREE.PlaneGeometry(0.42, 1).rotateX(-Math.PI / 2).translate(0, 0, 0.5); // along +z, 0 → 1
     const mat = new THREE.MeshBasicMaterial({ color: TRACK, transparent: true, opacity: 0.55, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
     this.mesh = new THREE.InstancedMesh(geo, mat, cap);
@@ -81,8 +83,14 @@ class TireTracks {
     this._up = new THREE.Vector3(0, 1, 0);
   }
 
+  /** True on a raised, snow-covered surface (sidewalk, plaza, park deck) — not on the asphalt. */
+  snowy(x, z) {
+    return (this.surface ? this.surface.heightAt(x, z) : 0) >= SLAB_H - 0.01;
+  }
+
   /** A wheel at (x, y, z): lay a mark from its last spot once it has moved `step` metres. */
   wheel(key, x, y, z, step) {
+    if (!this.snowy(x, z)) { this.last.delete(key); return; } // no tracks on plowed asphalt
     const prev = this.last.get(key);
     if (!prev) { this.last.set(key, [x, y, z]); return; }
     const dx = x - prev[0], dz = z - prev[2], d = Math.hypot(dx, dz);
