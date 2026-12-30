@@ -24,6 +24,7 @@ import { SLAB_H } from './mapData.js';
 import { Polyline } from './path.js';
 import { beachDepthNear } from './beaches.js';
 import { openingOn, STONE, ROUND, DOOR } from './churches.js';
+import { brachiosaurus, brachioFeet } from './brachiosaurus.js';
 
 const MARBLE = '#f1ece2', MARBLE_SH = '#ddd6ca', MARBLE_DK = '#c9c1b4', ROOF = '#b9b3c4', SKY = '#c7dbe8', GLASS = '#9fc8dc';
 const GRANITE = '#c79c9a', GRANITE_DK = '#a77e80', COPPER = '#5f8f84', STEP = '#e3ddd2';
@@ -168,9 +169,10 @@ function openingsZ(B, xs, zf, nz, w, y0, y1, kind, color) {
 function openingsX(B, zs, xf, nx, w, y0, y1, kind, color) {
   for (const z of zs) openingOn(B, [xf, z - w / 2], [xf, z + w / 2], [nx, 0], y0, y1, kind, color);
 }
-/** Pilaster strips along a long facade z = zf from x0 to x1 (every `gap` m), y0 → y1, standing out by `out`. */
-function pilasters(B, x0, x1, zf, nz, y0, y1, gap, color) {
-  for (let x = x0 + gap / 2; x < x1; x += gap) B.box(x - 0.7, y0, Math.min(zf, zf + nz * 0.6), x + 0.7, y1, Math.max(zf, zf + nz * 0.6), color, { cast: false });
+/** Pilaster strips along a long facade z = zf from x0 to x1 (every `gap` m), y0 → y1, standing out 0.6 m; none
+ *  where `skip(x)` says so. */
+function pilasters(B, x0, x1, zf, nz, y0, y1, gap, color, skip = null) {
+  for (let x = x0 + gap / 2; x < x1; x += gap) if (!skip?.(x)) B.box(x - 0.7, y0, Math.min(zf, zf + nz * 0.6), x + 0.7, y1, Math.max(zf, zf + nz * 0.6), color, { cast: false });
 }
 
 /** A rounded-square ring (a squircle) round (cx, cz): n points, the same parameter on every ring, so two rings of
@@ -211,7 +213,7 @@ export const CAMPUS_BUILDERS = {
   // The Field Museum (x 656–896, z 1430–1567): north front up the steps toward Balbo.
   field({ B, world, occluders, keepClear }, lm) {
     const cx = lm.x, cz = lm.z, HW = 120, HD = 68.5, x0 = cx - HW, x1 = cx + HW, z0 = cz - HD, z1 = cz + HD;
-    const POD = 3.2, H = 19, MID = 24;
+    const POD = 3.2, H = 19, MID = 24, PORT_W = 62; // (PORT_W: the porticoes' width)
     B.box(x0 - 2, 0, z0 - 2, x1 + 2, POD, z1 + 2, MARBLE_DK); // the podium
     // wings and the central pavilion; the long galleries between sit a touch lower and further back
     for (const [a, b, h, inset] of [[x0, x0 + 58, H, 0], [x1 - 58, x1, H, 0], [x0 + 58, cx - 46, H - 2, 5], [cx + 46, x1 - 58, H - 2, 5], [cx - 46, cx + 46, MID, 0]]) {
@@ -219,7 +221,7 @@ export const CAMPUS_BUILDERS = {
       B.box(a - 0.6, POD + h - 1.2, z0 + inset - 0.6, b + 0.6, POD + h, z1 - inset + 0.6, MARBLE_SH, { cast: false }); // cornice
       B.box(a + 1, POD + h, z0 + inset + 1, b - 1, POD + h + 0.8, z1 - inset - 1, ROOF, { cast: false }); // roof
       for (const [zf, nz] of [[z0 + inset, -1], [z1 - inset, 1]]) {
-        pilasters(B, a, b, zf, nz, POD + 1.5, POD + h - 1.5, 7, MARBLE_SH);
+        pilasters(B, a, b, zf, nz, POD + 1.5, POD + h - 1.5, 7, MARBLE_SH, (x) => Math.abs(x - cx) < PORT_W / 2 + 0.7); // (none behind the porticoes: they ran through the doors)
         // tall round-headed windows between the pilasters (not behind the porticoes)
         const xs = [];
         for (let x = a + 7; x < b - 3.4; x += 7) if (Math.abs(x - cx) > 33) xs.push(x);
@@ -231,7 +233,9 @@ export const CAMPUS_BUILDERS = {
     B.box(cx - 30, POD + MID + 5, z0 + 26, cx + 30, POD + MID + 6.5, z1 - 26, SKY, { cast: false });
     // porticoes north (the front) and south, up grand steps
     for (const [zf, nz] of [[z0, -1], [z1, 1]]) {
-      portico(B, cx, zf, nz, 62, 8, POD, 15, 8);
+      portico(B, cx, zf, nz, PORT_W, 8, POD, 15, 8);
+      // a pilaster on the wall behind each column, floor to entablature (they fall between the three doors)
+      for (let i = 0; i < 8; i++) { const x = cx - PORT_W / 2 + 1.5 + (i * (PORT_W - 3)) / 7; B.box(x - 0.7, POD, Math.min(zf, zf + nz * 0.6), x + 0.7, POD + 15, Math.max(zf, zf + nz * 0.6), MARBLE_SH, { cast: false }); }
       steps(B, cx, zf + nz * 8, 0, nz, 70, POD, 6, 2.2);
       // the big blue banners on the pavilion wall either side of the portico, clear of its end columns
       for (const s of [-1, 1]) museumBanner(B, cx + s * 37.5, zf, nz, POD + 2.4, POD + 14.2, 4.8, s * nz > 0); // (facing the door)
@@ -699,6 +703,7 @@ function campusGrounds(ctx, sf) {
     const w4 = smooth([[fx + 72, zTer - 4], [fx + 129, zTer - 3], [962, zTer + 12], [1012, zTer + 38], [1046, zTer + 63], [1068, zTer + 79]]);
     walk(w4, 5);
     row(w4.slice(4), 14, 6);
+    nwTerrace(ctx, { fx, fzN, zTer, zTerN, TY, terraceRim: balustrade, HEDGE });
   }
 
   // --- the lakefront trail ---------------------------------------------------------------------------------
@@ -909,6 +914,49 @@ export function buildGrantParkSouth(ctx, spots) {
   }
   return n;
 }
+/**
+ * The Field Museum's north-west terrace: paving from the main terrace west to the museum's corner and back along its
+ * front to the steps, a balustrade round its outer edges (piers at the corners, a short stair open onto the lawn), a
+ * clipped hedge along the museum's foot — and on it the bronze Brachiosaurus (brachiosaurus.js), facing north-west
+ * toward the Drive. Its north edge stays well off the scatter's two trees there (city.js buildTrees: blocking one would
+ * reshuffle every later park's trees).
+ */
+function nwTerrace(ctx, { fx, fzN, zTer, zTerN, TY, terraceRim, HEDGE }) {
+  const { B, world, surface, keepClear } = ctx;
+  const W0 = fx - 119, E0 = fx - 35, S0 = fzN - 2, N0 = zTerN + 11.7, T0 = fx - 72; // (west end, the steps' side, the podium's face, north edge, the main terrace's west edge)
+  const zT = zTer + 0.3; // (the main terrace's south edge)
+  const plaza = [[E0, zT], [E0, S0], [W0, S0], [W0, N0 + 13], [W0 + 8, N0], [T0, N0], [T0, zT]];
+  B.extrude({ outer: plaza, holes: [] }, SLAB_H, TY, STEP, STEP, { cast: false, surface: 'paving' }, { cast: false });
+  surface.addPolygon({ outer: plaza, holes: [] }, TY);
+  keepClear.push({ poly: plaza });
+  // the balustrade: the north run either side of the stair, the cut corner along the Drive, the west run to the podium
+  const s0 = fx - 98, s1 = fx - 90; // (the stair's opening)
+  terraceRim(W0 + 8, N0, s0, N0 + 0.5);
+  terraceRim(s1, N0, T0, N0 + 0.5);
+  terraceRim(W0, N0 + 13, W0 + 0.5, S0);
+  {
+    const [ax, az] = [W0 + 8, N0], [bx, bz] = [W0, N0 + 13], len = Math.hypot(bx - ax, bz - az);
+    const dx = (bx - ax) / len, dz = (bz - az) / len, nx = dz, nz = -dx, rot = Math.atan2(dx, dz); // (n: into the terrace)
+    const cx = (ax + bx) / 2 + nx * 0.25, cz = (az + bz) / 2 + nz * 0.25;
+    B.obox(cx, TY + 0.4, cz, 0.5, 0.8, len, rot, MARBLE_SH);
+    B.obox(cx, TY + 0.875, cz, 0.74, 0.15, len, rot, MARBLE, { cast: false });
+    world.addPolygon(rotRect(cx, cz, 0.25, len / 2, rot));
+  }
+  for (const [px, pz] of [[W0 + 8.1, N0 + 0.25], [s0, N0 + 0.25], [s1, N0 + 0.25], [T0, N0 + 0.25], [W0 + 0.25, N0 + 13.1]]) {
+    B.box(px - 0.45, TY, pz - 0.45, px + 0.45, TY + 1.05, pz + 0.45, MARBLE);
+    B.box(px - 0.55, TY + 1.05, pz - 0.55, px + 0.55, TY + 1.2, pz + 0.55, MARBLE_SH, { cast: false });
+    world.addBox(px - 0.45, pz - 0.45, px + 0.45, pz + 0.45);
+  }
+  for (const [k, dz] of [[1, 1.5], [2, 3]]) B.box(s0 + 0.45, SLAB_H, N0 - dz, s1 - 0.45, TY - k * 0.12, N0 - dz + 1.5, STEP, { cast: false });
+  // the clipped hedge along the museum's foot
+  B.box(W0 + 1.5, TY, S0 - 1.8, E0 - 2, TY + 0.95, S0, HEDGE);
+  world.addBox(W0 + 1.5, S0 - 1.8, E0 - 2, S0);
+  // the Brachiosaurus, nose to tail across the terrace's middle, facing north-west
+  const dino = { x: fx - 95, z: fzN - 18, nx: -1, nz: -1, top: TY };
+  for (const [x, z, r] of brachioFeet(dino)) world.addCircle(x, z, r);
+  (ctx.dynamic ??= []).push(brachiosaurus(dino));
+}
+
 const rotRect = (x, z, hw, hd, rot) => {
   const fx = Math.sin(rot), fz = Math.cos(rot), rx = fz, rz = -fx;
   return [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]].map(([a, f]) => [x + rx * a + fx * f, z + rz * a + fz * f]);
