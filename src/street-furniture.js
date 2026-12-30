@@ -19,6 +19,21 @@ const lathe = (pts, n = 14) => new THREE.LatheGeometry(pts.map(([r, y]) => new T
 /** A tube along points [[x, y, z]…] (a smooth curve through them). */
 const tube = (pts, r, segs = 16, radial = 8) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), segs, r, radial, false);
 
+// Far models (props.js PropSet `userData.lod`): what a model is drawn as once its finest rounding (LOD_FEAT, m) spans
+// under a pixel — the same outline, colours and lit parts as a handful of prisms and boxes, ~100 triangles where the
+// full model has 1–2k (on a phone that's past ~140 m, where an open view can hold hundreds of lamps and posts)
+const LOD_FEAT = 0.25;
+/** `geometry` with its far model attached. */
+const withFar = (geometry, far) => {
+  geometry.userData.lod = { geometry: far, feat: LOD_FEAT };
+  return geometry;
+};
+/** A plain box w × h × d centred on (x, y, z) in M's frame (M optional), for the far models. */
+const farBox = (pb, w, h, d, x, y, z, color, M = null, lamp = 0) => {
+  const g = new THREE.BoxGeometry(w, h, d).translate(x, y, z);
+  put(pb, M ? g.applyMatrix4(M) : g, color, lamp, 0);
+};
+
 // --- the cream street light ----------------------------------------------------------------------------------------
 export const COBRA = { armY: 7.5, reach: 3.1 }; // (the head's height over the sidewalk and its reach out from the pole)
 /** The cream street light (its arm reaching along +z): about 1.3k triangles. */
@@ -33,6 +48,16 @@ export function cobraLamp() {
   put(pb, new THREE.SphereGeometry(1, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2).scale(0.26, 0.18, 0.62).translate(0, y0 - 0.04, z0), HEAD, 0, 0.9);
   put(pb, new THREE.CylinderGeometry(1, 1, 0.06, 16).scale(0.265, 1, 0.625).translate(0, y0 - 0.07, z0), DARK, 0, 0.9);
   put(pb, new THREE.SphereGeometry(1, 14, 6, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2).scale(0.2, 0.07, 0.5).translate(0, y0 - 0.1, z0), '#fff1d6', LAMP.head, 0.9);
+  return withFar(pb.build().geometry, cobraLampFar());
+}
+/** Its far model (~100 triangles): base and pole as one five-sided prism, the arm a three-sided tube, the head's shell
+ *  and lit lens as two low domes. */
+function cobraLampFar() {
+  const pb = new PartBuilder(), POST = PALETTE.lampPost, z0 = COBRA.reach, y0 = COBRA.armY;
+  put(pb, lathe([[0.001, 0], [0.25, 0], [0.2, 0.42], [0.135, 0.62], [0.085, 7.0], [0.001, 7.02]], 5), POST, 0, 0.7);
+  put(pb, tube([[0, 6.85, 0], [0, 7.3, 0.12], [0, 7.52, 0.6], [0, 7.56, 1.4], [0, 7.52, 2.6], [0, 7.48, 2.9]], 0.07, 6, 3), POST, 0, 0.8);
+  put(pb, new THREE.SphereGeometry(1, 6, 2, 0, Math.PI * 2, 0, Math.PI / 2).scale(0.265, 0.21, 0.625).translate(0, y0 - 0.07, z0), PALETTE.lampHead, 0, 0.9);
+  put(pb, new THREE.SphereGeometry(1, 6, 1, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2).scale(0.24, 0.1, 0.58).translate(0, y0 - 0.07, z0), '#fff1d6', LAMP.head, 0.9);
   return pb.build().geometry;
 }
 
@@ -57,6 +82,15 @@ export function twinLamp() {
     put(pb, lathe([[0.001, 4.46], [0.05, 4.46], [0.03, 4.52], [0.001, 4.55]], 8).translate(sx * 0.62, 0, 0), IRON_BLACK, 0, 0.7);
   }
   put(pb, lathe([[0.001, 3.8], [0.06, 3.8], [0.05, 4.1], [0.08, 4.16], [0.04, 4.26], [0.001, 4.3]], 10), IRON_BLACK, 0, 0.7); // the centre finial
+  return withFar(pb.build().geometry, twinLampFar());
+}
+/** Its far model (~120 triangles): the base and the post as prisms, the crossbar a bar, the two lit globes. */
+function twinLampFar() {
+  const pb = new PartBuilder();
+  put(pb, lathe([[0.001, 0], [0.3, 0], [0.25, 0.4], [0.13, 0.7], [0.001, 0.7]], 4).rotateY(Math.PI / 4), IRON_BLACK, 0, 0.5);
+  put(pb, lathe([[0.13, 0.68], [0.085, 3.4], [0.11, 3.56], [0.001, 3.58]], 5), IRON_GREEN, 0, 0.7);
+  farBox(pb, 1.36, 0.11, 0.11, 0, 3.76, 0, IRON_GREEN);
+  for (const sx of [-1, 1]) put(pb, new THREE.SphereGeometry(0.27, 6, 3).scale(1, 1.12, 1).translate(sx * 0.62, 4.17, 0), GLOBE, LAMP.head, 0.9);
   return pb.build().geometry;
 }
 
@@ -78,6 +112,11 @@ function head(pb, M, { plate = true } = {}) {
   hood.absarc(0, 0, 0.13, Math.PI, 0, true);
   for (const y of LENS_Y) on(new THREE.ExtrudeGeometry(hood, { depth: 0.2, bevelEnabled: false, curveSegments: 8 }).translate(0, y, 0.15), HOUSING, 0.9); // the visors over the top of each lens
 }
+/** A head's far model, as `head` (its lenses are their own sets, never swapped): the housing and backplate as boxes. */
+function farHead(pb, M, { plate = true } = {}) {
+  if (plate) farBox(pb, 0.64, 1.24, 0.03, 0, 0, -0.19, PLATE, M);
+  farBox(pb, 0.38, 1.06, 0.34, 0, 0, -0.02, HOUSING, M);
+}
 /** The pole (with the cross street's head on it). */
 export function signalPole() {
   const pb = new PartBuilder(), P = PALETTE.signalPole;
@@ -88,6 +127,15 @@ export function signalPole() {
   const { x, y, face } = SIGNAL.poleHead;
   for (const dy of [0.3, -0.3]) pb.box(x / 2, y + dy, 0, Math.abs(x) - 0.1, 0.07, 0.07, P); // the brackets out to its head
   head(pb, new THREE.Matrix4().makeRotationY(face).setPosition(x, y, 0));
+  return withFar(pb.build().geometry, signalPoleFar());
+}
+/** Its far model (~100 triangles): base and shaft as one prism, the arm's collar, the head as boxes. */
+function signalPoleFar() {
+  const pb = new PartBuilder(), P = PALETTE.signalPole, { x, y, face } = SIGNAL.poleHead;
+  put(pb, lathe([[0.001, 0], [0.3, 0], [0.2, 0.46], [0.15, 0.56], [0.115, 5.95], [0.13, 6.04], [0.001, 6.06]], 5), P, 0, 0.7);
+  farBox(pb, 0.34, 0.3, 0.34, 0, SIGNAL.armY, 0, P);
+  farBox(pb, Math.abs(x) - 0.1, 0.07, 0.07, x / 2, y, 0, P);
+  farHead(pb, new THREE.Matrix4().makeRotationY(face).setPosition(x, y, 0));
   return pb.build().geometry;
 }
 /** The mast arm: a tapered tube a metre long from the pole out along −x (each instance is scaled to its length). */
@@ -102,7 +150,10 @@ export function signalArmHead() {
   put(pb, new THREE.CylinderGeometry(0.04, 0.04, SIGNAL.armY - y - 0.6, 8).translate(0, (SIGNAL.armY + y + 0.6) / 2, 0), PALETTE.signalPole, 0, 0.7);
   put(pb, new THREE.CylinderGeometry(0.08, 0.08, 0.14, 10).translate(0, SIGNAL.armY, 0), PALETTE.signalPole, 0, 0.7); // its clamp on the arm
   head(pb, new THREE.Matrix4().makeTranslation(0, y, 0));
-  return pb.build().geometry;
+  const far = new PartBuilder();
+  farBox(far, 0.08, SIGNAL.armY - y - 0.6, 0.08, 0, (SIGNAL.armY + y + 0.6) / 2, 0, PALETTE.signalPole);
+  farHead(far, new THREE.Matrix4().makeTranslation(0, y, 0));
+  return withFar(pb.build().geometry, far.build().geometry);
 }
 /** Chicago's green street-name blade, hung under the arm (along x) on two straps; its lettering is armNames'. */
 const ARM_BLADE_Y = SIGNAL.armY - 0.42;
@@ -182,6 +233,17 @@ export function signalPost() {
     put(pb, new THREE.BoxGeometry(0.05, 0.05, 0.2).translate(0, 0, -0.2).applyMatrix4(Q), P, 0, 0);
   }
   for (const M of POST_BLADES) postBlade(pb, M);
+  return withFar(pb.build().geometry, signalPostFar());
+}
+/** Its far model (~120 triangles): the post as a prism, each head, pedestrian signal and blade a box. */
+function signalPostFar() {
+  const pb = new PartBuilder(), P = PALETTE.signalPole;
+  put(pb, lathe([[0.001, 0], [0.24, 0], [0.14, 0.42], [0.11, 0.5], [0.085, 4.2], [0.001, 4.26]], 5), P, 0, 0.7);
+  for (const h of [POST.ns, POST.ew]) {
+    farHead(pb, new THREE.Matrix4().makeRotationY(h.face).setPosition(h.x, POST.y, h.z), { plate: false });
+    farBox(pb, 0.3, 0.32, 0.24, 0, 0, 0, '#2b2e36', new THREE.Matrix4().makeRotationY(h.face).setPosition(h.x * 0.85, 2.12, h.z * 0.85));
+  }
+  for (const M of POST_BLADES) farBox(pb, 1.3, 0.3, 0.05, 0.82, 0, 0, PALETTE.streetSign, M);
   return pb.build().geometry;
 }
 /** The post blades' names, both faces of each (street-names.js: slot 0 the blade out along −x, slot 1 along +z). */

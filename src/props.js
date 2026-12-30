@@ -631,8 +631,13 @@ export class PropSet {
     const bb = geometry.boundingBox; // (an instance's world box: this box through its matrix)
     this.lc = bb.getCenter(new THREE.Vector3()).toArray();
     this.le = bb.getSize(new THREE.Vector3()).multiplyScalar(0.5).toArray();
-    const make = (shadow, mask) => {
-      const m = new THREE.InstancedMesh(geometry, material, n);
+    // a far model (geometry.userData.lod = { geometry, feat }): the copies in sight that cast no shadow, once `feat` (m,
+    // the full model's finest rounding) spans under a pixel, are drawn with it — a few prisms and boxes in the same
+    // colours and lamp tags, where hundreds of lathed and bevelled models a frame were a phone's triangles for nothing
+    const lod = geometry.userData.lod ?? null;
+    this.lodFeat = lod ? lod.feat : 0;
+    const make = (shadow, mask, geo = geometry) => {
+      const m = new THREE.InstancedMesh(geo, material, n);
       m.count = 0;
       m.frustumCulled = false; // (only the picked ones are in it)
       m.castShadow = shadow && cast;
@@ -647,6 +652,7 @@ export class PropSet {
     this.far = make(false, SHOWN);
     this.shade = make(true, SHADOW_ONLY);
     this.meshes = [this.near, this.far, this.shade];
+    if (lod) this.meshes.push((this.farLod = make(false, SHOWN, lod.geometry)));
     this.where = new Int8Array(n); // the mesh drawing it: 1 + its index in `meshes`, 0 none
     this.at = new Int32Array(n); // its slot in that mesh
     this.picks = this.meshes.map(() => new Int32Array(n)); // what each mesh draws, slot by slot
@@ -685,12 +691,13 @@ export class PropSet {
   cull(camera, view) {
     const minAngle = view?.minAngle ?? 0, occ = view?.occlusion?.ready ? view.occlusion : null;
     const reach = minAngle > 0 ? this.feat / minAngle : Infinity, castReach = this.cast ? view?.shadowNear ?? 140 : -1;
+    const lodReach = this.lodFeat > 0 && minAngle > 0 ? this.lodFeat / minAngle : Infinity; // (the far model past this)
     const fogFar = view?.groundBehind ? view.fogFar ?? Infinity : Infinity;
     _frustum.setFromProjectionMatrix(_vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     const P = _frustum.planes, e = camera.matrixWorld.elements, cx = e[12], cy = e[13], cz = e[14];
     const fx = -e[8], fy = -e[9], fz = -e[10]; // (the way it looks: view depth, which the fog goes by)
     const [lx, ly, lz] = this.lc, [hx, hy, hz] = this.le, M = this.m, next = this._next;
-    let nn = 0, nf = 0, ns = 0;
+    let nn = 0, nf = 0, ns = 0, nl = 0;
     for (let i = 0; i < this.n; i++) {
       const o = i * 16, m0 = M[o], m1 = M[o + 1], m2 = M[o + 2];
       if (m0 === 0 && m1 === 0 && m2 === 0) continue; // (collapsed: smashed or knocked loose)
@@ -714,11 +721,11 @@ export class PropSet {
         else if (occ && occ.hidden(_box)) seen = false;
       }
       const casts = d <= castReach;
-      if (seen) { if (casts) next[0][nn++] = i; else next[1][nf++] = i; }
+      if (seen) { if (casts) next[0][nn++] = i; else if (d > lodReach) next[3][nl++] = i; else next[1][nf++] = i; }
       else if (casts) next[2][ns++] = i;
     }
-    const counts = [nn, nf, ns];
-    for (let k = 0; k < 3; k++) {
+    const counts = [nn, nf, ns, nl];
+    for (let k = 0; k < this.meshes.length; k++) {
       const mesh = this.meshes[k], old = this.picks[k], cur = next[k], n = counts[k];
       for (let s = 0; s < mesh.count; s++) if (this.where[old[s]] === k + 1) this.where[old[s]] = 0;
       for (let s = 0; s < n; s++) { this.where[cur[s]] = k + 1; this.at[cur[s]] = s; }
