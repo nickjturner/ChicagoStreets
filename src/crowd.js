@@ -22,6 +22,8 @@ const SKIRTS = ['#24242c', '#3d5a8c', '#c8323c', '#2f6fd6', '#efe3c8', '#3a5a40'
 // the cuts (people.js crowdCut): men's, women's (':f': her build and hair, a skirt with the summer tee) and baseball caps
 const CUTS = { summer: ['tee', 'tee:cap', 'tee:f', 'tank', 'tee:f', 'hoodie:f', 'jacket:cap'], winter: ['jacket', 'jacket:cap', 'jacket:f', 'hoodie', 'hoodie:f', 'coat', 'coat:f', 'puffer'] };
 const SEATED = { summer: ['tee', 'tee:f', 'jacket:cap', 'hoodie:f'], winter: ['jacket', 'jacket:f', 'coat:f', 'puffer'] };
+/** The crowds' wardrobe, for other crowds built on the same figures (sidewalk-crowd.js). */
+export const WARDROBE = { SUMMER_TOPS, WINTER_TOPS, BOTTOMS, SHORTS, HATS, SKIN, HAIR, SKIRTS, CUTS };
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1), _up = new THREE.Vector3(0, 1, 0), _c = new THREE.Color();
 const inRing = (x, z, ring) => {

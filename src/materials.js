@@ -242,7 +242,7 @@ let crowdMat = null;
  * cheerer's both, a dancer bouncing with fists pumping. All on the crowd clock: nothing per frame for a crowd at rest.
  */
 export function crowdMaterial() {
-  return (crowdMat ??= lampToonMaterial('cjs2-crowd-v4', (sh) => {
+  return (crowdMat ??= lampToonMaterial('cjs2-crowd-v6', (sh) => {
     sh.uniforms.uTime = crowdTime;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
@@ -263,6 +263,13 @@ vec3 crowdSkate( vec3 q, float pt, float ph ) {
   if ( pt > 2.5 && pt < 4.5 ) { float side = pt < 3.5 ? -1.0 : 1.0; return crowdTurnZ( crowdTurn( q, 0.3 * sin( ph ) * side ), side * ( 0.3 + 0.06 * sin( ph ) ) ); }
   return q;
 }
+// a walking leg's knee (legs 1 / 2, a skirt's 5 / 6; not on skates): it bends as the leg swings forward through under the
+// body — most just before it passes (~60°), straight while the foot's down. Each leg half a stride after the other.
+float crowdKnee( float pt, vec4 an ) {
+  if ( an.w > 3.5 || !( ( pt > 0.5 && pt < 2.5 ) || pt > 4.5 ) ) return 0.0;
+  float side = pt < 1.5 || ( pt > 4.5 && pt < 5.5 ) ? 0.0 : 3.14159265;
+  return an.y * ( pt > 4.5 ? 0.75 : 1.05 ) * pow( max( 0.0, -cos( an.x + side + 0.3 ) ), 1.5 );
+}
 float crowdAngle( float pt, vec4 an, float t ) {
   float sw = sin( an.x ), off = an.z, kind = an.w;
   if ( pt > 0.5 && pt < 2.5 ) return ( pt < 1.5 ? 1.0 : -1.0 ) * an.y * 0.42 * sw;
@@ -280,16 +287,23 @@ float crowdAngle( float pt, vec4 an, float t ) {
   return 0.0;
 }`)
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
-  float cAng = crowdAngle( part, iAnim, uTime );
-  objectNormal = iAnim.w > 3.5 ? crowdSkate( objectNormal, part, iAnim.x ) : crowdTurn( objectNormal, cAng );`)
+  // (temperament −1: a figure far off — no limb math at all, it stands as built)
+  float cAng = iAnim.w < -0.5 ? 0.0 : crowdAngle( part, iAnim, uTime );
+  // (the knee: the shin and shoe, below 0.48 m on a standing figure, eased across the joint so it rounds, not notches)
+  float cKnee = iAnim.w < -0.5 ? 0.0 : crowdKnee( part, iAnim ) * ( 1.0 - smoothstep( 0.44, 0.51, position.y ) );
+  if ( cKnee > 0.0 ) objectNormal = crowdTurn( objectNormal, cKnee );
+  if ( iAnim.w > -0.5 ) objectNormal = iAnim.w > 3.5 ? crowdSkate( objectNormal, part, iAnim.x ) : crowdTurn( objectNormal, cAng );`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-  vec3 cPiv = part > 2.5 && part < 4.5 ? vec3( 0.0, 1.385, 0.0 ) : vec3( 0.0, 0.88, 0.0 );
-  if ( iAnim.w > 3.5 ) transformed = crowdSkate( transformed - cPiv, part, iAnim.x ) + cPiv;
-  else if ( part > 0.5 ) transformed = crowdTurn( transformed - cPiv, cAng ) + cPiv;
-  float cBob = iAnim.y * 0.025 * abs( cos( iAnim.x ) );
-  if ( iAnim.w > 2.5 && iAnim.w < 3.5 ) cBob += 0.045 * abs( sin( uTime * 3.3 + iAnim.z ) ) * ( 1.0 - iAnim.y );
-  transformed.y += cBob;
-  transformed.x += ( 1.0 - iAnim.y ) * 0.014 * sin( uTime * 0.7 + iAnim.z ) * clamp( transformed.y / 1.7, 0.0, 1.0 );`)
+  if ( iAnim.w > -0.5 ) {
+    if ( cKnee > 0.0 ) transformed = crowdTurn( transformed - vec3( 0.0, 0.48, 0.018 ), cKnee ) + vec3( 0.0, 0.48, 0.018 );
+    vec3 cPiv = part > 2.5 && part < 4.5 ? vec3( 0.0, 1.385, 0.0 ) : vec3( 0.0, 0.88, 0.0 );
+    if ( iAnim.w > 3.5 ) transformed = crowdSkate( transformed - cPiv, part, iAnim.x ) + cPiv;
+    else if ( part > 0.5 ) transformed = crowdTurn( transformed - cPiv, cAng ) + cPiv;
+    float cBob = iAnim.y * 0.025 * abs( cos( iAnim.x ) );
+    if ( iAnim.w > 2.5 && iAnim.w < 3.5 ) cBob += 0.045 * abs( sin( uTime * 3.3 + iAnim.z ) ) * ( 1.0 - iAnim.y );
+    transformed.y += cBob;
+    transformed.x += ( 1.0 - iAnim.y ) * 0.014 * sin( uTime * 0.7 + iAnim.z ) * clamp( transformed.y / 1.7, 0.0, 1.0 );
+  }`)
       .replace('#include <color_vertex>', `#include <color_vertex>
   vColor.rgb *= slot < 0.5 ? iTop : slot < 1.5 ? iBot : slot < 2.5 ? iSkin : slot < 3.5 ? iHair : vec3( 1.0 );`);
   }));

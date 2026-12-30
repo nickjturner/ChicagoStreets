@@ -41,6 +41,7 @@ import { SIGNATURE, prepSignature } from './signature.js';
 import { planEisenhower, buildEisenhower } from './eisenhower.js';
 import { planShopfronts, emitShopfronts, prepShoppingStreets } from './shopfronts.js';
 import { EasterEggs, SEASON, KELLY_GREEN } from './easter-eggs.js';
+import { buildSidewalkCrowd } from './sidewalk-crowd.js';
 import { WINDOW_SEASON } from './shop-atlas.js';
 import { prepMillennium, buildMillennium } from './millennium.js';
 import { prepFreight, buildFreight, FRINGE } from './freight.js';
@@ -313,6 +314,7 @@ export async function buildCity(map, { focus = null } = {}) {
   await breathe();
   ctx.parked.build(ctx);
   await breathe();
+  const walkers = buildSidewalkCrowd(ctx); // the people on the sidewalks (after everything they walk round is placed)
 
   let group, meshes = null;
   if (focus) {
@@ -369,6 +371,7 @@ export async function buildCity(map, { focus = null } = {}) {
     eggs,
     dining,
     popcorn,
+    walkers,
     parkEvents,
     tailgate,
     dibs,

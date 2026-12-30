@@ -811,6 +811,31 @@ export class TrafficSystem {
     }
   }
 
+  /**
+   * How far along its way from its middle to the first of `list` ({ x, z }: the people out on a crosswalk) standing in
+   * it, within `reach`: down the rest of its lane, round its turn and on into the lane beyond, a metre at a time, `hw`
+   * either side of its line. Null: none in its way.
+   */
+  wayAhead(car, reach, hw, list) {
+    const near = this._near ??= [];
+    near.length = 0;
+    for (const w of list) if (Math.abs(w.x - car.pos.x) < reach + 3 && Math.abs(w.z - car.pos.z) < reach + 3) near.push(w);
+    if (!near.length) return null;
+    const P = (this._cxP ??= {});
+    let path = car.path, s = car.s + Math.max(0, car.half - 0.5), d = s - car.s, stage = car.mode === 'edge' ? 0 : car.mode === 'turn' ? 1 : 2;
+    while (d <= reach) {
+      while (s > path.length) { // (on to the turn, then the lane after it)
+        const nx = stage === 0 ? car.turn : stage === 1 && car.next && !car.next.finale ? car.next.path ?? this.lanePath(car.next.edge, car.next.dir, car.next.lane) : null;
+        if (!nx) return null;
+        s -= path.length; path = nx; stage++;
+      }
+      path.sample(s, P);
+      for (const w of near) if ((w.x - P.x) ** 2 + (w.z - P.z) ** 2 < hw * hw) return d;
+      s += 1; d += 1;
+    }
+    return null;
+  }
+
   stopForObstacles(car, target, fx, fz, gatesOnly = false) {
     for (const o of this.obstacles) {
       if (gatesOnly && o.ix == null) continue;
@@ -1700,10 +1725,12 @@ export class TrafficSystem {
       else if (car.turnKind !== 'straight') target = Math.min(target, car.racer ? Math.sqrt(car.turnV * car.turnV + 2 * 17 * remain) : car.agile && car.chased ? Math.sqrt(225 + 2 * 11 * remain) : Math.sqrt(49 + 2 * 5 * remain)); // racers and chased suspects brake late and hard
       if (car.signalized && !car.agile) {
         const st = this.signals.state(car.axis);
-        const mustStop = st === 'R' || (st === 'Y' && (artery ? remain > car.speed * 1.8 + 4 : remain > car.speed * 1.1 + 1.5));
+        // (a long one — a bus, a flatbed — pulls up by its nose, not its middle: short of the crosswalk, not over it)
+        const line = remain - Math.min(Math.max(0, car.half - 2.4), Math.max(0, car.path.length - car.half - 1));
+        const mustStop = st === 'R' || (st === 'Y' && (artery ? line > car.speed * 1.8 + 4 : line > car.speed * 1.1 + 1.5));
         if (mustStop) {
-          target = Math.min(target, Math.sqrt(2 * 6.5 * Math.max(0, remain - 0.3)));
-          car.waiting = car.atRed = remain < 4;
+          target = Math.min(target, Math.sqrt(2 * 6.5 * Math.max(0, line - 0.3)));
+          car.waiting = car.atRed = line < 4;
         }
       }
     }
@@ -1787,6 +1814,15 @@ export class TrafficSystem {
       // a pursuing cruiser on the lanes for a moment never counts the player as an obstacle: it is lining
       // them up to ram, not queueing behind them (ai-pilot.js does the same on its whiskers)
       if (!(car.cop && car.hunting)) consider(player.pos.x, player.pos.z, player.half, player.elev ?? 0, player);
+      // people out on a crosswalk in its way (sidewalk-crowd.js sets `crossers`) — down the lane, or round its turn into
+      // the street they're crossing: it waits for them, short of them — a wait, not a jam
+      if (this.crossers?.length && Math.abs(car.elev ?? 0) < 2.5) { // (not one up on a deck over them)
+        const d = this.wayAhead(car, car.half + 4 + car.speed * 1.5, (car.model?.width ?? 2.2) / 2 + 0.6, this.crossers);
+        if (d != null) {
+          const room = Math.max(0, d - car.half - 1.2), v = Math.min(Math.sqrt(2 * FOLLOW.brake * room), room / T);
+          if (v < target) { target = v; if (car.speed < 0.5) car.waiting = true; }
+        }
+      }
       car.lead = lead; // (what it's held behind: a jam's front is found by following these — jammed)
       // don't block the box: no room on the far side of the junction for it, it waits at the line — and it waits
       // its turn there for a car already crossing into its lane, or one level with it that would cut across it

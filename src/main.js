@@ -325,6 +325,7 @@ void RE_IndirectDiffuse_Toon(`,
   ['live', 'dawn', 'noon', 'dusk', 'night'].forEach((m, i) => input.on(`Digit${i}`, () => tod.set(m)));
   // roadside pedestrians who step out of the way of traffic (ambient figures, taxi hailers and fares)
   const pedestrians = new Pedestrians({ player, traffic, city });
+  city.walkers?.attach({ player, traffic, tod }); // the sidewalk crowd: out round the start, by the hour
   city.tailgate?.attachPedestrians(pedestrians); // tailgate fans sidestep vehicles too
   // game modes: Free Drive ↔ Police Pursuit (M, or the corner button)
   const modes = new ModeManager({ player, traffic, hud, map, scene, camera, city, rig, input, pedestrians });
@@ -620,6 +621,7 @@ void RE_IndirectDiffuse_Toon(`,
     ambient.update(dt);
     player.update(dt, input, traffic);
     pedestrians.update(dt); // (after both the traffic and the player have moved this step)
+    city.walkers?.update(dt); // the sidewalk crowd: who's out at this hour, everyone's walk, out of the cars' way
     city.tailgate.update(dt, { player, traffic, camera, effects }); // South Lot tailgates: prop scatter, fans, footballs, grill smoke
     bridgeLift.update(dt, player); // the flotilla wave: real-time roll, boats, leaves, the jump
     pipeSpill.update(dt, player); // the flatbed's spilled pipes (live pipes shove the car: before the hit shake below)
@@ -677,6 +679,7 @@ void RE_IndirectDiffuse_Toon(`,
     sky.position.copy(camera.position);
     city.meshes?.step(mobile); // the far map squares, a few a frame, as the mesh worker sends them
     drawDistance.update(camera, renderer.domElement.height, scene.fog);
+    city.walkers?.cull(camera, drawDistance); // the sidewalk crowd: only the walkers on screen and not behind the buildings are drawn
     city.parked.update(camera, drawDistance); // parked cars: the full model close up, the six-box stand-in down the street, none under a pixel or behind the buildings
     traffic.cull(camera, drawDistance.minAngle, drawDistance.occlusion); // traffic the buildings hide: shadow only; under a pixel: not drawn
     city.props.cull(camera, drawDistance); // street props: only the ones in sight (on screen, not behind the buildings) and over a pixel
