@@ -26,9 +26,11 @@
 // half of the zebra, round a car left standing on it, hurrying once the light's turned. On the far side, back on the
 // walk lines. The traffic waits for anyone on the zebra in front of it (traffic.js: `crossers`).
 //
-// Cars: a walker in the way of the player's car (or of one knocked loose) jumps clear, sprinting off to the side; one
-// the car reaches anyway is shoved out of its way, never drawn inside it. Out on a crosswalk they run on over or back
-// to the kerb, whichever clears the car (any car's: the traffic's too). Nothing here adds a collider.
+// Cars: the player's car (or one knocked loose) is foreseen a second or so ahead — round its turn when it's up on the
+// sidewalk — and whoever it will reach gets out of its way in time: a step aside, a sprint, or a leap clear (legs flung
+// apart, a stumbling landing) when only that will do, whichever way clears it most. One it reaches anyway is eased off its nearest
+// side, never jumped across it. Walkers see it standing on the sidewalk ahead and go round it, or back. Out on a
+// crosswalk the same (any car's: the traffic's too), the kerb a draw. Nothing here adds a collider.
 import * as THREE from 'three';
 import { crowdCut, CROWD_FEAT } from './people.js';
 import { crowdMaterial } from './materials.js';
@@ -91,6 +93,11 @@ function mixAt(h, w) {
 const STEP = 1.5; // m between samples along a walk line
 const OFF = 2.1; // m in from the kerb (the block's edge) to the middle lane
 const LANES = [-1.2, -0.6, 0, 0.6, 1.2]; // m across the line (− towards the kerb)
+// out of a car's way: its next HORIZON tenths of a second foreseen; a walker's BODY radius (m); and the ways to go — a
+// step, a sprint, a leap (m/s, and the s before they're off)
+const HORIZON = 13, BODY = 0.3, SPEEDS = [[1.8, 0.2], [4.2, 0.15], [6.5, 0.1]];
+// how far ahead (s) a walker looks for the player's car standing (or creeping) in their way on the sidewalk
+const CAR_AHEAD = [0, 0.6, 1.4, 2.4];
 const CELL = 25; // m: the samples' index squares (spawning, the population's sums)
 const BLOCK_CELL = 200; // m: the blocks' index squares
 const KEY = (i, j) => (i + 4096) * 8192 + (j + 4096);
@@ -275,7 +282,7 @@ function zoneWeights(ctx) {
 }
 
 // --- the crowd ----------------------------------------------------------------------------------------------------------
-const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1), _up = new THREE.Vector3(0, 1, 0), _c = new THREE.Color();
+const _e = new THREE.Euler(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1), _up = new THREE.Vector3(0, 1, 0), _c = new THREE.Color();
 const _fr = new THREE.Frustum(), _vp = new THREE.Matrix4(), _box = { x0: 0, x1: 0, z0: 0, z1: 0, y1: 0 };
 const turn = (a, b, max) => { let d = b - a; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return a + Math.max(-max, Math.min(max, d)); };
 const TICK = 0.5; // s between the population's bookkeeping passes
@@ -417,7 +424,7 @@ export class SidewalkCrowd {
     const darks = ['#24242c', '#2f3d5c', '#3a3b44', '#2a2d38', '#1f4f7a', '#5a5f6e'];
     Object.assign(p, {
       arch, archName: ARCHS[a], cut, transit: null, path: null, then: null, resume: null, faceYaw: null, gone: false,
-      cross: null, hk: -1, lastCross: null, crossedAt: -1e9,
+      cross: null, hk: -1, lastCross: null, crossedAt: -1e9, lean: 0, hop: 0, laneQuick: false,
       speed: arch.speed[0] + r() * (arch.speed[1] - arch.speed[0]), v: 0, state: 'walk', t: 0, flee: null,
       phase: r() * 6.283, amp: 0, off: r() * 6.283, yaw: 0,
       top: r() < arch.dark ? pick(darks) : pick(this.season === 'winter' ? P.WINTER_TOPS : P.SUMMER_TOPS),
@@ -453,8 +460,13 @@ export class SidewalkCrowd {
     if ((this.clock -= dt) <= 0 || !this.filled) { this.clock = TICK; this.census(C); }
     this.transit(Math.min(dt, 0.1), C);
     this.crossings(Math.min(dt, 0.1));
+    // (the player's car this step: walkers see it standing in their way, and step round it)
+    const P = refs.player;
+    this.car = P?.model && Math.abs(P.elev ?? 0) < 2 ? Object.assign(this._car ?? (this._car = {}), {
+      x: P.pos.x, z: P.pos.z, fx: Math.sin(P.heading), fz: Math.cos(P.heading), hl: (P.model.length ?? 4.8) / 2, hw: (P.model.width ?? 2.2) / 2, vx: P.vel.x, vz: P.vel.y,
+    }) : null;
     this.move(Math.min(dt, 0.1));
-    this.dodge(refs);
+    this.dodge(refs, Math.min(dt, 0.1));
     for (let k = this.walkers.length - 1; k >= 0; k--) if (this.walkers[k].gone) this.remove(k); // (stepped into a bus, a station)
   }
   census(pl) {
@@ -525,7 +537,22 @@ export class SidewalkCrowd {
       const k2 = R.closed ? ((k + p.dir * 2) % R.n + R.n) % R.n : Math.max(0, Math.min(R.n - 1, k + p.dir * 2));
       if (!(R.mask[k2] & (1 << this.laneIndex(p.laneT)))) p.laneT = this.freeLane(R, k2, p.laneT, right);
       if (!(R.mask[k] & (1 << this.laneIndex(p.laneT)))) p.laneT = this.freeLane(R, k, p.laneT, right);
-      p.lane += Math.max(-dt * 0.9, Math.min(dt * 0.9, p.laneT - p.lane));
+      // the player's car standing (or creeping) on the sidewalk ahead: over to a lane clear of it in good time, else back
+      // the way they came (one coming faster: dodge sees to that)
+      const car = this.car;
+      if (car && car.vx * car.vx + car.vz * car.vz < 9 && Math.abs(p.x - car.x) < car.hl + 7 && Math.abs(p.z - car.z) < car.hl + 7) {
+        const pt = this._rp ?? (this._rp = {}), go = (p.dir * Math.max(p.v, 0.6)) / STEP;
+        const inWay = (L) => { for (const t of CAR_AHEAD) { this.runPoint(R, p.i + go * t, L, pt); if (this.carOn(pt.x, pt.z, t, 0.5)) return true; } return false; };
+        if (inWay(p.laneT)) {
+          let alt = null;
+          for (const L of LANES) if (L !== p.laneT && (R.mask[k2] & (1 << this.laneIndex(L))) && (alt == null || Math.abs(L - p.lane) < Math.abs(alt - p.lane)) && !inWay(L)) alt = L;
+          if (alt != null) { p.laneT = alt; p.laneQuick = true; }
+          else { p.dir = -p.dir; p.state = 'idle'; p.t = 0.3 + r() * 0.6; p.v = 0; p.faceYaw = null; continue; }
+        }
+      }
+      const lr = p.laneQuick ? 1.8 : 0.9;
+      p.lane += Math.max(-dt * lr, Math.min(dt * lr, p.laneT - p.lane));
+      if (p.laneQuick && Math.abs(p.laneT - p.lane) < 0.02) p.laneQuick = false;
       p.v += Math.max(-dt * 2.5, Math.min(dt * 1.5, want - p.v));
       const ds = p.v * dt;
       p.i += (p.dir * ds) / STEP;
@@ -562,100 +589,191 @@ export class SidewalkCrowd {
   }
 
   // --- out of the cars' way -------------------------------------------------------------------------------------------
-  dodge(refs) {
-    const threats = this._threats ?? (this._threats = []);
+  /**
+   * Per step: whoever a moving car will reach gets out of its way in time, as a person would. Each car's next 1.2 s is
+   * foreseen (threat: straight on, or — the player's, up on the sidewalk — round the turn it's making), and a walker it
+   * will reach picks the way out that clears it most (evade): a step aside when there's time, a sprint when there isn't,
+   * a leap clear when even that won't do. One it reaches anyway is eased off its nearest side (shove), never jumped across it.
+   */
+  dodge(refs, dt) {
+    const threats = this._threats ?? (this._threats = []), pool = this._tpool ?? (this._tpool = []);
     threats.length = 0;
-    const pl = refs.player;
+    const pl = refs.player, take = () => pool[threats.length] ?? (pool[threats.length] = { P: new Float32Array(HORIZON * 4) });
+    // (the player's turn rate, smoothed: where a car up on the sidewalk is going round to)
+    if (pl) {
+      let d = this._ph == null ? 0 : pl.heading - this._ph;
+      d -= Math.round(d / (Math.PI * 2)) * Math.PI * 2;
+      this._ph = pl.heading;
+      this._pw = (this._pw ?? 0) + ((dt > 0 ? d / dt : 0) - (this._pw ?? 0)) * Math.min(1, dt * 8);
+    }
     for (const c of refs.traffic?.cars ?? []) {
       const k = c.knock;
       if (!k || Math.hypot(k.vx, k.vz) < 0.8) continue;
-      threats.push({ x: k.x, y: c.model?.root?.position?.y ?? null, z: k.z, vx: k.vx, vz: k.vz, yaw: k.yaw, hl: c.half ?? 2.4, hw: (c.model?.width ?? 2.2) / 2 });
+      threats.push(this.threat(take(), k.x, k.z, c.model?.root?.position?.y ?? null, k.vx, k.vz, k.yaw, 0, c.half ?? 2.4, (c.model?.width ?? 2.2) / 2));
     }
     // (out on a crosswalk, the traffic's cars too: one that's late braking, one that ignores the lights)
     if (this.inRoad.length) for (const c of refs.traffic?.cars ?? []) {
       if (c.knock || !c.path || !(c.speed > 3) || !c.model?.root?.visible) continue;
-      threats.push({ x: c.pos.x, y: c.model.root.position.y, z: c.pos.z, vx: c.pos.dx * c.speed, vz: c.pos.dz * c.speed, yaw: Math.atan2(c.pos.dx, c.pos.dz), hl: c.half ?? 2.4, hw: (c.model.width ?? 2.2) / 2, roadOnly: true, car: c });
+      const T = this.threat(take(), c.pos.x, c.pos.z, c.model.root.position.y, c.pos.dx * c.speed, c.pos.dz * c.speed, Math.atan2(c.pos.dx, c.pos.dz), 0, c.half ?? 2.4, (c.model.width ?? 2.2) / 2);
+      T.roadOnly = true; T.car = c;
+      threats.push(T);
     }
-    // (the player's car last: whoever another car's sent its way is shoved clear of it all the same)
-    if (pl?.model && Math.abs(pl.elev ?? 0) < 2) threats.push({ x: pl.pos.x, y: pl.pos.y, z: pl.pos.z, vx: pl.vel.x, vz: pl.vel.y, yaw: pl.heading, hl: (pl.model.length ?? 4.8) / 2, hw: (pl.model.width ?? 2.2) / 2 });
-    if (!threats.length) return;
     const surf = this.walkways.ctx.surface, slab = (x, z) => (surf?.heightAt?.(x, z) ?? 0) >= SLAB_H - 0.05; // (up on the sidewalk)
+    // (the player's car last: whoever another car's sent its way is eased clear of it all the same)
+    if (pl?.model && Math.abs(pl.elev ?? 0) < 2) {
+      const up = slab(pl.pos.x, pl.pos.z); // (in the road it's taken as going straight on: a lane change scares nobody)
+      const T = this.threat(take(), pl.pos.x, pl.pos.z, pl.pos.y, pl.vel.x, pl.vel.y, pl.heading, up ? Math.max(-1.2, Math.min(1.2, this._pw)) : 0, (pl.model.length ?? 4.8) / 2, (pl.model.width ?? 2.2) / 2);
+      T.up = up;
+      threats.push(T);
+    }
+    if (!threats.length) return;
+    let plans = 0; // (a few ways out worked out a step: the rest a step later — a person takes that long to react anyway)
     for (const T of threats) {
-      const sp = Math.hypot(T.vx, T.vz), ux = sp > 0.1 ? T.vx / sp : Math.sin(T.yaw), uz = sp > 0.1 ? T.vz / sp : Math.cos(T.yaw);
-      const look = T.hl + sp * (T.roadOnly ? 0.6 : 1.0), rad = T.hw + 0.8, fx = Math.sin(T.yaw), fz = Math.cos(T.yaw);
+      const reach = T.sp * HORIZON * 0.1 + T.hl + T.hw + 2;
       for (const p of T.roadOnly ? this.inRoad : this.walkers) {
         if (T.roadOnly && !p.cross?.go) continue; // (over and back on the sidewalk since the list was made)
         const dx = p.x - T.x, dz = p.z - T.z;
-        if (Math.abs(dx) > look + rad || Math.abs(dz) > look + rad) continue;
+        if (Math.abs(dx) > reach || Math.abs(dz) > reach) continue;
         if (T.y != null && Math.abs(p.y - T.y) > 1.8) continue; // (up on a stair or a platform, down a stairwell: out of its reach)
-        // inside the car itself (it got here first): out of it at once, to whichever side keeps them on the sidewalk
-        const lx = dx * fz - dz * fx, lz = dx * fx + dz * fz;
-        if (Math.abs(lx) < T.hw + 0.35 && Math.abs(lz) < T.hl + 0.35) {
-          // (the car's across-axis is (fz, −fx): moving `delta` along it moves lx by delta)
-          const s0 = lx >= 0 ? 1 : -1, near = s0 * (T.hw + 0.5) - lx, far = -s0 * (T.hw + 0.5) - lx;
-          let ox = p.x + fz * near, oz = p.z - fx * near;
-          if (!slab(ox, oz) && slab(p.x + fz * far, p.z - fx * far)) { ox = p.x + fz * far; oz = p.z - fx * far; } // (that side's the road)
-          p.x = ox; p.z = oz;
-          this.startle(p, T, ux, uz, 0.9);
-          continue;
+        if (this.gap(T, 0, p.x, p.z) < BODY) this.shove(p, T); // (it got to them: off its side, then out of its way as below)
+        if (T.sp < 0.3) continue;
+        const F = p.state === 'flee' ? p.flee : null;
+        if (F && !F.back) { // (off already: they look again now and then, and go another way if this one won't do)
+          if ((F.chk -= dt) > 0) continue;
+          F.chk = 0.15;
+          if (this.clears(T, p.x, p.z, F.ax, F.az, p.v, F.max - F.gone, 0) >= 0.15) continue;
         }
-        if (sp < 1.5 || p.state === 'flee') continue;
-        // in its path the next second: only if the car's near side will be up on the sidewalk where it passes them — a
-        // car changing lanes in the road never is (user: they took a lane change for a car coming at them)
-        const along = dx * ux + dz * uz, across = dx * uz - dz * ux;
-        if (along < -T.hl || along > look || Math.abs(across) > rad) continue;
-        // (one of the traffic's, on its lanes: its own way — round its turn — not the line it points down mid-turn)
-        if (T.car && !T.car.agile && refs.traffic.wayAhead && refs.traffic.wayAhead(T.car, look, rad, (this._one ??= [null]).fill(p)) == null) continue;
-        const sg = across >= 0 ? 1 : -1, cx = T.x + ux * Math.max(0, along) + uz * sg * T.hw, cz = T.z + uz * Math.max(0, along) - ux * sg * T.hw;
-        if (!p.cross?.go && !slab(cx, cz)) continue; // (out on a crosswalk: any car coming at them is)
-        this.startle(p, T, ux, uz, 0.9 + 0.4 * this.rng());
+        const j = this.firstHit(T, p.x, p.z, BODY + 0.15);
+        if (j < 0) continue;
+        // only a car coming up onto the sidewalk where they are (a car changing lanes in the road never is: user, they
+        // took one for a car coming at them) — out on a crosswalk, any car — and one of the traffic's on its own way (round
+        // its turn), not down the line it points along mid-turn
+        if (!p.cross?.go && !T.up && !this.nearSide(T, j, p.x, p.z, slab)) continue;
+        if (T.car && !T.car.agile && this.refs.traffic.wayAhead && this.refs.traffic.wayAhead(T.car, T.hl + T.sp * 1.2, T.hw + 0.8, (this._one ??= [null]).fill(p)) == null) continue;
+        if (++plans > 6) continue;
+        this.evade(p, T, j, 0);
       }
     }
   }
-  /**
-   * Off out of a car's way: to whichever of away from its line, in towards the buildings, or along the sidewalk away
-   * from it keeps them on the sidewalk and clears its line most (never out into the road); none: they stand their ground.
-   */
-  startle(p, T, ux, uz, t) {
-    if (p.cross?.go) { this.crossStartle(p, T, ux, uz, t); return; }
-    if (p.state !== 'flee') { p.resume = { state: p.state, x: p.x, z: p.z }; }
-    const ctx = this.walkways.ctx, dx = p.x - T.x, dz = p.z - T.z, sg = dx * uz - dz * ux >= 0 ? 1 : -1;
-    const R = p.run, k = R ? ((Math.round(p.i) % R.n) + R.n) % R.n : 0;
-    const opts = [[uz * sg, -ux * sg]];
-    if (R) { const dirA = dx * R.tx[k] + dz * R.tz[k] >= 0 ? 1 : -1; opts.push([R.nx[k], R.nz[k]], [R.tx[k] * dirA, R.tz[k] * dirA]); }
-    else if (p.cross) { const E = p.cross.E, C = E.crossing; opts.push([-E.ox, -E.oz], [C.rx, C.rz], [-C.rx, -C.rz]); } // (waiting to cross: back from the kerb, or along it)
-    let best = null, bv = -Infinity;
-    for (const [ax, az] of opts) {
-      const tx = p.x + ax * 2.2, tz = p.z + az * 2.2;
-      if (!ctx.onSidewalk(tx, tz, 0.3)) continue;
-      const clear = Math.abs((tx - T.x) * uz - (tz - T.z) * ux);
-      if (clear > bv) { bv = clear; best = [ax, az]; }
+  /** A car's next HORIZON tenths of a second (into T.P: x, z and its heading's sin / cos each), turning at w rad/s. */
+  threat(T, x, z, y, vx, vz, yaw, w, hl, hw) {
+    const sp = Math.hypot(vx, vz), P = T.P;
+    let mv = sp > 0.1 ? Math.atan2(vx, vz) : yaw, h = yaw;
+    for (let j = 0; j < HORIZON; j++) {
+      P[j * 4] = x; P[j * 4 + 1] = z; P[j * 4 + 2] = Math.sin(h); P[j * 4 + 3] = Math.cos(h);
+      x += Math.sin(mv) * sp * 0.1; z += Math.cos(mv) * sp * 0.1; mv += w * 0.1; h += w * 0.1;
     }
-    p.state = 'flee';
-    p.flee = { ax: best ? best[0] : 0, az: best ? best[1] : 0, t, back: false };
-    p.v = best ? 4.2 : 0;
-    p.amp = best ? 1 : 0;
+    Object.assign(T, { x: P[0], z: P[1], y, sp, hl, hw, roadOnly: false, car: null, up: false });
+    return T;
   }
-  fleeStep(p, dt) {
-    const F = p.flee;
-    if (F.cross) { // (out on a crosswalk: anywhere in the road will do; then on over, or back to the kerb)
-      F.t -= dt;
-      const ds = p.v * dt;
-      p.x += F.ax * ds; p.z += F.az * ds;
-      p.yaw = turn(p.yaw, Math.atan2(F.ax, F.az), dt * 9);
-      p.phase += (ds / 0.9) * Math.PI;
-      p.y = groundAt(p.x, p.z) + (this.walkways.ctx.surface?.heightAt?.(p.x, p.z) ?? 0);
-      if (F.t <= 0) this.crossResume(p);
+  /** How far (x, z) is outside the car's body at foreseen step j (−: inside it). */
+  gap(T, j, x, z) {
+    const P = T.P, dx = x - P[j * 4], dz = z - P[j * 4 + 1], fx = P[j * 4 + 2], fz = P[j * 4 + 3];
+    const ax = Math.abs(dx * fz - dz * fx) - T.hw, az = Math.abs(dx * fx + dz * fz) - T.hl;
+    return ax > 0 || az > 0 ? Math.hypot(Math.max(ax, 0), Math.max(az, 0)) : Math.max(ax, az);
+  }
+  /** The first foreseen step at which the car comes within m of (x, z); −1: it doesn't. */
+  firstHit(T, x, z, m) {
+    for (let j = 0; j < HORIZON; j++) if (this.gap(T, j, x, z) < m) return j;
+    return -1;
+  }
+  /**
+   * The least room between the car and someone setting off from (x, z) along (ax, az) at v (after r s; at most D m), from
+   * the next tenth of a second on (where they are now is past helping: shove's).
+   */
+  clears(T, x, z, ax, az, v, D, r) {
+    let c = Infinity;
+    for (let j = 1; j < HORIZON; j++) {
+      const s = Math.min(D, v * Math.max(0, j * 0.1 - r));
+      c = Math.min(c, this.gap(T, j, x + ax * s, z + az * s) - BODY);
+    }
+    return c;
+  }
+  /** Is the car's near side, where it'll pass (x, z) at step j, up on the sidewalk? */
+  nearSide(T, j, x, z, slab) {
+    const P = T.P, cx = P[j * 4], cz = P[j * 4 + 1], fx = P[j * 4 + 2], fz = P[j * 4 + 3], dx = x - cx, dz = z - cz;
+    const lz = Math.max(-T.hl, Math.min(T.hl, dx * fx + dz * fz)), s = dx * fz - dz * fx >= 0 ? T.hw : -T.hw;
+    return slab(cx + fx * lz + fz * s, cz + fz * lz - fx * s);
+  }
+  /**
+   * Out of the car's way: every way round (each as far as it's clear to go — the sidewalk, never the road; out on a
+   * crosswalk anywhere off the posts), at a step, a sprint or a leap (from `tier`): the gentlest that clears it with room
+   * to spare, else whatever clears it most. Out on a crosswalk: the kerb's a draw, and on over.
+   */
+  evade(p, T, j, tier) {
+    const ctx = this.walkways.ctx, crossing = !!p.cross?.go, E = crossing ? p.cross.E : null, surf = ctx.surface;
+    const best = this._eb ?? (this._eb = SPEEDS.map(() => ({ c: -Infinity, s: -Infinity, ax: 0, az: 0, D: 0 })));
+    for (const b of best) { b.c = -Infinity; b.s = -Infinity; }
+    for (let a = 0; a < 16; a++) {
+      const ax = Math.sin((a * Math.PI) / 8), az = Math.cos((a * Math.PI) / 8);
+      let D = 0;
+      for (let s = 0.5; s < 3.05; s += 0.5) {
+        const x = p.x + ax * s, z = p.z + az * s;
+        if (crossing ? ctx.world.hits(x, z, 0.25) : !ctx.onSidewalk(x, z, 0.25)) break;
+        D = s;
+      }
+      if (!D) continue;
+      const kerb = crossing && (surf?.heightAt?.(p.x + ax * D, p.z + az * D) ?? 0) >= SLAB_H - 0.05;
+      const bonus = crossing ? (kerb ? 0.5 : 0) + (ax * E.ox + az * E.oz > 0.7 ? 0.15 : 0) : 0;
+      for (let k = tier; k < SPEEDS.length; k++) {
+        const c = this.clears(T, p.x, p.z, ax, az, SPEEDS[k][0], D, SPEEDS[k][1]), b = best[k];
+        if (c + bonus > b.s) Object.assign(b, { c, s: c + bonus, ax, az, D });
+      }
+    }
+    // (the gentlest that clears it with room; none: the best try, a harder one only if it's clearly better — and nobody
+    // leaps from a car at a crawl)
+    const top = T.sp < 2.5 ? SPEEDS.length - 1 : SPEEDS.length;
+    let k = -1;
+    for (let q = tier; q < top && k < 0; q++) if (best[q].c >= 0.3) k = q;
+    if (k < 0) { k = Math.min(tier, top - 1); for (let q = k + 1; q < top; q++) if (best[q].c > best[k].c + 0.1) k = q; }
+    const b = best[k];
+    if (b.c === -Infinity) { // (nowhere to go at all: they stand their ground)
+      if (!crossing && p.state !== 'flee') p.resume = { state: p.state, x: p.x, z: p.z };
+      p.state = 'flee'; p.flee = { ax: 0, az: 0, t: 0.8, back: false, max: 0, gone: 0, chk: 0.15, dive: -1, cross: crossing, fwd: 0 }; p.v = 0;
       return;
     }
+    if (!crossing && p.state !== 'flee') p.resume = { state: p.state, x: p.x, z: p.z };
+    p.state = 'flee';
+    p.flee = {
+      ax: b.ax, az: b.az, t: Math.max(0.7, j * 0.1 + 0.6), back: false, max: b.D, gone: 0, chk: 0.15,
+      dive: k === SPEEDS.length - 1 ? 0 : -1, cross: crossing,
+      fwd: crossing ? (b.ax * E.ox + b.az * E.oz > 0.5 ? 1 : b.ax * E.ox + b.az * E.oz < -0.5 ? -1 : 0) : 0,
+    };
+    p.v = SPEEDS[k][0];
+    p.amp = 1;
+  }
+  /** The car's got to them (it turned into them, came off a knock, they walked into it): eased off its nearest side. */
+  shove(p, T) {
+    const P = T.P, fx = P[2], fz = P[3], dx = p.x - P[0], dz = p.z - P[1], lx = dx * fz - dz * fx, lz = dx * fx + dz * fz;
+    const side = T.hw + BODY + 0.02 - Math.abs(lx), end = T.hl + BODY + 0.02 - Math.abs(lz);
+    // (off a side — off an end only when it's much the nearer: a step of a few centimetres a frame, never across it)
+    if (side <= end + 0.4) { const s = lx >= 0 ? side : -side; p.x += fz * s; p.z -= fx * s; }
+    else { const s = lz >= 0 ? end : -end; p.x += fx * s; p.z += fz * s; }
+  }
+  fleeStep(p, dt) {
+    const F = p.flee, ctx = this.walkways.ctx;
     if (!F.back) {
       F.t -= dt;
-      const ds = p.v * dt, nx = p.x + F.ax * ds, nz = p.z + F.az * ds, ctx = this.walkways.ctx;
-      if (ctx.onSidewalk(nx, nz, 0.25)) { p.x = nx; p.z = nz; } // (the sidewalk's edge, a wall: they stop there — never into the road)
-      p.yaw = turn(p.yaw, Math.atan2(F.ax, F.az), dt * 9);
-      p.phase += (ds / 0.9) * Math.PI;
-      p.y = groundAt(p.x, p.z) + (this.walkways.ctx.surface?.heightAt?.(p.x, p.z) ?? 0);
-      if (F.t <= 0) { F.back = true; p.v = 1.1; }
+      let v = p.v;
+      const leap = F.dive >= 0 && F.dive + dt < 0.35;
+      if (F.dive >= 0) { // a leap clear: off the ground for 0.35 s, legs flung apart, leaning into it; down, a stumbling step or two
+        const d = (F.dive += dt);
+        v = d < 0.35 ? p.v : Math.max(0, p.v * (1 - (d - 0.35) / 0.3));
+        p.hop = d < 0.35 ? 0.32 * Math.sin((Math.PI * d) / 0.35) : 0;
+        p.lean = d < 0.35 ? 0.32 * Math.min(1, d / 0.1) : Math.max(0, 0.32 - (d - 0.35) * 0.8);
+        p.amp = 1;
+        F.t = Math.max(F.t, 0.75 - d); // (not off again till they've their feet under them)
+      } else p.lean = (p.lean ?? 0) + ((v > 3 ? 0.18 : v > 1 ? 0.06 : 0) - (p.lean ?? 0)) * Math.min(1, dt * 8); // (into the sprint)
+      const ds = Math.min(v * dt, Math.max(0, F.max - F.gone)), nx = p.x + F.ax * ds, nz = p.z + F.az * ds;
+      if (F.cross ? !ctx.world.hits(nx, nz, 0.25) : ctx.onSidewalk(nx, nz, 0.25)) { p.x = nx; p.z = nz; F.gone += ds; }
+      if (F.ax || F.az) p.yaw = turn(p.yaw, Math.atan2(F.ax, F.az), dt * (F.dive >= 0 ? 14 : 9));
+      p.phase = leap ? Math.PI / 2 : p.phase + (ds / 0.9) * Math.PI; // (mid-leap: legs apart, no stride)
+      p.y = groundAt(p.x, p.z) + (ctx.surface?.heightAt?.(p.x, p.z) ?? 0) + (p.hop ?? 0);
+      if (F.t <= 0) {
+        p.lean = 0; p.hop = 0;
+        if (F.cross) { this.crossResume(p); return; } // (out on a crosswalk: then on over, or back to the kerb)
+        F.back = true; p.v = 1.1;
+      }
       return;
     }
     if (!p.run) { // (a rider: back to their spot, then as they were — waiting, or on their way)
@@ -668,20 +786,49 @@ export class SidewalkCrowd {
       p.y = groundAt(p.x, p.z) + (this.walkways.ctx.surface?.heightAt?.(p.x, p.z) ?? 0);
       return;
     }
-    // back to where they were on the walk line, then on their way
-    const R = p.run, home = { i: p.i, lane: p.lane };
-    const keep = { x: p.x, z: p.z };
-    this.place(p);
-    const hx = p.x, hz = p.z;
-    p.x = keep.x; p.z = keep.z; p.i = home.i; p.lane = home.lane;
-    const dx = hx - p.x, dz = hz - p.z, d = Math.hypot(dx, dz);
-    if (d < 0.15 || !R) { p.state = 'walk'; p.flee = null; if (R) this.place(p); return; }
+    // back to where they were on the walk line, then on their way — or, the car standing there now, to the nearest spot on
+    // the line clear of it, and on away from it
+    const R = p.run;
+    if (!F.home) {
+      F.home = { i: p.i, lane: p.lane };
+      const car = this.car, pt = this._rp ?? (this._rp = {});
+      if (car && this.carOn(this.runPoint(R, p.i, p.lane, pt).x, pt.z, 0, 0.5)) {
+        let found = null;
+        for (const di of [0, 1, -1, 2, -2, 3, -3, 4, -4]) {
+          const i = R.closed ? (((p.i + di) % R.n) + R.n) % R.n : p.i + di;
+          if (i < 0 || i > R.n - 1) continue;
+          const k = ((Math.round(i) % R.n) + R.n) % R.n;
+          for (const L of LANES) if ((R.mask[k] & (1 << this.laneIndex(L))) && !this.carOn(this.runPoint(R, i, L, pt).x, pt.z, 0, 0.5)) { if (!found || Math.abs(L - p.lane) < Math.abs(found.lane - p.lane)) found = { i, lane: L, di }; }
+          if (found) break;
+        }
+        if (!found) { p.state = 'idle'; p.t = 0.6; p.flee = null; p.faceYaw = null; return; }
+        F.home = found;
+        if (found.di) { const ax = (car.x - pt.x) * R.tx[Math.round(found.i) % R.n] + (car.z - pt.z) * R.tz[Math.round(found.i) % R.n]; p.dir = ax > 0 ? -1 : 1; }
+      }
+    }
+    const pt = this.runPoint(R, F.home.i, F.home.lane, this._rp ?? (this._rp = {}));
+    const dx = pt.x - p.x, dz = pt.z - p.z, d = Math.hypot(dx, dz);
+    if (d < 0.15) { p.i = F.home.i; p.lane = p.laneT = F.home.lane; p.state = 'walk'; p.flee = null; this.place(p); return; }
     const ds = Math.min(d, 1.2 * dt);
     p.x += (dx / d) * ds; p.z += (dz / d) * ds;
     p.yaw = turn(p.yaw, Math.atan2(dx, dz), dt * 5);
     p.phase += (ds / 0.72) * Math.PI;
     p.amp = Math.min(1, p.amp + dt * 3);
     p.y = groundAt(p.x, p.z) + (this.walkways.ctx.surface?.heightAt?.(p.x, p.z) ?? 0);
+  }
+  /** A spot on a walk line: at (fractional) sample i, out by lane (into out: x, z). */
+  runPoint(R, i, lane, out) {
+    const n = R.n, f = Math.floor(i), t = i - f, a = ((f % n) + n) % n, b = R.closed ? (a + 1) % n : Math.min(n - 1, a + 1);
+    out.x = R.x[a] + (R.x[b] - R.x[a]) * t + (R.nx[a] + (R.nx[b] - R.nx[a]) * t) * lane;
+    out.z = R.z[a] + (R.z[b] - R.z[a]) * t + (R.nz[a] + (R.nz[b] - R.nz[a]) * t) * lane;
+    return out;
+  }
+  /** Is (x, z) within m of the player's car where it'll be in t s (this.car: this step's)? */
+  carOn(x, z, t, m) {
+    const c = this.car;
+    if (!c) return false;
+    const dx = x - c.x - c.vx * t, dz = z - c.z - c.vz * t;
+    return Math.abs(dx * c.fz - dz * c.fx) < c.hw + m && Math.abs(dx * c.fx + dz * c.fz) < c.hl + m;
   }
 
   // --- off the walk lines: waiting, and going somewhere ----------------------------------------------------------------
@@ -978,23 +1125,6 @@ export class SidewalkCrowd {
     const t = -t0 < t1 ? t0 - 0.1 : t1 + 0.1, sa = Math.max(0.3, s0), sb = Math.min(L - 0.3, s1);
     return [{ x: a.x + ux * sa + vx * t, z: a.z + uz * sa + vz * t }, { x: a.x + ux * sb + vx * t, z: a.z + uz * sb + vz * t }];
   }
-  /** A car coming at someone out on the crosswalk: they run on over, or back, or out of its line — whichever clears it most. */
-  crossStartle(p, T, ux, uz, t) {
-    const E = p.cross.E, dx = p.x - T.x, dz = p.z - T.z, sg = dx * uz - dz * ux >= 0 ? 1 : -1;
-    let best = null, bv = -Infinity;
-    for (const o of [[E.ox, E.oz, 1], [-E.ox, -E.oz, -1], [uz * sg, -ux * sg, 0]]) {
-      // (never across the car's own line in front of it; of the rest, the one clearing it most — on over, a touch preferred)
-      const tx = p.x + o[0] * 2.2, tz = p.z + o[1] * 2.2, side = (tx - T.x) * uz - (tz - T.z) * ux;
-      // (up on the kerb, near one: the sidewalk's where no car goes — first choice, wherever the car's pointing)
-      const kerb = o[2] !== 0 && (this.walkways.ctx.surface?.heightAt?.(tx, tz) ?? 0) >= SLAB_H - 0.05;
-      const clear = kerb ? 20 : side * sg < 0 ? -10 + Math.abs(side) : Math.abs(side) + (o[2] > 0 ? 0.3 : 0);
-      if (clear > bv) { bv = clear; best = o; }
-    }
-    p.state = 'flee';
-    p.flee = { ax: best[0], az: best[1], t, back: false, cross: true, fwd: best[2] };
-    p.v = 4.2;
-    p.amp = 1;
-  }
   /** After running from a car on the crosswalk: on over if they're over halfway (or ran that way, or are nearly over), else back to wait. */
   crossResume(p) {
     const X = p.cross, E = X.E, F = E.other, C = E.crossing, fwd = p.flee.fwd;
@@ -1225,7 +1355,7 @@ export class SidewalkCrowd {
       const A = m.userData.A;
       let n = 0;
       for (let k = 0; k < 2; k++) for (const p of k ? then ?? NONE : first) {
-        m.setMatrixAt(n, _m.compose(_p.set(p.x, p.y, p.z), _q.setFromAxisAngle(_up, p.yaw), _s));
+        m.setMatrixAt(n, _m.compose(_p.set(p.x, p.y, p.z), (p.lean ? _q.setFromEuler(_e.set(p.lean, p.yaw, 0, 'YXZ')) : _q.setFromAxisAngle(_up, p.yaw)), _s));
         A.iTop.setXYZ(n, ...p.col[0]); A.iBot.setXYZ(n, ...p.col[1]); A.iSkin.setXYZ(n, ...p.col[2]); A.iHair.setXYZ(n, ...p.col[3]);
         A.iAnim.setXYZW(n, p.phase, p.amp, p.off, p.d > B.animR ? -1 : 0);
         n++;
