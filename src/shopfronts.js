@@ -42,6 +42,9 @@ const NO_SHOPS = [
   // S Wells, 11th → Roosevelt: the Roosevelt Collection's west side, service and garage entrances in real life (user,
   // 2026-12-30). From just south of 10th: the complex's Wells face starts at z 1768, and 11th St stops at Delano Ct
   { name: /^s\.? wells st/i, zMin: 1765, zMax: 2038 },
+  // W 10th St's south side, Wells → the alley: the Roosevelt Collection's north face (user, 2026-12-30). 10th runs at
+  // z ≈ 1762, so a front whose middle is south of it is the complex's (the school across the street has none)
+  { name: /^w\.? 10th st/i, zMin: 1763, zMax: 1830 },
 ];
 
 // each kind of place: its interior picture(s), its blade sign, and how likely an awning, a lit window after dark, a sign

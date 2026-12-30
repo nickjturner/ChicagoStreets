@@ -19,6 +19,7 @@ import { buildRiverwalk, RW_Y } from './riverwalk.js';
 import { buildBeaches } from './beaches.js';
 import { prepWashingtonSquare, buildWashingtonSquare } from './washington-square.js';
 import { prepPrintersRowPark, buildPrintersRowPark } from './printers-row-park.js';
+import { prepIntlSchool } from './intl-school.js';
 import { prepChasePlaza } from './chase-plaza.js';
 import { MCC_ID, MCC_WALL, buildMCC } from './mcc.js';
 import { buildOcclusionGrid } from './occlusion.js';
@@ -253,6 +254,7 @@ export async function buildCity(map, { focus = null } = {}) {
   prepBuckingham(map); // ditto round Buckingham Fountain: the plaza, basin and gardens are built from reference
   prepWashingtonSquare(map); // the bed round its fountain makes way for the walks and the plaza
   prepPrintersRowPark(map); // OSM's round grass bed makes way for the ring walk
+  prepIntlSchool(map); // the school on 9th and its pitch over the bake's two lawns there (phantoms now: see buildTrees)
   prepChasePlaza(map); // the sunken plaza in front of Chase Tower: a hole in its block's slab and the land under it
   buildTerrain(ctx);
   buildFreight(ctx); // its embankment, tracks, bridges, portals, street ends, the plinth lip and the train
@@ -506,6 +508,7 @@ function buildBlocks({ map, B, surface }) {
     surface.addPolygon(p, SLAB_H);
   }
   for (const p of map.parks) {
+    if (p.phantom) continue; // (built over: intl-school.js)
     // manicured turf block (mowing stripes) with a crisp stone edging; the framing walkway around it
     // is the sidewalk paving it sits on
     B.extrude(p, SLAB_H, SLAB_H + 0.1, PALETTE.grass, PALETTE.grass, { cast: false, surface: 'lawn' }, { cast: false });
@@ -1800,11 +1803,11 @@ function buildFurniture(ctx) {
     }
     return best;
   };
-  const free = (x, z, lawn) =>
+  const freeHere = (x, z, lawn) =>
     inPoly(x, z, lawn) && edgeDist(x, z, lawn) > EDGE && ctx.onSidewalk(x, z, 2.2) &&
     !(map.plazas ?? []).some((p) => inPoly(x, z, p)) && !map.water.some((w) => inPoly(x, z, w)) && !trunks.near(x, z, MIN_GAP);
   let i = 0;
-  const tree = (x, z) => {
+  const plant = (x, z) => {
     treeAt(B, x, z, ctx.surface.heightAt(x, z), rng);
     world.addCircle(x, z, 0.4);
     trunks.add(x, z);
@@ -1813,12 +1816,21 @@ function buildFurniture(ctx) {
   // hand-placed rows framing a landmark's grounds first (museum-campus.js), then the scatter round them
   for (const [x, z] of ctx.treeSpots ?? []) {
     if (!ctx.onSidewalk(x, z, 2.2) || map.water.some((w) => inPoly(x, z, w)) || (map.plazas ?? []).some((p) => inPoly(x, z, p)) || trunks.near(x, z, MIN_GAP)) continue;
-    tree(x, z);
+    plant(x, z);
   }
+  // a lawn something else is built over (`phantom`: the school and its pitch, intl-school.js) still takes its turn of
+  // the draws, just as it did: judged on the lawn alone (nothing stood on it then) and its trees drawn on nothing — so
+  // every park after it keeps its trees
+  const NOWHERE = { box() {}, geometry() {}, bucket: () => ({ geos: [] }) };
+  const ghostFree = (x, z, lawn) =>
+    inPoly(x, z, lawn) && edgeDist(x, z, lawn) > EDGE &&
+    !(map.plazas ?? []).some((p) => inPoly(x, z, p)) && !map.water.some((w) => inPoly(x, z, w)) && !trunks.near(x, z, MIN_GAP);
+  const ghost = (x, z) => { treeAt(NOWHERE, x, z, 0, rng); trunks.add(x, z); };
   for (const lawn of map.parks) {
     const xs = lawn.outer.map((p) => p[0]), zs = lawn.outer.map((p) => p[1]);
     const x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
     if ((x1 - x0) * (z1 - z0) < 250) continue; // slivers / tiny verges stay bare
+    const free = lawn.phantom ? ghostFree : freeHere, tree = lawn.phantom ? ghost : plant;
     for (let gx = x0 + CELL / 2; gx < x1; gx += CELL) {
       for (let gz = z0 + CELL / 2; gz < z1; gz += CELL) {
         if (rng() < 0.6) continue; // open lawn between clusters

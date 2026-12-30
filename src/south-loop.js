@@ -11,6 +11,7 @@ import { GEO, place } from './builder.js';
 import { unionPowerHouse } from './union-power.js';
 import { openingOn, STONE, ROUND } from './churches.js';
 import { inRing, inPoly, mulberry32, SLAB_H } from './mapData.js';
+import { buildIntlSchool } from './intl-school.js';
 
 const CONCRETE = '#d9d4cf', CONCRETE_DK = '#bdb6b0', LIP = '#f1eee9', GLASS = '#6d7a92';
 const BRICK = '#a9523f', BRICK_DK = '#8a4033', TRIM = '#e4d6ba', ROOF_DK = '#5d4a48';
@@ -38,20 +39,52 @@ function clipRing(ring, f) {
 }
 /** Drop points closer than `d` to the last kept one (keeps the sweeps light on 100+ point outlines). */
 const thin = (ring, d) => ring.filter((p, i) => i === 0 || Math.hypot(p[0] - ring[i - 1][0], p[1] - ring[i - 1][1]) >= d || i === ring.length - 1);
+/** `outer` less `inner`, for an inner ring lying wholly inside the outer one and sharing whole edges with it (both
+ *  outlines from the same OSM nodes): the outer ring's own edges plus the inner ring's that aren't on the outer one
+ *  (run backwards), chained into loops. Null when they don't close into the area expected (no shared vertices). */
+function ringMinus(outer, inner) {
+  const K = (p) => `${Math.round(p[0] * 20)},${Math.round(p[1] * 20)}`;
+  const O = signedArea(outer) > 0 ? outer : outer.slice().reverse(), I = signedArea(inner) > 0 ? inner : inner.slice().reverse();
+  const keys = (r) => new Set(r.map((p, i) => [K(p), K(r[(i + 1) % r.length])].sort().join('|')));
+  const onO = keys(O), onI = keys(I), edges = [];
+  O.forEach((p, i) => { const q = O[(i + 1) % O.length]; if (!onI.has([K(p), K(q)].sort().join('|'))) edges.push([p, q]); });
+  I.forEach((p, i) => { const q = I[(i + 1) % I.length]; if (!onO.has([K(p), K(q)].sort().join('|'))) edges.push([q, p]); });
+  const from = new Map(), used = new Set(), loops = [];
+  for (const e of edges) (from.get(K(e[0])) ?? from.set(K(e[0]), []).get(K(e[0]))).push(e);
+  for (const e0 of edges) {
+    if (used.has(e0)) continue;
+    const loop = [];
+    for (let e = e0; e && !used.has(e); e = (from.get(K(e[1])) ?? []).find((f) => !used.has(f))) { used.add(e); loop.push(e[0]); }
+    if (loop.length >= 3) loops.push(loop);
+  }
+  const want = Math.abs(signedArea(O)) - Math.abs(signedArea(I)), got = loops.reduce((a, l) => a + signedArea(l), 0);
+  return loops.length && Math.abs(got - want) < want * 0.01 ? loops : null;
+}
 
 export const SOUTH_LOOP_BUILDERS = {
+  intlschool: buildIntlSchool, // the international school on 9th, its roof garden and its pitch on Wells (intl-school.js)
+
   // River City: the serpentine block on its podium, stepping up in terraced bands toward the middle, a scalloped
   // balcony lip along every floor, and a marina on the river.
   rivercity({ B, world, occluders, map, keepClear }, lm) {
     const rings = (lm.outlines ?? []).filter((r) => r.length >= 6).sort((a, b) => Math.abs(signedArea(a)) - Math.abs(signedArea(b)));
     if (!rings.length) return;
     const ring = rings[0], FL = 3.2; // the apartments: the smaller outline (the larger takes in the garage and atrium)
-    for (const r of rings.slice(1)) { B.building({ outer: r, holes: [] }, 0, FL * 3, CONCRETE_DK, { style: 1, color: GLASS }, '#c9c3bd'); band(B, r, 0.5, FL * 3 - 0.5, FL * 3, LIP, undefined, true); }
-    // terraced bands along the building's length (taller toward the middle)
+    // the garage and atrium podium: the larger outline less the apartments' (the two share the S's outer walls, and a
+    // podium drawn over the whole outline put its walls on the apartments' own: they flickered through each other up
+    // its three floors). It stands 15 cm over the apartments' third-floor lip, so that lip is buried in it, not flush
+    // with its roof.
+    const PODIUM = FL * 3 + 0.15;
+    for (const r of rings.slice(1)) for (const p of ringMinus(r, ring) ?? [r]) {
+      B.building({ outer: p, holes: [] }, 0, PODIUM, CONCRETE_DK, { style: 1, color: GLASS }, '#c9c3bd');
+      band(B, p, 0.5, PODIUM - 0.5, PODIUM, LIP, undefined, true);
+    }
+    // terraced bands along the building's length (taller toward the middle), cut end to end (overlapped, their walls
+    // doubled up in a strip at each step)
     const bb0 = bbox(ring), alongZ = bb0.z1 - bb0.z0 >= bb0.x1 - bb0.x0, a0 = alongZ ? bb0.z0 : bb0.x0, a1 = alongZ ? bb0.z1 : bb0.x1;
     const FLOORS = [7, 10, 13, 10, 7], nb = FLOORS.length;
     for (let k = 0; k < nb; k++) {
-      const lo = a0 + ((a1 - a0) * k) / nb - 0.05, hi = a0 + ((a1 - a0) * (k + 1)) / nb + 0.05;
+      const lo = k ? a0 + ((a1 - a0) * k) / nb : a0 - 1, hi = k < nb - 1 ? a0 + ((a1 - a0) * (k + 1)) / nb : a1 + 1;
       let r = clipRing(ring, (p) => (alongZ ? p[1] : p[0]) - lo);
       r = clipRing(r, (p) => hi - (alongZ ? p[1] : p[0]));
       if (r.length < 3 || Math.abs(signedArea(r)) < 30) continue;
