@@ -8,6 +8,8 @@
 // Plus Printer's Row itself: the lofts along Dearborn (brick, from the bake) get striped awnings, blade signs and a
 // few café tables at street level. All static geometry through the shared builder; no lights.
 import { GEO, place } from './builder.js';
+import { unionPowerHouse } from './union-power.js';
+import { openingOn, STONE, ROUND } from './churches.js';
 import { inRing, inPoly, mulberry32, SLAB_H } from './mapData.js';
 
 const CONCRETE = '#d9d4cf', CONCRETE_DK = '#bdb6b0', LIP = '#f1eee9', GLASS = '#6d7a92';
@@ -120,30 +122,13 @@ export const SOUTH_LOOP_BUILDERS = {
   powerplant({ B, world, occluders }, lm) {
     const ring = lm.outlines?.[0];
     if (!ring) return;
-    const bb = bbox(ring), H = 24;
-    B.building({ outer: ring, holes: [] }, 0, H, '#9c5a45', { style: 1, color: '#3f4658' }, '#6d5550');
-    band(B, ring, 0.5, H - 0.7, H + 0.15, '#d8c7a9');
-    // tall arched windows down the long sides
-    const long = bb.z1 - bb.z0 > bb.x1 - bb.x0;
-    for (let a = 4; a < (long ? bb.z1 - bb.z0 : bb.x1 - bb.x0) - 3; a += 5.5) for (const sd of [0, 1]) {
-      const wx = long ? (sd ? bb.x1 + 0.06 : bb.x0 - 0.06) : bb.x0 + a, wz = long ? bb.z0 + a : sd ? bb.z1 + 0.06 : bb.z0 - 0.06;
-      B.box(wx - (long ? 0.05 : 1.1), 5, wz - (long ? 1.1 : 0.05), wx + (long ? 0.05 : 1.1), 17, wz + (long ? 1.1 : 0.05), '#3f4658', { cast: false });
-      B.geometry(GEO.cyl8, place(wx, 17, wz, 1.1, long ? 0.1 : 0.1, 1.1, long ? Math.PI / 2 : 0, Math.PI / 2), '#3f4658', { cast: false });
-    }
-    // the stacks (a little apart at the inland end), banded near the top
-    const [cx, cz] = centroid(ring);
-    for (const k of [-1, 1]) {
-      const sx = cx + (long ? 0 : k * 7), sz = cz + (long ? k * 7 : 0);
-      B.geometry(GEO.cyl16, place(sx, 30, sz, 2.4, 60, 2.4), '#8f5544');
-      B.geometry(GEO.cyl16, place(sx, 56, sz, 2.6, 1.2, 2.6), '#d8c7a9');
-      B.geometry(GEO.cyl16, place(sx, 60.2, sz, 2.5, 0.6, 2.5), '#3a3436');
-    }
+    const bb = bbox(ring), top = unionPowerHouse(B, ring); // (union-power.js: after photos of the real one)
     world.addPolygon(ring);
-    occluders.push({ minX: bb.x0, maxX: bb.x1, minY: 0, maxY: 61, minZ: bb.z0, maxZ: bb.z1 });
+    occluders.push({ minX: bb.x0, maxX: bb.x1, minY: 0, maxY: top, minZ: bb.z0, maxZ: bb.z1 });
   },
 
   // The Hilton Chicago: a buff-brick E-plan block on Michigan, mansard roofline, two little rooftop pavilions.
-  hilton({ B, world, occluders }) {
+  hilton({ B, world, occluders, keepClear }) {
     const X0 = 40, X1 = 150, Z0 = 1408, Z1 = 1534, BUFF = '#d8c8ad', BUFF_DK = '#c4b394', MANSARD = '#6f7a86';
     const glass = { style: 1, color: '#55607a' };
     const rect = (x0, z0, x1, z1) => ({ outer: [[x0, z0], [x1, z0], [x1, z1], [x0, z1]], holes: [] });
@@ -163,7 +148,32 @@ export const SOUTH_LOOP_BUILDERS = {
       B.box(X1 - 30, H + 6, z - 7, X1 - 16, H + 13, z + 7, BUFF);
       B.geometry(GEO.pyramid, place(X1 - 23, H + 16, z, 15, 6, 15), MANSARD);
     }
-    B.box(X1 - 0.2, 4, Z0 + 50, X1 + 3.5, 4.6, Z0 + 76, '#2a2630'); // the Michigan Ave canopy
+    // the Michigan front at street level: a coursed stone base two storeys high, arched windows along it, the long
+    // canopy over the entrance (its fascia, lit soffit, tie rods), lit glass doors under it, flags over it
+    B.building({ outer: [[X1, Z0 + 1], [X1 + 0.45, Z0 + 1], [X1 + 0.45, Z1 - 1], [X1, Z1 - 1]], holes: [] }, 0, 10, '#cdbfa5', { style: STONE, color: '#3a3f4c' }, '#cdbfa5');
+    B.box(X1 - 0.1, 10, Z0 + 0.5, X1 + 0.85, 10.7, Z1 - 0.5, '#e6dcc6', { cast: false }); // (its cornice)
+    for (let z = Z0 + 6; z < Z1 - 4; z += 7.5) if (z < Z0 + 47 || z > Z0 + 79) openingOn(B, [X1 + 0.45, z - 1.6], [X1 + 0.45, z + 1.6], [1, 0], 1.0, 8.6, ROUND, '#cdbfa5');
+    const C0 = Z0 + 50, C1 = Z0 + 76, CD = 4.2, CY = 4.6;
+    keepClear?.push({ x0: X1, x1: X1 + CD + 0.8, z0: C0 - 2, z1: C1 + 2 }); // (no lamp or prop under the canopy)
+    B.box(X1 + 0.45, CY, C0, X1 + 0.45 + CD, CY + 1.1, C1, '#2a2630'); // the canopy
+    B.box(X1 + 0.45 + CD - 0.02, CY + 0.15, C0, X1 + 0.47 + CD, CY + 0.95, C1, '#b89a5a', { cast: false }); // (its brass fascia line)
+    for (let z = C0 + 1.5; z < C1 - 1; z += 3) B.face([X1 + 1, CY - 0.01, z - 0.4], [X1 + CD, CY - 0.01, z - 0.4], [X1 + CD, CY - 0.01, z + 0.4], [X1 + 1, CY - 0.01, z + 0.4], [0, -1, 0], '#f4ecd8', { cast: false, lit: '#fff1cf' });
+    for (const z of [C0 + 2, (C0 + C1) / 2, C1 - 2]) B.beam(X1 + 0.45, CY + 4.2, z, X1 + 0.4 + CD, CY + 1.1, z, 0.08, '#2a2630');
+    B.face([X1 + 0.47, SLAB_H, C0 + 3], [X1 + 0.47, SLAB_H, C1 - 3], [X1 + 0.47, CY - 0.4, C1 - 3], [X1 + 0.47, CY - 0.4, C0 + 3], [1, 0, 0], '#3b4150', { lit: '#f2d9a6' });
+    for (let z = C0 + 3; z <= C1 - 3 + 0.01; z += 2.5) B.box(X1 + 0.47, SLAB_H, z - 0.08, X1 + 0.6, CY - 0.4, z + 0.08, '#6b5232', { cast: false });
+    for (const [z, flag] of [[C0 + 4, 'us'], [(C0 + C1) / 2, 'city'], [C1 - 4, 'us']]) {
+      const px = X1 + 0.45, py = 12.5, ex = px + 3.6, ey = py + 2.6;
+      B.beam(px, py, z, ex, ey, z, 0.12, '#d9d6cf');
+      const fy = ey - 0.2, fx = ex - 0.2; // (the flag hangs from the pole's end, out over the walk)
+      if (flag === 'us') {
+        for (let k = 0; k < 5; k++) B.box(fx - 0.04, fy - 1.6 + k * 0.32, z, fx + 0.04, fy - 1.6 + (k + 1) * 0.32, z + 2.4, k % 2 ? '#f2f0ea' : '#c8323c', { cast: false });
+        B.box(fx - 0.05, fy - 0.64, z, fx + 0.05, fy, z + 1.0, '#2b3f7a', { cast: false });
+      } else {
+        B.box(fx - 0.04, fy - 1.6, z, fx + 0.04, fy, z + 2.4, '#f2f0ea', { cast: false });
+        for (const y of [fy - 0.45, fy - 1.35]) B.box(fx - 0.05, y - 0.13, z, fx + 0.05, y + 0.13, z + 2.4, '#7fbfe6', { cast: false });
+        for (let k = 0; k < 4; k++) B.box(fx - 0.06, fy - 0.95, z + 0.4 + k * 0.5, fx + 0.06, fy - 0.75, z + 0.6 + k * 0.5, '#d5262d', { cast: false });
+      }
+    }
     world.addBox(X0, Z0, X1, Z1);
     occluders.push({ minX: X0, maxX: X1, minY: 0, maxY: H + 16, minZ: Z0, maxZ: Z1 });
   },

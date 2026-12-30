@@ -23,6 +23,7 @@ import { PALETTE } from './materials.js';
 import { SLAB_H } from './mapData.js';
 import { Polyline } from './path.js';
 import { beachDepthNear } from './beaches.js';
+import { openingOn, STONE, ROUND, DOOR } from './churches.js';
 
 const MARBLE = '#f1ece2', MARBLE_SH = '#ddd6ca', MARBLE_DK = '#c9c1b4', ROOF = '#b9b3c4', SKY = '#c7dbe8', GLASS = '#9fc8dc';
 const GRANITE = '#c79c9a', GRANITE_DK = '#a77e80', COPPER = '#5f8f84', STEP = '#e3ddd2';
@@ -155,6 +156,18 @@ function museumBanner(B, x, zf, nz, y0, y1, w, flip) {
   patch([[0.3, 2.3], [0.7, 2.3], [0.7, 2.33], [0.3, 2.33]]);
 }
 
+/** A walled block of coursed stone (the facade shader's grain and bed joints) from (x0, y0, z0) to (x1, y1, z1). */
+function stoneBox(B, x0, y0, z0, x1, y1, z1, color, roof = color) {
+  B.building({ outer: [[x0, z0], [x1, z0], [x1, z1], [x0, z1]], holes: [] }, y0, y1, color, { style: STONE, color: '#3a3f4c' }, roof);
+}
+/** Painted openings of `kind` on the wall z = zf (looking along nz), at each x, w wide, y0..y1. */
+function openingsZ(B, xs, zf, nz, w, y0, y1, kind, color) {
+  for (const x of xs) openingOn(B, [x - w / 2, zf], [x + w / 2, zf], [0, nz], y0, y1, kind, color);
+}
+/** …and on the wall x = xf (looking along nx), at each z. */
+function openingsX(B, zs, xf, nx, w, y0, y1, kind, color) {
+  for (const z of zs) openingOn(B, [xf, z - w / 2], [xf, z + w / 2], [nx, 0], y0, y1, kind, color);
+}
 /** Pilaster strips along a long facade z = zf from x0 to x1 (every `gap` m), y0 → y1, standing out by `out`. */
 function pilasters(B, x0, x1, zf, nz, y0, y1, gap, color) {
   for (let x = x0 + gap / 2; x < x1; x += gap) B.box(x - 0.7, y0, Math.min(zf, zf + nz * 0.6), x + 0.7, y1, Math.max(zf, zf + nz * 0.6), color, { cast: false });
@@ -202,10 +215,16 @@ export const CAMPUS_BUILDERS = {
     B.box(x0 - 2, 0, z0 - 2, x1 + 2, POD, z1 + 2, MARBLE_DK); // the podium
     // wings and the central pavilion; the long galleries between sit a touch lower and further back
     for (const [a, b, h, inset] of [[x0, x0 + 58, H, 0], [x1 - 58, x1, H, 0], [x0 + 58, cx - 46, H - 2, 5], [cx + 46, x1 - 58, H - 2, 5], [cx - 46, cx + 46, MID, 0]]) {
-      B.box(a, POD, z0 + inset, b, POD + h, z1 - inset, MARBLE);
+      stoneBox(B, a, POD, z0 + inset, b, POD + h, z1 - inset, MARBLE, ROOF);
       B.box(a - 0.6, POD + h - 1.2, z0 + inset - 0.6, b + 0.6, POD + h, z1 - inset + 0.6, MARBLE_SH, { cast: false }); // cornice
       B.box(a + 1, POD + h, z0 + inset + 1, b - 1, POD + h + 0.8, z1 - inset - 1, ROOF, { cast: false }); // roof
-      for (const [zf, nz] of [[z0 + inset, -1], [z1 - inset, 1]]) pilasters(B, a, b, zf, nz, POD + 1.5, POD + h - 1.5, 7, MARBLE_SH);
+      for (const [zf, nz] of [[z0 + inset, -1], [z1 - inset, 1]]) {
+        pilasters(B, a, b, zf, nz, POD + 1.5, POD + h - 1.5, 7, MARBLE_SH);
+        // tall round-headed windows between the pilasters (not behind the porticoes)
+        const xs = [];
+        for (let x = a + 7; x < b - 3.4; x += 7) if (Math.abs(x - cx) > 33) xs.push(x);
+        openingsZ(B, xs, zf, nz, 2.2, POD + 3.5, POD + h - 3.2, ROUND, MARBLE);
+      }
     }
     // the skylit central hall (Stanley Field Hall) above the pavilion, and its attic
     B.box(cx - 34, POD + MID, z0 + 22, cx + 34, POD + MID + 5, z1 - 22, MARBLE_SH);
@@ -216,10 +235,13 @@ export const CAMPUS_BUILDERS = {
       steps(B, cx, zf + nz * 8, 0, nz, 70, POD, 6, 2.2);
       // the big blue banners on the pavilion wall either side of the portico, clear of its end columns
       for (const s of [-1, 1]) museumBanner(B, cx + s * 37.5, zf, nz, POD + 2.4, POD + 14.2, 4.8, s * nz > 0); // (facing the door)
+      openingsZ(B, [cx - 7, cx, cx + 7], zf, nz, 3.0, POD, POD + 7.5, DOOR, MARBLE); // the bronze doors behind the columns
     }
-    // the corner pavilions' recessed porches (dark doorways) on the end walls
-    B.box(x0 - 0.3, POD, cz - 9, x0, POD + 9, cz + 9, '#5a5468', { cast: false });
-    B.box(x1, POD, cz - 9, x1 + 0.3, POD + 9, cz + 9, '#5a5468', { cast: false });
+    // the corner pavilions' porches on the end walls: bronze doors in a stone surround
+    for (const [xf, nx] of [[x0, -1], [x1, 1]]) {
+      B.box(Math.min(xf, xf + nx * 0.8), POD, cz - 8, Math.max(xf, xf + nx * 0.8), POD + 10, cz + 8, MARBLE_SH);
+      openingsX(B, [cz - 3.6, cz + 3.6], xf + nx * 0.8, nx, 3.0, POD, POD + 7.5, DOOR, MARBLE_SH);
+    }
     world.addBox(x0 - 2, z0 - 2, x1 + 2, z1 + 2);
     world.addBox(cx - 35, z0 - 22, cx + 35, z0); // the steps up the front
     world.addBox(cx - 35, z1, cx + 35, z1 + 22);
@@ -236,12 +258,18 @@ export const CAMPUS_BUILDERS = {
     B.box(962 - 2, 0, N0, 1080, POD, N1, MARBLE_DK);
     // the four arms
     for (const [a0, a1, b0, b1] of [[962, 1062, oz - 15, oz + 15], [ox - 15, ox + 15, N0, N1]]) {
-      B.box(a0, POD, b0, a1, POD + H, b1, MARBLE);
+      stoneBox(B, a0, POD, b0, a1, POD + H, b1, MARBLE, ROOF);
       B.box(a0 - 0.6, POD + H - 1, b0 - 0.6, a1 + 0.6, POD + H, b1 + 0.6, MARBLE_SH, { cast: false });
       B.box(a0 + 1, POD + H, b0 + 1, a1 - 1, POD + H + 0.7, b1 - 1, ROOF, { cast: false });
     }
     // the corner pavilions filling the cross's crooks (lower)
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) B.box(Math.min(ox + sx * 15, ox + sx * 40), POD, Math.min(oz + sz * 15, oz + sz * 40), Math.max(ox + sx * 15, ox + sx * 40), POD + H - 4, Math.max(oz + sz * 15, oz + sz * 40), MARBLE_SH);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) stoneBox(B, Math.min(ox + sx * 15, ox + sx * 40), POD, Math.min(oz + sz * 15, oz + sz * 40), Math.max(ox + sx * 15, ox + sx * 40), POD + H - 4, Math.max(oz + sz * 15, oz + sz * 40), MARBLE_SH, ROOF);
+    // windows: three tall ones in each of the north and south arms' end walls, pairs in the pavilions' west walls;
+    // the bronze doors under the portico
+    openingsZ(B, [ox - 7, ox, ox + 7], N0, -1, 2.2, POD + 3, POD + H - 3, ROUND, MARBLE);
+    openingsZ(B, [ox - 7, ox, ox + 7], N1, 1, 2.2, POD + 3, POD + H - 3, ROUND, MARBLE);
+    for (const sz of [-1, 1]) openingsX(B, [oz + sz * 22, oz + sz * 33], ox - 40, -1, 2.0, POD + 2.5, POD + H - 6.5, ROUND, MARBLE_SH);
+    openingsX(B, [oz - 6, oz, oz + 6], 962, -1, 2.6, POD, POD + 7.5, DOOR, MARBLE);
     // the octagonal central hall, its stepped pyramidal roof and the lantern
     B.geometry(GEO.cyl8, place(ox, POD + H + 3, oz, 21, 6, 21, Math.PI / 8), MARBLE);
     B.geometry(FRUSTUM8, place(ox, POD + H + 6 + 4, oz, 20, 8, 20, Math.PI / 8), '#cfc8bd');
@@ -277,7 +305,17 @@ export const CAMPUS_BUILDERS = {
   adler({ B, world, occluders, keepClear }, lm) {
     const cx = 1612, cz = lm.z, R = 24, H = 13;
     B.geometry(CYL12, place(cx, 0.8, cz, R + 4, 1.6, R + 4, Math.PI / 12), STEP); // the terrace
-    B.geometry(CYL12, place(cx, 1.6 + H / 2, cz, R, H, R, Math.PI / 12), GRANITE);
+    const ring12 = Array.from({ length: 12 }, (_, k) => [cx + Math.cos((k / 12) * Math.PI * 2) * R, cz + Math.sin((k / 12) * Math.PI * 2) * R]);
+    B.building({ outer: ring12, holes: [] }, 1.6, 1.6 + H, GRANITE, { style: STONE, color: '#3a3f4c' }, GRANITE_DK);
+    // a bronze zodiac plaque high on each face; the bronze doors on the west (causeway) faces
+    for (let k = 0; k < 12; k++) {
+      const a = ((k + 0.5) / 12) * Math.PI * 2, rr = R * Math.cos(Math.PI / 12) + 0.06, x = cx + Math.cos(a) * rr, z = cz + Math.sin(a) * rr;
+      B.geometry(GEO.cyl16, place(x, 1.6 + H * 0.68, z, 1.5, 0.12, 1.5, Math.atan2(Math.cos(a), Math.sin(a)), Math.PI / 2), '#7a6440');
+      if (Math.cos(a) < -0.8) {
+        const [ax, az] = ring12[k], [bx, bz] = ring12[(k + 1) % 12], mx = (ax + bx) / 2, mz = (az + bz) / 2, L = Math.hypot(bx - ax, bz - az), tx = (bx - ax) / L, tz = (bz - az) / L;
+        openingOn(B, [mx - tx * 1.5, mz - tz * 1.5], [mx + tx * 1.5, mz + tz * 1.5], [Math.cos(a), Math.sin(a)], 1.6, 6.4, DOOR, GRANITE);
+      }
+    }
     for (let k = 0; k < 12; k++) { // corner piers, standing proud, a touch taller
       const a = (k / 12) * Math.PI * 2, x = cx + Math.cos(a) * R, z = cz + Math.sin(a) * R;
       B.obox(x, 1.6 + (H + 1.4) / 2, z, 2.2, H + 1.4, 2.2, -a, GRANITE_DK);

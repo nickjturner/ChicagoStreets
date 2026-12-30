@@ -258,7 +258,8 @@ function prepareElevated(d) {
     { name: 'State/Lake', side: [NW, NE], key: 0, at: avg(sx('State'), sx('Wabash')), lines: ['brown', 'green', 'orange', 'pink', 'purple'] },
     { name: 'Washington/Wabash', side: [NE, SE], key: 1, at: avg(sz('Washington'), sz('Madison')), lines: ['brown', 'green', 'orange', 'pink', 'purple'] },
     { name: 'Adams/Wabash', side: [NE, SE], key: 1, at: avg(sz('Adams'), sz('Monroe')), lines: ['brown', 'green', 'orange', 'pink', 'purple'] },
-    { name: 'Harold Washington Library', side: [SW, SE], key: 0, at: avg(sx('State'), sx('Dearborn')), lines: ['brown', 'orange', 'pink', 'purple'] },
+    // (the Library's platforms run east from its elevator tower, just east of Plymouth Ct, in front of the Library: library-station.js)
+    { name: 'Harold Washington Library', side: [SW, SE], key: 0, at: sx('Plymouth') != null ? sx('Plymouth') + 40 : null, lines: ['brown', 'orange', 'pink', 'purple'] },
     { name: 'LaSalle/Van Buren', side: [SW, SE], key: 0, at: avg(sx('LaSalle'), sx('Clark')), lines: ['brown', 'orange', 'pink', 'purple'] },
     { name: 'Quincy', side: [NW, SW], key: 1, at: sz('Quincy') ?? avg(sz('Adams'), sz('Jackson')), lines: ['brown', 'orange', 'pink', 'purple'] },
     { name: 'Washington/Wells', side: [NW, SW], key: 1, at: avg(sz('Washington'), sz('Madison')), lines: ['brown', 'orange', 'pink', 'purple'] },

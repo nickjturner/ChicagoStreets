@@ -22,6 +22,9 @@ import { buildLaSallePlaza } from './lasalle.js';
 import { buildChasePlaza } from './chase-plaza.js';
 import { theatreSign } from './theatre-sign.js';
 import { aicLions } from './aic-lions.js';
+import { LIB, libraryBays, libraryDress } from './library-dress.js';
+import * as gothic from './churches.js';
+import { WINTER } from './calendar.js';
 
 const UP = [0, 1, 0];
 
@@ -451,25 +454,73 @@ const WRIGLEY_BLOCK = [[120, -408.3], [118.3, -405.8], [114.6, -400.3], [111.8, 
   [113.4, -426.4], [114.7, -426.8], [115.8, -427], [128, -429.7], [130.8, -430.4], [132.9, -430.8], [133.9, -431], [134.7, -430.1],
   [126.9, -418.4], [117, -425.1], [110.1, -415]];
 const LONDON_CUPOLA = [103.0, -252.5]; // (the London Guarantee's round part, OSM way 443449381)
+/** A spray of patina leaves fanning up and out from (x, y, z), s its scale, turned to face `ang` (the Library's acroteria). */
+function leafSpray(B, x, y, z, s, ang) {
+  for (let k = -2; k <= 2; k++) {
+    const tilt = k * 0.48, h = (4.2 - Math.abs(k) * 0.55) * s;
+    const M = new THREE.Matrix4().makeRotationY(ang).multiply(new THREE.Matrix4().makeRotationZ(-tilt)).multiply(new THREE.Matrix4().makeRotationX(-0.18));
+    M.setPosition(x, y, z);
+    M.multiply(new THREE.Matrix4().makeTranslation(0, h / 2, 0)).multiply(new THREE.Matrix4().makeScale(0.7 * s, h, 0.16 * s));
+    B.geometry(GEO.cone6, M, k % 2 ? '#5e9c85' : '#4f8a74');
+  }
+}
+/** A stylised owl perched at (x, y, z) looking along `ang`, seen only from afar: body, head, ear tufts, folded wings. */
+const ICO1 = new THREE.IcosahedronGeometry(1, 1);
+function owl(B, x, y, z, ang, c, cDk) {
+  const fx = Math.sin(ang), fz = Math.cos(ang);
+  B.geometry(ICO1, place(x, y + 1.6, z, 1.15, 1.6, 1.0, ang), c);
+  B.geometry(ICO1, place(x + fx * 0.15, y + 3.4, z + fz * 0.15, 0.95, 0.85, 0.9, ang), c);
+  for (const sd of [-1, 1]) {
+    const rx = Math.cos(ang) * sd, rz = -Math.sin(ang) * sd;
+    B.geometry(GEO.cone6, place(x + rx * 0.55, y + 4.35, z + rz * 0.55, 0.22, 0.7, 0.22), cDk);
+    B.geometry(GEO.ico, place(x + rx * 0.85, y + 1.5, z + rz * 0.85, 0.45, 1.35, 0.85, ang), cDk); // (a folded wing)
+  }
+}
 const BUILDERS = {
   // Willis Tower: nine bundled square tubes stepping back at floors 50 / 66 / 90 / 108.
-  willis({ B, world, occluders }, w) {
-    const T = w.size / 3, FL = (442 / 108) * HEIGHT_SCALE;
-    const F = frame({ cx: w.x, cz: w.z, rot: w.rot ?? 0, hw: w.size / 2, hd: w.size / 2 });
+  willis(ctx, w) {
+    // nine bundled tubes in black aluminium and bronze glass (the facade shader's curtain wall: mullions, the lobby
+    // glass at street level), the dark mechanical bands at the 29th, 65th, 88th and 104th floors; at street level the
+    // arched glass entrance pavilion on Wacker and a canopy over the Franklin doors
+    const { B, world, occluders, keepClear } = ctx;
+    const T = w.size / 3, FL = (442 / 108) * HEIGHT_SCALE, rot = w.rot ?? 0;
+    const F = frame({ cx: w.x, cz: w.z, rot, hw: w.size / 2, hd: w.size / 2 });
+    const WALL = '#34323f', GLASS_W = '#474b62', BAND = '#22212b';
     const floors = [[50, 90, 66], [108, 108, 90], [66, 90, 50]];
     for (let row = 0; row < 3; row++)
       for (let col = 0; col < 3; col++) {
         const h = floors[row][col] * FL;
         const [cx, cz] = F.at((col - 1) * T, (row - 1) * T);
-        B.obox(cx, h / 2, cz, T, h, T, w.rot ?? 0, '#5f5b8c');
-        for (let y = 6; y < h - 2; y += 6) B.obox(cx, y, cz, T + 0.16, 0.55, T + 0.16, w.rot ?? 0, '#8e8ac0', { cast: false });
-        for (const f of [29, 65, 88, 104]) if ((f + 2) * FL < h) B.obox(cx, (f + 1) * FL, cz, T + 0.2, 2 * FL, T + 0.2, w.rot ?? 0, '#46426e', { cast: false });
+        const tube = frame({ cx, cz, rot, hw: T / 2, hd: T / 2 }).corners();
+        B.building({ outer: tube, holes: [] }, 0, h, WALL, { style: 3, color: GLASS_W }, '#2b2a33');
+        for (const f of [29, 65, 88, 104]) if ((f + 2) * FL < h) B.obox(cx, (f + 1) * FL, cz, T + 0.3, 2 * FL, T + 0.3, rot, BAND, { cast: false });
+        B.obox(cx, h + 0.4, cz, T + 0.3, 0.8, T + 0.3, rot, BAND, { cast: false }); // (each tube's parapet)
       }
     const topY = 108 * FL;
     for (const lx of [-T / 2 - 6, -T / 2 + 6]) {
       const [bx, bz] = F.at(lx, 0);
       B.box(bx - 0.7, topY, bz - 0.7, bx + 0.7, topY + 50, bz + 0.7, '#f1f1f1');
       B.box(bx - 0.9, topY + 48, bz - 0.9, bx + 0.9, topY + 51, bz + 0.9, '#ef5a48');
+    }
+    // the Wacker entrance: a glass barrel vault on a low glass box, out from the west face's middle
+    const hw = w.size / 2, PD = 8, PW = 18, PH = 6.5;
+    {
+      const [px, pz] = F.at(-hw - PD / 2, 0);
+      B.obox(px, PH / 2, pz, PD, PH, PW, rot, '#8fa6ba', { lit: '#e9d3a3' });
+      for (const t of [-PW / 2, -PW / 6, PW / 6, PW / 2]) { const [mx, mz] = F.at(-hw - PD, t); B.obox(mx, PH / 2, mz, 0.3, PH, 0.3, rot, '#2b2a33'); }
+      const vault = new THREE.CylinderGeometry(PW / 2, PW / 2, PD, 18, 1, true, 0, Math.PI); // (its axis turned out of the face, the half that rises)
+      B.geometry(vault, place(px, PH, pz, 0.55, 1, 1, rot, 0, Math.PI / 2), '#a6bccd', { lit: '#f0dcae' });
+      for (const k of [-1, 0, 1]) { const [rx, rz] = F.at(-hw - PD / 2 + k * (PD / 2 - 0.2), 0); B.geometry(new THREE.TorusGeometry(PW / 2, 0.18, 4, 18, Math.PI), place(rx, PH, rz, 1, 0.55, 1, rot + Math.PI / 2), '#2b2a33'); }
+      const pr = [F.at(-hw - PD, -PW / 2), F.at(-hw, -PW / 2), F.at(-hw, PW / 2), F.at(-hw - PD, PW / 2)];
+      world.addPolygon(pr);
+      keepClear.push({ poly: [F.at(-hw - PD - 2, -PW / 2 - 2), F.at(-hw, -PW / 2 - 2), F.at(-hw, PW / 2 + 2), F.at(-hw - PD - 2, PW / 2 + 2)] });
+    }
+    // the Franklin doors: a dark canopy over a run of lit glass
+    {
+      const [cx, cz] = F.at(hw + 1.8, 0);
+      B.obox(cx, 5.2, cz, 3.6, 0.5, 20, rot, BAND);
+      const [ax, az] = F.at(hw + 0.04, -9), [bx, bz] = F.at(hw + 0.04, 9);
+      B.face([ax, SLAB_H, az], [bx, SLAB_H, bz], [bx, 4.6, bz], [ax, 4.6, az], [Math.cos(rot), 0, -Math.sin(rot)], '#3b4150', { lit: '#f2d9a6' });
     }
     const ring = F.corners();
     world.addPolygon(ring);
@@ -856,7 +907,11 @@ const BUILDERS = {
     const disc = (geo, t, y, n, r, color) => { const [x, z] = P(t, n); B.geometry(geo, place(x, y, z, r, r, 1, Math.atan2(E.nx, E.nz)), color); };
     // two wings flush with the base front at its corners, 17 m wide; the tower 4 m behind them, stepping in near the top
     const WW = Math.min(17, W * 0.66), gap = W - WW;
-    for (const s of [-1, 1]) B.building({ outer: rect(s * W, s * gap, 0, -14), holes: [] }, BASE, WING, wall, facade, roofTop);
+    for (const s of [-1, 1]) {
+      B.building({ outer: rect(s * W, s * gap, 0, -14), holes: [] }, BASE, WING, wall, facade, roofTop);
+      // (Art Deco ribs up the wing's front)
+      for (let j = 0; j <= 5; j++) faceBox(B, F, s * (gap + ((W - gap) * j) / 5), (BASE + WING) / 2, 0.25, 0.7, WING - BASE, 0.5, trim);
+    }
     let top = null;
     for (const [y0, y1, hw, back] of [[BASE, 124 * k, 22, 40], [124 * k, 140 * k, 20, 38], [140 * k, 152 * k, 17.5, 36], [152 * k, EAVE, 15, 34]]) {
       top = rect(-Math.min(hw, W - 3), Math.min(hw, W - 3), -4, -back);
@@ -871,6 +926,15 @@ const BUILDERS = {
     quad(-W, W, 5.2, BASE, 0.06, wall);
     const ww = 3.6, pitch = (2 * W - 9 - ww) / 6;
     for (let i = 0; i < 7; i++) { const c = -W + 4.5 + ww / 2 + i * pitch; quad(c - ww / 2, c + ww / 2, 10.5 * k, 28.5 * k, 0.12, '#39414f', { lit: '#c99d5c' }); }
+    for (let i = 0; i < 7; i++) { // (stone piers between the windows, two mullions and a transom in each)
+      const c = -W + 4.5 + ww / 2 + i * pitch;
+      for (const d of [-ww / 6, ww / 6]) faceBox(B, F, c + d, (10.5 * k + 28.5 * k) / 2, 0.2, 0.22, 18 * k, 0.18, trim, { cast: false });
+      faceBox(B, F, c, 21 * k, 0.2, ww, 0.3, 0.18, trim, { cast: false });
+      if (i < 6) faceBox(B, F, c + pitch / 2, (9.5 * k + 30 * k) / 2, 0.35, pitch - ww - 0.4, 20.5 * k, 0.7, trim);
+    }
+    // the entrance: a deep stone surround over the doors
+    faceBox(B, F, 0, 5.1, 0.55, 11.2, 0.9, 1.1, trim); // (its lintel)
+    for (const s of [-1, 1]) faceBox(B, F, s * 5.2, 2.6, 0.55, 0.8, 5.2, 1.1, trim);
     for (const c of [-3, 0, 3]) quad(c - 1.1, c + 1.1, 0.3, 4.6, 0.12, '#454b59', { lit: '#e2d2ad' }); // (the doors)
     quad(-15, 15, 31.9 * k, 32.9 * k, 0.12, band);
     for (const s of [-1, 1]) disc(DISC8, s * 19.5, 32.4 * k, 0.14, 1.4, band);
@@ -1025,7 +1089,8 @@ const BUILDERS = {
 
   // Merchandise Mart: the Art Deco limestone riverside colossus — a wide 18-storey block with corner
   // pavilions, a set-back attic storey and the central tower rising over the river frontage.
-  mart({ B, occluders }, lm) {
+  mart(ctx, lm) {
+    const { B, occluders, world, keepClear } = ctx;
     // OSM's height is the 18-storey main block; the central tower tops out at 105 m (343 ft)
     const blockH = (lm.H && lm.H > 40 && lm.H < 95 ? lm.H : 70) * HEIGHT_SCALE, H = 105 * HEIGHT_SCALE, k = blockH / 70;
     const lime = '#dccaa6', limeDark = '#c4b18c', roofC = '#cbbd9f';
@@ -1063,6 +1128,34 @@ const BUILDERS = {
     for (const [h, sc] of [[(H - 12 * k) - ATTIC, 1], [6 * k, 0.8], [4 * k, 0.62], [2 * k, 0.4]]) {
       B.building({ outer: rectRing(rx, rz, TW * sc, TD * sc, ob.rot), holes: [] }, y, y + h, lime, { style: 2, color: '#6f7b91' }, roofC);
       y += h;
+    }
+    // the river entrance under the tower: a tall stone surround, lit glass doors, a dark transom
+    {
+      const RF = fr.face(0, 1), [ex, ez] = fr.at(RF.a * 0.3, RF.b), F = { x: ex, z: ez, nx: RF.nx, nz: RF.nz, tx: RF.tx, tz: RF.tz };
+      if (ok(ex - RF.nx * 1, ez - RF.nz * 1)) {
+        faceBox(B, F, 0, 5, 0.5, 14, 10, 1.0, limeDark);
+        const q = (t0, t1, y0, y1, n, color, opts) => { const [ax, az] = [ex + RF.tx * t0 + RF.nx * n, ez + RF.tz * t0 + RF.nz * n], [bx, bz] = [ex + RF.tx * t1 + RF.nx * n, ez + RF.tz * t1 + RF.nz * n]; B.face([ax, y0, az], [bx, y0, bz], [bx, y1, bz], [ax, y1, az], [RF.nx, 0, RF.nz], color, opts); };
+        q(-5.5, 5.5, SLAB_H, 4.4, 1.02, '#3b4150', { lit: '#f2d9a6' });
+        q(-5.5, 5.5, 4.8, 8.6, 1.02, '#2f3544', { lit: '#c9a66b' });
+        for (const t of [-5.5, -2.75, 0, 2.75, 5.5]) faceBox(B, F, t, 4.5, 1.05, 0.22, 8.6, 0.1, '#3b3a3f', { cast: false });
+      }
+    }
+    // the Merchants Hall of Fame: eight bronze busts on tall granite pillars in a row along the river walk across
+    // Merchandise Mart Plaza (the drive at z −247, the river's edge at −233), facing the building
+    const PZ = -238.2, GRANITE = '#8d8580', GRANITE_DK = '#77706b', BRONZE = '#4f4a3b';
+    for (let k = 0; k < 8; k++) {
+      const x = -810 + k * 12.6, y0 = SLAB_H;
+      B.box(x - 0.75, y0, PZ - 0.75, x + 0.75, y0 + 0.5, PZ + 0.75, GRANITE_DK);
+      B.box(x - 0.5, y0 + 0.5, PZ - 0.5, x + 0.5, y0 + 3.5, PZ + 0.5, GRANITE);
+      B.box(x - 0.65, y0 + 3.5, PZ - 0.65, x + 0.65, y0 + 3.85, PZ + 0.65, GRANITE_DK);
+      // the bust: shoulders and chest, the neck, the head, facing north to the Mart
+      const yb = y0 + 3.85;
+      B.geometry(GEO.ico2, place(x, yb + 0.28, PZ, 0.55, 0.34, 0.33), BRONZE);
+      B.geometry(GEO.cyl8, place(x, yb + 0.62, PZ, 0.13, 0.22, 0.13), BRONZE);
+      B.geometry(GEO.ico2, place(x, yb + 0.92, PZ - 0.02, 0.19, 0.25, 0.22), BRONZE);
+      B.geometry(GEO.ico, place(x, yb + 0.86, PZ - 0.22, 0.05, 0.07, 0.06), BRONZE); // (the nose: it looks to the building)
+      world.addBox(x - 0.75, PZ - 0.75, x + 0.75, PZ + 0.75);
+      keepClear.push({ x0: x - 1.6, x1: x + 1.6, z0: PZ - 1.6, z1: PZ + 1.6 });
     }
     occlude(occluders, lm.outlines, H);
   },
@@ -1219,56 +1312,57 @@ const BUILDERS = {
     overheads.push({ minX: Math.min(...xs), maxX: Math.max(...xs), minY: TOP - 0.7, maxY: PARA, minZ: Math.min(...zs), maxZ: Math.max(...zs) });
   },
 
-  // Harold Washington Library Center: red granite base with grand arched bays, brick piano nobile with
-  // tall arched windows, heavy cornice tiers and a glass-and-steel pedimented roof with green acroteria.
-  library({ B, occluders }, lm) {
-    const granite = '#9b4636', graniteLt = '#c98a6b', brick = '#ad5c45', cornice = '#d7b897', glass = '#6f9399', steel = '#5f6e76', patina = '#5e9c85';
-    const ob = lm.obb;
-    const fr = frame(ob);
-    const G1 = 17, M1 = 44, R0 = 47;
-    for (const o of lm.outlines) {
-      B.building({ outer: o, holes: [] }, 0, G1, granite, { style: 0, color: granite }, granite);
-      B.building({ outer: o, holes: [] }, G1 + 1.2, M1, brick, stone('#36404f'), brick);
-    }
-    const faces = [fr.face(1, 0), fr.face(-1, 0), fr.face(0, 1), fr.face(0, -1)];
-    for (const f of faces) {
-      const [fx, fz] = fr.at(f.a, f.b);
-      const F = { x: fx, z: fz, nx: f.nx, nz: f.nz, tx: f.tx, tz: f.tz };
-      // grand arched street-level bays: dark recess with a stepped round head and a light granite surround
-      const bays = Math.max(3, Math.floor((f.half * 2 - 6) / 9));
-      const pitch = (f.half * 2 - 6) / bays;
-      for (let i = 0; i < bays; i++) {
-        const t = -f.half + 3 + pitch * (i + 0.5);
-        faceBox(B, F, t, 4.3, 0.05, 5, 7.4, 0.1, '#2e2328', { cast: false });
-        faceBox(B, F, t, 8.35, 0.05, 4.4, 0.7, 0.1, '#2e2328', { cast: false });
-        faceBox(B, F, t, 8.95, 0.05, 3.4, 0.5, 0.1, '#2e2328', { cast: false });
-        faceBox(B, F, t, 9.35, 0.05, 2.0, 0.3, 0.1, '#2e2328', { cast: false });
-        faceBox(B, F, t - 2.9, 5, 0.3, 0.8, 10, 0.6, graniteLt);
-        faceBox(B, F, t + 2.9, 5, 0.3, 0.8, 10, 0.6, graniteLt);
-        faceBox(B, F, t, 10.1, 0.3, 4.2, 0.8, 0.6, graniteLt); // keystone band
+  // Harold Washington Library (1991, after the user's photos). Its walls are painted panels with real cuts for the
+  // great windows and the doorways (library-dress.js: the granite base and arched entrances, plain brick above, the
+  // green steel windows); here the parts that stand off them: the recessed wall behind the cuts, the band's moulding,
+  // the base's cornice band, the sills, the deep green cornice, the glazed attic and its roof, a glass pediment on each
+  // face, and the great patina owls on leaf sprays at the corners. Above the base it is seen only from afar (chase and
+  // heli cameras): bold shapes, no fine detail (user, 2026-12-30).
+  library(ctx, lm) {
+    const { B, occluders } = ctx, { BASE, TOP, FR1, HO, Y0, NU, BACK, PW } = LIB;
+    const GRANITE_LT = '#cb9480', STEEL = '#3f6356', STEEL_LT = '#5a8574', PATINA = '#5e9c85', PATINA_DK = '#467866', GLASS = '#86a9a8';
+    const R0 = 50, outline = lm.outlines[0];
+    // the wall at the back of the cuts (the panels stand on the footprint's edge, ~1 m in front of it)
+    B.building({ outer: insetRing(outline, -BACK), holes: [] }, 0, TOP, '#7f3c2c', { style: gothic.STONE, color: '#3a3f4c' }, '#7f3c2c');
+    const faces = outerEdges(outline, 10), dress = [];
+    for (const F of faces) {
+      const L = F.half * 2, main = F.nx > 0.7, { n: nW, pitch, mids } = libraryBays(L), k = pitch / PW;
+      dress.push({ x: F.x, z: F.z, nx: F.nx, nz: F.nz, L, main });
+      // (faceBox's t runs the other way from the dress's u: the bays are symmetric, so their middles are the same)
+      faceBox(B, F, 0, BASE, 0.03, L + 0.7, 0.6, 0.66, GRANITE_LT); // (the base's cornice band, over the step back to the brick)
+      let from = -L / 2 - 0.3; // the frieze's top moulding, stopped at each doorway's surround
+      for (const [i, c] of mids.entries()) {
+        const D = main && i === (nW - 1) / 2 ? LIB.big : LIB.small, e = (D.w / 2 + D.band) * k + 0.25;
+        faceBox(B, F, (from + c - e) / 2, FR1 + 0.06, 0.12, c - e - from, 0.14, 0.24, GRANITE_LT);
+        from = c + e;
+        faceBox(B, F, c, Y0 - 0.175, (NU + 0.3) / 2, 2 * HO * k + 0.5, 0.35, 0.3 - NU, GRANITE_LT); // (the window's sill)
       }
-      // cornice tiers
-      faceBox(B, F, 0, G1 + 0.6, 0.6, f.half * 2 + 1.2, 1.2, 1.2, cornice);
-      faceBox(B, F, 0, M1 + 0.5, 0.9, f.half * 2 + 1.8, 1.4, 1.8, cornice);
-      faceBox(B, F, 0, M1 + 1.9, 0.5, f.half * 2 + 1.0, 1.4, 1.0, granite);
-      // glass-and-steel pediment on each face (triangle + slopes), crowned by a green acroterion
-      const pw = Math.min(f.half * 1.2, 34), ph = Math.min(12, pw * 0.38);
+      faceBox(B, F, (from + L / 2 + 0.3) / 2, FR1 + 0.06, 0.12, L / 2 + 0.3 - from, 0.14, 0.24, GRANITE_LT);
+      // the green cornice: a deep fascia under its overhanging cap
+      faceBox(B, F, 0, TOP - 0.4, (BACK + 2.3) / 2, L + 4.6, 2.0, 2.3 - BACK, STEEL);
+      faceBox(B, F, 0, TOP + 0.75, 0.1, L + 5.2, 0.3, 5.0, STEEL_LT);
+      // the glass pediment on the cornice, in front of the glass attic, crowned by a leaf spray
+      const pw = Math.min(L * 0.46, 30), ph = Math.min(11, pw * 0.36), PN = -1.0, PY = TOP + 0.9;
       const P = (t, y, n) => [F.x + F.tx * t + F.nx * n, y, F.z + F.tz * t + F.nz * n];
-      B.face(P(-pw / 2, R0, 0.2), P(pw / 2, R0, 0.2), P(0, R0 + ph, 0.2), P(0, R0 + ph, 0.2), [F.nx, 0, F.nz], steel);
-      B.face(P(-pw / 2 + 1.2, R0 + 0.6, 0.3), P(pw / 2 - 1.2, R0 + 0.6, 0.3), P(0, R0 + ph - 1.1, 0.3), P(0, R0 + ph - 1.1, 0.3), [F.nx, 0, F.nz], glass, { cast: false });
-      B.geometry(GEO.ico, place(...P(0, R0 + ph + 1.6, 0.2), 1.5, 2.2, 1.5), patina);
-      B.geometry(GEO.cone6, place(...P(0, R0 + ph + 3.6, 0.2), 0.8, 2.2, 0.8), patina);
+      B.face(P(-pw / 2, PY, PN), P(pw / 2, PY, PN), P(0, PY + ph, PN), P(0, PY + ph, PN), [F.nx, 0, F.nz], GLASS, { cast: false });
+      B.face(P(pw / 2, PY, PN - 0.3), P(-pw / 2, PY, PN - 0.3), P(0, PY + ph, PN - 0.3), P(0, PY + ph, PN - 0.3), [-F.nx, 0, -F.nz], STEEL);
+      for (const s of [-1, 1]) B.beam(...P(s * pw / 2, PY, PN + 0.1), ...P(0, PY + ph, PN + 0.1), 0.45, STEEL);
+      leafSpray(B, ...P(0, PY + ph - 0.4, PN), 1.1, Math.atan2(F.nx, F.nz));
     }
-    // glazed mansard crown with a vaulted ridge
-    const [cx, cz] = fr.at(0, 0);
-    B.building({ outer: rectRing(cx, cz, ob.hw * 2 - 2, ob.hd * 2 - 2, ob.rot), holes: [] }, M1 + 2.6, R0, glass, { style: 3, color: '#a9c3c7' }, glass);
-    B.roof(rectRing(cx, cz, ob.hw * 2 - 4, ob.hd * 2 - 4, ob.rot), R0, Math.min(ob.hw, ob.hd) * 0.42, glass);
-    // corner acroteria (the Library's famous owls and seed pods)
-    for (const [ax, az] of fr.corners()) {
-      B.geometry(GEO.ico, place(ax, M1 + 4.6, az, 1.4, 1.8, 1.4), patina);
-      B.geometry(GEO.cone6, place(ax, M1 + 7, az, 0.7, 2.4, 0.7), patina);
+    (ctx.dynamic ??= []).push(libraryDress(dress));
+    // the glazed attic and its sloping glass roof, set back behind the cornice
+    const [ccx, ccz] = outline.reduce((m, q) => [m[0] + q[0] / outline.length, m[1] + q[1] / outline.length], [0, 0]);
+    B.building({ outer: insetRing(outline, 1.2), holes: [] }, TOP + 0.9, R0, GLASS, { style: 3, color: '#a9c3c7' }, GLASS);
+    const roofRing = insetRing(outline, 2.4);
+    B.roof(roofRing, R0, 7, GLASS);
+    for (const [x, z] of roofRing) B.beam(x, R0 + 0.1, z, ccx, R0 + 7.1, ccz, 0.3, STEEL); // (the hips' steel ribs)
+    // the great owls on the cornice's corners, each on a leaf spray
+    for (const [ax, az] of outline) {
+      const ang = Math.atan2(ax - ccx, az - ccz), ox = ax + Math.sin(ang) * 1.6, oz = az + Math.cos(ang) * 1.6;
+      leafSpray(B, ox, TOP + 0.9, oz, 1.6, ang);
+      owl(B, ox, TOP + 1.9, oz, ang, PATINA, PATINA_DK);
     }
-    occlude(occluders, lm.outlines, R0 + 14);
+    occlude(occluders, lm.outlines, R0 + 7);
   },
 
   // Jay Pritzker Pavilion: the stage house fills the OSM pavilion strip on the north side (backed by
@@ -1588,36 +1682,56 @@ const BUILDERS = {
     occlude(occluders, lm.outlines, 26);
   },
 
-  // Tribune Tower (1925): neo-Gothic limestone shaft with buttressed piers, crowned by an octagonal
-  // lantern ringed with flying buttresses — on Michigan Ave beside the river.
+  // Tribune Tower (1925): the Gothic limestone tower stands on its own block at the north-west corner of the site, its
+  // west face on Michigan Ave (OSM's footprint: the tower block x 197–223, the court notch south of it, the WGN wing
+  // and the annex behind). Buttress ribs up every face from the street, pinnacled corner towers over the shaft, the
+  // octagonal lantern held by flying buttresses, a crown of pinnacles. At street level the carved entrance screen on
+  // Michigan: buttresses with pinnacles either side of a three-storey pointed arch (its tracery painted: style 0.66)
+  // over the doors, a string course over the ground floor. The rest of the site is the six-storey base behind.
   tribune({ B, occluders }, lm) {
     const lime = '#ddd6c6', limeDark = '#c4bcaa', roofC = '#cbc3b2';
     const H = 141 * HEIGHT_SCALE;
     for (const o of lm.outlines) B.building({ outer: o, holes: [] }, 0, 22, lime, stone('#66718a'), roofC);
-    // the tower stands on the Michigan Ave front of the site
-    const f = lm.outlines.map((o) => frontEdge(o, -1, 0)).filter(Boolean).sort((a, b) => b.reach - a.reach)[0];
-    const ob = lm.obb;
-    const T = Math.min(30, Math.max(18, Math.min(ob.hw, ob.hd) * 1.3));
-    const cx = f ? f.x - f.nx * (T / 2 + 0.5) : ob.cx, cz = f ? f.z - f.nz * (T / 2 + 0.5) : ob.cz;
-    const rot = f ? Math.atan2(f.nx, f.nz) : ob.rot;
+    // the tower's block (its street faces 0.3 m proud of the base's walls), turned square to the outline
+    const TB = { x0: 196.7, x1: 223.3, z0: -529.8, z1: -499.2 }, rot = 0.03;
+    const cx = (TB.x0 + TB.x1) / 2, cz = (TB.z0 + TB.z1) / 2, TW = TB.x1 - TB.x0, TD = TB.z1 - TB.z0;
     const shaftTop = H * 0.74, lanternTop = H * 0.9;
-    B.building({ outer: rectRing(cx, cz, T, T, rot), holes: [] }, 0, shaftTop, lime, { style: 2, color: '#66718a' }, roofC);
-    // buttressed piers running up every face (vertical Gothic ribs) + setback band
-    const fr = frame({ cx, cz, rot, hw: T / 2, hd: T / 2 });
+    const fr = frame({ cx, cz, rot, hw: TW / 2, hd: TD / 2 });
+    const ring = fr.corners();
+    B.building({ outer: ring, holes: [] }, 0, shaftTop, lime, stone('#56607a'), roofC);
+    // buttress ribs up every face (Gothic piers), the setback band
     for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const q = fr.face(dx, dz), [fx, fz] = fr.at(q.a, q.b);
+      const q = fr.face(dx, dz), [fx, fz] = fr.at(q.a, q.b), Lq = q.half * 2;
       const F = { x: fx, z: fz, nx: q.nx, nz: q.nz, tx: q.tx, tz: q.tz };
-      for (let t = -T / 2 + 1.2; t <= T / 2 - 1.1; t += (T - 2.4) / 6) faceBox(B, F, t, shaftTop / 2, 0.35, 0.8, shaftTop, 0.7, limeDark);
-      faceBox(B, F, 0, shaftTop - 0.6, 0.6, T + 1.2, 1.2, 1.2, limeDark);
+      for (let t = -Lq / 2 + 1.0; t <= Lq / 2 - 0.9; t += (Lq - 2.0) / 7) faceBox(B, F, t, (8 + shaftTop) / 2, 0.35, 0.8, shaftTop - 8, 0.7, limeDark);
+      faceBox(B, F, 0, shaftTop - 0.6, 0.6, Lq + 1.2, 1.2, 1.2, limeDark);
+      faceBox(B, F, 0, 7.6, 0.4, Lq + 0.6, 0.8, 0.8, limeDark); // (the string course over the ground floor)
+    }
+    // the entrance screen on Michigan: buttresses and pinnacles either side of the great pointed arch over the doors
+    {
+      const q = fr.face(-1, 0), [fx, fz] = fr.at(q.a, q.b), F = { x: fx, z: fz, nx: q.nx, nz: q.nz, tx: q.tx, tz: q.tz };
+      for (const t of [-5.2, 5.2]) {
+        faceBox(B, F, t, 9, 0.9, 1.5, 18, 1.8, lime);
+        const px = fx + q.tx * t + q.nx * 0.9, pz = fz + q.tz * t + q.nz * 0.9;
+        B.geometry(GEO.cone6, place(px, 21, pz, 0.9, 6, 0.9), limeDark);
+      }
+      faceBox(B, F, 0, 16.4, 0.35, 9, 1.0, 0.7, limeDark); // (the hood over the arch)
+      const P = (t, y0, y1, w, d, kind) => {
+        const ax = fx + q.tx * (t - w / 2) + q.nx * d, az = fz + q.tz * (t - w / 2) + q.nz * d, bx = fx + q.tx * (t + w / 2) + q.nx * d, bz = fz + q.tz * (t + w / 2) + q.nz * d;
+        B.facadeQuad([ax, az], [bx, bz], y0, y1, [q.nx, q.nz], 0.66, lime, { z: kind });
+      };
+      P(0, 7.0, 16.2, 7.2, 0.05, 0); // the great window in the arch
+      for (const t of [-2.4, 0, 2.4]) P(t, SLAB_H, 5.2, 1.9, 0.05, 2); // the doors under it
+      for (const t of [-9.5, 9.5]) P(t, 9, 15, 1.6, 0.05, 0); // (lancets either side)
     }
     // corner piers continue up as pinnacled buttress towers
-    const corners = fr.corners();
+    const corners = ring;
     for (const [px, pz] of corners) {
       B.box(px - 1.4, shaftTop, pz - 1.4, px + 1.4, shaftTop + 14, pz + 1.4, lime);
       B.geometry(GEO.cone6, place(px, shaftTop + 17, pz, 1.2, 6, 1.2), limeDark);
     }
     // octagonal lantern + crown, with flying buttresses springing from the corner towers
-    const R = T * 0.3;
+    const R = Math.min(TW, TD) * 0.3;
     B.geometry(new THREE.CylinderGeometry(R, R, lanternTop - shaftTop, 8), place(cx, (shaftTop + lanternTop) / 2, cz, 1, 1, 1, rot + Math.PI / 8), lime);
     for (let i = 0; i < 8; i++) {
       const a = rot + Math.PI / 8 + (i * Math.PI) / 4;
@@ -1628,7 +1742,6 @@ const BUILDERS = {
     for (const [px, pz] of corners) {
       const dx = cx - px, dz = cz - pz, L = Math.hypot(dx, dz) || 1;
       const ex = cx - (dx / L) * R, ez = cz - (dz / L) * R;
-      // the flying buttress: an arched strut from the corner tower up onto the lantern
       let ax = px, ay = shaftTop + 12, az = pz;
       for (let k = 1; k <= 5; k++) {
         const t = k / 5, x = px + (ex - px) * t, z = pz + (ez - pz) * t, y = shaftTop + 12 + (lanternTop - 4 - shaftTop - 12) * t + Math.sin(t * Math.PI) * 2.5;
@@ -1637,12 +1750,13 @@ const BUILDERS = {
       }
     }
     B.geometry(new THREE.CylinderGeometry(R * 0.82, R, 3, 8), place(cx, lanternTop + 1.5, cz, 1, 1, 1, rot + Math.PI / 8), limeDark);
-    occlude(occluders, [rectRing(cx, cz, T, T, rot)], lanternTop + 8);
+    occlude(occluders, [ring], lanternTop + 8);
   },
 
   // 875 N Michigan (the John Hancock Center): a 100-storey tapered black tower, its walls leaning in
   // from about 50 × 80 m to 30 × 49 m, wrapped in five stacked X-braces per face, twin masts on top.
-  hancock({ B, occluders }, lm) {
+  hancock(ctx, lm) {
+    const { B, occluders, world, keepClear } = ctx;
     const ob = lm.obb;
     const H = 344 * HEIGHT_SCALE, K = 0.6, body = '#3b4050', steel = '#1d2029', glass = '#58637d';
     const hw0 = ob.hw, hd0 = ob.hd;
@@ -1673,69 +1787,87 @@ const BUILDERS = {
       B.geometry(GEO.cyl8, place(x, H + 2.5, z, 2.2, 5, 2.2), '#d9dbe3');
       B.geometry(GEO.cyl8, place(x, H + 55, z, 0.9, 100, 0.9), '#eceef3');
     }
+    // the plaza on Michigan: planters of shrubs (snow on them in winter) with granite benches along them, and the
+    // entrance canopy on the west face (the lobby glass behind it is the facade shader's)
+    {
+      const wx = ob.cx - hw0, cz0 = ob.cz, GRAN = '#b9b2a6', GRAN_DK = '#9d968b', GREEN = WINTER ? '#e6e9f1' : '#4f7f36';
+      for (const [dz, len] of [[-17, 9], [-5.5, 7], [5.5, 7], [17, 9]]) {
+        const x0 = wx - 22, x1 = wx - 22 + 3.2, z0 = cz0 + dz - len / 2, z1 = cz0 + dz + len / 2;
+        B.box(x0, SLAB_H, z0, x1, SLAB_H + 0.75, z1, GRAN);
+        B.box(x0 + 0.2, SLAB_H + 0.75, z0 + 0.2, x1 - 0.2, SLAB_H + 0.8, z1 - 0.2, GREEN, { cast: false });
+        for (let z = z0 + 1; z < z1 - 0.5; z += 1.6) B.geometry(GEO.ico, place((x0 + x1) / 2, SLAB_H + 1.15, z, 0.75, 0.55, 0.7, z), WINTER ? '#c9d3c0' : '#3f6b2e');
+        B.box(x1 + 0.6, SLAB_H, z0 + 0.8, x1 + 1.3, SLAB_H + 0.45, z1 - 0.8, GRAN_DK); // (a bench along it)
+        world.addBox(x0, z0, x1 + 1.3, z1);
+        keepClear.push({ x0: x0 - 1, x1: x1 + 2.3, z0: z0 - 1, z1: z1 + 1 });
+      }
+      // the canopy over the doors
+      const cy = 4.8;
+      B.box(wx - 3.4, cy, cz0 - 8, wx, cy + 0.6, cz0 + 8, steel);
+      for (let z = cz0 - 6.5; z <= cz0 + 6.6; z += 2.6) B.face([wx - 3, cy - 0.01, z - 0.4], [wx - 0.4, cy - 0.01, z - 0.4], [wx - 0.4, cy - 0.01, z + 0.4], [wx - 3, cy - 0.01, z + 0.4], [0, -1, 0], '#f4ecd8', { cast: false, lit: '#fff1cf' });
+      for (const z of [cz0 - 7.5, cz0 + 7.5]) B.box(wx - 3.3, SLAB_H, z - 0.15, wx - 3.0, cy, z + 0.15, steel);
+      keepClear.push({ x0: wx - 4.5, x1: wx, z0: cz0 - 9, z1: cz0 + 9 });
+    }
     occlude(occluders, [[P(-1, -1, 0, 0), P(1, -1, 0, 0), P(1, 1, 0, 0), P(-1, 1, 0, 0)].map(([x, , z]) => [x, z])], H);
   },
 
   // The Chicago Water Tower (1869): castellated yellow Joliet limestone — a square base with
   // crenellated corner turrets, a slim battlemented shaft and an octagonal lantern under a small cupola.
   watertower({ B, occluders }, lm) {
-    const ob = lm.obb;
-    const lime = '#e4d3a2', limeDark = '#c9b37c', slit = '#3d3a4f', cap = '#7e9a8c';
-    const cx = ob.cx, cz = ob.cz, rot = ob.rot;
-    const S = Math.max(12, Math.min(20, Math.min(ob.hw, ob.hd) * 2)); // base square
-    const fr = frame({ cx, cz, rot, hw: S / 2, hd: S / 2 });
-    // the four faces of a square of half-size `half`, by the footprint's own axes
-    const AX = [[Math.cos(rot), -Math.sin(rot)], [-Math.cos(rot), Math.sin(rot)], [Math.sin(rot), Math.cos(rot)], [-Math.sin(rot), -Math.cos(rot)]];
-    const faces = (half) => {
-      const f = frame({ cx, cz, rot, hw: half, hd: half });
-      return AX.map(([dx, dz]) => { const q = f.face(dx, dz), [x, z] = f.at(q.a, q.b); return { x, z, nx: q.nx, nz: q.nz, tx: q.tx, tz: q.tz }; });
-    };
-    const BASE_H = 11;
-    B.obox(cx, BASE_H / 2, cz, S, BASE_H, S, rot, lime);
-    B.obox(cx, BASE_H + 0.3, cz, S + 0.6, 0.6, S + 0.6, rot, limeDark); // cornice
-    const battlements = (half, y, k, size) => { // merlons along each edge of a square of half-size `half`
-      for (const F of faces(half)) for (let i = 0; i < k; i++) faceBox(B, F, -half + (i + 0.5) * ((2 * half) / k), y + size / 2, -size / 2, size, size, size, lime);
-    };
-    // narrow Gothic window slits on each face of the base
-    for (const F of faces(S / 2)) {
-      for (const tt of [-S * 0.2, 0, S * 0.2]) faceBox(B, F, tt, BASE_H * 0.55, 0.04, 0.9, 3.4, 0.1, slit, { cast: false });
-      faceBox(B, F, 0, 1.8, 0.05, 2.2, 3.6, 0.12, slit, { cast: false }); // doorway
+    // (OSM's footprint runs to within a metre and a half of Michigan's kerb: the tower stands 0.8 m back from it, so
+    // the walk in front stays a walk)
+    const ob = lm.obb, rot = ob.rot, cx = ob.cx - 0.8 * Math.cos(rot), cz = ob.cz + 0.8 * Math.sin(rot);
+    const LIME = '#e2cf9c', LIME_DK = '#c9b37c', ROOF = '#8f8b7d', CAP = '#7e9a8c';
+    const G = gothic.groundFrame(cx, cz, Math.cos(rot), -Math.sin(rot));
+    // the base square, its corner turrets (TR) standing within the footprint: nothing out over the walk or the kerb
+    const TR = 1.6, h = Math.max(5.5, Math.min(ob.hw, ob.hd) - TR * 0.75 - 0.4), S = h * 2;
+    const BASE_H = 11, T = S * 0.48, t2 = T / 2, SHAFT_TOP = 33, LR = T * 0.36, LANT_TOP = 40;
+    const SIDES = [['-a', -h], ['+a', h], ['-b', -h], ['+b', h]];
+    // the base: rough-faced Joliet stone, a cornice, battlements; on every face a pointed doorway in a gabled frame,
+    // tall arched windows either side, little ones over the door
+    gothic.mass(B, gothic.rect(G, -h, h, -h, h), 0, BASE_H, LIME, ROOF);
+    gothic.fbox(B, G, 0, 0, BASE_H - 0.5, BASE_H + 0.15, S + 0.7, S + 0.7, LIME_DK);
+    gothic.parapet(B, G, -h - 0.25, h + 0.25, -h - 0.25, h + 0.25, BASE_H + 0.15, 1.3, LIME, { merlon: 0.75, gap: 0.6, t: 0.5 });
+    for (const [side, at] of SIDES) {
+      const out = side[0] === '-' ? -1 : 1, onA = side[1] === 'a';
+      const box = (s, d0, d1, y0, y1, len, color) => (onA ? gothic.fbox(B, G, at + out * (d0 + d1) / 2, s, y0, y1, d1 - d0, len, color) : gothic.fbox(B, G, s, at + out * (d0 + d1) / 2, y0, y1, len, d1 - d0, color));
+      box(0, 0, 0.45, 0, 7.4, 4.0, LIME); // the doorway's frame
+      const [gx, gz] = onA ? G.P(at + out * 0.22, 0) : G.P(0, at + out * 0.22);
+      B.geometry(GEO.pyramid, place(gx, 8.4, gz, onA ? 0.45 : 4.4, 2.4, onA ? 4.4 : 0.45, rot), LIME_DK); // (its gable)
+      gothic.opening(B, G, side, at + out * 0.45, -1.15, 1.15, SLAB_H, 5.4, gothic.DOOR, LIME);
+      for (const s of [-S * 0.3, S * 0.3]) gothic.opening(B, G, side, at, s - 0.55, s + 0.55, 2.6, 8.6, gothic.ARCH, LIME);
     }
-    battlements(S / 2 + 0.2, BASE_H + 0.6, 7, 0.9);
-    // corner turrets: octagonal, a little taller than the base, crenellated, with pinnacles
-    const TR = S * 0.11;
-    for (const [px, pz] of fr.corners()) {
-      B.geometry(GEO.cyl8, place(px, (BASE_H + 4) / 2, pz, TR, BASE_H + 4, TR, rot + Math.PI / 8), lime);
-      for (let i = 0; i < 8; i += 2) {
-        const a = rot + (i * Math.PI) / 4;
-        B.obox(px + Math.sin(a) * TR * 0.85, BASE_H + 4.4, pz + Math.cos(a) * TR * 0.85, 0.7, 0.8, 0.7, a, lime);
-      }
-      B.geometry(GEO.cone6, place(px, BASE_H + 6.2, pz, TR * 0.45, 3.2, TR * 0.45), limeDark);
+    // corner turrets: octagonal, taller than the base, crenellated, a pinnacle each
+    for (const [pa, pb] of [[-h, -h], [h, -h], [h, h], [-h, h]]) {
+      gothic.octShaft(B, G, pa, pb, TR, 0, BASE_H + 4, LIME, ROOF);
+      const [px, pz] = G.P(pa, pb);
+      for (let i = 0; i < 8; i++) { const a = rot + (i * Math.PI) / 4; B.obox(px + Math.sin(a) * TR * 0.88, BASE_H + 4.4, pz + Math.cos(a) * TR * 0.88, 0.55, 0.8, 0.55, a, LIME); }
+      B.geometry(GEO.cone6, place(px, BASE_H + 6.4, pz, TR * 0.5, 3.6, TR * 0.5), LIME_DK);
     }
-    // the slim central shaft with its own corner turrets and battlements
-    const T = S * 0.44, SHAFT_TOP = 33;
-    const ft = frame({ cx, cz, rot, hw: T / 2, hd: T / 2 });
-    B.obox(cx, (BASE_H + SHAFT_TOP) / 2, cz, T, SHAFT_TOP - BASE_H, T, rot, lime);
-    for (const y of [18, 26]) B.obox(cx, y, cz, T + 0.5, 0.5, T + 0.5, rot, limeDark); // string courses
-    for (const F of faces(T / 2)) {
-      for (const y of [15, 22.5, 29.5]) faceBox(B, F, 0, y, 0.04, 0.8, 2.6, 0.1, slit, { cast: false });
+    // the slim central shaft: string courses, arched windows up each face, its own corner turrets and battlements
+    gothic.mass(B, gothic.rect(G, -t2, t2, -t2, t2), BASE_H, SHAFT_TOP, LIME, ROOF);
+    for (const y of [18, 26]) gothic.fbox(B, G, 0, 0, y - 0.25, y + 0.25, T + 0.5, T + 0.5, LIME_DK);
+    for (const [side] of SIDES) {
+      const at = side[0] === '-' ? -t2 : t2;
+      for (const [y0, y1] of [[13.4, 17.2], [20.4, 24.8], [27.8, 31.6]]) gothic.opening(B, G, side, at, -0.45, 0.45, y0, y1, gothic.ARCH, LIME);
     }
-    for (const [px, pz] of ft.corners()) {
-      B.geometry(GEO.cyl8, place(px, (BASE_H + SHAFT_TOP + 2) / 2, pz, 0.75, SHAFT_TOP + 2 - BASE_H, 0.75, rot + Math.PI / 8), lime);
-      B.geometry(GEO.cone6, place(px, SHAFT_TOP + 3.6, pz, 0.45, 3.2, 0.45), limeDark);
+    for (const [pa, pb] of [[-t2, -t2], [t2, -t2], [t2, t2], [-t2, t2]]) {
+      gothic.octShaft(B, G, pa, pb, 0.8, BASE_H, SHAFT_TOP + 2, LIME, LIME_DK);
+      const [px, pz] = G.P(pa, pb);
+      B.geometry(GEO.cone6, place(px, SHAFT_TOP + 3.8, pz, 0.5, 3.6, 0.5), LIME_DK);
     }
-    battlements(T / 2 + 0.15, SHAFT_TOP, 4, 0.7);
-    // octagonal lantern with tall slit windows, then the cupola and finial
-    const LR = T * 0.36, LANT_TOP = 40;
-    B.geometry(new THREE.CylinderGeometry(LR, LR, LANT_TOP - SHAFT_TOP, 8), place(cx, (SHAFT_TOP + LANT_TOP) / 2, cz, 1, 1, 1, rot + Math.PI / 8), lime);
+    gothic.parapet(B, G, -t2 - 0.15, t2 + 0.15, -t2 - 0.15, t2 + 0.15, SHAFT_TOP, 1.0, LIME, { merlon: 0.55, gap: 0.45, t: 0.4 });
+    // the octagonal lantern with its tall arched lights, then the cupola and finial
+    gothic.octShaft(B, G, 0, 0, LR, SHAFT_TOP, LANT_TOP, LIME, ROOF);
     for (let i = 0; i < 8; i++) {
-      const a = rot + (i * Math.PI) / 4;
-      B.obox(cx + Math.sin(a) * (LR - 0.02), (SHAFT_TOP + LANT_TOP) / 2 + 0.4, cz + Math.cos(a) * (LR - 0.02), 0.6, 3.6, 0.12, a, slit, { cast: false });
+      const ang = (i * Math.PI) / 4; // (the middle of each face: octShaft's corners sit π/8 either side of these)
+      const n = [G.ux * Math.cos(ang) + G.vx * Math.sin(ang), G.uz * Math.cos(ang) + G.vz * Math.sin(ang)], t = [-n[1], n[0]];
+      const fx = cx + n[0] * LR * 0.924, fz = cz + n[1] * LR * 0.924;
+      gothic.openingOn(B, [fx - t[0] * 0.35, fz - t[1] * 0.35], [fx + t[0] * 0.35, fz + t[1] * 0.35], n, SHAFT_TOP + 1.6, LANT_TOP - 1.2, gothic.ARCH, LIME);
     }
-    B.geometry(new THREE.CylinderGeometry(LR * 1.08, LR * 1.08, 0.5, 8), place(cx, LANT_TOP + 0.25, cz, 1, 1, 1, rot + Math.PI / 8), limeDark);
-    B.geometry(new THREE.CylinderGeometry(0.25, LR * 0.95, 5.5, 8), place(cx, LANT_TOP + 3.2, cz, 1, 1, 1, rot + Math.PI / 8), cap);
-    B.geometry(GEO.cone6, place(cx, LANT_TOP + 7, cz, 0.3, 2.2, 0.3), limeDark);
-    occlude(occluders, [fr.corners()], LANT_TOP + 7);
+    B.geometry(new THREE.CylinderGeometry(LR * 1.1, LR * 1.1, 0.5, 8), place(cx, LANT_TOP + 0.25, cz, 1, 1, 1, rot + Math.PI / 8), LIME_DK);
+    B.geometry(new THREE.CylinderGeometry(0.25, LR * 0.95, 5.5, 8), place(cx, LANT_TOP + 3.2, cz, 1, 1, 1, rot + Math.PI / 8), CAP);
+    B.geometry(GEO.cone6, place(cx, LANT_TOP + 7, cz, 0.3, 2.2, 0.3), LIME_DK);
+    occlude(occluders, [gothic.rect(G, -h, h, -h, h)], LANT_TOP + 7);
   },
 
   // Chicago Fire Department firehouse: red brick, limestone trim, big red bay doors onto the street

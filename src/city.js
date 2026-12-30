@@ -38,6 +38,7 @@ import { CLASSIC_FRONTS, buildClassicFront } from './lasalle.js';
 import { buildJewelersSign } from './jewelers.js';
 import { buildCongressHotel } from './congress-hotel.js';
 import { SIGNATURE, prepSignature } from './signature.js';
+import { LIB_STATION, buildLibraryStation } from './library-station.js';
 import { planEisenhower, buildEisenhower } from './eisenhower.js';
 import { planShopfronts, emitShopfronts, prepShoppingStreets } from './shopfronts.js';
 import { EasterEggs, SEASON, KELLY_GREEN } from './easter-eggs.js';
@@ -1088,25 +1089,29 @@ function buildElevated(ctx) {
   for (const st of E.stations) {
     const ux = st.dx, uz = st.dz, rx = -uz, rz = ux, rot = Math.atan2(ux, uz);
     const at = (a, l) => [st.x + ux * a + rx * l, st.z + uz * a + rz * l];
-    const HALF = 30, ROOF = 18; // 60 m platforms; the canopy covers only the middle, both ends open to the sky
+    const lib = st.name === LIB_STATION; // (the Library's: its own canopies, trusses and station house, library-station.js)
+    const HALF = 30, ROOF = lib ? HALF - 0.3 : 18; // 60 m platforms; the canopy covers only the middle, both ends open to the sky
+    if (lib) buildLibraryStation(ctx, st, at, HALF);
     for (const s of [-1, 1]) {
       const [px, pz] = at(0, s * 5.2);
-      B.obox(px, 7.52, pz, 3.0, 1.05, HALF * 2, rot, PALETTE.platform);
-      const [ex, ez] = at(0, s * 3.75);
-      B.obox(ex, 8.07, ez, 0.12, 0.04, HALF * 2, rot, CTA.yellow, { cast: false }); // tactile edge strip
-      for (let a = -ROOF + 1.5; a <= ROOF - 1.5; a += 6.5) {
+      B.obox(px, 7.52, pz, 3.0, 1.05, HALF * 2, rot, PALETTE.platform, { bottom: true }); // (seen from under the tracks)
+      // (what stands on the slab sits exactly on it, flush with its faces: a hair's gap or step between two blocks
+      // breaks the ink into flickering dots)
+      const [ex, ez] = at(0, s * 3.76);
+      B.obox(ex, 8.065, ez, 0.12, 0.04, HALF * 2, rot, CTA.yellow, { cast: false }); // tactile edge strip
+      for (let a = -ROOF + 1.5; a <= ROOF - 1.5 && !lib; a += 6.5) {
         const [cx, cz] = at(a, s * 6.2);
-        B.box(cx - 0.13, 8.05, cz - 0.13, cx + 0.13, 11.2, cz + 0.13, PALETTE.canopy);
+        B.box(cx - 0.13, 8.045, cz - 0.13, cx + 0.13, 11.2, cz + 0.13, PALETTE.canopy);
       }
       const [qx, qz] = at(0, s * 5.3);
-      B.obox(qx, 11.37, qz, 3.8, 0.34, ROOF * 2, rot, PALETTE.canopy);
-      const [rlx, rlz] = at(0, s * 6.62);
-      B.obox(rlx, 8.58, rlz, 0.12, 1.05, HALF * 2, rot, PALETTE.railing);
+      if (!lib) B.obox(qx, 11.37, qz, 3.8, 0.34, ROOF * 2, rot, PALETTE.canopy, { bottom: true });
+      const [rlx, rlz] = at(0, s * 6.64);
+      B.obox(rlx, 8.57, rlz, 0.12, 1.05, HALF * 2, rot, PALETTE.railing);
       // fascia on the street side of the canopy: multi-line colour band + CTA name signs
       const n = st.lines.length;
       for (let k = 0; k < n; k++) {
         const segL = (ROOF * 2) / n;
-        const [fx, fz] = at(-ROOF + segL * (k + 0.5), s * 7.24);
+        const [fx, fz] = at(-ROOF + segL * (k + 0.5), s * 7.23);
         B.obox(fx, 11.66, fz, 0.06, 0.18, segL, rot, CTA[st.lines[k]], { cast: false, glow: true });
       }
       for (const a of [-14, 14]) {
