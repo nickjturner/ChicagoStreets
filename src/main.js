@@ -43,6 +43,7 @@ import { ACTIVE, PERF_LABELS, MONTH_LABELS, saveDebug, readSaved } from './debug
 import { FramePacer } from './frame-pacer.js';
 import { CAMERA_MODES, loadSettings, saveSettings } from './settings.js';
 import { KidsControl } from './kids-control.js';
+import { cullCrowds } from './crowd.js';
 
 // the splash page (index.html) stays up until the city is built, then fades away
 let loading = document.getElementById('loading');
@@ -680,6 +681,7 @@ void RE_IndirectDiffuse_Toon(`,
     city.meshes?.step(mobile); // the far map squares, a few a frame, as the mesh worker sends them
     drawDistance.update(camera, renderer.domElement.height, scene.fog);
     city.walkers?.cull(camera, drawDistance); // the sidewalk crowd: only the walkers on screen and not behind the buildings are drawn
+    cullCrowds(camera, drawDistance); // the event crowds (the market, the parade's kerbs, the festivals): likewise, the far ones in their far build
     city.parked.update(camera, drawDistance); // parked cars: the full model close up, the six-box stand-in down the street, none under a pixel or behind the buildings
     traffic.cull(camera, drawDistance.minAngle, drawDistance.occlusion); // traffic the buildings hide: shadow only; under a pixel: not drawn
     city.props.cull(camera, drawDistance); // street props: only the ones in sight (on screen, not behind the buildings) and over a pixel

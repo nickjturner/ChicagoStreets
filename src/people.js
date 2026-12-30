@@ -661,15 +661,23 @@ class SlotBuilder extends PartBuilder {
   }
 }
 const CUT_TORSO = [[0.78, 0.15, 0.11, 0], [0.88, 0.185, 0.125, -0.005], [1.0, 0.172, 0.12, 0.004], [1.12, 0.178, 0.125, 0.01], [1.24, 0.192, 0.132, 0.016], [1.33, 0.205, 0.122, 0.01], [1.405, 0.204, 0.104, 0], [1.436, 0.185, 0.09, -0.004], [1.456, 0.13, 0.08, -0.006], [1.47, 0.066, 0.06, 0]];
+const TORSO_FAR = [0, 1, 3, 6, 8, 9], HEAD_FARTHER = [0, 1, 3, 6, 9]; // (the far cut's rings: CUT_TORSO / TORSO_F rows, HEAD rows)
+/** m: the finest the full cuts' build goes (the eyes, a hem band, a sole): a crowd figure further off than this spans in
+ *  a pixel is drawn as its far cut (crowd.js, sidewalk-crowd.js: CROWD_FEAT / draw-distance.js minAngle). */
+export const CROWD_FEAT = 0.06;
 const cutCache = new Map();
 /** One crowd cut's geometry — 'jacket', 'hoodie', 'coat', 'puffer', 'tee', 'tank' — as a man's, or (':f') a woman's
  *  build and hair, or (':cap') in a baseball cap; standing, seated ('chair', 'bench': on a seat ~0.47 m up, forearms on
- *  a table; 'ground': legs out) or on skates ('skate'). Cached: clone it to instance it. */
-export function crowdCut(cut, pose = 'stand') {
-  const key = `${cut}|${pose}`;
+ *  a table; 'ground': legs out) or on skates ('skate'). Cached: clone it to instance it.
+ *  `far`: the same cut for a figure a few pixels high (crowd.js, sidewalk-crowd.js: past CROWD_FEAT a pixel) — the
+ *  silhouette, its colour slots and its swinging parts kept, in six-sided rings and four-sided limbs, the trim finer
+ *  than CROWD_FEAT left off (the eyes, the soles, the ribbing and quilting, the zip and the pocket, the tee's neckline,
+ *  the hair under a cap): about a third of the triangles. */
+export function crowdCut(cut, pose = 'stand', far = false) {
+  const key = `${cut}|${pose}${far ? '|far' : ''}`;
   if (cutCache.has(key)) return cutCache.get(key);
   const [base, look] = cut.split(':'), fem = look === 'f', capOn = look === 'cap';
-  const b = new SlotBuilder(), TOP = 0, BOT = 1, SKIN = 2, HAIR = 3, FIX = 4, W = '#ffffff', N = 8, NL = 6;
+  const b = new SlotBuilder(), TOP = 0, BOT = 1, SKIN = 2, HAIR = 3, FIX = 4, W = '#ffffff', N = far ? 6 : 8, NL = far ? 4 : 6;
   const skate = pose === 'skate', stand = pose === 'stand' || skate, seat = pose === 'chair' || pose === 'bench', dy = pose === 'ground' ? -0.68 : seat ? -0.3 : 0;
   const hem = { jacket: 0.86, hoodie: 0.86, coat: 0.5, puffer: 0.86, tee: 0.95, tank: 0.95 }[base] ?? 0.9;
   const skirt = fem && base === 'tee' && pose === 'stand'; // (her skirt in the bottoms' colour, bare legs, a shorter stride: parts 5 / 6)
@@ -695,6 +703,7 @@ export function crowdCut(cut, pose = 'stand') {
     }
     const fz = stand ? 0.06 : seat ? 0.53 : 0.95, fy = 0;
     if (pose === 'ground') { b.as(FIX, part, () => b.box(sx * 0.105, 0.1, 0.92, 0.1, 0.14, 0.08, shoeC)); continue; }
+    if (far) { const h = skate ? 0.14 : 0.0925; b.as(FIX, part, () => b.box(sx * 0.105, fy + (skate ? 0.06 : h / 2), fz, 0.11, h, 0.27, skate ? '#f2f0ea' : shoeC)); continue; } // (sole and shoe in one)
     b.as(FIX, part, () => b.box(sx * 0.105, fy + 0.014, fz + 0.005, 0.12, 0.028, 0.28, soleC));
     b.as(FIX, part, () => b.box(sx * 0.105, fy + 0.06, fz - 0.005, 0.105, skate ? 0.14 : 0.065, 0.26, skate ? '#f2f0ea' : shoeC)); // (a skater's white boots)
     if (skate) b.as(FIX, part, () => b.box(sx * 0.105, -0.035, 0.065, 0.025, 0.07, 0.36, '#d9dce6')); // the blade, under the boot
@@ -702,29 +711,30 @@ export function crowdCut(cut, pose = 'stand') {
   // the torso (his or hers): trousers to the hem, a ribbed hem band, the top (a tank top bare above the chest)
   const tor = (fem ? TORSO_F : CUT_TORSO).map(([y, a, c, cz]) => [y + dy, a, c, cz]), Y = (y) => y + dy;
   const tY = (fem ? TORSO_F : CUT_TORSO).at(-1)[0]; // (the top stops at the neck's foot: no band of it round her neck)
+  const rows = far ? tor.filter((_, i) => TORSO_FAR.includes(i)) : tor; // (the rings drawn: the far cut's fewer, on the same profile)
   const seg = (y0, y1, slot, col, capStart = false) => {
-    const ys = [Y(y0), ...tor.map((t) => t[0]).filter((y) => y > Y(y0) + 1e-4 && y < Y(y1) - 1e-4), Y(y1)];
+    const ys = [Y(y0), ...rows.map((t) => t[0]).filter((y) => y > Y(y0) + (far ? 0.03 : 1e-4) && y < Y(y1) - 1e-4), Y(y1)]; // (no sliver bands in the far cut)
     b.as(slot, 0, () => loft(b, ys.map((y) => { const T = at(tor, y); return ring(N, y, T.a, T.b, 0, T.cz, 2.6); }), col, { capStart }));
   };
-  const ribbed = base === 'jacket' || base === 'hoodie' || base === 'puffer';
+  const ribbed = !far && (base === 'jacket' || base === 'hoodie' || base === 'puffer');
   const h0 = Math.max(0.78, hem);
   if (h0 > 0.781) seg(0.78, h0, BOT, W, true);
   const top0 = ribbed ? h0 + 0.05 : h0;
   if (ribbed) seg(h0, top0, TOP, '#c4c4c4', h0 <= 0.781);
-  const quilt = base === 'puffer' ? [1.0, 1.12, 1.24].flatMap((y) => [y - 0.014, y + 0.014]) : [];
+  const quilt = base === 'puffer' && !far ? [1.0, 1.12, 1.24].flatMap((y) => [y - 0.014, y + 0.014]) : [];
   if (quilt.length) { const e = [top0, ...quilt, tY]; for (let k = 0; k + 1 < e.length; k++) seg(e[k], e[k + 1], TOP, k % 2 ? '#cfcfcf' : W); } // (the quilting: rows of the cloth)
   else seg(top0, tY, TOP, W, base === 'coat');
   if (skirt) { const T0 = at(tor, Y(0.9)); b.as(BOT, 0, () => loft(b, [ring(N, Y(0.52), 0.205, 0.172, 0, 0.004, 2.4), ring(N, Y(0.72), 0.198, 0.152, 0, 0.002, 2.5), ring(N, Y(0.9), T0.a + 0.006, T0.b + 0.006, 0, T0.cz, 2.6)], W)); }
   // the front's details, flat patterns in the cloth (painted on the torso's own facets), and the collar (no buttons)
-  const rowsC = [...new Set([0.78, h0, top0, tY, ...quilt].map(Y).concat(tor.map((t) => t[0]).filter((y) => y > Y(0.78) && y < Y(tY))))]
+  const rowsC = [...new Set([0.78, h0, top0, tY, ...quilt].map(Y).concat(rows.map((t) => t[0]).filter((y) => y > Y(0.78) && y < Y(tY))))]
     .sort((p, q) => p - q).map((y) => { const T = at(tor, y); return [y, ring(N, y, T.a, T.b, 0, T.cz, 2.6)]; });
   const plate = (pts, slot, col) => b.as(slot, 0, () => paintOn(b, rowsC, pts.map(([x, y]) => [x, Y(y)]), col));
   const rectC = (x0, x1, y0, y1) => [[Math.min(x0, x1), y0], [Math.max(x0, x1), y0], [Math.max(x0, x1), y1], [Math.min(x0, x1), y1]];
-  if (base === 'jacket') plate(rectC(-0.006, 0.006, hem + 0.05, 1.44), FIX, '#cfcdc6');
-  if (base === 'hoodie') { plate([[-0.12, 0.9], [0.12, 0.9], [0.1, 1.06], [-0.1, 1.06]], TOP, '#d4d4d4'); for (const sx of [-1, 1]) plate(rectC(sx * 0.034, sx * 0.045, 1.25, 1.43), FIX, '#eeece6'); }
+  if (base === 'jacket' && !far) plate(rectC(-0.006, 0.006, hem + 0.05, 1.44), FIX, '#cfcdc6');
+  if (base === 'hoodie' && !far) { plate([[-0.12, 0.9], [0.12, 0.9], [0.1, 1.06], [-0.1, 1.06]], TOP, '#d4d4d4'); for (const sx of [-1, 1]) plate(rectC(sx * 0.034, sx * 0.045, 1.25, 1.43), FIX, '#eeece6'); }
   const ny = tor[tor.length - 1][0] - dy; // (the neck's foot: a tee's round neck, a sleeveless top's deeper scoop, no straps)
   if (base === 'coat') { const vx = (0.07 * (ny + 0.012 - 1.22)) / 0.22; plate([[-vx, ny + 0.012], [vx, ny + 0.012], [0, 1.22]], FIX, '#e6e3dc'); }
-  if (base === 'tee') plate([[-0.05, ny + 0.012], [0.05, ny + 0.012], [0.04, ny - 0.028], [0.02, ny - 0.04], [-0.02, ny - 0.04], [-0.04, ny - 0.028]], SKIN, W);
+  if (base === 'tee' && !far) plate([[-0.05, ny + 0.012], [0.05, ny + 0.012], [0.04, ny - 0.028], [0.02, ny - 0.04], [-0.02, ny - 0.04], [-0.04, ny - 0.028]], SKIN, W);
   if (base === 'tank') plate([[-0.07, ny + 0.012], [0.07, ny + 0.012], [0.055, ny - 0.04], [0.025, ny - 0.06], [-0.025, ny - 0.06], [-0.055, ny - 0.04]], SKIN, W);
   if (base === 'coat') { const Tc = at(tor, Y(0.88)); b.as(TOP, 0, () => loft(b, [ring(N, Y(0.5), 0.22, 0.155, 0, 0, 2.4), ring(N, Y(0.88), Tc.a + 0.016, Tc.b + 0.016, 0, Tc.cz, 2.6)], W, { capStart: true })); }
   if (base === 'puffer') b.as(TOP, 0, () => loft(b, [ring(N, Y(1.43), 0.095, 0.076, 0, -0.004, 2.4), ring(N, Y(1.5), 0.075, 0.068, 0, -0.008, 2.4)], '#d0d0d0')); // (its stand-up collar; nothing else has one)
@@ -732,19 +742,19 @@ export function crowdCut(cut, pose = 'stand') {
   // the neck, the head (round on top), two almond black eyes, the hair or the hat
   const nk = fem ? 0.86 : 1;
   b.as(SKIN, 0, () => loft(b, [ring(NL, Y(1.45), 0.058 * nk, 0.056 * nk, 0, 0.002), ring(NL, Y(1.54), 0.052 * nk, 0.05 * nk, 0, 0.008)], W));
-  const hp = HEAD_FAR.map((i) => HEAD[i]).map(([y, a, c, cz]) => [Y(y), a, c, cz]);
+  const hp = (far ? HEAD_FARTHER : HEAD_FAR).map((i) => HEAD[i]).map(([y, a, c, cz]) => [Y(y), a, c, cz]);
   b.as(SKIN, 0, () => loft(b, hp.map(([y, a, c, cz]) => ring(N, y, a, c, 0, cz, 2.25)), W, { capStart: true, capEnd: true }));
   const face = (x, y) => { const T = at(hp, Y(y)), f = Math.max(0, 1 - Math.abs(x / T.a) ** 2.25) ** (1 / 2.25); return [x, Y(y), T.cz + T.b * f + 0.002]; };
-  for (const sx of [-1, 1]) b.as(FIX, 0, () => {
+  if (!far) for (const sx of [-1, 1]) b.as(FIX, 0, () => {
     const C = face(sx * 0.031, 1.613), R = almond(sx * 0.031, 1.612, sx, 4).map(([x, y]) => face(x, y));
     for (let i = 0; i < R.length; i++) facetTo(b, [C, R[i], R[(i + 1) % R.length]], '#121214', [0, 0, 1]);
   });
-  const shellB = (slot, K, t, top, opt = {}, col = W) => b.as(slot, 0, () => loft(b, shellRings(N, K, t, top, { ...opt, far: true }).map((R) => R.map(([x, y, z]) => [x, Y(y), z])), col, { capEnd: true }));
+  const shellB = (slot, K, t, top, opt = {}, col = W) => b.as(slot, 0, () => loft(b, shellRings(N, K, t, top, { ...opt, far: true, ...(far ? { steps: 2 } : {}) }).map((R) => R.map(([x, y, z]) => [x, Y(y), z])), col, { capEnd: true }));
   if (base === 'puffer') shellB(HAIR, LINES.beanie, 0.018, 0.045); // (a beanie: its colour the hair slot's)
-  else if (capOn) { shellB(FIX, LINES.short, 0.008, 0.014, { steps: 2 }, '#2a1d16'); shellB(HAIR, LINES.cap, 0.02, 0.03); b.as(HAIR, 0, () => capPeak(b, Y, W)); }
+  else if (capOn) { if (!far) shellB(FIX, LINES.short, 0.008, 0.014, { steps: 2 }, '#2a1d16'); shellB(HAIR, LINES.cap, 0.02, 0.03); b.as(HAIR, 0, () => capPeak(b, Y, W)); }
   else if (fem && (base === 'tee' || base === 'coat')) shellB(HAIR, LINES.long, 0.012, 0.02, { drop: 1.35, flare: 0.012 });
   else if (fem && base === 'jacket') shellB(HAIR, LINES.bob, 0.016, 0.022, { drop: 1.49, flare: 0.016 });
-  else if (fem) { shellB(HAIR, LINES.short, 0.008, 0.012); b.as(HAIR, 0, () => tube(b, [[0, Y(1.676), -0.098], [0, Y(1.6), -0.132], [0, Y(1.47), -0.135]], [[0.03, 0.026], [0.034, 0.03], [0.014, 0.014]], W, 5, { capStart: true, capEnd: true })); }
+  else if (fem) { shellB(HAIR, LINES.short, 0.008, 0.012); b.as(HAIR, 0, () => tube(b, [[0, Y(1.676), -0.098], [0, Y(1.6), -0.132], [0, Y(1.47), -0.135]], [[0.03, 0.026], [0.034, 0.03], [0.014, 0.014]], W, far ? 4 : 5, { capStart: true, capEnd: true })); }
   else shellB(HAIR, LINES.short, 0.009, 0.016);
   // the arms: hanging and swinging when standing (on the table when seated): sleeve and cuff, or bare, the hand
   const shx = fem ? SH_X_F : SH_X, out = fem ? 0.045 : 0, ak = fem ? 0.86 : 1; // (her arms slimmer)
@@ -756,16 +766,17 @@ export function crowdCut(cut, pose = 'stand') {
     const Wr = stand || pose === 'ground' ? [E[0] + sx * (0.02 + out * 0.4), E[1] - 0.25, E[2] + 0.035] : [sx * 0.2, 0.8, 0.32];
     const Sd = midp(S, E, 0.15), Mid = midp(S, E, 0.6), Cf = midp(E, Wr, 0.82);
     const secs = { S0: [0.05, 0.05], Sd: [0.062, 0.066], Mid: [0.056, 0.059], E: [0.05, 0.053], Cf: [0.046, 0.047], W: [0.03, 0.032] };
-    if (base === 'tank') b.as(SKIN, part, () => tb([S0, Sd, E, Wr], [secs.S0, [0.05, 0.053], [0.042, 0.044], [0.03, 0.032]], W, NL, { capStart: true, capEnd: false }));
+    if (base === 'tank') b.as(SKIN, part, () => tb(far ? [S0, E, Wr] : [S0, Sd, E, Wr], far ? [[0.05, 0.053], [0.042, 0.044], [0.03, 0.032]] : [secs.S0, [0.05, 0.053], [0.042, 0.044], [0.03, 0.032]], W, NL, { capStart: true, capEnd: false }));
     else if (base === 'tee') {
-      b.as(TOP, part, () => tb([S0, Sd, Mid], [secs.S0, [0.068, 0.072], [0.066, 0.07]], W, NL, { capStart: true, capEnd: true }));
+      b.as(TOP, part, () => tb(far ? [S0, Mid] : [S0, Sd, Mid], far ? [[0.068, 0.072], [0.066, 0.07]] : [secs.S0, [0.068, 0.072], [0.066, 0.07]], W, NL, { capStart: true, capEnd: true }));
       b.as(SKIN, part, () => tb([Mid, E, Wr], [[0.045, 0.047], [0.042, 0.044], [0.03, 0.032]], W, NL, { capStart: false, capEnd: false }));
-    } else {
+    } else if (far) b.as(TOP, part, () => tb([S0, E, Wr], [secs.Sd, secs.E, [0.044, 0.045]], W, NL, { capStart: true, capEnd: true })); // (sleeve and cuff in one)
+    else {
       b.as(TOP, part, () => tb([S0, Sd, E, Cf], [secs.S0, secs.Sd, secs.E, secs.Cf], W, NL, { capStart: true, capEnd: false }));
       b.as(TOP, part, () => tb([Cf, Wr], [secs.Cf, [0.044, 0.045]], ribbed ? '#c4c4c4' : W, NL, { capStart: false, capEnd: true }));
     }
     const d = norm(sub(Wr, E)), Hd = [Wr[0] + d[0] * 0.13, Wr[1] + d[1] * 0.13, Wr[2] + d[2] * 0.13];
-    b.as(SKIN, part, () => tb([Wr, Hd], [[0.026, 0.042], [0.016, 0.032]], W, 4, { capStart: true, capEnd: true, p: 3 })); // (a mitten)
+    b.as(SKIN, part, () => tb([Wr, Hd], [[0.026, 0.042], [0.016, 0.032]], W, far ? 3 : 4, { capStart: true, capEnd: true, p: 3 })); // (a mitten)
   }
   const g = b.build().geometry;
   cutCache.set(key, g);

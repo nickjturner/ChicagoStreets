@@ -7,8 +7,14 @@
 //     then, the dancers bounce;
 //   • 'sit': seated (on a bench, a chair, the ground), at ease.
 // Only a wandering crowd costs anything per frame (its people's places and strides); the rest move on the crowd clock.
+//
+// Drawn (cullCrowds, from main.js once a frame): only the people on screen, over a pixel and not behind the buildings
+// (occlusion.js), the whole place skipped at once when it's off screen or behind them — and each one further off than
+// people.js CROWD_FEAT spans in a pixel as their cut's far build (a second instanced mesh per cut), the way the
+// sidewalk crowd draws its walkers. (A crowd built with `cull: false` keeps every person in a fixed slot of one mesh
+// a cut, for a caller that moves them itself: millennium.js's skaters.)
 import * as THREE from 'three';
-import { crowdCut } from './people.js';
+import { crowdCut, CROWD_FEAT } from './people.js';
 import { crowdMaterial } from './materials.js';
 
 const SUMMER_TOPS = ['#c8323c', '#2f6fd6', '#2f7a4a', '#e0b33a', '#d86a2c', '#f4f2ec', '#1f4f7a', '#3fae6b', '#24242c', '#8a8f9c', '#4fb3bf', '#efe3c8', '#e85a8a', '#3a3b44'];
@@ -26,6 +32,22 @@ const SEATED = { summer: ['tee', 'tee:f', 'jacket:cap', 'hoodie:f'], winter: ['j
 export const WARDROBE = { SUMMER_TOPS, WINTER_TOPS, BOTTOMS, SHORTS, HATS, SKIN, HAIR, SKIRTS, CUTS };
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1), _up = new THREE.Vector3(0, 1, 0), _c = new THREE.Color();
+const _fr = new THREE.Frustum(), _vp = new THREE.Matrix4(), _box = { x0: 0, x1: 0, z0: 0, z1: 0, y1: 0 };
+const LIVE = new Set(); // the crowds drawn person by person (cullCrowds)
+/** A culled mesh drawing its first n instances: only those uploaded. */
+const drawn = (m, n) => {
+  m.count = n;
+  m.visible = n > 0;
+  if (!n) return;
+  m.instanceMatrix.clearUpdateRanges(); m.instanceMatrix.addUpdateRange(0, n * 16); m.instanceMatrix.needsUpdate = true;
+  for (const a of m.userData.attrs) { a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; }
+};
+/** Once a frame, after the camera has moved (main.js): every crowd's people on screen into its meshes, near or far. */
+export function cullCrowds(camera, view = null) {
+  if (!LIVE.size) return;
+  _fr.setFromProjectionMatrix(_vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+  for (const c of LIVE) c.cull(camera, view, _fr);
+}
 const inRing = (x, z, ring) => {
   let s = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
@@ -43,8 +65,9 @@ export class Crowd {
    * (wave, cheer, dance), and for 'wander': `area` (a ring they stay in), `blocked(x, z)`, `attractions` [{ x, z, rot,
    * spread }] (a stall's front: rot is the way they face it), `yAt(x, z)` (the ground under them).
    */
-  constructor(spots, rng, { mode = 'stand', season = 'summer', pose = 'bench', geo = null, kind = null, wave = 0, cheer = 0, dance = 0, area = null, blocked = () => false, attractions = [], yAt = null, name = 'crowd' } = {}) {
+  constructor(spots, rng, { mode = 'stand', season = 'summer', pose = 'bench', geo = null, kind = null, wave = 0, cheer = 0, dance = 0, area = null, blocked = () => false, attractions = [], yAt = null, name = 'crowd', cull = true } = {}) {
     this.mode = mode; this.rng = rng; this.area = area; this.blocked = blocked; this.attractions = attractions; this.yAt = yAt;
+    this.culled = cull; this.shown = true; this.drawn = true;
     const cuts = mode === 'sit' ? SEATED[season] : CUTS[season];
     const tops = season === 'winter' ? WINTER_TOPS : SUMMER_TOPS, pick = (a) => a[Math.floor(rng() * a.length) % a.length];
     this.people = spots.map((s) => {
@@ -57,41 +80,96 @@ export class Crowd {
       };
     });
     const geoPose = geo ?? (mode === 'sit' ? pose : 'stand'), mat = crowdMaterial(); // (geo 'skate': on blades, temperament 4)
-    this.meshes = [];
-    cuts.forEach((cn, ci) => {
-      const list = this.people.filter((p) => p.cut === ci);
-      if (!list.length) return;
-      const geo = crowdCut(cn, geoPose).clone(), n = list.length;
-      const attr = (k) => new THREE.InstancedBufferAttribute(new Float32Array(n * k), k);
+    for (const p of this.people) { p.col = new Float32Array(12); [p.top, p.bot, p.skin, p.hair].forEach((c, k) => { _c.set(c); p.col.set([_c.r, _c.g, _c.b], k * 3); }); p.mx = new Float32Array(16); }
+    // per cut: its mesh (culled: and its far build's), sized for all its people
+    const make = (list, far) => {
+      const geo = crowdCut(cuts[list[0].cut], geoPose, far).clone(), n = list.length;
+      const attr = (k) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(n * k), k); if (cull) a.setUsage(THREE.DynamicDrawUsage); return a; };
       const A = { iTop: attr(3), iBot: attr(3), iSkin: attr(3), iHair: attr(3), iAnim: attr(4) };
       for (const [k, a] of Object.entries(A)) geo.setAttribute(k, a);
       const m = new THREE.InstancedMesh(geo, mat, n);
-      m.name = name;
+      m.name = far ? `${name}-far` : name;
       m.castShadow = false;
       m.receiveShadow = true;
-      list.forEach((p, i) => {
-        p.mesh = m; p.i = i;
-        for (const [k, c] of [['iTop', p.top], ['iBot', p.bot], ['iSkin', p.skin], ['iHair', p.hair]]) { _c.set(c); A[k].setXYZ(i, _c.r, _c.g, _c.b); }
-        A.iAnim.setXYZW(i, p.phase, 0, p.off, p.kind);
-        this.place(p);
-      });
+      m.userData.A = A;
+      m.userData.attrs = [A.iTop, A.iBot, A.iSkin, A.iHair, A.iAnim];
+      if (cull) { m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.count = 0; } // (each person culled on their own)
+      return m;
+    };
+    this.meshes = []; this.full = []; this.far = [];
+    cuts.forEach((cn, ci) => {
+      const list = this.people.filter((p) => p.cut === ci);
+      if (!list.length) return;
+      const m = make(list, false);
+      this.meshes.push(m); this.full[ci] = m;
+      if (cull) { this.meshes.push((this.far[ci] = make(list, true))); for (const p of list) this.place(p); return; }
+      list.forEach((p, i) => { p.mesh = m; p.i = i; this.write(m, i, p); });
       m.instanceMatrix.needsUpdate = true;
-      this.meshes.push(m);
     });
-    // (one bounding sphere round the whole place, as its people move about in it)
+    // (one bounding sphere round the whole place, as its people move about in it; and its box, for the skyline test)
     const xs = (area ?? spots.map((s) => [s.x, s.z])).map((p) => p[0]), zs = (area ?? spots.map((s) => [s.x, s.z])).map((p) => p[1]);
+    this.sphere = null;
     if (xs.length) {
       const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cz = (Math.min(...zs) + Math.max(...zs)) / 2, cy = spots[0]?.y ?? 0;
       const r = Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs)) / 2 + 3;
-      for (const m of this.meshes) m.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, cy + 1, cz), r);
+      this.sphere = new THREE.Sphere(new THREE.Vector3(cx, cy + 1, cz), r);
+      for (const m of this.meshes) m.boundingSphere = this.sphere.clone();
+      this.box = { x0: Math.min(...xs) - 1, x1: Math.max(...xs) + 1, z0: Math.min(...zs) - 1, z1: Math.max(...zs) + 1, y1: Math.max(...spots.map((s) => s.y)) + 2.2 };
     }
     if (mode === 'wander') for (const p of this.people) { p.state = 'idle'; p.t = rng() * 5; }
+    if (cull) LIVE.add(this);
   }
+  /** A person's place and heading (culled: kept for cull to copy; else into their own slot). */
   place(p) {
-    p.mesh.setMatrixAt(p.i, _m.compose(_p.set(p.x, p.y, p.z), _q.setFromAxisAngle(_up, p.yaw), _s));
+    _m.compose(_p.set(p.x, p.y, p.z), _q.setFromAxisAngle(_up, p.yaw), _s);
+    if (this.culled) _m.toArray(p.mx);
+    else p.mesh.setMatrixAt(p.i, _m);
   }
-  show(on) { for (const m of this.meshes) m.visible = on; }
-  get visible() { return this.meshes.some((m) => m.visible); }
+  /** Person p into slot i of mesh m: their place, their colours, their stride. */
+  write(m, i, p) {
+    const A = m.userData.A;
+    if (this.culled) m.instanceMatrix.array.set(p.mx, i * 16);
+    else this.place(p);
+    const c = p.col, at = m.userData.attrs; // (iTop, iBot, iSkin, iHair: their rgb in col, in that order)
+    for (let k = 0; k < 4; k++) { const a = at[k].array; a[i * 3] = c[k * 3]; a[i * 3 + 1] = c[k * 3 + 1]; a[i * 3 + 2] = c[k * 3 + 2]; }
+    A.iAnim.setXYZW(i, p.phase, p.amp, p.off, p.kind);
+  }
+  show(on) {
+    this.shown = on;
+    if (!this.culled) for (const m of this.meshes) m.visible = on;
+    else if (!on && this.drawn) this.hide();
+  }
+  get visible() { return this.shown; }
+  hide() { for (const m of this.meshes) { m.count = 0; m.visible = false; } this.drawn = false; }
+  /**
+   * The people on screen, over a pixel and not behind the buildings, into their cut's meshes — the full build, or the
+   * far one for those further off than CROWD_FEAT spans in a pixel (cullCrowds: `fr` this frame's view).
+   */
+  cull(camera, view, fr) {
+    let on = this.shown && !!this.sphere;
+    for (let o = this.meshes[0]?.parent; on && o; o = o.parent) on = o.visible; // (its event, its season: off)
+    const cam = camera.position, occ = view?.occlusion?.ready ? view.occlusion : null, minAngle = view?.minAngle ?? 0;
+    if (on && !fr.intersectsSphere(this.sphere)) on = false;
+    if (on && occ && this.box && occ.hidden(this.box)) on = false; // (the whole place behind the buildings)
+    if (!on) { if (this.drawn) this.hide(); return; }
+    const lodR = minAngle > 0 ? CROWD_FEAT / minAngle : Infinity, P = fr.planes, nFull = this._nF ?? (this._nF = []), nFar = this._nR ?? (this._nR = []);
+    for (let ci = 0; ci < this.full.length; ci++) { nFull[ci] = 0; nFar[ci] = 0; }
+    for (const p of this.people) {
+      const dx = p.x - cam.x, dy = p.y + 0.9 - cam.y, dz = p.z - cam.z, d = Math.hypot(dx, dy, dz);
+      if (d > 0 && 1.75 / d < minAngle) continue;
+      let inView = true;
+      for (let k = 0; k < 6 && inView; k++) inView = P[k].normal.x * p.x + P[k].normal.y * (p.y + 0.9) + P[k].normal.z * p.z + P[k].constant >= -1.0;
+      if (!inView) continue;
+      if (occ && d > 25) {
+        _box.x0 = p.x - 0.45; _box.x1 = p.x + 0.45; _box.z0 = p.z - 0.45; _box.z1 = p.z + 0.45; _box.y1 = p.y + 1.8;
+        if (occ.hidden(_box)) continue;
+      }
+      if (d > lodR) this.write(this.far[p.cut], nFar[p.cut]++, p);
+      else this.write(this.full[p.cut], nFull[p.cut]++, p);
+    }
+    for (let ci = 0; ci < this.full.length; ci++) if (this.full[ci]) { drawn(this.full[ci], nFull[ci]); drawn(this.far[ci], nFar[ci]); }
+    this.drawn = true;
+  }
   /** Off to somewhere new: a stall's front (to browse it) or a free spot about the place. */
   pick(p) {
     const r = this.rng;
@@ -112,8 +190,8 @@ export class Crowd {
   }
   /** Per frame (while it's shown): a wandering crowd walks; the others need nothing (the crowd clock moves them). */
   update(dt, from = null) {
-    if (this.mode !== 'wander' || !this.visible || dt <= 0) return;
-    const c = this.meshes[0]?.boundingSphere?.center; // (far off, they keep their places)
+    if (this.mode !== 'wander' || !this.shown || dt <= 0) return;
+    const c = this.sphere?.center; // (far off, they keep their places)
     if (from && c && Math.hypot(from.x - c.x, from.z - c.z) > 320) return;
     dt = Math.min(dt, 0.1);
     const P = this.people, grid = new Map(), key = (x, z) => `${Math.floor(x / 1.2)},${Math.floor(z / 1.2)}`;
@@ -154,6 +232,7 @@ export class Crowd {
       if (v > 0.05) p.yaw = turnToward(p.yaw, Math.atan2(vx, vz), dt * 5);
       touched.add(p);
     }
+    if (this.culled) { for (const p of touched) this.place(p); return; } // (cull draws them where they now are)
     const dirty = new Set();
     for (const p of touched) {
       this.place(p);

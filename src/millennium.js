@@ -347,7 +347,7 @@ function iceRink(ctx, a, y) {
       h: 0, lean: 0, dir: rng() < 0.85 ? 1 : -1, // a few go the other way round
     });
   }
-  const crowd = new Crowd(agents.map(() => ({ x: cx, y: rinkTopY(cx, cz) + BLADE, z: cz, rot: 0 })), mulberry32(1121), { mode: 'stand', season: 'winter', geo: 'skate', kind: 4, name: 'skaters' });
+  const crowd = new Crowd(agents.map(() => ({ x: cx, y: rinkTopY(cx, cz) + BLADE, z: cz, rot: 0 })), mulberry32(1121), { mode: 'stand', season: 'winter', geo: 'skate', kind: 4, name: 'skaters', cull: false }); // (moved here, slot by slot)
   agents.forEach((s, j) => { s.p = crowd.people[j]; });
   const meshes = crowd.meshes;
   for (const m of meshes) m.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, rinkTopY(cx, cz) + 1, cz), Math.hypot(ra, rb) + 3); // they move: cull by the rink

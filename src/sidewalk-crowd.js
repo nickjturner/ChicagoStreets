@@ -6,7 +6,8 @@
 // crowdMaterial: per-vertex limb ids, per-instance colours and stride): one InstancedMesh per outfit cut, refilled every
 // frame with only the walkers on screen and not behind the buildings (occlusion.js) — nearest first, so the sun's shadow
 // pass draws just the near ones (count cut to them for that pass), and the far ones stand still in the shader (no limb
-// math). The CPU moves one point and one heading a walker; nothing per limb.
+// math); further off than people.js CROWD_FEAT spans in a pixel, each cut's far build (a second mesh a cut, no shadow).
+// The CPU moves one point and one heading a walker; nothing per limb.
 //
 // Where they walk: round each block (map.blocks: the raised sidewalk slab), a line 2.1 m in from the kerb with five lanes
 // across it (0.9–3.3 m from the kerb), each lane sampled against the sidewalk (ctx.onSidewalk: the slab, no colliders —
@@ -29,7 +30,7 @@
 // the car reaches anyway is shoved out of its way, never drawn inside it. Out on a crosswalk they run on over or back
 // to the kerb, whichever clears the car (any car's: the traffic's too). Nothing here adds a collider.
 import * as THREE from 'three';
-import { crowdCut } from './people.js';
+import { crowdCut, CROWD_FEAT } from './people.js';
 import { crowdMaterial } from './materials.js';
 import { WARDROBE } from './crowd.js';
 import { groundAt } from './terrain.js';
@@ -279,6 +280,7 @@ const _fr = new THREE.Frustum(), _vp = new THREE.Matrix4(), _box = { x0: 0, x1: 
 const turn = (a, b, max) => { let d = b - a; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return a + Math.max(-max, Math.min(max, d)); };
 const TICK = 0.5; // s between the population's bookkeeping passes
 const AHEAD = 50; // m: the population's middle, out ahead of the car (the side streets ahead are filled before you're there)
+const NONE = [];
 const SPECK = 3; // px: a walker shorter than this on screen may come and go in view (none taller ever pops in or out)
 
 export class SidewalkCrowd {
@@ -291,26 +293,27 @@ export class SidewalkCrowd {
     const mat = crowdMaterial(), cap = this.B.active;
     this.group = new THREE.Group();
     this.group.name = 'sidewalk-crowd';
-    this.meshes = this.cuts.map((cn) => {
-      const geo = crowdCut(cn, 'stand').clone(), attr = (k) => new THREE.InstancedBufferAttribute(new Float32Array(cap * k), k).setUsage(THREE.DynamicDrawUsage);
+    const make = (cn, far) => {
+      const geo = crowdCut(cn, 'stand', far).clone(), attr = (k) => new THREE.InstancedBufferAttribute(new Float32Array(cap * k), k).setUsage(THREE.DynamicDrawUsage);
       const A = { iTop: attr(3), iBot: attr(3), iSkin: attr(3), iHair: attr(3), iAnim: attr(4) };
       for (const [k, a] of Object.entries(A)) geo.setAttribute(k, a);
       const m = new THREE.InstancedMesh(geo, mat, cap);
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      m.name = 'sidewalk-walkers';
+      m.name = far ? 'sidewalk-walkers-far' : 'sidewalk-walkers';
       m.count = 0;
       m.frustumCulled = false; // (each walker is culled on its own: cull)
-      m.castShadow = true;
+      m.castShadow = !far;
       m.receiveShadow = true;
       m.userData.A = A;
       m.userData.attrs = [A.iTop, A.iBot, A.iSkin, A.iHair, A.iAnim];
       m.userData.near = 0;
       // the sun's shadow pass draws only the near ones: they're first in the list (cull)
-      m.onBeforeShadow = function () { this.userData.all = this.count; this.count = this.userData.near; };
-      m.onAfterShadow = function () { this.count = this.userData.all; };
+      if (!far) { m.onBeforeShadow = function () { this.userData.all = this.count; this.count = this.userData.near; }; m.onAfterShadow = function () { this.count = this.userData.all; }; }
       this.group.add(m);
       return m;
-    });
+    };
+    this.meshes = this.cuts.map((cn) => make(cn, false));
+    this.farMeshes = this.cuts.map((cn) => make(cn, true)); // (the far builds: cull)
     this.walkers = [];
     this.free = []; // (walker objects kept for reuse)
     this.clock = 0;
@@ -1200,8 +1203,9 @@ export class SidewalkCrowd {
     this._occ = occ;
     this.culled = true;
     _fr.setFromProjectionMatrix(_vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-    const P = _fr.planes, lists = this._lists ?? (this._lists = this.meshes.map(() => ({ near: [], far: [] })));
-    for (const L of lists) { L.near.length = 0; L.far.length = 0; }
+    const P = _fr.planes, lists = this._lists ?? (this._lists = this.meshes.map(() => ({ near: [], far: [], lod: [] })));
+    for (const L of lists) { L.near.length = 0; L.far.length = 0; L.lod.length = 0; }
+    const lodR = Math.max(B.shadowR, minAngle > 0 ? CROWD_FEAT / minAngle : Infinity); // (the far build: past this, never casting)
     let vis = 0, cast = 0;
     for (const p of this.walkers) {
       const dx = p.x - cam.x, dy = p.y + 0.9 - cam.y, dz = p.z - cam.z, d = Math.hypot(dx, dy, dz);
@@ -1214,27 +1218,32 @@ export class SidewalkCrowd {
         if (occ.hidden(_box)) continue;
       }
       p.d = d;
-      (d < B.shadowR ? lists[p.cut].near : lists[p.cut].far).push(p);
+      (d < B.shadowR ? lists[p.cut].near : d > lodR ? lists[p.cut].lod : lists[p.cut].far).push(p);
       vis++;
     }
-    this.meshes.forEach((m, ci) => {
-      const L = lists[ci], A = m.userData.A;
+    const fill = (m, first, then = null) => {
+      const A = m.userData.A;
       let n = 0;
-      for (const list of [L.near, L.far]) for (const p of list) {
+      for (let k = 0; k < 2; k++) for (const p of k ? then ?? NONE : first) {
         m.setMatrixAt(n, _m.compose(_p.set(p.x, p.y, p.z), _q.setFromAxisAngle(_up, p.yaw), _s));
         A.iTop.setXYZ(n, ...p.col[0]); A.iBot.setXYZ(n, ...p.col[1]); A.iSkin.setXYZ(n, ...p.col[2]); A.iHair.setXYZ(n, ...p.col[3]);
         A.iAnim.setXYZW(n, p.phase, p.amp, p.off, p.d > B.animR ? -1 : 0);
         n++;
       }
       m.count = n;
-      m.userData.near = L.near.length;
-      m.castShadow = L.near.length > 0; // (no near ones in this cut: no shadow draw at all)
-      cast += L.near.length;
       m.visible = n > 0;
       if (n) {
         m.instanceMatrix.clearUpdateRanges(); m.instanceMatrix.addUpdateRange(0, n * 16); m.instanceMatrix.needsUpdate = true;
         for (const a of m.userData.attrs) { a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; }
       }
+    };
+    this.meshes.forEach((m, ci) => {
+      const L = lists[ci];
+      fill(m, L.near, L.far);
+      m.userData.near = L.near.length;
+      m.castShadow = L.near.length > 0; // (no near ones in this cut: no shadow draw at all)
+      cast += L.near.length;
+      fill(this.farMeshes[ci], L.lod);
     });
     this.stats.visible = vis;
     this.stats.casting = cast;
