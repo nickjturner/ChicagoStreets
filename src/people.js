@@ -82,9 +82,9 @@ function polyN(pb, P, N, color, d) {
   const rev = dot(newell(P), d) < 0, Q = rev ? [...P].reverse() : P, M = rev ? [...N].reverse() : N;
   for (let i = 1; i + 1 < Q.length; i++) triN(pb, [Q[0], Q[i], Q[i + 1]], [M[0], M[i], M[i + 1]], color);
 }
-/** A quad of a surface with its corners' normals, turned to face away from C. */
-function quadN(pb, Q, NQ, color, C) {
-  if (dot(newell(Q), sub(centre(Q), C)) >= 0) { triN(pb, [Q[0], Q[1], Q[2]], [NQ[0], NQ[1], NQ[2]], color); triN(pb, [Q[0], Q[2], Q[3]], [NQ[0], NQ[2], NQ[3]], color); }
+/** A quad of a surface with its corners' normals, turned to face away from C (`inward`: toward it). */
+function quadN(pb, Q, NQ, color, C, inward = false) {
+  if ((dot(newell(Q), sub(centre(Q), C)) >= 0) !== inward) { triN(pb, [Q[0], Q[1], Q[2]], [NQ[0], NQ[1], NQ[2]], color); triN(pb, [Q[0], Q[2], Q[3]], [NQ[0], NQ[2], NQ[3]], color); }
   else { triN(pb, [Q[0], Q[2], Q[1]], [NQ[0], NQ[2], NQ[1]], color); triN(pb, [Q[0], Q[3], Q[2]], [NQ[0], NQ[3], NQ[2]], color); }
 }
 /** The soft normals of a run of rings (each vertex's from its neighbours round the ring and along the run), outward. */
@@ -117,15 +117,16 @@ function bandNormals(rings, creases = null) {
 }
 /** The surface a run of rings makes (each band its colour, or colours(band, side) per facet), capped on request: soft
  *  normals (`flat`: facet by facet, as before), hard at the `creases`. */
-function loft(pb, rings, colors, { capStart = false, capEnd = false, flat = false, creases = null } = {}) {
+function loft(pb, rings, colors, { capStart = false, capEnd = false, flat = false, creases = null, inside = false } = {}) {
   const colOf = (r, i) => (typeof colors === 'function' ? colors(r, i) : Array.isArray(colors) ? colors[r] : colors);
-  const BN = flat ? null : bandNormals(rings, creases);
+  let BN = flat ? null : bandNormals(rings, creases);
+  if (inside) BN = BN.map((band) => band.map((R) => R.map((n) => [-n[0], -n[1], -n[2]]))); // (`inside`: the surface seen from within: a lining)
   for (let r = 0; r + 1 < rings.length; r++) {
     const A = rings[r], B = rings[r + 1], C = centre([...A, ...B]);
     for (let i = 0; i < A.length; i++) {
       const j = (i + 1) % A.length;
       if (flat) facet(pb, [A[i], A[j], B[j], B[i]], colOf(r, i), C);
-      else quadN(pb, [A[i], A[j], B[j], B[i]], [BN[r][0][i], BN[r][0][j], BN[r][1][j], BN[r][1][i]], colOf(r, i), C);
+      else quadN(pb, [A[i], A[j], B[j], B[i]], [BN[r][0][i], BN[r][0][j], BN[r][1][j], BN[r][1][i]], colOf(r, i), C, inside);
     }
   }
   const all = centre(rings.flat());
@@ -177,6 +178,8 @@ const HEAD = [ // chin → jaw → cheeks → eyes → brow, then a round craniu
   [1.714, 0.034, 0.044, -0.01], [CROWN, 0.012, 0.016, -0.01],
 ];
 const HEAD_FAR = [0, 1, 3, 4, 6, 8, 9]; // (the rings the far figure and the crowds keep)
+/** His head: the same cranium, a broader chin and a squarer jaw. */
+const HEAD_M = HEAD.map((r, i) => (i === 0 ? [r[0], 0.043, 0.034, 0.064] : i === 1 ? [r[0], 0.069, 0.073, 0.022] : i === 2 ? [r[0], 0.0755, 0.091, 0.008] : r));
 const HIP = 0.87, HIP_X = 0.095, SH = 1.385, SH_X = 0.19, SH_X_F = 0.14; // the joints the rig turns about (the shoulder's under its line)
 // hairlines: the lowest the hair (a cap, a beanie, a hood) comes at each angle round the head — 0 straight ahead, π
 // behind — as [angle, y] knots, straight between
@@ -349,24 +352,26 @@ function paintFace(pb, S, C, detail, { put = (k, f) => f(), eyeY = 1.612, fem = 
     for (let k = 0; k + 1 < A.length; k++) polyN(pb, [LA[k][0], LA[k + 1][0], LB[k + 1][0], LB[k][0]], [LA[k][1], LA[k + 1][1], LB[k + 1][1], LB[k][1]], C[key], [0, 0, 1]);
   });
   for (const sx of [-1, 1]) {
-    const x0 = sx * 0.034, y0 = eyeY, aw = 0.0165, up = 0.0106, lo = 0.0088, n = detail > 1 ? 7 : 3;
-    // the eye's outline: corners pointed, the upper lid the higher, the outer corner a touch up
-    const lid = (u, s) => [x0 + u * aw, y0 + s * (s > 0 ? up : lo) * (1 - u * u) ** 0.62 + 0.08 * sx * u * aw];
+    // (his: narrower, the upper lid lower and flatter — less white, a steadier look; hers rounder, lashes flicked out)
+    const x0 = sx * 0.034, y0 = eyeY, aw = fem ? 0.0165 : 0.0152, up = fem ? 0.0106 : 0.0076, lo = fem ? 0.0088 : 0.0068, n = detail > 1 ? 7 : 3;
+    // the eye's outline: corners pointed, the upper lid the higher, the outer corner a touch up (his level)
+    const lid = (u, s) => [x0 + u * aw, y0 + s * (s > 0 ? up : lo) * (1 - u * u) ** (fem || s < 0 ? 0.62 : 0.4) + (fem ? 0.08 : 0.02) * sx * u * aw];
     const upper = Array.from({ length: n + 1 }, (_, k) => lid(-1 + (2 * k) / n, 1)), lower = Array.from({ length: n - 1 }, (_, k) => lid(1 - (2 * (k + 1)) / n, -1));
     const eye = [...upper, ...lower];
     if (detail < 2) { fill('pupil', eye.map(([x, y]) => [x0 + (x - x0) * 0.8, y0 + (y - y0) * 0.8]), 0.0015); continue; } // (dark eyes: a figure seen small)
     fill('white', eye, 0.0012);
-    const ic = [x0 - sx * 0.0012, y0 + 0.0004];
-    fill('iris', clipConvex(circ(ic[0], ic[1], 0.0093, 10), eye), 0.0019);
-    fill('pupil', clipConvex(circ(ic[0], ic[1], 0.0045, 8), eye), 0.0026);
-    fill('shine', circ(ic[0] - 0.0028, ic[1] + 0.0032, 0.0017, 6), 0.0032);
-    // the upper lash line: thick over the eye, thickest to the outer corner, a little flick out past it
-    const L0 = upper.map(([x, y], k) => [x, y - 0.0006]), t = (k) => 0.0021 + 0.0016 * Math.max(0, (sx * (upper[k][0] - x0)) / aw);
+    const ic = [x0 - sx * 0.0012, y0 + (fem ? 0.0004 : 0.0012)];
+    fill('iris', clipConvex(circ(ic[0], ic[1], fem ? 0.0093 : 0.0082, 10), eye), 0.0019);
+    fill('pupil', clipConvex(circ(ic[0], ic[1], fem ? 0.0045 : 0.0038, 8), eye), 0.0026);
+    if (fem) fill('shine', circ(ic[0] - 0.0028, ic[1] + 0.0032, 0.0017, 6), 0.0032);
+    // the upper lash line: thick over the eye, thickest to the outer corner, a little flick out past it (his a fine lid line)
+    const L0 = upper.map(([x, y], k) => [x, y - 0.0006]), t = (k) => (fem ? 0.0021 + 0.0016 * Math.max(0, (sx * (upper[k][0] - x0)) / aw) : 0.0013);
     const L1 = upper.map(([x, y], k) => [x, y + t(k)]);
     const sorted = sx > 0 ? [L0, L1] : [L0.slice().reverse(), L1.slice().reverse()];
     strip('lash', sorted[0], sorted[1], 0.0034);
-    const oc = upper[sx > 0 ? upper.length - 1 : 0]; // (the outer corner, and its flick)
-    fill('lash', [[oc[0], oc[1] - 0.0006], [oc[0] + sx * 0.0045, oc[1] + 0.0032], [oc[0] - sx * 0.002, oc[1] + 0.0028]], 0.0034);
+    const oc = upper[sx > 0 ? upper.length - 1 : 0]; // (the outer corner, and her flick)
+    if (fem) fill('lash', [[oc[0], oc[1] - 0.0006], [oc[0] + sx * 0.0045, oc[1] + 0.0032], [oc[0] - sx * 0.002, oc[1] + 0.0028]], 0.0034);
+    else strip('nose', upper.map(([x, y]) => [x, y + 0.0032]), upper.map(([x, y]) => [x, y + 0.0046]), 0.0014); // (his lid's crease)
     // the lower lid: a faint line under the outer half
     if (!fem) strip('nose', lower.slice(0, 2).map(([x, y]) => [x, y - 0.0004]), lower.slice(0, 2).map(([x, y]) => [x, y + 0.0011]), 0.0016);
   }
@@ -374,8 +379,9 @@ function paintFace(pb, S, C, detail, { put = (k, f) => f(), eyeY = 1.612, fem = 
   for (const sx of [-1, 1]) {
     const K = detail > 1 ? 6 : 3, A = [], B = [];
     for (let k = 0; k <= K; k++) {
-      const u = k / K, x = sx * (0.013 + u * 0.039), arch = Math.sin(Math.PI * Math.min(1, u * 1.25)) * (fem ? 0.0062 : 0.0045);
-      const y = eyeY + 0.0225 + arch - u * 0.002, w = (fem ? 0.0048 : 0.0068) * (1 - 0.6 * u) + 0.0012;
+      // (his heavier, straighter and lower, close over the eye; hers finer and arched)
+      const u = k / K, x = sx * (0.012 + u * 0.04), arch = Math.sin(Math.PI * Math.min(1, u * 1.25)) * (fem ? 0.0062 : 0.0016);
+      const y = eyeY + (fem ? 0.0225 : 0.0172) + arch - u * (fem ? 0.002 : 0.0005), w = (fem ? 0.0048 : 0.0082) * (1 - (fem ? 0.6 : 0.35) * u) + 0.0012;
       A.push([x, y - w * 0.45]); B.push([x, y + w * 0.55]);
     }
     if (sx < 0) { A.reverse(); B.reverse(); }
@@ -383,15 +389,18 @@ function paintFace(pb, S, C, detail, { put = (k, f) => f(), eyeY = 1.612, fem = 
   }
   if (detail < 2) return;
   // the nose: no ridge, only the shadow under its tip and the two nostrils
-  strip('nose', [[-0.012, eyeY - 0.036], [-0.006, eyeY - 0.0405], [0.006, eyeY - 0.0405], [0.012, eyeY - 0.036]], [[-0.012, eyeY - 0.036], [-0.006, eyeY - 0.0372], [0.006, eyeY - 0.0372], [0.012, eyeY - 0.036]], 0.0012);
+  const nw = fem ? 0.012 : 0.0145, nd = fem ? 0 : 0.0012;
+  strip('nose', [[-nw, eyeY - 0.036], [-0.006, eyeY - 0.0405 - nd], [0.006, eyeY - 0.0405 - nd], [nw, eyeY - 0.036]], [[-nw, eyeY - 0.036], [-0.006, eyeY - 0.0372], [0.006, eyeY - 0.0372], [nw, eyeY - 0.036]], 0.0012);
+  if (!fem) strip('nose', [[0.0035, eyeY - 0.012], [0.0062, eyeY - 0.034]], [[0.0058, eyeY - 0.012], [0.0098, eyeY - 0.034]], 0.0012); // (his nose's side, one stroke)
   for (const sx of [-1, 1]) fill('mouth', circ(sx * 0.0058, eyeY - 0.0385, 0.0024, 6, 0.0012), 0.0019);
   // the mouth: the line between the lips (its ends tucked up a little), the lower lip under it, a hint of the upper
-  const my = eyeY - 0.0625, mw = fem ? 0.0185 : 0.0195, K = 6, line0 = [], line1 = [], low = [], upp = [];
-  for (let k = 0; k <= K; k++) { const u = -1 + (2 * k) / K, x = u * mw, y = my + 0.0018 * u * u; line0.push([x, y - 0.0011 * (1 - u * u * 0.6)]); line1.push([x, y + 0.0011 * (1 - u * u * 0.6)]); }
+  const my = eyeY - 0.0625, mw = fem ? 0.0185 : 0.0215, K = 6, line0 = [], line1 = [], low = [], upp = [];
+  for (let k = 0; k <= K; k++) { const u = -1 + (2 * k) / K, x = u * mw, y = my + (fem ? 0.0018 : 0.0006) * u * u; line0.push([x, y - 0.0011 * (1 - u * u * 0.6)]); line1.push([x, y + 0.0011 * (1 - u * u * 0.6)]); }
   for (let k = 0; k <= K; k++) { const u = -1 + (2 * k) / K; low.push([u * mw * 0.82, my - 0.0012 - (fem ? 0.0072 : 0.0058) * (1 - u * u) ** 0.8]); upp.push([u * mw * 0.9, my + 0.0012 + (fem ? 0.0046 : 0.0026) * (1 - u * u) ** 0.7 + (fem ? 0.0012 * Math.cos(u * Math.PI * 2) * (1 - u * u) : 0)]); }
-  fill('lip', low, 0.0012);
-  fill('lip', upp.slice().reverse(), 0.0012);
+  fill('lip', fem ? low : low.map(([x, y]) => [x * 0.85, my - 0.0012 - (my - 0.0012 - y) * 0.7]), 0.0012);
+  if (fem) fill('lip', upp.slice().reverse(), 0.0012);
   strip('mouth', line0, line1, 0.0019);
+  if (!fem) strip('nose', [[-0.011, my - 0.0118], [0, my - 0.0135], [0.011, my - 0.0118]], [[-0.011, my - 0.0104], [0, my - 0.0113], [0.011, my - 0.0104]], 0.0012); // (the shadow under his lower lip: a firmer chin)
 }
 
 /** A profile's rows [[y, a, b, cz], …] with a row eased in between each pair (Catmull–Rom): a rounder lofted shape. */
@@ -421,7 +430,7 @@ function faceColors(skin, hair, seed = 0, fem = false) {
     white: '#f2efe8', iris, pupil: '#110e0d', lash: '#1b1311', shine: '#ffffff',
     brow: light(hair) > 0.55 ? shade(hair, 0.72) : mix(hair, '#0c0908', 0.25),
     nose: mix(shade(skin, 0.8), '#7a2a20', 0.1), mouth: mix(shade(skin, 0.55), '#4a1410', 0.35),
-    lip: fem ? mix(shade(skin, 0.86), '#b0403e', 0.38) : mix(shade(skin, 0.9), '#a0443c', 0.2),
+    lip: fem ? mix(shade(skin, 0.86), '#b0403e', 0.38) : mix(shade(skin, 0.9), '#8a4a40', 0.1),
   };
 }
 /** An ear (side sx): a little flattened capsule on the side of the head, its back edge tucked into it. */
@@ -464,6 +473,12 @@ function hoodCowl(pb, Y, color, N = 12) {
     return [x, Y(y - dip * f), z - pile * back];
   }));
   loft(pb, rings, color);
+  // its lining (seen from the front, down inside the open neck), a shade darker, and the rolled rim joining the two
+  const lin = rings.map((R, k) => R.map(([x, y, z]) => { const cz = rows[k][3], dx = x, dz = z - cz, l = Math.hypot(dx, dz) || 1, t = 0.009; return [x - (dx / l) * t, y, z - (dz / l) * t]; }));
+  loft(pb, lin, shade(color, 0.62), { inside: true });
+  const O = rings[rings.length - 1], I = lin[lin.length - 1], C = centre(O), below = [C[0], C[1] - 0.2, C[2]];
+  const up = [0, 1, 0];
+  for (let i = 0; i < O.length; i++) { const j = (i + 1) % O.length; quadN(pb, [O[i], O[j], I[j], I[i]], [up, up, up, up], color, below); }
 }
 
 /** A baseball cap's peak (unscaled y): curved across, out from the crown's front (dir 1; −1: worn backwards). */
@@ -565,7 +580,7 @@ export function buildPerson(o = {}) {
     : bare || W.bottomKind === 'leggings' ? [[0.036, 0.04], [0.05, 0.054], [0.058, 0.06], [0.078, 0.084], [0.084, 0.096]] // (bare, in tights or leggings)
       : (W.fem ? [[0.066, 0.07], [0.068, 0.072], [0.071, 0.075], [0.084, 0.09], [0.084, 0.098]] : [[0.07, 0.075], [0.072, 0.077], [0.075, 0.08], [0.088, 0.094], [0.086, 0.1]]);
   const leg = (sx, into) => {
-    const pts = legPts(sx), secs = legSecs.map(([a, b]) => [a * gd, b * gd]);
+    const pts = legPts(sx), lf = top === 'suit' ? 0.88 : 1, secs = legSecs.map(([a, b]) => [a * gd * lf, b * gd * lf]); // (a suit's trousers slimmer)
     const keep = far ? [0, 2, 4] : near ? [0, 1, 2, 3, 4] : [0, 2, 3, 4];
     const kp = keep.map((i) => pts[i]), ks = keep.map((i) => secs[i]);
     // (shorts: the bare shin below the knee, the hem a touch wider; track pants: white stripes down the outer side)
@@ -612,7 +627,9 @@ export function buildPerson(o = {}) {
   const upper = pb.pos.length / 3; // when seated, everything from here up drops onto the seat
   // --- the torso: coloured by height (trousers to the waist, the top's hem band, its yoke) and, for the tank top, bare
   // above the chest ---
-  const tp = TOR.map(([y, a, b, cz]) => [P(y), a * (y > 0.8 && y < 1.42 ? g : 1), b * (y > 0.8 && y < 1.42 ? gd : 1), cz]);
+  // (a suit's cut close: narrower through the body, in at the waist, a little in at the shoulders)
+  const fit = (y) => (top !== 'suit' ? 1 : 0.9 - 0.04 * Math.max(0, 1 - Math.abs(y - 1.06) / 0.16) + 0.02 * Math.max(0, 1 - Math.abs(y - 1.36) / 0.08));
+  const tp = TOR.map(([y, a, b, cz]) => [P(y), a * (y > 0.8 && y < 1.42 ? g : 1) * fit(y), b * (y > 0.8 && y < 1.42 ? gd : 1) * (top === 'suit' ? 0.94 : 1), cz]);
   const yoke = top === 'tracksuit' ? 1.3 : null;
   const cuts = new Set((far ? tp.filter((_, i) => i !== 2 && i !== 4) : tp).map((t) => t[0]));
   for (const y of far ? [Math.max(0.79, hemY)] : [Math.max(0.79, hemY), hemY + 0.05, 0.965, 1.005, ...(yoke ? [yoke] : []), 1.34]) if (y > 0.785 && y < 1.47) cuts.add(P(y));
@@ -630,7 +647,7 @@ export function buildPerson(o = {}) {
     const y = (ys[band] + ys[band + 1]) / 2 / s;
     if (top === 'dress') return col;
     if (!longTop && y < hemY) return W.bottom;
-    if (tucked && y > 0.965 && y < 1.005) return '#2a2420'; // the belt
+    if (top === 'shirt' && y > 0.965 && y < 1.005) return '#2a2420'; // the belt (a suit's under its jacket)
     if (ribbed && !far && y < hemY + 0.05) return top === 'tracksuit' ? acc : shade(col, 0.82); // the hem band
     if (yoke && y > yoke) return acc;
     const rb = rowBands.find(([a, b]) => y > a && y < b);
@@ -692,7 +709,7 @@ export function buildPerson(o = {}) {
   // --- neck and head ---
   const nk = W.fem ? 0.86 : 1; // (her neck slimmer)
   loft(pb, [ring(NL, P(1.45), 0.058 * nk, 0.056 * nk, 0, 0.002), ring(NL, P(1.54), 0.052 * nk, 0.05 * nk, 0, 0.008)], skin);
-  const hp = HEAD.map(([y, a, b, cz]) => [P(y), a, b, cz]), hpDraw = far ? HEAD_FAR.map((i) => hp[i]) : near ? refineRows(hp) : hp;
+  const hp = (W.fem ? HEAD : HEAD_M).map(([y, a, b, cz]) => [P(y), a, b, cz]), hpDraw = far ? HEAD_FAR.map((i) => hp[i]) : near ? refineRows(hp) : hp;
   loft(pb, hpDraw.map(([y, a, b, cz]) => ring(NH, y, a, b, 0, cz, 2.25)), skin, { capEnd: true, capStart: true });
   const headAt = (y) => at(hpDraw, y);
   // the face, painted on (paintFace): eyes, brows, the nose's shadow, the mouth — dark eyes and brows only on the far figure
@@ -744,7 +761,7 @@ export function buildPerson(o = {}) {
     handColor: o.gloves ?? skin, skin, cuff: o.cuff ?? (ribbed ? (top === 'tracksuit' ? acc : shade(col, 0.82)) : top === 'suit' || top === 'coat' ? (o.shirt ?? '#f2f0ea') : shade(col, 0.85)),
     accent: acc, style: top, lod, tank: top === 'tank', raglan: top === 'tracksuit' ? acc : null, stripes: SP, sleeveBands: o.sleeveBands ?? null,
     rows, paint: (into, poly, c, opt = {}) => paintOn(into, fig.rows, poly, c, { lift: 0.0026, ...opt }), band: (into, y, h, c) => bandOn(into, fig.rows, y, h, c, 0.0026),
-    shoulder: [shX * Math.min(1.15, g), P(SH), 0], feet: 0.105, armOut: W.fem ? 0.045 : 0, skirt: bare && !longTop, fem: W.fem,
+    shoulder: [shX * Math.min(1.15, g) * (top === 'suit' ? 0.93 : 1), P(SH), 0], feet: 0.105, armOut: W.fem ? 0.045 : 0, skirt: bare && !longTop, fem: W.fem,
     ring: (y, grow = 0) => { const T = torsoAt(y); return ring(N, y, T.a + grow, T.b + grow, 0, T.cz, TP); },
     head: { y0: P(1.5), y1: P(CROWN), brow: P(1.635), w: 0.156, d: 0.2, top: P(capped ? CROWN + 0.03 : hs === 'bald' ? CROWN : hs === 'afro' ? CROWN + 0.05 : CROWN + 0.018), eye: P(1.613), face: 0.102 },
     hands: {}, detail: near,
@@ -794,7 +811,7 @@ export function personArmV2(pb, fig, sx, pose = 'down', { origin = false } = {})
   const E = [S[0] + sx * (Pz[0][0] + out * 0.6), S[1] + Pz[0][1], S[2] + Pz[0][2]];
   const W = Pz[1] ? [E[0] + sx * (Pz[1][0] + out * 0.4), E[1] + Pz[1][1], E[2] + Pz[1][2]]
     : [S[0] - sx * (fig.shoulder[0] - fig.head.w / 2 - 0.02), fig.head.eye - (origin ? fig.shoulder[1] : 0) - 0.02, S[2] + 0.05]; // (phone: by the cheek)
-  const g = Math.min(1.2, 1 + (fig.g - 1) * 0.7) * (fig.fem ? 0.86 : 1), cl = fig.coat, sk = fig.skin, kind = fig.sleeveKind ?? 'long';
+  const g = Math.min(1.2, 1 + (fig.g - 1) * 0.7) * (fig.fem ? 0.86 : 1) * (fig.style === 'suit' ? 0.88 : 1), cl = fig.coat, sk = fig.skin, kind = fig.sleeveKind ?? 'long';
   // the run: the shoulder (tucked in under the torso's shoulder line), the deltoid, upper arm, elbow, forearm, cuff, wrist
   const all = [[S[0] - sx * 0.025, S[1] + 0.004, S[2]], midp(S, E, 0.14), midp(S, E, 0.55), E, midp(E, W, 0.4), midp(E, W, 0.86), W];
   const loose = kind === 'short' ? (fig.fem ? 1.03 : 1.12) : 1; // (a T-shirt's sleeve flares a little; hers fitted)
@@ -983,7 +1000,7 @@ export function crowdCut(cut, pose = 'stand', tier = false) {
   // the neck, the head (round on top), the painted face, the hair or the hat
   const nk = fem ? 0.86 : 1;
   b.as(SKIN, 0, () => loft(b, [ring(NL, Y(1.45), 0.058 * nk, 0.056 * nk, 0, 0.002), ring(NL, Y(1.54), 0.052 * nk, 0.05 * nk, 0, 0.008)], W));
-  const hp = (close ? refineRows(HEAD) : (far ? HEAD_FARTHER : HEAD_FAR).map((i) => HEAD[i])).map(([y, a, c, cz]) => [Y(y), a, c, cz]);
+  const HD = fem ? HEAD : HEAD_M, hp = (close ? refineRows(HD) : (far ? HEAD_FARTHER : HEAD_FAR).map((i) => HD[i])).map(([y, a, c, cz]) => [Y(y), a, c, cz]);
   b.as(SKIN, 0, () => loft(b, hp.map(([y, a, c, cz]) => ring(close ? 14 : N, y, a, c, 0, cz, 2.25)), W, { capStart: true, capEnd: true }));
   const headAt = (y) => at(hp, y), hatted = base === 'puffer' || capOn;
   // the painted face: all of it on the close cut, dark eyes and brows on the everyday one (each piece in its colour slot:

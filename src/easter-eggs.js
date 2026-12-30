@@ -87,6 +87,7 @@ const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E3 = new THREE.Euler(
 const mat = (x, y, z, sx = 1, sy = 1, sz = 1, ry = 0, rx = 0, rz = 0) => M.compose(P3.set(x, y, z), Q.setFromEuler(E3.set(rx, ry, rz, 'YXZ')), S3.set(sx, sy, sz));
 const CYL8 = new THREE.CylinderGeometry(1, 1, 1, 8), CONE8 = new THREE.ConeGeometry(1, 1, 8), ICO = new THREE.IcosahedronGeometry(1, 0);
 const RING = new THREE.TorusGeometry(1, 0.28, 5, 12);
+const HAT_CYL = new THREE.CylinderGeometry(1, 1, 1, 18), HAT_CROWN = new THREE.CylinderGeometry(0.88, 1, 1, 18); // (the singers' hats)
 /** Copy another builder's parts in, turned by `rot` about Y and moved to (x, y, z). */
 export function merge(pb, sub, x, y, z, rot = 0) {
   const c = Math.cos(rot), s = Math.sin(rot), base = pb.pos.length / 3;
@@ -576,11 +577,22 @@ function singers() {
   const step = { bounce: 0.22, sway: 0.15, freq: 104 / 120 }; // a bob on every beat of their 104 BPM cue (music.js)
   // Elwood is the tall thin one; Jake is the short stocky one — a head and a bit shorter than his brother.
   for (const [x, o] of [[-0.75, { scale: 1.2, hair: HAIR[2], skin: SKIN[1] }], [0.85, { scale: 1.0, wide: true, hair: HAIR[4], skin: SKIN[2] }]]) {
-    const p = person({ ...suit, ...o }), H = p.fig.head, hs = H.w / 0.2; // (the head's own scale)
-    p.box(0, H.brow + 0.012, 0, H.w + 0.15, 0.035, H.d + 0.15, black); // hat brim
-    p.box(0, H.brow + 0.11 * hs, -0.005, 0.22 * hs, 0.2 * hs, 0.25 * hs, black); // crown
-    p.box(0, H.brow + 0.045 * hs, -0.005, 0.226 * hs, 0.05 * hs, 0.256 * hs, '#34343e'); // hat band
-    p.box(0, H.eye, H.face + 0.012, H.w + 0.012, 0.06 * hs, 0.025, '#0b0b0e'); // dark glasses
+    // short, neat hair kept under the hat (no locks or curls showing below its brim)
+    const p = person({ ...suit, ...o, hairStyle: 'crop', hat: false }), H = p.fig.head, hs = H.w / 0.2; // (the head's own scale)
+    // a narrow-brimmed black hat, set straight: the brim, a crown tapering a little, its band
+    const by = H.brow + 0.02, cz = -0.004;
+    geo(p, HAT_CYL, mat(0, by, cz, 0.132, 0.012, 0.152), black); // brim
+    geo(p, HAT_CROWN, mat(0, by + 0.058, cz - 0.004, 0.09, 0.105, 0.106), black); // crown
+    geo(p, HAT_CYL, mat(0, by + 0.017, cz - 0.004, 0.0915, 0.022, 0.1075), '#34343e'); // band
+    // dark shades: two lenses a little wider at the top, the bar over them, the arms back to the ears
+    const ey = H.eye + 0.002, lz = 0.099, ink = '#0b0b0e';
+    for (const sx of [-1, 1]) {
+      const c = [];
+      for (let i = 0; i < 8; i++) { const top = i & 2, w = (top ? 0.026 : 0.021) * (i & 1 ? 1 : -1); c.push([sx * 0.035 + w, ey + (top ? 0.017 : -0.015), lz + (i & 4 ? 0.008 : 0)]); }
+      p.hexa(c, ink);
+      beam(p, [sx * 0.06, ey + 0.012, lz + 0.004], [sx * 0.081, ey + 0.01, -0.01], 0.006, ink);
+    }
+    p.box(0, ey + 0.015, lz + 0.005, 0.124, 0.008, 0.009, ink); // the bar and bridge
     dance(pb, p, x, 0, 0, 0, step);
     const mouth = H.y0 + 0.05 * hs;
     geo(pb, CYL8, mat(x, 0.02, 0.75, 0.22, 0.04, 0.22), '#2b2b30');
