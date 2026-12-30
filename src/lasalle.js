@@ -97,11 +97,9 @@ export function buildClassicFront(B, ring, spec, wall, facade, roof, grow) {
 // other and the street (ways 1189225981 / 1189225982), the 1998 neighbourhood fountain's small octagonal basin with an
 // Art Deco stepped centrepiece behind them (way 1035210323), two rows of three square planters at the back
 // (1189225975–80), and the plaza's maroon-and-charcoal patterned paving. Built with the Board of Trade (landmarks.js).
-const GRANITE = '#6f6369', SANDSTONE = '#cdbb9c', SANDSTONE_LT = '#dccdb0', FIGURE = '#d9cdb6';
+const GRANITE = '#6f6369', SANDSTONE = '#cdbb9c', SANDSTONE_LT = '#dccdb0';
 const BASIN = '#8d8690', BASIN_TOP = '#a9a2ac', WATER = '#8fe3ef', JET = '#f4fdff', PLANTER = '#a59ea8', SHRUB = '#6f9a5e';
 const PAVE_A = '#a3878d', PAVE_B = '#8a8696';
-const SKIRT = new THREE.CylinderGeometry(0.36, 0.62, 1, 6, 1, true);
-const SHEAF = new THREE.CylinderGeometry(0.3, 0.22, 1, 6, 1, true);
 const PLAZA = { x0: -474.2, x1: -453.6, z0: 857.5, z1: 899.5 };
 const STATUES = [ // centre, the way the figure faces (from the pedestal's mapped outline), what stands beside her
   { x: -466.4, z: 864.1, face: [0.659, -0.753], kind: 'agriculture' },
@@ -119,6 +117,59 @@ function along(a, b, r) {
   return _m.compose(_a.add(_b).multiplyScalar(0.5), _q, new THREE.Vector3(r, len, r));
 }
 
+// --- the goddesses' sculpted forms --------------------------------------------------------------------------------
+const FIGURE = '#d9cdb6', FIGURE_SH = '#c9bca2', FIGURE_DK = '#b4a68b', PED_SH = '#b9a584', PED_LT = '#cfc0a0';
+const LIMB = new THREE.CylinderGeometry(0.85, 1, 1, 8, 1, false); // a tapered limb, wide at its base
+const RING = new THREE.TorusGeometry(1, 0.14, 6, 18).rotateX(Math.PI / 2); // a band round the vertical (belt, wreath, fillet)
+const RIM = new THREE.TorusGeometry(1, 0.14, 6, 18); // a ring facing forward (a horn's mouth, a pedestal's wreath)
+/** The robed body: a lathe from the hem to the shoulders with deep drapery folds cut into it. */
+const ROBE = (() => {
+  const prof = [[0.62, 0], [0.6, 0.1], [0.54, 0.32], [0.49, 0.62], [0.45, 0.98], [0.41, 1.34], [0.36, 1.66], [0.295, 1.86], [0.32, 2.02], [0.385, 2.18], [0.42, 2.32], [0.4, 2.44], [0.29, 2.52], [0.16, 2.56]];
+  const g = new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y)), 22), p = g.getAttribute('position');
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), r = Math.hypot(x, z), th = Math.atan2(x, z);
+    const fall = Math.max(0, Math.min(1, (2.05 - y) / 2.05)), amp = 0.062 * Math.pow(fall, 0.7) * (0.72 + 0.28 * Math.sin(y * 3.1 + 0.6));
+    const nr = r + amp * (Math.sin(th * 7 + y * 1.5) + 0.55 * Math.sin(th * 12 - y * 2.2 + 0.7));
+    p.setX(i, Math.sin(th) * nr); p.setZ(i, Math.cos(th) * nr);
+  }
+  return g;
+})();
+/** Industry's cogwheel: a 14-tooth gear, extruded with its face in the XY plane. */
+const COG = (() => {
+  const N = 14, ro = 0.68, rr = 0.565, sh = new THREE.Shape();
+  for (let i = 0; i < N; i++) {
+    const a = (i / N) * Math.PI * 2, w = (Math.PI / N) * 0.52;
+    [[rr, a - w], [ro, a - w * 0.62], [ro, a + w * 0.62], [rr, a + w]].forEach(([r, ang], k) => { const px = Math.cos(ang) * r, py = Math.sin(ang) * r; if (!i && !k) sh.moveTo(px, py); else sh.lineTo(px, py); });
+  }
+  sh.closePath();
+  const g = new THREE.ExtrudeGeometry(sh, { depth: 0.14, bevelEnabled: false, curveSegments: 1 });
+  return g.translate(0, 0, -0.07);
+})();
+/** A smooth tapered tube through the points `pts` with radii `radii` (the cornucopia's horn, a draped sash). */
+function tubeGeo(pts, radii, seg = 10, steps = 12) {
+  const curve = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), fr = curve.computeFrenetFrames(steps, false), pos = [], idx = [];
+  const R = (t) => { const f = t * (radii.length - 1), i = Math.min(radii.length - 2, Math.floor(f)); return radii[i] + (radii[i + 1] - radii[i]) * (f - i); };
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps, c = curve.getPointAt(t), n = fr.normals[i], b = fr.binormals[i], r = R(t);
+    for (let k = 0; k < seg; k++) { const a = (k / seg) * Math.PI * 2, ca = Math.cos(a) * r, sa = Math.sin(a) * r; pos.push(c.x + n.x * ca + b.x * sa, c.y + n.y * ca + b.y * sa, c.z + n.z * ca + b.z * sa); }
+  }
+  for (let i = 0; i < steps; i++) for (let k = 0; k < seg; k++) { const a = i * seg + k, b = i * seg + ((k + 1) % seg), c = a + seg, d = b + seg; idx.push(a, b, c, b, d, c); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  return g;
+}
+/** A bound wheat sheaf, its stalks rising and splaying into ears. */
+function wheat(put, limb, ball, wx, wz) {
+  for (let k = 0; k < 7; k++) {
+    const a = (k / 7) * Math.PI * 2 + 0.3, sp = 0.1 + (k % 2) * 0.05, c = Math.cos(a), sn = Math.sin(a);
+    const b0 = [wx + c * sp * 0.7, 0.12, wz + sn * sp * 0.7], m = [wx + c * sp * 0.25, 1.04, wz + sn * sp * 0.25], tp = [wx + c * sp * 1.9, 1.62 + (k % 3) * 0.07, wz + sn * sp * 1.9];
+    limb(b0, m, 0.028, FIGURE_SH); limb(m, tp, 0.022, FIGURE_SH);
+    ball(tp[0] + c * 0.05, tp[1] + 0.12, tp[2] + sn * 0.05, 0.065, 0.17, 0.065, FIGURE, 0, 0, -c * 0.28);
+  }
+  put(RING, place(wx, 1.04, wz, 0.145, 0.6, 0.145), FIGURE_SH);
+}
+
 /** One goddess on her pedestal at (x, z) facing (fx, fz), the plaza floor at y0. */
 function goddess(B, world, { x, z, face: [fx, fz], kind }, y0) {
   const rot = Math.atan2(fx, fz); // local x = (fz, −fx): the figure's left; local z = the way she faces
@@ -126,26 +177,71 @@ function goddess(B, world, { x, z, face: [fx, fz], kind }, y0) {
   const block = (a, f, y0b, y1b, sa, sf, color) => { const [px, , pz] = P(a, f, 0); B.obox(px, (y0b + y1b) / 2, pz, sa, y1b - y0b, sf, rot, color, { size: 3.4 }); };
   block(0, 0, y0, y0 + 0.45, 3.2, 1.6, GRANITE); // the polished granite plinth
   block(0, 0, y0 + 0.45, y0 + 1.45, 2.9, 1.35, SANDSTONE); // the pedestal
+  block(0, 0, y0 + 0.62, y0 + 0.72, 3.02, 1.44, SANDSTONE_LT); // its foot moulding
   block(0, 0, y0 + 1.45, y0 + 1.59, 3.1, 1.5, SANDSTONE_LT); // its cornice
   block(0, 0, y0 + 1.59, y0 + 1.81, 2.5, 1.1, FIGURE); // the statue's own base
+  // a recessed panel and a carved wreath on the pedestal's face
+  block(0, 0.675, y0 + 0.78, y0 + 1.36, 2.05, 0.03, PED_SH);
+  block(0, 0.69, y0 + 0.83, y0 + 1.31, 1.82, 0.025, PED_LT);
+  { const [wx, , wz] = P(0, 0.725, 0); B.geometry(RIM, place(wx, y0 + 1.07, wz, 0.12, 0.12, 0.12, rot), SANDSTONE_LT); }
   world.addPolygon([P(-1.6, -0.8, 0), P(1.6, -0.8, 0), P(1.6, 0.8, 0), P(-1.6, 0.8, 0)].map(([px, , pz]) => [px, pz]));
-  // the robed figure: skirt, blouse, head; one arm down to her attribute, the other hand on her hip
+
+  // the figure in her own frame: x to her left, y up from its base, z the way she faces
   const Y = y0 + 1.81, s = kind === 'agriculture' ? -1 : 1; // (s: the side her lowered arm is on; −1 = her right)
-  B.geometry(SKIRT, place(x, Y + 0.95, z, 1, 1.9, 1, rot), FIGURE);
-  B.obox(x, Y + 2.3, z, 0.74, 0.8, 0.44, rot, FIGURE, { size: 3.4 });
-  B.geometry(GEO.ico, place(x, Y + 3.0, z, 0.22, 0.27, 0.22), FIGURE);
-  const sh = (side) => P(side * 0.42, 0, Y + 2.6);
-  B.beam(...sh(s), ...P(s * 0.66, 0.08, Y + 1.72), 0.17, FIGURE, { size: 3.4 });
-  const elbow = P(-s * 0.74, -0.05, Y + 2.16);
-  B.beam(...sh(-s), ...elbow, 0.17, FIGURE, { size: 3.4 });
-  B.beam(...elbow, ...P(-s * 0.36, 0.12, Y + 1.95), 0.16, FIGURE, { size: 3.4 });
+  const fig = new THREE.Matrix4().makeRotationY(rot).setPosition(x, Y, z);
+  const put = (geo, m, color = FIGURE, opts) => B.geometry(geo, fig.clone().multiply(m), color, opts);
+  const at = (px, py, pz, sx = 1, sy = 1, sz = 1, ry = 0, rx = 0, rz = 0) => place(px, py, pz, sx, sy, sz, ry, rx, rz);
+  const ball = (px, py, pz, sx, sy, sz, color = FIGURE, ry = 0, rx = 0, rz = 0) => put(GEO.ico2, at(px, py, pz, sx, sy, sz, ry, rx, rz), color);
+  const limb = (a, b, r, color = FIGURE) => put(LIMB, along(a, b, r), color);
+
+  // the robed body: one lathe with the folds cut in, a little flattened front to back; her feet under the hem
+  put(ROBE, at(0, 0, 0, 1, 1, 0.84));
+  ball(-0.19, 0.09, 0.4, 0.13, 0.075, 0.23); ball(0.2, 0.09, 0.38, 0.13, 0.075, 0.22);
+  // the belt, the sash across the bodice and the folded neckline
+  put(RING, at(0, 1.87, 0, 0.3, 0.42, 0.255), FIGURE_SH);
+  put(tubeGeo([[0.27, 2.46, 0.22], [0.16, 2.3, 0.34], [-0.02, 2.14, 0.35], [-0.2, 1.99, 0.31], [-0.28, 1.9, 0.26]], [0.09, 0.085, 0.075, 0.07, 0.055]), new THREE.Matrix4(), FIGURE_SH);
+  put(RING, at(0, 2.54, 0.005, 0.22, 0.5, 0.185), FIGURE_SH);
+  // neck and head: a small nose and chin, the hair parted and gathered in a bun, a fillet round it
+  put(GEO.cyl8, at(0, 2.61, 0, 0.12, 0.26, 0.12));
+  ball(0, 2.89, 0.02, 0.198, 0.255, 0.215);
+  ball(0, 2.78, 0.09, 0.125, 0.115, 0.14);
+  put(GEO.cone6, at(0, 2.865, 0.19, 0.042, 0.12, 0.042, 0, Math.PI / 2));
+  ball(0, 2.94, -0.04, 0.225, 0.235, 0.23, FIGURE_SH); // the hair
+  ball(0, 3.02, 0.1, 0.17, 0.075, 0.13, FIGURE_SH); // the parted fringe
+  ball(0, 2.95, -0.235, 0.135, 0.145, 0.13, FIGURE_SH); // the bun
+  ball(-0.175, 2.82, -0.02, 0.085, 0.16, 0.11, FIGURE_SH); ball(0.175, 2.82, -0.02, 0.085, 0.16, 0.11, FIGURE_SH); // the side waves
+  put(RING, at(0, 2.985, -0.01, 0.238, 0.7, 0.228), FIGURE_DK); // the fillet
+
+  // the arms: the lowered one reaches her attribute, the other is bent with her hand on her hip
+  const h = -s;
+  const Wl = kind === 'agriculture' ? [s * 0.64, 1.6, 0.19] : [s * 0.74, 1.58, 0.13];
+  const Hd = kind === 'agriculture' ? [s * 0.67, 1.45, 0.25] : [s * 0.84, 1.43, 0.12];
+  const S = [s * 0.41, 2.42, 0.01], E = [s * 0.55, 1.99, 0];
+  limb(S, E, 0.158); ball(...E, 0.145, 0.145, 0.145); limb(E, Wl, 0.13); ball(...Hd, 0.085, 0.13, 0.105, FIGURE, 0, 0.35); ball(...S, 0.165, 0.16, 0.165);
+  const S2 = [h * 0.41, 2.42, 0.01], E2 = [h * 0.79, 2.02, -0.03], W2 = [h * 0.47, 1.87, 0.1];
+  limb(S2, E2, 0.158); ball(...E2, 0.145, 0.145, 0.145); limb(E2, W2, 0.13); ball(h * 0.36, 1.85, 0.155, 0.11, 0.13, 0.1); ball(...S2, 0.165, 0.16, 0.165);
+
   if (kind === 'agriculture') {
-    B.geometry(GEO.cone6, along(P(-0.95, 0.38, Y + 0.32), P(-0.72, -0.12, Y + 1.85), 0.34), FIGURE); // the cornucopia, mouth down
-    B.geometry(GEO.ico, place(...P(-0.98, 0.5, Y + 0.28), 0.34, 0.26, 0.34), FIGURE); // its spill of fruit and corn
-    const [wx, , wz] = P(0.86, -0.05, 0);
-    B.geometry(SHEAF, place(wx, Y + 0.75, wz, 1, 1.5, 1, rot), FIGURE); // the wheat sheaf, bound
-    B.geometry(GEO.cone6, place(wx, Y + 1.72, wz, 0.42, 0.45, 0.42, rot, Math.PI), FIGURE); // its ears splaying out
-  } else block(0.86, -0.05, Y, Y + 1.3, 0.62, 0.62, FIGURE); // (a squared stone at her side)
+    // the cornucopia in her lowered hand: a horn curving up from a curled tip at her feet, its mouth full of fruit
+    put(tubeGeo([[-0.74, 0.34, 0.08], [-0.92, 0.58, 0.14], [-0.88, 0.95, 0.19], [-0.77, 1.28, 0.23], [-0.69, 1.56, 0.26], [-0.67, 1.82, 0.27]], [0.045, 0.09, 0.15, 0.22, 0.29, 0.355]), new THREE.Matrix4());
+    { // the rolled rim of the mouth, tilted up and a little outward
+      const m = new THREE.Matrix4().compose(new THREE.Vector3(-0.665, 1.83, 0.27), new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(0.1, 1, 0.06).normalize()), new THREE.Vector3(0.355, 0.355, 0.355));
+      put(RIM, m, FIGURE_SH);
+    }
+    for (const [px, py, pz, r, c] of [[-0.79, 1.93, 0.26, 0.14, FIGURE], [-0.56, 1.99, 0.29, 0.15, FIGURE], [-0.68, 2.1, 0.21, 0.13, FIGURE], [-0.49, 1.87, 0.36, 0.11, FIGURE_SH], [-0.86, 2.02, 0.32, 0.1, FIGURE_DK], [-0.67, 1.95, 0.4, 0.1, FIGURE_SH], [-0.44, 2.03, 0.33, 0.085, FIGURE_DK]]) ball(px, py, pz, r, r * 0.95, r, c);
+    // the wheat sheaf at her other side, bound at the waist and splaying above
+    wheat(put, limb, ball, 0.86, -0.04);
+  } else {
+    // the cogwheel at her lowered side: a toothed gear for Industry, resting on the base under her hand
+    const gy = 0.68, gx = s * 0.86, gz = 0.08, ry = s * 0.35, nx = Math.sin(ry), nz = Math.cos(ry);
+    put(COG, at(gx, gy, gz, 1, 1, 1, ry));
+    put(GEO.cyl8, at(gx + nx * 0.085, gy, gz + nz * 0.085, 0.36, 0.02, 0.36, ry, Math.PI / 2), FIGURE_DK); // the recessed web
+    put(GEO.cyl8, at(gx + nx * 0.14, gy, gz + nz * 0.14, 0.13, 0.12, 0.13, ry, Math.PI / 2), FIGURE_SH); // the hub
+    for (let k = 0; k < 4; k++) { // its spokes
+      const a = (k / 4) * Math.PI * 2 + 0.4, px = Math.cos(a) * 0.3, py = Math.sin(a) * 0.3;
+      put(new THREE.BoxGeometry(1, 1, 1), at(gx + px * Math.cos(ry) + nx * 0.095, gy + py, gz - px * Math.sin(ry) + nz * 0.095, 0.09, 0.42, 0.03, ry, 0, a), FIGURE);
+    }
+  }
 }
 
 export function buildLaSallePlaza({ B, world, surface, keepClear }) {

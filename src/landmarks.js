@@ -24,6 +24,7 @@ import { theatreSign } from './theatre-sign.js';
 import { aicLions } from './aic-lions.js';
 import { aicBanners } from './aic-banners.js';
 import { aicFront, aicStair, LOGGIA } from './aic-front.js';
+import { cbotFront } from './cbot-front.js';
 import { LIB, libraryBays, libraryDress } from './library-dress.js';
 import * as gothic from './churches.js';
 import { WINTER } from './calendar.js';
@@ -934,10 +935,9 @@ const BUILDERS = {
       faceBox(B, F, c, 21 * k, 0.2, ww, 0.3, 0.18, trim, { cast: false });
       if (i < 6) faceBox(B, F, c + pitch / 2, (9.5 * k + 30 * k) / 2, 0.35, pitch - ww - 0.4, 20.5 * k, 0.7, trim);
     }
-    // the entrance: a deep stone surround over the doors
-    faceBox(B, F, 0, 5.1, 0.55, 11.2, 0.9, 1.1, trim); // (its lintel)
-    for (const s of [-1, 1]) faceBox(B, F, s * 5.2, 2.6, 0.55, 0.8, 5.2, 1.1, trim);
-    for (const c of [-3, 0, 3]) quad(c - 1.1, c + 1.1, 0.3, 4.6, 0.12, '#454b59', { lit: '#e2d2ad' }); // (the doors)
+    // the entrance: an Art Deco limestone portal with three bronze-and-glass doorways set deep in it, under a carved
+    // frieze and stepped cornice (painted walls and door leaves: cbot-front.js)
+    (ctx.dynamic ??= []).push(cbotFront(B, F));
     quad(-15, 15, 31.9 * k, 32.9 * k, 0.12, band);
     for (const s of [-1, 1]) disc(DISC8, s * 19.5, 32.4 * k, 0.14, 1.4, band);
     faceBox(B, F, 0, BASE - 0.5, 0.3, 2 * W + 0.6, 1, 0.6, trim);
