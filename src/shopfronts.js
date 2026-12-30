@@ -35,6 +35,14 @@ const CORRIDORS = [
   { name: /^n\.? michigan ave/i, zMin: -Infinity, zMax: -380 }, // the Magnificent Mile, north of the river
 ];
 const DEARBORN = /\bDearborn St\b/; // (Printer's Row: buildings the bake marks `pr`)
+// stretches of street with no shops, whatever OSM maps along them: a front facing one (its wall's middle between zMin
+// and zMax) keeps its lobby street level, and a mapped place whose nearest front faces one is left off (not moved
+// round the corner)
+const NO_SHOPS = [
+  // S Wells, 11th → Roosevelt: the Roosevelt Collection's west side, service and garage entrances in real life (user,
+  // 2026-12-30). From just south of 10th: the complex's Wells face starts at z 1768, and 11th St stops at Delano Ct
+  { name: /^s\.? wells st/i, zMin: 1765, zMax: 2038 },
+];
 
 // each kind of place: its interior picture(s), its blade sign, and how likely an awning, a lit window after dark, a sign
 const KINDS = {
@@ -98,9 +106,10 @@ export function planShopfronts(ctx) {
   for (const e of map.edges) {
     if (e.minor || e.lvl < 0 || decks?.byEdge?.get(e) || e.openBridge) continue;
     const corr = CORRIDORS.find((c) => c.name.test(e.name ?? '')), dear = DEARBORN.test(e.name ?? '');
+    const noShop = NO_SHOPS.filter((q) => q.name.test(e.name ?? '')); // (judged at each front's own middle: one segment can run past several blocks)
     for (let i = 1; i < e.pts.length; i++) {
       const [ax, az] = e.pts[i - 1], [bx, bz] = e.pts[i], mz = (az + bz) / 2;
-      const s = { ax, az, bx, bz, w: e.w, corr: corr && mz >= corr.zMin && mz <= corr.zMax ? corr : null, dear };
+      const s = { ax, az, bx, bz, w: e.w, corr: corr && mz >= corr.zMin && mz <= corr.zMax ? corr : null, dear, noShop };
       if (s.corr) {
         corrBox ??= { x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity };
         corrBox.x0 = Math.min(corrBox.x0, ax, bx); corrBox.x1 = Math.max(corrBox.x1, ax, bx);
@@ -160,7 +169,7 @@ export function planShopfronts(ctx) {
       if (!onWalk(mx + nx * 1.5, mz + nz * 1.5)) continue; // a sidewalk (or a plaza) in front
       const st = facing(mx, mz, tx, tz, nx, nz);
       if (!st) continue;
-      fr.push({ b, i, ax, az, tx, tz, nx, nz, L, corr: !!st.corr, dear: st.dear, solid, runs: [], pois: [], cafes: [], taken: [] });
+      fr.push({ b, i, ax, az, tx, tz, nx, nz, L, corr: !!st.corr, dear: st.dear, bare: st.noShop.some((q) => mz >= q.zMin && mz <= q.zMax), solid, runs: [], pois: [], cafes: [], taken: [] });
     }
     return fr;
   };
@@ -168,6 +177,7 @@ export function planShopfronts(ctx) {
   const active = new Set();
   /** A stretch `w` m wide round `a` along front f (slid to fit), or the given [a0, a1]. */
   const addRun = (f, a0, a1, mode) => {
+    if (f.bare) return null; // (NO_SHOPS)
     a0 = Math.max(0.5, a0);
     a1 = Math.min(f.L - 0.5, a1);
     if (a1 - a0 < 2.4) return null;
@@ -196,7 +206,7 @@ export function planShopfronts(ctx) {
     for (const [x, z, kind] of b.pois ?? []) {
       let best = null, bd = 18;
       for (const f of fr) { const q = onFront(f, x, z); if (q.d < bd) { bd = q.d; best = f; } }
-      if (!best || !KINDS[kind]) continue;
+      if (!best || !KINDS[kind] || best.bare) continue;
       const a = Math.max(0, Math.min(best.L, onFront(best, x, z).a));
       best.pois.push({ a, kind });
       pois++;
@@ -251,7 +261,7 @@ export function planShopfronts(ctx) {
       for (const b of bCells.get(key(Math.floor(ix / BC), Math.floor(iz / BC))) ?? []) {
         if (!inRing(ix, iz, b.o)) continue;
         for (const f of frontsOf(b)) {
-          if (f.nx * nx + f.nz * nz < 0.9) continue;
+          if (f.nx * nx + f.nz * nz < 0.9 || f.bare) continue;
           const q = onFront(f, x, z);
           if (q.d > 1.6) continue;
           around(f, q.a, w, 'cafe');

@@ -2944,6 +2944,11 @@ const LOTS = [
   // St (way in off Ohio; the alleys behind aren't ways in) — no attendant's booth at either
   { at: [-492, -772], ring: 5.8, entry: [-475, -820], booth: false },
   { at: [-585, -760], ring: 2.8, entry: [-585, -749], booth: false, alleys: false },
+  // S Wells, west side, 9th to 10th (user, 2026-12-30; OSM maps only its aisles): from the Wells sidewalk to the river,
+  // south of River City's drive. box [x0, x1, z0, z1]: the block's open ground runs on north round the planted strip
+  // to River City and south to 1010 S Wells, so the lot starts on the strip's line and stops on 10th St's; way in off
+  // Wells (the block's service roads are River City's, not ways in)
+  { at: [-665, 1725], ring: 2.8, entry: [-615, 1712], alleys: false, box: [-760, -600, 1684, 1763] },
 ];
 /** A driveway from the curb of the street nearest `entry`, square across the sidewalk, `depth` m in (half-width `half`). */
 function curbDrive(entry, depth, half) {
@@ -2973,6 +2978,7 @@ for (const L of LOTS) {
     ...offsetPolys([...parks, ...plazas, ...landmarkOutlines.map((l) => ({ outer: l.outer, holes: [] })), ...lotKeepOut].filter(inBox), 1.0),
   ];
   let inner = offsetPolys([blk], -L.ring);
+  if (L.box) { const [x0, x1, z0, z1] = L.box; inner = boolOp(ClipType.ctIntersection, normPaths(inner), normPaths([{ outer: [[x0, z0], [x1, z0], [x1, z1], [x0, z1]], holes: [] }])); }
   if (taken.length) inner = boolOp(ClipType.ctDifference, normPaths(inner), normPaths(taken));
   inner = offsetPolys(offsetPolys(inner.filter(bigEnough(150)), -1), 1).filter(bigEnough(150)); // no slivers
   // no stalls or parked cars under the 'L' (the same corridor the buildings are kept out of)
