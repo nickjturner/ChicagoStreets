@@ -389,7 +389,8 @@ export class StoryWeek2Day1 {
       if (Math.hypot(P.pos.x - this.pickup.x, P.pos.z - this.pickup.z) < PICKUP_R && speed < SLOW) this.beginBoarding();
     } else if (this.state === 'boarding') {
       this.updateBoarding(dt);
-    } else if (this.state === 'dropoff' || this.state === 'dropoffMsg') {
+    } else if (this.state === 'dropoff' || this.state === 'dropoffMsg' || this.state === 'done') {
+      // keep the fans walking to the tailgate even after the final message is closed
       this.updateDropoffWalk(dt);
     } else if (this.state === 'driving') {
       if (!this.midwayDone && Math.hypot(P.pos.x - this.dest.x, P.pos.z - this.dest.z) < MIDWAY_DIST) {
