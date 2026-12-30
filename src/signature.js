@@ -1,18 +1,30 @@
 // signature.js — ordinary OSM buildings the city draws its own way, by OSM id (they keep the bake's collider, the
 // camera's occluder and the far stand-in; city.js buildBuildings hands each to its builder): the Near North
 // churches (churches.js), the casino in the old Medinah Temple (casino.js), the tops of 35 East Wacker and 150 N
-// Michigan (skyline-tops.js), Symphony Center (symphony.js), the Library 'L' stop's station house (drawn with its station: library-station.js).
+// Michigan (skyline-tops.js), Symphony Center (symphony.js), the Cultural Center (cultural-center.js), Holy Name Cathedral
+// (holy-name.js), the Auditorium, the Fine Arts Building and the Blackstone (michigan-south.js), the old pumping station
+// (pumping-station.js), City Hall (city-hall.js), the Reid, Murdoch building (reid-murdoch.js), the Rookery, Marquette,
+// Monadnock and Reliance (loop-fronts.js), the Palace theatre (palace.js), the Palmer House (palmer-house.js), the Library 'L' stop's station house (drawn with its station: library-station.js).
 // An entry: { wall (its colour, for the stand-in too), fam (its palette family, for the roof trim), H (the height
 // the city takes for it, in place of the bake's: several were guesses), noShops (no shop fronts or construction
 // scaffolds on it), noCollider (its footprint's collider dropped: its builder adds its own), build(B, b, ctx) → { top,
-// boxes?, solid?, overhangs? } }. An entry without build is drawn as an ordinary building, in its own colour and height.
+// boxes?, solid?, overhangs?, arcade? (buildArcade's boxes, for a building over a covered walk) } }. An entry without build is drawn as an ordinary building, in its own colour and height.
 import { CHURCHES } from './churches.js';
 import { CASINO } from './casino.js';
 import { SKYLINE } from './skyline-tops.js';
 import { SYMPHONY } from './symphony.js';
+import { CULTURAL } from './cultural-center.js';
+import { HOLY_NAME } from './holy-name.js';
+import { MICHIGAN_SOUTH } from './michigan-south.js';
+import { PUMPING } from './pumping-station.js';
+import { CITY_HALL } from './city-hall.js';
+import { REID } from './reid-murdoch.js';
+import { LOOP_FRONTS } from './loop-fronts.js';
+import { PALACE } from './palace.js';
+import { PALMER } from './palmer-house.js';
 import { LIB_STATION_SIG } from './library-station.js';
 
-export const SIGNATURE = new Map([...CHURCHES, ...CASINO, ...SKYLINE, ...SYMPHONY, LIB_STATION_SIG]);
+export const SIGNATURE = new Map([...CHURCHES, ...CASINO, ...SKYLINE, ...SYMPHONY, ...CULTURAL, ...HOLY_NAME, ...MICHIGAN_SOUTH, ...PUMPING, ...CITY_HALL, ...REID, ...LOOP_FRONTS, ...PALACE, ...PALMER, LIB_STATION_SIG]);
 
 /** Before anything is built: the heights the city takes for these buildings, and which keep their walls clear. */
 export function prepSignature(map) {

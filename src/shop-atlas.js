@@ -18,6 +18,8 @@
 //     that stands in front of them, and a look down a store's sales floor (racks, tables, an escalator, hanging
 //     department boards, shoppers). Their plain greys take the window's own colour in the shader (shopTint), so one
 //     backdrop serves a row of windows in different colours;
+//   • the fine shops' row at the bottom (the canvas is 1024 × 1792): two back walls of lit shelves and two cut-outs of
+//     dress forms and vases on plinths, for the Loop landmarks' shops (loop-kit.js shopFront);
 //   • in the 128 px left over at row 3's right (beside the sign words): the Sullivan Center rotunda's cast iron over
 //     its doors, a mask the shader shades in the iron's colour (just the arched transom and a pointed opening).
 // Each room's side walls, floor and ceiling are flat colours (ROOMS); places to eat get a dark lower panel across the
@@ -26,14 +28,14 @@
 import * as THREE from 'three';
 import { mulberry32 } from './mapData.js';
 
-export const ATLAS_W = 1024, ATLAS_H = 1536;
+export const ATLAS_W = 1024, ATLAS_H = 1792;
 /**
  * Rooms (tile ids): 0–2 clothes shops (the shader varies them pane by pane), then the rest; 0–5 and the grocery (15,
  * in row 4: room 8 of ROOMS) have a cut-out. The department stores' (row 5): SHOW, a show window (room 9: one of two
  * backdrops pane by pane, its mannequins always in front), and FLOOR, a look onto the sales floor (room 10: a clothes
  * shop's or the denim shop's cut-out in front, its side walls lined with the clothes shop's rails).
  */
-export const TILE = { APPAREL: 0, BOUTIQUE: 1, DENIM: 2, BOOTHS: 3, CAFE: 4, CLOSED: 5, GOODS: 6, BAR: 7, GROCERY: 15, SHOW: 20, FLOOR: 21, IRON: 22 };
+export const TILE = { APPAREL: 0, BOUTIQUE: 1, DENIM: 2, BOOTHS: 3, CAFE: 4, CLOSED: 5, GOODS: 6, BAR: 7, GROCERY: 15, SHOW: 20, FLOOR: 21, IRON: 22, FINE: 23 };
 /** The cast iron's parts (a quad's facadeColor z): the screen over a door, or plain glass. */
 export const IRON_PART = { SCREEN: 0, GLASS: 1 };
 /** What the department stores' show windows are dressed for: set before the atlas is first painted (city.js). */
@@ -54,7 +56,7 @@ export const BANNER_ASPECT = 506 / 58; // (a whole strip's width over its height
 /** How deep the rooms are (m), and how far behind the glass the cut-outs stand (the empty shop's paper is on it). */
 export const ROOM_DEPTH = 2.8, CUTOUT_DEPTH = 0.7;
 /** A show window is shallower (a stage); a department store's sales floor runs well back. */
-export const SHOW_DEPTH = 2.0, FLOOR_DEPTH = 6.0;
+export const SHOW_DEPTH = 2.0, FINE_DEPTH = 2.2, FLOOR_DEPTH = 6.0;
 /**
  * Each room's side walls, floor and ceiling (sRGB), whether its floor is boards or tiles, and — for places to eat —
  * the dark panel across the bottom of the glass. Indexed by tile id.
@@ -71,6 +73,7 @@ export const ROOMS = [
   { wall: '#ece8df', floor: '#cdc8bc', ceil: '#f4f2ec', boards: 0 }, // grocery (tile 15)
   { wall: '#7c7c7c', floor: '#e6dfd2', ceil: '#3a3634', boards: 0 }, // show window (tile 20: its side walls take the backdrop's colour)
   { wall: '#ece9e2', floor: '#d8d3c8', ceil: '#f3f1eb', boards: 0 }, // sales floor (tile 21)
+  { wall: '#8a6a4c', floor: '#7a5a40', ceil: '#d8c8a8', boards: 1 }, // fine shop (tile 23: one of two back walls, one of two cut-outs)
 ];
 
 /**
@@ -80,6 +83,7 @@ export const ROOMS = [
  */
 export function tileRect(tile, cutout = false, variant = 0) {
   if (tile === TILE.IRON) return { x: 896, y: 768, w: 128, h: 256 };
+  if (tile === TILE.FINE) return { x: (cutout ? 512 : 0) + variant * 256, y: 1536, w: 256, h: 256 };
   if (tile === TILE.SHOW) return { x: cutout ? 512 : variant * 256, y: 1280, w: 256, h: 256 };
   if (tile === TILE.FLOOR) return { x: 768, y: 1280, w: 256, h: 256 };
   if (tile === TILE.GROCERY) return { x: cutout ? 256 : 0, y: 1024, w: 256, h: 256 };
@@ -126,6 +130,8 @@ export function shopAtlas() {
     cell(tileRect(TILE.SHOW, true), xmas ? showFrontWinter : showFront, 6307);
     cell(tileRect(TILE.FLOOR), salesFloor, 6409);
     cell(tileRect(TILE.IRON), castIron, 6511);
+    [fineShelves, fineNiches].forEach((paint, i) => cell(tileRect(TILE.FINE, false, i), paint, 6607 + i * 97));
+    [fineFrontForms, fineFrontVases].forEach((paint, i) => cell(tileRect(TILE.FINE, true, i), paint, 6803 + i * 89));
   } catch {
     return (atlas = standIn()); // (a canvas stub that can't paint)
   }
@@ -977,4 +983,97 @@ function castIron(g) {
   g.fillStyle = 'rgb(0,255,0)';
   g.beginPath(); g.moveTo(18, 256); g.lineTo(18, 214); g.arc(64, 214, 46, Math.PI, 0); g.lineTo(110, 256); g.closePath(); g.fill();
   g.beginPath(); g.moveTo(46, 150); g.lineTo(46, 118); g.quadraticCurveTo(46, 100, 64, 86); g.quadraticCurveTo(82, 100, 82, 118); g.lineTo(82, 150); g.closePath(); g.fill();
+}
+
+// --- the fine shops (the Loop landmarks'): walnut and cream, lit shelves, dress forms and vases on plinths ----------------
+const FINE_GOODS = ['#8e4a3c', '#c9a862', '#4d6a80', '#6d4a5c', '#ddd5bf', '#5f7f66', '#b07a50', '#2f3a4e'];
+function vase(g, x, foot, h, c) {
+  g.fillStyle = c;
+  g.beginPath(); g.ellipse(x, foot - h * 0.4, h * 0.3, h * 0.4, 0, 0, Math.PI * 2); g.fill();
+  g.fillRect(x - h * 0.1, foot - h, h * 0.2, h * 0.3);
+  g.fillRect(x - h * 0.17, foot - h, h * 0.34, h * 0.07);
+  g.fillRect(x - h * 0.16, foot - h * 0.05, h * 0.32, h * 0.05);
+  g.fillStyle = 'rgba(255,255,255,0.28)';
+  g.beginPath(); g.ellipse(x - h * 0.12, foot - h * 0.45, h * 0.05, h * 0.2, 0, 0, Math.PI * 2); g.fill();
+}
+function handbag(g, x, foot, w, c) {
+  g.strokeStyle = c; g.lineWidth = 2;
+  g.beginPath(); g.arc(x, foot - w * 0.7, w * 0.27, Math.PI, 0); g.stroke();
+  g.fillStyle = c;
+  g.beginPath(); g.moveTo(x - w / 2, foot); g.lineTo(x + w / 2, foot); g.lineTo(x + w * 0.4, foot - w * 0.7); g.lineTo(x - w * 0.4, foot - w * 0.7); g.closePath(); g.fill();
+  g.fillStyle = '#e0c078'; g.fillRect(x - 2, foot - w * 0.48, 4, 3);
+}
+/** Things on a shelf from x0 to x1, standing on y: vases, bags, boxes, books, well spaced. */
+function fineShelf(g, rng, x0, x1, y) {
+  for (let x = x0 + 9; x < x1 - 6; x += 19 + rng() * 5) {
+    const k = rng(), c = pick(rng, FINE_GOODS);
+    if (k < 0.4) vase(g, x, y, 17 + rng() * 8, c);
+    else if (k < 0.7) handbag(g, x, y, 15, c);
+    else { g.fillStyle = c; g.fillRect(x - 7, y - 7, 14, 7); g.fillStyle = pick(rng, FINE_GOODS); g.fillRect(x - 5, y - 12, 10, 5); }
+  }
+}
+/** Back wall 1: walnut panelling, three bays of lit shelves. */
+function fineShelves(g, rng) {
+  backWall(g, '#8a6a4c', '#6e5038');
+  g.fillStyle = '#5a4030';
+  g.fillRect(0, 30, S, 6); g.fillRect(0, 214, S, 42);
+  for (const x0 of [10, 92, 174]) {
+    const n = g.createLinearGradient(0, 44, 0, 210);
+    n.addColorStop(0, '#f8e4b8');
+    n.addColorStop(1, '#c8a878');
+    g.fillStyle = n;
+    g.fillRect(x0, 44, 72, 166);
+    for (const y of [92, 132, 172, 208]) { fineShelf(g, rng, x0, x0 + 72, y); g.fillStyle = '#5a4030'; g.fillRect(x0, y, 72, 3); }
+  }
+  pools(g, [46, 128, 210], 30, '255,226,176', 0.3, 50);
+}
+/** Back wall 2: cream panels, a round-headed niche of shelves between gilt-framed mirrors and curtains. */
+function fineNiches(g, rng) {
+  backWall(g, '#d8c8ac', '#bda888');
+  g.fillStyle = '#8a7256'; g.fillRect(0, 226, S, 30);
+  g.fillStyle = '#6a4a34';
+  g.beginPath(); g.moveTo(74, 214); g.lineTo(74, 92); g.arc(128, 92, 54, Math.PI, 0); g.lineTo(182, 214); g.closePath(); g.fill();
+  const n = g.createLinearGradient(0, 44, 0, 210);
+  n.addColorStop(0, '#fbe8c0');
+  n.addColorStop(1, '#d0b080');
+  g.fillStyle = n;
+  g.beginPath(); g.moveTo(80, 210); g.lineTo(80, 92); g.arc(128, 92, 48, Math.PI, 0); g.lineTo(176, 210); g.closePath(); g.fill();
+  for (const y of [94, 132, 170, 208]) { fineShelf(g, rng, 82, 174, y); g.fillStyle = '#6a4a34'; g.fillRect(80, y, 96, 3); }
+  for (const x of [36, 220]) { // the mirrors
+    g.fillStyle = '#c39a52'; g.beginPath(); g.ellipse(x, 116, 22, 40, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#b8c4c8'; g.beginPath(); g.ellipse(x, 116, 17, 35, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#7a5a40'; g.fillRect(x - 24, 184, 48, 4); // a console under each
+    g.fillRect(x - 21, 188, 4, 60); g.fillRect(x + 17, 188, 4, 60);
+    vase(g, x, 184, 22, pick(rng, FINE_GOODS));
+  }
+  pools(g, [36, 128, 220], 30, '255,226,176', 0.26, 50);
+}
+function plinth(g, x, w, top) {
+  g.fillStyle = '#e4dac4'; g.fillRect(x - w / 2, top, w, S - top);
+  g.fillStyle = 'rgba(0,0,0,0.14)'; g.fillRect(x + w / 2 - 6, top, 6, S - top);
+  g.fillStyle = '#f4ecda'; g.fillRect(x - w / 2 - 2, top, w + 4, 4);
+}
+/** A dress form on a brass stand, in a gown to the plinth or a fitted jacket. */
+function dressForm(g, x, foot, c, gown) {
+  g.fillStyle = '#b08a48'; g.fillRect(x - 1.5, foot - 40, 3, 40); g.fillRect(x - 10, foot - 3, 20, 3);
+  g.fillStyle = c;
+  g.beginPath(); g.moveTo(x - 12, foot - 98); g.quadraticCurveTo(x, foot - 90, x + 12, foot - 98);
+  g.quadraticCurveTo(x + 15, foot - 82, x + 8, foot - 66);
+  if (gown) { g.quadraticCurveTo(x + 14, foot - 40, x + 25, foot - 4); g.quadraticCurveTo(x, foot + 1, x - 25, foot - 4); g.quadraticCurveTo(x - 14, foot - 40, x - 8, foot - 66); }
+  else { g.lineTo(x + 16, foot - 38); g.lineTo(x - 16, foot - 38); g.lineTo(x - 8, foot - 66); }
+  g.quadraticCurveTo(x - 15, foot - 82, x - 12, foot - 98); g.closePath(); g.fill();
+  g.fillStyle = 'rgba(0,0,0,0.16)'; // a fold down one side
+  g.beginPath(); g.moveTo(x + 4, foot - 66); g.lineTo(x + 8, foot - 66); g.lineTo(x + (gown ? 20 : 14), foot - (gown ? 4 : 38)); g.lineTo(x + (gown ? 10 : 8), foot - (gown ? 3 : 38)); g.closePath(); g.fill();
+  g.fillStyle = '#d8b878'; g.fillRect(x - 8, foot - 68, 16, 3); // a belt
+  g.fillStyle = '#ece2cc'; g.fillRect(x - 3, foot - 106, 6, 12); circle(g, x, foot - 109, 4.5);
+}
+function fineFrontForms(g) {
+  plinth(g, 72, 56, 218); dressForm(g, 72, 218, '#8e3a40', true);
+  plinth(g, 134, 30, 196); vase(g, 134, 196, 34, '#4d6a80');
+  plinth(g, 192, 48, 218); dressForm(g, 192, 218, '#2f3a4e', false);
+}
+function fineFrontVases(g) {
+  plinth(g, 66, 34, 192); handbag(g, 66, 192, 30, '#8a5a34');
+  plinth(g, 128, 60, 218); dressForm(g, 128, 218, '#4f7466', true);
+  plinth(g, 194, 36, 200); vase(g, 194, 200, 42, '#c9a862');
 }

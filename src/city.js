@@ -802,7 +802,11 @@ function buildBuildings(ctx) {
           for (const [x, z] of o) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
           return { minX: x0, maxX: x1, minY: y0, maxY: y1, minZ: z0, maxZ: z1, rings: [o] };
         };
-        occluders.push(box(b.o, 0, r.top));
+        if (r.arcade) { // (over a covered walk: as an ordinary building's arcade, below)
+          const h = b.arc.h;
+          occluders.push({ ...r.arcade.ground, minY: 0, maxY: h }, box(b.o, h, r.top));
+          overheads.push({ ...r.arcade.strip, minY: h - 0.7, maxY: h + 1.5 });
+        } else occluders.push(box(b.o, 0, r.top));
         for (const t of r.boxes ?? []) occluders.push(box(t.ring, r.top, t.top)); // (a tower and its spire over the roof)
         if (r.overhangs) (ctx.sigOverhangs ??= []).push(...r.overhangs);
         if (B.solids && r.solid) B.solids.push({ o: b.o, y1: r.solid }); // (what it hides: occlusion.js)

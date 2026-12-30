@@ -27,6 +27,7 @@ import { aicFront, aicStair, LOGGIA } from './aic-front.js';
 import { cbotFront } from './cbot-front.js';
 import { LIB, libraryBays, libraryDress } from './library-dress.js';
 import * as gothic from './churches.js';
+import { waterTower } from './water-tower.js';
 import { WINTER } from './calendar.js';
 
 const UP = [0, 1, 0];
@@ -1786,64 +1787,14 @@ const BUILDERS = {
     occlude(occluders, [[P(-1, -1, 0, 0), P(1, -1, 0, 0), P(1, 1, 0, 0), P(-1, 1, 0, 0)].map(([x, , z]) => [x, z])], H);
   },
 
-  // The Chicago Water Tower (1869): castellated yellow Joliet limestone — a square base with
-  // crenellated corner turrets, a slim battlemented shaft and an octagonal lantern under a small cupola.
-  watertower({ B, occluders }, lm) {
+  // The Chicago Water Tower (1869), in the pumping station's limestone (water-tower.js).
+  watertower(ctx, lm) {
     // (OSM's footprint runs to within a metre and a half of Michigan's kerb: the tower stands 0.8 m back from it, so
-    // the walk in front stays a walk)
-    const ob = lm.obb, rot = ob.rot, cx = ob.cx - 0.8 * Math.cos(rot), cz = ob.cz + 0.8 * Math.sin(rot);
-    const LIME = '#e2cf9c', LIME_DK = '#c9b37c', ROOF = '#8f8b7d', CAP = '#7e9a8c';
-    const G = gothic.groundFrame(cx, cz, Math.cos(rot), -Math.sin(rot));
-    // the base square, its corner turrets (TR) standing within the footprint: nothing out over the walk or the kerb
-    const TR = 1.6, h = Math.max(5.5, Math.min(ob.hw, ob.hd) - TR * 0.75 - 0.4), S = h * 2;
-    const BASE_H = 11, T = S * 0.48, t2 = T / 2, SHAFT_TOP = 33, LR = T * 0.36, LANT_TOP = 40;
-    const SIDES = [['-a', -h], ['+a', h], ['-b', -h], ['+b', h]];
-    // the base: rough-faced Joliet stone, a cornice, battlements; on every face a pointed doorway in a gabled frame,
-    // tall arched windows either side, little ones over the door
-    gothic.mass(B, gothic.rect(G, -h, h, -h, h), 0, BASE_H, LIME, ROOF);
-    gothic.fbox(B, G, 0, 0, BASE_H - 0.5, BASE_H + 0.15, S + 0.7, S + 0.7, LIME_DK);
-    gothic.parapet(B, G, -h - 0.25, h + 0.25, -h - 0.25, h + 0.25, BASE_H + 0.15, 1.3, LIME, { merlon: 0.75, gap: 0.6, t: 0.5 });
-    for (const [side, at] of SIDES) {
-      const out = side[0] === '-' ? -1 : 1, onA = side[1] === 'a';
-      const box = (s, d0, d1, y0, y1, len, color) => (onA ? gothic.fbox(B, G, at + out * (d0 + d1) / 2, s, y0, y1, d1 - d0, len, color) : gothic.fbox(B, G, s, at + out * (d0 + d1) / 2, y0, y1, len, d1 - d0, color));
-      box(0, 0, 0.45, 0, 7.4, 4.0, LIME); // the doorway's frame
-      const [gx, gz] = onA ? G.P(at + out * 0.22, 0) : G.P(0, at + out * 0.22);
-      B.geometry(GEO.pyramid, place(gx, 8.4, gz, onA ? 0.45 : 4.4, 2.4, onA ? 4.4 : 0.45, rot), LIME_DK); // (its gable)
-      gothic.opening(B, G, side, at + out * 0.45, -1.15, 1.15, SLAB_H, 5.4, gothic.DOOR, LIME);
-      for (const s of [-S * 0.3, S * 0.3]) gothic.opening(B, G, side, at, s - 0.55, s + 0.55, 2.6, 8.6, gothic.ARCH, LIME);
-    }
-    // corner turrets: octagonal, taller than the base, crenellated, a pinnacle each
-    for (const [pa, pb] of [[-h, -h], [h, -h], [h, h], [-h, h]]) {
-      gothic.octShaft(B, G, pa, pb, TR, 0, BASE_H + 4, LIME, ROOF);
-      const [px, pz] = G.P(pa, pb);
-      for (let i = 0; i < 8; i++) { const a = rot + (i * Math.PI) / 4; B.obox(px + Math.sin(a) * TR * 0.88, BASE_H + 4.4, pz + Math.cos(a) * TR * 0.88, 0.55, 0.8, 0.55, a, LIME); }
-      B.geometry(GEO.cone6, place(px, BASE_H + 6.4, pz, TR * 0.5, 3.6, TR * 0.5), LIME_DK);
-    }
-    // the slim central shaft: string courses, arched windows up each face, its own corner turrets and battlements
-    gothic.mass(B, gothic.rect(G, -t2, t2, -t2, t2), BASE_H, SHAFT_TOP, LIME, ROOF);
-    for (const y of [18, 26]) gothic.fbox(B, G, 0, 0, y - 0.25, y + 0.25, T + 0.5, T + 0.5, LIME_DK);
-    for (const [side] of SIDES) {
-      const at = side[0] === '-' ? -t2 : t2;
-      for (const [y0, y1] of [[13.4, 17.2], [20.4, 24.8], [27.8, 31.6]]) gothic.opening(B, G, side, at, -0.45, 0.45, y0, y1, gothic.ARCH, LIME);
-    }
-    for (const [pa, pb] of [[-t2, -t2], [t2, -t2], [t2, t2], [-t2, t2]]) {
-      gothic.octShaft(B, G, pa, pb, 0.8, BASE_H, SHAFT_TOP + 2, LIME, LIME_DK);
-      const [px, pz] = G.P(pa, pb);
-      B.geometry(GEO.cone6, place(px, SHAFT_TOP + 3.8, pz, 0.5, 3.6, 0.5), LIME_DK);
-    }
-    gothic.parapet(B, G, -t2 - 0.15, t2 + 0.15, -t2 - 0.15, t2 + 0.15, SHAFT_TOP, 1.0, LIME, { merlon: 0.55, gap: 0.45, t: 0.4 });
-    // the octagonal lantern with its tall arched lights, then the cupola and finial
-    gothic.octShaft(B, G, 0, 0, LR, SHAFT_TOP, LANT_TOP, LIME, ROOF);
-    for (let i = 0; i < 8; i++) {
-      const ang = (i * Math.PI) / 4; // (the middle of each face: octShaft's corners sit π/8 either side of these)
-      const n = [G.ux * Math.cos(ang) + G.vx * Math.sin(ang), G.uz * Math.cos(ang) + G.vz * Math.sin(ang)], t = [-n[1], n[0]];
-      const fx = cx + n[0] * LR * 0.924, fz = cz + n[1] * LR * 0.924;
-      gothic.openingOn(B, [fx - t[0] * 0.35, fz - t[1] * 0.35], [fx + t[0] * 0.35, fz + t[1] * 0.35], n, SHAFT_TOP + 1.6, LANT_TOP - 1.2, gothic.ARCH, LIME);
-    }
-    B.geometry(new THREE.CylinderGeometry(LR * 1.1, LR * 1.1, 0.5, 8), place(cx, LANT_TOP + 0.25, cz, 1, 1, 1, rot + Math.PI / 8), LIME_DK);
-    B.geometry(new THREE.CylinderGeometry(0.25, LR * 0.95, 5.5, 8), place(cx, LANT_TOP + 3.2, cz, 1, 1, 1, rot + Math.PI / 8), CAP);
-    B.geometry(GEO.cone6, place(cx, LANT_TOP + 7, cz, 0.3, 2.2, 0.3), LIME_DK);
-    occlude(occluders, [gothic.rect(G, -h, h, -h, h)], LANT_TOP + 7);
+    // the walk in front stays a walk; the corner turrets stay inside the footprint)
+    const ob = lm.obb, rot = ob.rot, cx = ob.cx - 0.8 * Math.cos(rot), cz = ob.cz + 0.8 * Math.sin(rot), h = Math.max(5.5, Math.min(ob.hw, ob.hd) - 1.6);
+    const { mesh, tiers } = waterTower(ctx.B, gothic.groundFrame(cx, cz, Math.cos(rot), -Math.sin(rot)), cx, cz, h, rot);
+    (ctx.dynamic ??= []).push(mesh);
+    for (const [ring, top] of tiers) occlude(ctx.occluders, [ring], top);
   },
 
   // Chicago Fire Department firehouse: red brick, limestone trim, big red bay doors onto the street

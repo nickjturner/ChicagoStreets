@@ -3826,6 +3826,16 @@ const flats = [];
     console.log(`• levelled ground: DuSable Park at ${flats[0].y} m (${soft.length} road edges blend it back to grade)`);
   }
 }
+// The Reid, Murdoch building's block, river front and quay (reid-murdoch.js): between the LaSalle and Clark bridges'
+// approach rises the ground sagged 1.9 m along its 92 m front, and the draped building with it. Levelled midway between
+// the streets' highest and lowest kerbs; the bridges' own walks (3.2 m beside the deck) keep the bridges' grade.
+{
+  const outer = [[-511, -301], [-402.5, -301], [-402.5, -222.5], [-511, -222.5]];
+  const near = (pts, r) => pts.some(([x, z]) => segDist(x, z, outer.concat([outer[0]])) < r);
+  const soft = edges.filter((e) => near(e.pts, e.road.w / 2 + 8)).map((e) => ({ pts: rp(e.pts), half: r1(e.road.w / 2) }));
+  for (const b of bridges) if (near(b.pts, b.e.road.w / 2 + 8)) soft.push({ pts: rp(b.pts), half: r1(b.e.road.w / 2 + 3.2) });
+  flats.push({ name: 'Reid-Murdoch', outer, y: 0.4, blend: 6, soft });
+}
 
 // --- dividing walls (DIVIDERS) ----------------------------------------------------------------------------
 const dividers = [];

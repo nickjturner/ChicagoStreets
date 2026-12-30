@@ -59,6 +59,30 @@ export function wall(B, F, dress) {
   const dentils = (t0, t1, y0, y1, n0, n1, step, color) => { const k = Math.max(1, Math.round((t1 - t0) / step)); for (let i = 0; i < k; i++) { const c = t0 + ((i + 0.5) * (t1 - t0)) / k; box(c - step * 0.26, c + step * 0.26, y0, y1, n0, n1, color, { cast: false }); } };
   return { at, box, geo, slab, skin, archivolt, dentils };
 }
+/** The frame of the wall p → q ([x, z]) of a building whose inside is at `inn`: t from p along it, n out; `len` its length. */
+export function frameOn(p, q, inn) {
+  const len = Math.hypot(q[0] - p[0], q[1] - p[1]), tx = (q[0] - p[0]) / len, tz = (q[1] - p[1]) / len;
+  const s = (inn[0] - p[0]) * -tz + (inn[1] - p[1]) * tx > 0 ? -1 : 1;
+  return { x: p[0], z: p[1], tx, tz, nx: -tz * s, nz: tx * s, len, at: (t, n) => [p[0] + tx * t - tz * s * n, p[1] + tz * t + tx * s * n] };
+}
+/** A ring let out by d (in, if less than 0), its corners mitred. */
+export function ringOut(ring, d) {
+  const k = ring.length, area = ring.reduce((a, p, i) => { const q = ring[(i + 1) % k]; return a + p[0] * q[1] - q[0] * p[1]; }, 0), s = area > 0 ? 1 : -1;
+  const nrm = (i) => { const p = ring[(i + k) % k], q = ring[(i + 1) % k], l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1; return [(s * (q[1] - p[1])) / l, (-s * (q[0] - p[0])) / l]; };
+  return ring.map((p, i) => { const a = nrm(i - 1), b = nrm(i), m = d / Math.max(0.3, 1 + a[0] * b[0] + a[1] * b[1]); return [p[0] + (a[0] + b[0]) * m, p[1] + (a[1] + b[1]) * m]; });
+}
+/** A moulding run round a ring from y0 to y1, standing d out of it: its face, its top and its underside. `skip`: edges left bare. */
+export function band(B, ring, d, y0, y1, color, { skip = [], ...opts } = {}) {
+  const o = ringOut(ring, d), k = ring.length, P = (p, y) => [p[0], y, p[1]], o1 = ringOut(ring, d + 1);
+  for (let i = 0; i < k; i++) {
+    if (skip.includes(i)) continue;
+    const j = (i + 1) % k, a = o[i], b = o[j], mx = o1[i][0] + o1[j][0] - a[0] - b[0], mz = o1[i][1] + o1[j][1] - a[1] - b[1], l = Math.hypot(mx, mz) || 1;
+    const ex = b[0] - a[0], ez = b[1] - a[1], el = Math.hypot(ex, ez) || 1, sg = Math.sign((-ez / el) * (mx / l) + (ex / el) * (mz / l)) || 1;
+    B.face(P(a, y0), P(b, y0), P(b, y1), P(a, y1), [(-ez / el) * sg, 0, (ex / el) * sg], color, { cast: true, ...opts });
+    B.face(P(a, y1), P(b, y1), P(ring[j], y1), P(ring[i], y1), [0, 1, 0], color, opts);
+    B.face(P(a, y0), P(b, y0), P(ring[j], y0), P(ring[i], y0), [0, -1, 0], color, opts);
+  }
+}
 export const lathe = (pts, n) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), n);
 
 // --- painting (metres, y up) ------------------------------------------------------------------------------------------------
@@ -93,7 +117,30 @@ export function wreath(g, x, y, r) {
 }
 /** Glass with bronze bars, or (emit) its light. */
 export const GLASS = (g, emit, x, y, w, h) => { if (emit) g.fillStyle = '#ffd28c'; else { const q = g.createLinearGradient(0, y, 0, y + h); q.addColorStop(0, '#232730'); q.addColorStop(1, '#46515e'); g.fillStyle = q; } g.fillRect(x, y, w, h); };
-
+export const fill = (g, c, x, y, w, h) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+/** A framed window w × h at (x, y): cols × rows of panes in `frame`, its glass lit f (0 … 1) after dark, a blind part down. */
+export function sashes(g, emit, { x = 0, y = 0, w, h, cols = 1, rows = 2, frame = '#3a342e', bar = 0.09, f = 0.6, blind = 0, top = '#2b333f', foot = '#5d7086' }) {
+  if (emit) { fill(g, `rgb(${Math.round(255 * f)},${Math.round(210 * f)},${Math.round(140 * f)})`, x, y, w, h); g.fillStyle = '#000'; } else {
+    const q = g.createLinearGradient(0, y, 0, y + h); q.addColorStop(0, foot); q.addColorStop(1, top);
+    fill(g, q, x, y, w, h);
+    if (blind) fill(g, 'rgba(228,224,210,0.55)', x, y + h * (1 - blind), w, h * blind);
+    fill(g, 'rgba(12,14,24,0.4)', x, y + h - 0.22, w, 0.22); // (the reveal's shade on it)
+    g.fillStyle = frame;
+  }
+  for (let k = 0; k <= cols; k++) { const e = k === 0 || k === cols, b = e ? bar : bar * 0.8; g.fillRect(k === cols ? x + w - b : x + (k * w) / cols - (k ? b / 2 : 0), y, b, h); }
+  for (let k = 0; k <= rows; k++) { const e = k === 0 || k === rows, b = e ? bar : bar * 0.8; g.fillRect(x, k === rows ? y + h - b : y + (k * h) / rows - (k ? b / 2 : 0), w, b); }
+}
+/** The glazing of an arched window's head: a rim and a fan of bars about (x, ys). */
+export function fan(g, emit, x, ys, r, n, frame, bar = 0.1) {
+  g.strokeStyle = emit ? '#000' : frame; g.lineWidth = bar;
+  for (const k of [r - bar / 2, r * 0.45]) { g.beginPath(); g.arc(x, ys, k, 0, Math.PI); g.stroke(); }
+  for (let k = 1; k < n; k++) { const a = (k / n) * Math.PI; g.beginPath(); g.moveTo(x + Math.cos(a) * r * 0.45, ys + Math.sin(a) * r * 0.45); g.lineTo(x + Math.cos(a) * r, ys + Math.sin(a) * r); g.stroke(); }
+}
+/** A swag of fruit and leaves hung from (x0, y) to (x1, y), sagging by d. */
+export function garland(g, x0, x1, y, d, r = 0.12, body = LIGHT) {
+  const n = Math.max(4, Math.round((x1 - x0) / (r * 1.5)));
+  for (let k = 0; k <= n; k++) { const t = k / n, s = r * (0.7 + 1.2 * t * (1 - t) * 1.6); carved(g, () => { g.beginPath(); g.arc(x0 + (x1 - x0) * t, y - 4 * d * t * (1 - t), s, 0, Math.PI * 2); }, 0.03, body); }
+}
 
 /** Collects the painted faces (world positions, heights over the ground) and makes them one mesh. */
 export class Dress {

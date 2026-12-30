@@ -2,7 +2,7 @@
 // 3-step ramp, and cool violet shadows. No textures but one (the shop windows / blade signs: shop-atlas.js), no outlines.
 import * as THREE from 'three';
 import { noiseTexture } from './noise-tex.js';
-import { shopAtlas, ROOMS, ROOM_DEPTH, CUTOUT_DEPTH, SHOW_DEPTH, FLOOR_DEPTH, ATLAS_W, ATLAS_H, TILE } from './shop-atlas.js';
+import { shopAtlas, ROOMS, ROOM_DEPTH, CUTOUT_DEPTH, SHOW_DEPTH, FINE_DEPTH, FLOOR_DEPTH, ATLAS_W, ATLAS_H, TILE } from './shop-atlas.js';
 
 // Palette k-means-sampled from Car Jack Streets 2 footage (~/Desktop/CJS): pastel facades, lavender-grey asphalt,
 // pale lilac sidewalks, olive-lime greenery, cyan water, red steel — and cool violet shadows
@@ -947,7 +947,8 @@ export function showSignal(axis, s) {
 // board's flat lettering, lit after dark; tile 15 is the grocery's room (the atlas's bottom row); 16–19 are the wide
 // sign words over the grocery stores, of which a quad shows the middle facadeColor.z of the strip; 20–21 are the
 // department stores' show window and sales floor (row 5), their plain greys in the quad's vertex colour (shopTint);
-// 22 is the Sullivan Center rotunda's cast iron (the screen over a door or plain glass, by facadeColor.z), drawn flat.
+// 22 is the Sullivan Center rotunda's cast iron (the screen over a door or plain glass, by facadeColor.z), drawn flat;
+// 23 is the Loop landmarks' fine shops (row 6: two back walls, two cut-outs, picked window by window).
 // raised = 1: a part that starts off the ground, so it has no street level.
 const FACADE_VERT = /* glsl */ `
 attribute vec4 facade;
@@ -961,7 +962,7 @@ varying vec3 vFacadeN;
 const glslVec3 = (hex) => { const c = new THREE.Color(hex ?? '#000000'); return `vec3( ${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)} )`; };
 const SHOP_GLSL = [
   `const float SHOP_D = ${ROOM_DEPTH.toFixed(2)}, SHOP_CUT = ${CUTOUT_DEPTH.toFixed(2)}, SHOP_GROCERY = ${TILE.GROCERY.toFixed(1)}, SHOP_SHOW = ${TILE.SHOW.toFixed(1)};`,
-  `const float SHOP_D_SHOW = ${SHOW_DEPTH.toFixed(2)}, SHOP_D_FLOOR = ${FLOOR_DEPTH.toFixed(2)};`,
+  `const float SHOP_D_SHOW = ${SHOW_DEPTH.toFixed(2)}, SHOP_D_FLOOR = ${FLOOR_DEPTH.toFixed(2)}, SHOP_FINE = ${TILE.FINE.toFixed(1)}, SHOP_D_FINE = ${FINE_DEPTH.toFixed(2)};`,
   `const vec2 SHOP_ATLAS = vec2( ${ATLAS_W.toFixed(1)}, ${ATLAS_H.toFixed(1)} );`,
   ...['wall', 'floor', 'ceil', 'panel'].map((k) => `const vec3 SHOP_${k.toUpperCase()}[${ROOMS.length}] = vec3[${ROOMS.length}]( ${ROOMS.map((r) => glslVec3(r[k])).join(', ')} );`),
   `const float SHOP_BOARDS[${ROOMS.length}] = float[${ROOMS.length}]( ${ROOMS.map((r) => r.boards.toFixed(1)).join(', ')} );`,
@@ -1082,10 +1083,11 @@ const FACADE_APPLY = /* glsl */ `
       if ( tile < 2.5 ) tile = mod( tile + floor( seed * 2.999 ), 3.0 );
       bool grocer = abs( tile - SHOP_GROCERY ) < 0.5; // (the grocery: room 8, in the atlas's row 4)
       bool dept = tile > SHOP_SHOW - 0.5 && tile < SHOP_SHOW + 1.5, show = dept && tile < SHOP_SHOW + 0.5; // (rooms 9 and 10, in row 5)
-      int ti = grocer ? 8 : show ? 9 : dept ? 10 : int( tile + 0.5 );
-      float D = show ? SHOP_D_SHOW : dept ? SHOP_D_FLOOR : SHOP_D;
+      bool fine = abs( tile - SHOP_FINE ) < 0.5; // (the Loop landmarks' shops: room 11, in row 6)
+      int ti = grocer ? 8 : show ? 9 : dept ? 10 : fine ? 11 : int( tile + 0.5 );
+      float D = show ? SHOP_D_SHOW : dept ? SHOP_D_FLOOR : fine ? SHOP_D_FINE : SHOP_D;
       float H = max( vFacade.y - vFacade.z, 0.01 ), PW = abs( vFacadeColor.y ), np = max( 1.0, floor( PW / 4.4 + 0.5 ) ), rs = floor( seed * 997.0 );
-      float cw = dept && np < 1.5 ? clamp( PW / 4.0, 0.35, 1.0 ) : 1.0; // (the share of the picture across the pane)
+      float cw = ( dept || fine ) && np < 1.5 ? clamp( PW / 4.0, 0.35, 1.0 ) : 1.0; // (the share of the picture across the pane)
       float y0 = -0.5 / H, y1 = 1.0 + 0.25 / H, ys = 1.0 / ( y1 - y0 );
       vec3 eye = normalize( vFacadeW - cameraPosition );
       float facing = max( -dot( eye, vFacadeN ), 0.03 );
@@ -1099,6 +1101,7 @@ const FACADE_APPLY = /* glsl */ `
       float xb = ( 0.5 + ( hp.x - 0.5 ) * cw ) * np, ib = min( floor( xb ), np - 1.0 ); // (which picture along the back wall)
       float fb = step( 0.5, fract( facadeHash( vec3( ib, rs, 7.0 ) ) * 13.1 ) ); // (mirrored or not)
       vec2 bo = grocer ? vec2( 0.0, 1024.0 ) : show ? vec2( step( 0.5, fract( seed * 7.31 ) ) * 256.0, 1280.0 ) : dept ? vec2( 768.0, 1280.0 )
+              : fine ? vec2( step( 0.5, fract( seed * 7.31 ) ) * 256.0, 1536.0 )
               : vec2( mod( tile, 4.0 ), floor( tile / 4.0 ) ) * 256.0, span = vec2( 250.0 ) / SHOP_ATLAS;
       // texture gradients from the picture planes' own projections, which run on smoothly over seams and corners
       vec2 qb = vec2( su * np * cw, ( sv - y0 ) * ys ) + vec2( d.x * np * cw, d.y * ys ) / d.z;
@@ -1117,7 +1120,7 @@ const FACADE_APPLY = /* glsl */ `
         edge = min( hm.x, hm.y );
       } else if ( t == tw.x ) { // a side wall, lined with the same goods (the café's, the booths' and a show window's walls are plain)
         vec3 goods = textureGrad( uShopAtlas, shopUV( rails ? vec2( 0.0 ) : bo, rails ? vec2( 0.06 + 0.88 * fract( qs.x ), qs.y ) : qs ), gsx, gsy ).rgb;
-        room = ( ti == 3 || ti == 4 ? SHOP_WALL[ ti ] : show ? shopTint( SHOP_WALL[ ti ], diffuseColor.rgb ) : goods ) * ( 0.56 + 0.3 * ( hp.y - y0 ) * ys );
+        room = ( ti == 3 || ti == 4 || fine ? SHOP_WALL[ ti ] : show ? shopTint( SHOP_WALL[ ti ], diffuseColor.rgb ) : goods ) * ( 0.56 + 0.3 * ( hp.y - y0 ) * ys );
         edge = min( hm.y, hm.z );
       } else if ( d.y < 0.0 ) { // the floor: boards or tiles, darker towards the glass
         float pat = SHOP_BOARDS[ ti ] > 0.5 ? step( 0.5, fract( hp.x * PW * 2.6 ) ) : mod( floor( hp.x * PW * 1.6 ) + floor( hp.z * D * 1.6 ), 2.0 );
@@ -1135,8 +1138,8 @@ const FACADE_APPLY = /* glsl */ `
         vec2 qf = vec2( su * np * cw, ( sv - y0 ) * ys ) + vec2( d.x * np * cw, d.y * ys ) * tf;
         vec2 gx = dFdx( qf ) * span, gy = dFdy( qf ) * span;
         float xf = ( 0.5 + ( hf.x - 0.5 ) * cw ) * np, jf = min( floor( xf ), np - 1.0 ), sf = facadeHash( vec3( jf, rs, 11.0 ) );
-        float ff = step( 0.5, fract( sf * 29.7 ) ), shown = ti == 5 || show ? 1.0 : step( sf, 0.78 ); // (now and then a window with nothing stood in it)
-        vec2 fo = grocer ? bo + vec2( 256.0, 0.0 ) : show ? vec2( 512.0, 1280.0 ) : dept ? vec2( step( 0.5, fract( sf * 5.3 ) ) * 512.0, 512.0 ) : bo + vec2( 0.0, 512.0 );
+        float ff = step( 0.5, fract( sf * 29.7 ) ), shown = ti == 5 || show || fine ? 1.0 : step( sf, 0.78 ); // (now and then a window with nothing stood in it)
+        vec2 fo = grocer ? bo + vec2( 256.0, 0.0 ) : show ? vec2( 512.0, 1280.0 ) : dept ? vec2( step( 0.5, fract( sf * 5.3 ) ) * 512.0, 512.0 ) : fine ? vec2( 512.0 + step( 0.5, fract( seed * 23.7 ) ) * 256.0, 1536.0 ) : bo + vec2( 0.0, 512.0 );
         if ( shown > 0.5 && tf < t && hf.x > 0.0 && hf.x < 1.0 && hf.y > y0 && hf.y < y1 ) {
           vec4 fg = textureGrad( uShopAtlas, shopUV( fo, vec2( mix( xf - jf, 1.0 - xf + jf, ff ), ( hf.y - y0 ) * ys ) ), gx, gy );
           room = fg.rgb + room * ( 1.0 - fg.a ); // (premultiplied)
@@ -1155,8 +1158,8 @@ const FACADE_APPLY = /* glsl */ `
       float open = ti == 5 ? 0.0 : 1.0;
       diffuseColor.rgb = mix( room * 0.55, vec3( 0.62, 0.7, 0.78 ), clamp( sheen, 0.0, 0.85 ) );
       // (a supermarket's cool white light; a show window's warm spots, a department store's bright floor)
-      vec3 warm = grocer ? vec3( 0.94, 0.98, 1.04 ) : show ? vec3( 1.06, 0.92, 0.76 ) : dept ? vec3( 1.0, 0.97, 0.92 ) : mix( vec3( 1.0, 0.92, 0.8 ), vec3( 1.1, 0.8, 0.46 ), dining );
-      facadeGlow = ( room * warm * ( 1.0 - panel * 0.85 ) + vec3( 1.0, 0.9, 0.72 ) * lamp * 0.5 ) * mix( ( dept ? 0.34 : 0.24 ) * open, 0.95 * lit, uNight ) * ( 1.0 - clamp( sheen, 0.0, 0.85 ) * 0.7 );
+      vec3 warm = grocer ? vec3( 0.94, 0.98, 1.04 ) : show || fine ? vec3( 1.06, 0.92, 0.76 ) : dept ? vec3( 1.0, 0.97, 0.92 ) : mix( vec3( 1.0, 0.92, 0.8 ), vec3( 1.1, 0.8, 0.46 ), dining );
+      facadeGlow = ( room * warm * ( 1.0 - panel * 0.85 ) + vec3( 1.0, 0.9, 0.72 ) * lamp * 0.5 ) * mix( ( dept || fine ? 0.34 : 0.24 ) * open, 0.95 * lit, uNight ) * ( 1.0 - clamp( sheen, 0.0, 0.85 ) * 0.7 );
     }
   } else if ( vFacade.x > 0.6 && vFacade.x < 0.7 && abs( vFacadeN.y ) < 0.5 ) {
     // styles 0.62 / 0.66: the churches' and the casino's walls (churches.js, casino.js). 0.62 = plain coursed stone or
