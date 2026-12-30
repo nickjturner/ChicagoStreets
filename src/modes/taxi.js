@@ -248,7 +248,7 @@ export class TaxiDriver {
     const diamond = new THREE.Mesh(this.diamondGeo, this.diamondMat);
     diamond.position.y = 4.6;
     w.group.add(diamond);
-    return { group: w.group, arm: w.arms[1], diamond, stride: w.stride, steps: w.steps };
+    return { group: w.group, arm: w.arms[1], diamond, stride: w.stride, steps: w.steps, ease: w.ease };
   }
 
   spawnHailer([dMin, dMax] = [NEAR_MIN, 700]) {
@@ -434,7 +434,8 @@ export class TaxiDriver {
     h.group.position.set(x, groundAt(x, z) + this.city.surface.heightAt(x, z), z);
     h.group.rotation.y = Math.atan2(w.to[0] - w.from[0], w.to[1] - w.from[1]);
     const D = Math.hypot(w.to[0] - w.from[0], w.to[1] - w.from[1]);
-    h.stride(h.steps(k * D, D)); // the legs and arms swing with the ground covered, a whole number of steps
+    const e = h.ease(k * D, D);
+    h.stride(h.steps(k * D, D), 0.42 * e, 0.34 * e); // the legs and arms swing with the ground covered, a whole number of steps
     if (w.t < 1) return;
     this.input.cutscene = false;
     if (this.state === 'boarding') {

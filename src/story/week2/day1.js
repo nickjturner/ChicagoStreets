@@ -9,6 +9,7 @@ import { SLAB_H, mulberry32 } from '../../mapData.js';
 import { groundAt } from '../../terrain.js';
 import { vehicleMaterial } from '../../materials.js';
 import { walkingPerson } from '../../easter-eggs.js';
+import { strideAt } from '../../crowd.js';
 import { CellPhone } from '../cell-phone.js';
 import { WEEK2_DAY1_PHONE_SCRIPT } from './day1-phone-script.js';
 import { loadWeekDayProgress, storeWeekDayProgress, completeWeekDay } from '../story-progress.js';
@@ -126,7 +127,7 @@ export class StoryWeek2Day1 {
       this.scene.add(rig.group);
       this.fans.push({
         rig, group: rig.group, homeX: x, homeZ: z,
-        speed: 2.5 + this.rng() * 1.5, // m/s, every fan walks at their own pace
+        speed: 1.6 + this.rng() * 0.8, // m/s, every fan walks at their own (brisk) pace
         delay: this.rng() * 2.4, // s, fans mill about before leaving
         path: null, cum: null, len: 0, done: false,
       });
@@ -173,7 +174,8 @@ export class StoryWeek2Day1 {
       const p = samplePath(f.path, f.cum, s);
       f.group.position.set(p.x, surfaceY(this.city, p.x, p.z), p.z);
       f.group.rotation.y = Math.atan2(p.dx, p.dz);
-      f.rig.stride(s, 0.42, 0.34);
+      const e = f.rig.ease(s, f.len);
+      f.rig.stride(s, 0.42 * e, 0.34 * e, strideAt(f.speed)); // (the stride for their pace: the feet don't slide)
       if (s >= f.len) { f.done = true; done++; if (hideAtEnd) f.group.visible = false; }
     }
     if (onAllOff && !this.allOff && offCount >= this.fans.length) {
@@ -336,7 +338,7 @@ export class StoryWeek2Day1 {
         ];
       },
       (f, i) => Math.floor(i / perGroup) * 1.8 + rng() * 0.5, // groups leave one after another
-      (f) => 2.9 + rng() * 1.0,
+      () => 1.6 + rng() * 0.8,
     );
     this.hudUpdate();
   }

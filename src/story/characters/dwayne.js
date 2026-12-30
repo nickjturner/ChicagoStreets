@@ -8,6 +8,7 @@
 // createDwayne({ variant }) returns { profile, variant, group, rig, state, setState(name), update(dt, speed) }.
 // `group` stands at Dwayne's feet, facing +z (the game's figure convention). No mission logic lives here.
 import { walkingPerson, torsoBand, onTorso } from '../../easter-eggs.js';
+import { strideAt } from '../../crowd.js';
 import { armDown } from '../../people.js';
 import { vehicleMaterial } from '../../materials.js';
 
@@ -120,25 +121,15 @@ export function createDwayne({ variant = 'casual', material = vehicleMaterial() 
   }, material);
   const root = rig.group.children[0];
   const { legs, arms, fig } = rig;
-  const hipY = legs[1]?.position.y ?? fig.hip;
   let state = 'idleWalk';
-  let dist = 0;
+  let dist = 0, amp = 0;
 
-  const reset = () => {
-    root.rotation.set(0, 0, 0);
-    root.position.set(0, 0, 0);
-    for (const s of [-1, 1]) {
-      legs[s]?.rotation.set(0, 0, 0);
-      arms[s]?.rotation.set(0, 0, 0);
-    }
-  };
 
   const poseIdleWalk = (dt, speed) => {
-    rig.stride(dist, 0.42, 0.34);
-    if (speed > 0.02) {
-      dist += speed * dt;
-      rig.stride(dist, 0.42, 0.34);
-    }
+    const go = speed > 0.02;
+    if (go) dist += speed * dt;
+    amp += ((go ? 1 : 0) - amp) * Math.min(1, dt * 8); // (stopping, the feet come together)
+    rig.stride(dist, 0.42 * amp, 0.34 * amp, strideAt(Math.max(speed, 0.9)));
   };
 
   const poseKnockedDown = () => {
@@ -160,12 +151,12 @@ export function createDwayne({ variant = 'casual', material = vehicleMaterial() 
     setState(next) {
       const name = STATE_ALIASES[next] ?? next;
       if (!DWAYNE_STATES.includes(name)) throw new Error(`Unknown Dwayne state: ${next}`);
-      if (name !== state) { state = name; dist = 0; }
+      if (name !== state) { state = name; dist = amp = 0; }
       return dwayne;
     },
 
     update(dt = 0, speed = 0) {
-      reset();
+      rig.rest();
       if (state === 'idleWalk') poseIdleWalk(dt, speed);
       else poseKnockedDown();
       return dwayne;

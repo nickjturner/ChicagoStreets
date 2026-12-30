@@ -602,7 +602,7 @@ export function buildPerson(o = {}) {
   const N = far ? 6 : near ? 16 : 10, NH = far ? 8 : near ? 16 : 12, NL = far ? 6 : near ? 10 : 8; // ring sides: torso, head, limbs
   const W = outfit(o), skin = o.skin ?? '#d29b72', hair = o.hair ?? '#3b2a1e', g = W.girth, gd = 1 + (g - 1) * 0.6;
   const s = W.tall, P = (y) => y * s, sit = o.sit ?? 0;
-  const rig = o.rig && !sit ? { legs: {}, arms: {}, legAt: {}, armAt: {} } : null;
+  const rig = o.rig && !sit ? { legs: {}, arms: {}, legAt: {}, armAt: {}, kneeAt: {}, elbowAt: {} } : null; // (knees and elbows about the hip and shoulder)
   const top = W.top, col = W.coat, acc = W.accent;
   const longTop = top === 'coat', hemY = { tee: 0.95, tank: 0.95, hoodie: 0.86, tracksuit: 0.88, jacket: 0.86, shirt: 0.99, suit: 0.8, coat: 0.5, puffer: 0.86, dress: 0.95 }[top];
   const bare = W.bottomKind === 'skirt' || W.bottomKind === 'bare', TOR = W.fem ? TORSO_F : TORSO, shX = W.fem ? SH_X_F : SH_X;
@@ -655,7 +655,7 @@ export function buildPerson(o = {}) {
     if (sit) continue;
     const L = rig ? (rig.legs[sx] = new PartBuilder()) : pb;
     leg(sx, L);
-    if (rig) rig.legAt[sx] = [sx * HIP_X, P(HIP), 0];
+    if (rig) { rig.legAt[sx] = [sx * HIP_X, P(HIP), 0]; rig.kneeAt[sx] = [sx * (0.1 - HIP_X), P(0.48 - HIP), 0.018]; }
   }
   if (sit) for (const sx of [-1, 1]) { // seated: thighs out over the seat edge, shins down, the feet on the ground
     const H0 = [sx * HIP_X, sit + 0.08, 0], K = [sx * 0.105, sit + 0.07, 0.44], A = [sx * 0.105, 0.1, 0.47];
@@ -811,7 +811,10 @@ export function buildPerson(o = {}) {
     if ((o.wave && sx === 1) || o.noArm === sx) continue;
     const pose = o.up === sx ? 'up' : o.reach === sx ? 'reach' : o.phone === sx ? 'phone' : (o.arms && typeof o.arms === 'object' ? o.arms[sx] : o.arms) ?? 'down'; // (arms: a pose, or one a side { '-1': …, 1: … }; a pose { to: [x, y, z] } reaches the wrist there)
     fig.hands[sx] = personArmV2(rig ? (rig.arms[sx] = new PartBuilder()) : pb, fig, sx, pose);
-    if (rig) rig.armAt[sx] = [sx * fig.shoulder[0], fig.shoulder[1], fig.shoulder[2]];
+    if (rig) {
+      rig.armAt[sx] = [sx * fig.shoulder[0], fig.shoulder[1], fig.shoulder[2]];
+      if (pose === 'down') rig.elbowAt[sx] = armDown(fig, sx).E.map((v) => v * s); // (a posed arm stays as it's posed)
+    }
   }
   if (sit) { // the upper body keeps its proportions; it sits down onto the seat
     const drop = P(HIP) - sit - 0.04;

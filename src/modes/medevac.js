@@ -111,7 +111,7 @@ export class Medevac {
       const a = emt(), b = emt();
       a.group.position.set(0, 0, 1.25);
       b.group.position.set(0, 0, -1.25); // both face the walking direction (+z)
-      g.userData.walk = (s, len) => { const d = a.steps(s, len); a.stride(d, 0.42, 0.06); b.stride(d + a.step, 0.42, 0.06); }; // (hands on the stretcher; out of step)
+      g.userData.walk = (s, len) => { const d = a.steps(s, len), e = a.ease(s, len); a.stride(d, 0.42 * e, 0.06 * e); b.stride(d + a.step, 0.42 * e, 0.06 * e); }; // (hands on the stretcher; out of step)
       const sb = new PartBuilder();
       sb.box(0, 0.62, 0, 0.62, 0.06, 1.9, '#9aa0ad'); // frame
       sb.box(0, 0.72, 0, 0.6, 0.14, 1.85, '#f4f4f0'); // mattress

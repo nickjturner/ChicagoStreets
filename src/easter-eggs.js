@@ -31,6 +31,7 @@ import * as THREE from 'three';
 import { PartBuilder, LAMP, assembleVehicle } from './car.js';
 import { buildPerson, personArmV2, crowdBody as crowdFigureBody, crowdHead as crowdFigureHead } from './people.js';
 import { Crowd, walkGrid } from './crowd.js';
+import { jointedPerson } from './walk-rig.js';
 import { addTourCoach } from './tour-coach.js';
 import { macysBays } from './macys.js';
 import { vehicleMaterial, dancerMaterial, crowdTime, PALETTE, getGradientMap } from './materials.js';
@@ -474,56 +475,26 @@ export function personBlocky(o = {}) {
   }
   return pb;
 }
-/**
- * A person() that walks (the medics, the taxi fares): the body as one mesh and each leg and arm its own, on a
- * pivot at the hip / shoulder. `group` stands at its feet like any person() mesh (move and turn it as one);
- * `stride(dist, legs, arms)` poses it `dist` metres into a walk, the legs and arms swinging `legs` / `arms`
- * radians each way (0, 0: standing), dipping a little at the long point of each step so the feet stay down.
- * `arms[s]` / `legs[s]` are the pivots (s = ±1: a waving fare's raised arm swings about its shoulder); `step` the
- * metres a step, and `steps(s, len)` maps s of a len-metre walk to a whole number of steps, so it ends standing.
- */
 /** Within this many metres of the camera a walker is the detailed figure; past it the plain one (walkingPerson). */
 export const WALKER_NEAR = 28;
+/**
+ * A person() that walks (the medics, the taxi fares, the story's people): one skinned mesh on hip, knee, shoulder and
+ * elbow joints (walk-rig.js). `group` stands at its feet like any person() mesh (move and turn it as one);
+ * `stride(dist, legs, arms, len)` poses it `dist` metres into a walk, `legs` / `arms` how far they swing (0.42 / 0.34 a
+ * full walk; 0, 0 standing; legs past 0.6 a run) on a stride `len` m long (two steps: crowd.js strideAt(speed) for a
+ * brisk one); `rest()` stands it straight; `reach(s, lean)` is
+ * how far below the hips a posed leg's shoe comes. `arms[s]` / `legs[s]` are the pivots (s = ±1: a waving fare's raised arm
+ * swings about its shoulder), `knees[s]` / `elbows[s]` the joints down them (no elbow on a posed arm); `step` the metres
+ * a step; `steps(s, len)` maps s of a len-metre walk to a whole number of steps and `ease(s, len)` is how much of the
+ * swing is on there (× the legs / arms), so it starts and ends standing.
+ */
 export function walkingPerson(o = {}, material = vehicleMaterial()) {
-  // the detailed figure (person()'s `detail`) within WALKER_NEAR m of the camera, the plain one past it: each part a
-  // THREE.LOD of the two (the same skeleton, so the swap doesn't move a limb); `detail: false` builds the plain one only
+  // the detailed figure (person()'s `detail`) within WALKER_NEAR m of the camera, the plain one past it (the same
+  // skeleton, so the swap doesn't move a limb); `detail: false` builds the plain one only
   o = { ...o, skin: o.skin ?? pickSkin() }; // (one pick for both builds)
-  const pb = person({ ...o, rig: true, detail: false }), R = pb.rig, group = new THREE.Group(), root = new THREE.Group();
-  const pd = o.detail === false ? null : person({ ...o, rig: true, detail: true }), RD = pd?.rig;
+  const pb = person({ ...o, rig: true, detail: false }), pd = o.detail === false ? null : person({ ...o, rig: true, detail: true });
   if (typeof o.decorate === 'function') { o.decorate(pb); if (pd) o.decorate(pd); } // (extra pieces in the body's own frame, e.g. a phone)
-  const mesh = (b) => { const m = new THREE.Mesh(b.build().geometry, material); m.castShadow = true; return m; };
-  const lod = (b, bd) => {
-    if (!bd) return mesh(b);
-    const l = new THREE.LOD();
-    l.addLevel(mesh(bd), 0);
-    l.addLevel(mesh(b), WALKER_NEAR);
-    return l;
-  };
-  const part = (b, bd, at) => {
-    const pivot = new THREE.Group();
-    pivot.position.set(...at);
-    pivot.add(lod(b, bd));
-    root.add(pivot);
-    return pivot;
-  };
-  root.add(lod(pb, pd));
-  group.add(root);
-  const legs = {}, arms = {};
-  for (const s of [-1, 1]) {
-    legs[s] = part(R.legs[s], RD?.legs[s], R.legAt[s]);
-    if (R.arms[s]) arms[s] = part(R.arms[s], RD?.arms[s], R.armAt[s]);
-  }
-  const hipY = R.legAt[1][1], STEP = 0.75 * pb.fig.k; // metres a step
-  const stride = (dist, legAmp = 0.42, armAmp = 0.34) => {
-    const a = Math.sin((dist / STEP) * Math.PI), sw = a * legAmp * (pb.fig.skirt ? 0.72 : 1); // (a skirt: a shorter stride)
-    legs[-1].rotation.x = sw;
-    legs[1].rotation.x = -sw;
-    if (arms[-1]) arms[-1].rotation.x = -a * armAmp;
-    if (arms[1]) arms[1].rotation.x = a * armAmp;
-    root.position.y = -hipY * (1 - Math.cos(sw)); // straight legs swung apart: the hips come down a touch
-  };
-  const steps = (s, len) => (len > 0 ? (s / len) * Math.max(1, Math.round(len / STEP)) * STEP : 0);
-  return { group, stride, steps, step: STEP, legs, arms, fig: pb.fig };
+  return jointedPerson(pb, pd, material, WALKER_NEAR);
 }
 
 // --- the props ---------------------------------------------------------------------------------------

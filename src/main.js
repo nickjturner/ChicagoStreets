@@ -1,5 +1,6 @@
 // main.js — loads the baked Chicago Loop map, then bootstraps the renderer, lighting, city,
 // player, traffic, the L, boats, camera and HUD.
+import { walkingPerson } from './easter-eggs.js';
 import './style.css';
 import * as THREE from 'three';
 import { loadChicagoMap } from './mapData.js';
@@ -283,7 +284,11 @@ void RE_IndirectDiffuse_Toon(`,
   // (some 30 of them in a few minutes' drive: fountains, the lions, the eggs' people, hydrant spray, …).
   const drawTarget = renderer.getRenderTarget();
   if (comic.enabled) renderer.setRenderTarget(comic.target);
+  const walker = walkingPerson({ skin: '#d29b72', detail: false }).group; // (the jointed people's own program: none may be about yet)
+  scene.add(walker);
   city.props.prewarm(renderer, scene, camera);
+  scene.remove(walker);
+  walker.traverse((o) => o.geometry?.dispose());
   renderer.setRenderTarget(drawTarget);
   rig.snap(player);
 

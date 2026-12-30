@@ -10,6 +10,7 @@
 // createRob() returns { group, rig, state, setState(name), update(dt, speed) }. `group` stands at Rob's
 // feet, facing +z (the game's figure convention). No physics, collisions or mission logic live here.
 import { walkingPerson } from '../../easter-eggs.js';
+import { strideAt } from '../../crowd.js';
 import { vehicleMaterial } from '../../materials.js';
 
 export const ROB_STATES = Object.freeze(['idleWalk', 'knockedDown', 'crouch', 'sprint']);
@@ -60,44 +61,40 @@ const LOOK = {
 export function createRob({ material = vehicleMaterial() } = {}) {
   const rig = walkingPerson({ ...LOOK }, material);
   const root = rig.group.children[0];
-  const { legs, arms, fig } = rig;
-  const hipY = legs[1]?.position.y ?? fig.hip;
+  const { legs, knees, arms, fig } = rig;
+  const hipY = legs[1].position.y;
   const step = rig.step;
 
   let state = 'idleWalk';
-  let dist = 0;
+  let dist = 0, amp = 0;
 
-  const reset = () => {
-    root.rotation.set(0, 0, 0);
-    root.position.set(0, 0, 0);
-    for (const s of [-1, 1]) {
-      legs[s]?.rotation.set(0, 0, 0);
-      arms[s]?.rotation.set(0, 0, 0);
-    }
-  };
 
   const poseIdleWalk = (dt, speed) => {
-    rig.stride(dist, 0.42, 0.34); // (resets limbs at dist 0)
-    if (speed > 0.02) {
-      dist += speed * dt;
-      rig.stride(dist, 0.42, 0.34);
-    }
+    const go = speed > 0.02;
+    if (go) dist += speed * dt;
+    amp += ((go ? 1 : 0) - amp) * Math.min(1, dt * 8); // (stopping, the feet come together)
+    rig.stride(dist, 0.42 * amp, 0.34 * amp, strideAt(Math.max(speed, 0.9)));
   };
 
   const poseSprint = (dt, speed) => {
     dist += Math.max(speed, 5.8) * dt;
-    rig.stride(dist, 0.82, 0.66);
+    rig.stride(dist, 0.82, 0.66, 2.2);
     root.rotation.x = 0.24;
   };
 
   const poseCrouch = (dt, speed) => {
     if (speed > 0.02) dist += speed * dt;
     const sw = Math.sin((dist / step) * Math.PI) * 0.3;
-    if (legs[-1]) legs[-1].rotation.x = sw;
-    if (legs[1]) legs[1].rotation.x = -sw;
+    let low = 0;
+    for (const s of [-1, 1]) { // down on bent knees, the thighs forward, creeping
+      const hip = -1.25 - s * sw, knee = 1.3 + s * sw * 0.4;
+      legs[s].rotation.x = hip;
+      knees[s].rotation.x = knee;
+      low = Math.max(low, rig.reach(s, 0.34)); // (the body leans 0.34)
+    }
     if (arms[-1]) arms[-1].rotation.x = -0.95;
     if (arms[1]) arms[1].rotation.x = -0.95;
-    root.position.y = -0.42 * fig.k - hipY * (1 - Math.cos(sw));
+    root.position.y = low - hipY * Math.cos(0.34); // (the lower foot on the ground)
     root.rotation.x = 0.34;
   };
 
@@ -120,13 +117,13 @@ export function createRob({ material = vehicleMaterial() } = {}) {
     setState(next) {
       const name = STATE_ALIASES[next] ?? next;
       if (!ROB_STATES.includes(name)) throw new Error(`Unknown Rob state: ${next}`);
-      if (name !== state) { state = name; dist = 0; }
+      if (name !== state) { state = name; dist = amp = 0; }
       return rob;
     },
 
     /** Advance the placeholder pose. `speed` (m/s) drives idle/walk, sprint and crouch movement. */
     update(dt = 0, speed = 0) {
-      reset();
+      rig.rest();
       if (state === 'idleWalk') poseIdleWalk(dt, speed);
       else if (state === 'sprint') poseSprint(dt, speed);
       else if (state === 'crouch') poseCrouch(dt, speed);
