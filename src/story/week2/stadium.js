@@ -21,7 +21,7 @@ export const STADIUM = Object.freeze({
   rivalCrashCar: Object.freeze({ x: 764.5, z: 2036.8, yaw: 0.45 }), // parked car the rival clips on the way out
   rivalCrashGrill: Object.freeze({ x: 767.8, z: 2040.4, yaw: 0.3 }), // tailgate grill the rival clips before the car
   pursuitStart: Object.freeze({ x: 690, z: 2032 }), // suspect on S Special Olympics Dr, stadium perimeter
-  playerPursuitStart: Object.freeze({ x: 1535, z: 1461 }), // Officer Lawson starts on Solidarity Dr beside the Adler Planetarium, heading west toward the Shedd Aquarium
+  playerPursuitStart: Object.freeze({ x: 1435, z: 1489 }), // Officer Lawson starts on Solidarity Dr, midway between the Adler Planetarium and the Shedd Aquarium
   escapePoint: Object.freeze({ x: -1125, z: 1133 }), // Eisenhower Expressway westbound escape trigger
   hydrantSpot: Object.freeze({ x: 735, z: 2047 }), // hydrant moved near the tailgate lot entrance (Day 2)
   pickup520: Object.freeze({ x: 154.45, z: 1170.05 }), // 520 S Michigan Ave kerb stop (Days 1 & 4)

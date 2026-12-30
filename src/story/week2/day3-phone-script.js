@@ -1,8 +1,8 @@
 // day3-phone-script.js — editable cell phone script for Week 2, Day 3 (Police Squad Car / Officer Lawson).
 // You are Officer Lawson: dispatch and warnings come from CPD Dispatch, and the final outcome message
 // (endCaught Branch A or endEscaped Branch B, both full screen) is your own reply as Officer Lawson:
-// start (full screen, stadium perimeter pursuit map), sight (top banner), hit (top banner; civilian
-// collateral escalation only, staying on the fifth line for later hits).
+// start (full screen, stadium perimeter pursuit map), sight (top banner, outbound from Officer Lawson), hit
+// (top banner; civilian collateral escalation only, staying on the fifth line for later hits).
 import { DISPATCH_PROFILE, LAWSON_PROFILE } from '../characters/index.js';
 
 export const WEEK2_DAY3_PHONE_SCRIPT = Object.freeze({
@@ -36,7 +36,8 @@ export const WEEK2_DAY3_PHONE_SCRIPT = Object.freeze({
     sight: Object.freeze({
       mode: 'banner',
       thread: 'cpd',
-      sender: 'cpd',
+      sender: 'lawson',
+      outbound: true,
       ms: 11000,
       message: 'Visual on the suspect vehicle—moving in for a takedown!',
     }),

@@ -617,7 +617,8 @@ export class SidewalkCrowd {
     // (out on a crosswalk, the traffic's cars too: one that's late braking, one that ignores the lights)
     if (this.inRoad.length) for (const c of refs.traffic?.cars ?? []) {
       if (c.knock || !c.path || !(c.speed > 3) || !c.model?.root?.visible) continue;
-      const T = this.threat(take(), c.pos.x, c.pos.z, c.model.root.position.y, c.pos.dx * c.speed, c.pos.dz * c.speed, Math.atan2(c.pos.dx, c.pos.dz), 0, c.half ?? 2.4, (c.model.width ?? 2.2) / 2);
+      const B = c.model.root.position; // (its body: on a bend it sits a little inside its lane line, turned along it: traffic.bodyAt)
+      const T = this.threat(take(), B.x, B.z, B.y, c.pos.dx * c.speed, c.pos.dz * c.speed, c.yaw ?? Math.atan2(c.pos.dx, c.pos.dz), 0, c.half ?? 2.4, (c.model.width ?? 2.2) / 2);
       T.roadOnly = true; T.car = c;
       threats.push(T);
     }
@@ -1123,7 +1124,7 @@ export class SidewalkCrowd {
     };
     const pl = this.refs.player;
     if (pl?.model && Math.hypot(pl.vel?.x ?? 0, pl.vel?.y ?? 0) < 1) box(pl.pos.x, pl.pos.z, pl.heading, (pl.model.length ?? 4.8) / 2, (pl.model.width ?? 2.2) / 2);
-    for (const c of this.refs.traffic?.cars ?? []) if (c.path && c.speed < 1 && c.model?.root?.visible) box(c.pos.x, c.pos.z, Math.atan2(c.pos.dx, c.pos.dz), c.half ?? 2.4, (c.model.width ?? 2.2) / 2);
+    for (const c of this.refs.traffic?.cars ?? []) if (c.path && c.speed < 1 && c.model?.root?.visible) box(c.model.root.position.x, c.model.root.position.z, c.yaw ?? Math.atan2(c.pos.dx, c.pos.dz), c.half ?? 2.4, (c.model.width ?? 2.2) / 2);
     if (!hit) return [];
     const t = -t0 < t1 ? t0 - 0.1 : t1 + 0.1, sa = Math.max(0.3, s0), sb = Math.min(L - 0.3, s1);
     return [{ x: a.x + ux * sa + vx * t, z: a.z + uz * sa + vz * t }, { x: a.x + ux * sb + vx * t, z: a.z + uz * sb + vz * t }];

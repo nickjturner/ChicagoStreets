@@ -722,7 +722,7 @@ export class Pilot {
     for (const o of T.cars) {
       // Roadblocks are handled by the gap-blast logic in routeNavigate: stay on the clean line and let it
       // line up on the sawhorse gap, instead of steering round the block early (which runs wide at corners).
-      if (o === car || o.roadblock || !(o.path || o.parked)) continue;
+      if (o === car || o.roadblock || o.noAvoid || !(o.path || o.parked)) continue;
       if (Math.abs((o.elev ?? 0) - (car.elev ?? 0)) > 2) continue;
       T.velocityOf(o, vel);
       const hw = o.halfW ?? (o.model?.width ?? 2.2) / 2;
@@ -780,7 +780,9 @@ export class Pilot {
     // Limit lateral offset away from straights and through the turnaround so avoidance can never
     // chase a wide lane around a tight bend and pin the car against the kerb.
     const turnZone = R.outEnd != null && s0 >= R.outEnd - ROUTE.turnHold && s0 <= R.turnEnd;
-    const maxOff = Math.min(this.maxLaneAt(R, s0, straight), turnZone ? 1.8 : straight ? ROUTE.maxLaneOff : 2.6);
+    // Off a long straight the pass still has to be able to reach the next lane across (roads are usually 10–14 m
+    // wide): keep the offset inside the road's own half-width, only limiting it through the tight turnaround.
+    const maxOff = Math.min(this.maxLaneAt(R, s0, straight), turnZone ? 1.8 : ROUTE.maxLaneOff);
     const offsetClear = (cand) => {
       const q = this._qA ?? (this._qA = {});
       // Fine 1.5 m steps and a generous body margin so thin streetlight poles on the baked line
@@ -789,14 +791,14 @@ export class Pilot {
         L.sample(Math.min(L.length, s0 + d), q);
         const nx = -q.dz, nz = q.dx;
         const px = q.x + nx * cand, pz = q.z + nz * cand;
-        if (this.solid(px, pz, 1.5)) return false;
+        if (this.solid(px, pz, 1.2)) return false;
       }
       return true;
     };
     const home = Math.max(-maxOff, Math.min(maxOff, ai.laneHome ?? 0));
     const defaultLane = () => {
       if (offsetClear(home)) return home;
-      const fallback = straight ? [0, 1.4, -1.4, 2.7, -2.7, 4.2, -4.2, maxOff, -maxOff] : [0, 1.4, -1.4, 2.2, -2.2];
+      const fallback = [0, 1.4, -1.4, 2.7, -2.7, 3.8, -3.8, 4.4, -4.4, maxOff, -maxOff];
       for (const raw of fallback) {
         const cand = Math.max(-maxOff, Math.min(maxOff, raw));
         if (offsetClear(cand)) return cand;
@@ -850,7 +852,7 @@ export class Pilot {
     };
     if (s0 < ROUTE.launchHold && holdLane(ai.laneStart ?? home)) return;
     if (R.outEnd != null && s0 >= R.outEnd - ROUTE.turnHold && s0 <= R.turnEnd && holdLane(0)) return;
-    const cands = [0, 2.7, -2.7, 1.4, -1.4, 4.2, -4.2, maxOff, -maxOff];
+    const cands = [0, 2.7, -2.7, 3.8, -3.8, 1.4, -1.4, 4.4, -4.4, maxOff, -maxOff];
     let bestOff = null, bestScore = Infinity;
     for (const raw of cands) {
       const cand = Math.max(-maxOff, Math.min(maxOff, raw));
@@ -944,7 +946,7 @@ export class Pilot {
     const obs = this.obs;
     obs.length = 0;
     for (const o of T.cars) {
-      if (o === car || !(o.path || o.parked) || Math.abs((o.elev ?? 0) - elev) > 2) continue;
+      if (o === car || o.noAvoid || !(o.path || o.parked) || Math.abs((o.elev ?? 0) - elev) > 2) continue;
       const dx = o.pos.x - x, dz = o.pos.z - z;
       if (dx * dx + dz * dz > (R + 16) ** 2) continue;
       T.velocityOf(o, this.v);

@@ -394,6 +394,7 @@ void RE_IndirectDiffuse_Toon(`,
   // the flatbed pipe truck: a loaded flatbed drives the ordinary traffic — lanes, signals and turns — and a hard
   // hit spills its pipes across the road
   const pipeSpill = new PipeSpill({ map, city, traffic });
+  modes.deps.pipeSpill = pipeSpill; // (Week 2 Day 3 scripts the flatbed's spill on E 11th St)
   scene.add(pipeSpill.group);
   pipeSpill.audio = audio; // the straps' crack and the pipes' clangs
   modes.raceLightbar = (model, kind, strong) => ambient.lightbar(model, kind, strong); // a street race's squad cars flash like the city's (a roadblock's bar bigger); applied when race is built

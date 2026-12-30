@@ -249,7 +249,8 @@ export class PipeSpill {
     this.away = 0; // s left off the road
     // the truck itself: a normal traffic car, its load strapped down
     this.car = this.buildTruck();
-    this.car.onImpact = (closing) => { if (closing >= SPILL_HIT) this.spill(); };
+    this.defaultImpact = (closing) => { if (closing >= SPILL_HIT) this.spill(); };
+    this.car.onImpact = this.defaultImpact;
   }
 
   // --- the truck --------------------------------------------------------------------------------------------
@@ -341,6 +342,45 @@ export class PipeSpill {
    */
   clearSpot(x, z) {
     return clearRoad(this.traffic, this.city, x, z);
+  }
+
+  /**
+   * Stand the loaded flatbed at a fixed lane spot (a story set-piece), waiting for its cue. It stays out of the
+   * ambient stint / recycle cycle and never skids its load off on its own until it is released.
+   */
+  stationTruck(spot, player) {
+    const car = this.car;
+    if (!car || !spot) return false;
+    if (this.spot) this.pack();
+    this.skid = null;
+    this.marks?.dispose?.();
+    this.marks = null;
+    const i = this.traffic.cars.indexOf(car);
+    if (i >= 0) this.traffic.cars.splice(i, 1);
+    car.hasSpilled = false;
+    car.hasRolledAutonomousSpill = true; // a staged truck waits, it never rolls the dice
+    car.fixed = true; // a clip does not shove the waiting truck
+    car.noAvoid = true; // a scripted chase car clips it instead of steering round it
+    car.hold = false;
+    car.knock = null;
+    car.bump.x = car.bump.z = car.bump.vx = car.bump.vz = 0;
+    car.weave = 0;
+    this.traffic.enterEdge(car, spot.edge, spot.dir, spot.lane, spot.s);
+    car.path.sample(car.s, car.pos);
+    car.speed = 0;
+    car.yaw = null;
+    this.traffic.place(car);
+    car.model.root.visible = true;
+    car.parked = true;
+    car.kerb = true; // ordinary traffic sees it at the kerb and goes round it
+    car.hold = true;
+    this.traffic.cars.push(car);
+    this.player = player;
+    this.duty = 1e9;
+    this.away = 0;
+    this.spawnT = 0;
+    this.state = 'cruising';
+    return true;
   }
 
   /**
@@ -750,7 +790,9 @@ export class PipeSpill {
       car.hasRolledAutonomousSpill = false; // a fresh load can lose it on its own again
       car.knock = null;
       car.fixed = false;
+      car.noAvoid = false;
       car.parked = false;
+      car.kerb = false;
       car.hold = false;
       car.speed = car.cruise * 0.5;
       car.stuck = 0;

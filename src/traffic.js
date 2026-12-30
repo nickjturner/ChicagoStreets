@@ -566,7 +566,9 @@ export class TrafficSystem {
       // (`same` / `start`: the lane it's in and where it really is — if the drift's lane is taken when it gets there,
       // it keeps to its own: updateCar)
       const at = Math.round(start * 4) / 4;
-      if (Math.abs(start - lanes[lane]) > 0.2) return { edge: pick.edge, dir: pick.dir, lane, path: this.veerPath(pick.edge, pick.dir, at, lane), same, start: at };
+      // (`hop`: how far sideways it would have to jump across the join, the next street being narrower or its line
+      // jogging across: mergeOut eases it over down the end of this one instead)
+      if (Math.abs(start - lanes[lane]) > 0.2) return { edge: pick.edge, dir: pick.dir, lane, path: this.veerPath(pick.edge, pick.dir, at, lane), same, start: at, hop: at - fromOff };
     }
     return { edge: pick.edge, dir: pick.dir, lane };
   }
@@ -576,8 +578,10 @@ export class TrafficSystem {
     car.dir = dir;
     car.lane = lane;
     car.mode = 'edge';
-    car.path = path ?? this.lanePath(edge, dir, lane);
+    car.path = car.base = path ?? this.lanePath(edge, dir, lane); // (base: its lane before any mergeOut)
+    car.mergeAt = Infinity;
     car.s = Math.min(s, car.path.length);
+    car.back1 = car.back2 = null; // the paths it came along (wayAt): unknown here, unless it drove on in (update)
     car.nextFresh = false; // a suspect may look again as it nears the junction
     if (car.trail) { // a chased car leaves the streets it took for its pursuers to follow (followStep)
       car.trail.push({ edge, dir });
@@ -588,6 +592,7 @@ export class TrafficSystem {
     // a racer reaching the junction at the foot of an off-road finish (Buckingham's plaza): its last leg is
     // its own line up the walk into the checkered box (race.js builds it)
     if (car.racer && car.goal?.finale && endNode === car.goal.finale.node) car.next = { finale: car.goal.finale.path(car) };
+    this.mergeOut(car);
     if (car.next) {
       const t = this.turnPath(car.path, car.next.finale ?? car.next.path ?? this.lanePath(car.next.edge, car.next.dir, car.next.lane));
       car.turn = t.path;
@@ -599,6 +604,56 @@ export class TrafficSystem {
     car.path.sample(car.path.length, this._a);
     car.axis = Math.abs(this._a.dz) > Math.abs(this._a.dx) ? 'NS' : 'EW';
     car.signalized = this.nodes[endNode].signal;
+  }
+
+  /** Half the body's wheelbase as bodyAt steers it (at least 2.2 m). */
+  axleOf(car) {
+    return (car.axle ??= Math.max(2.2, car.model.wheelZ ?? 1.5));
+  }
+
+  /** Already partway through easing over to the next street's lanes (mergeOut), front axle and all? */
+  merging(car) {
+    return car.mode === 'edge' && car.path !== car.base && car.s + this.axleOf(car) + 0.5 > car.mergeAt;
+  }
+
+  /** The path to choose the way on from: its own lane, unless it's already easing over (mergeOut). */
+  wayFrom(car) {
+    return car.mode !== 'edge' || !car.base || this.merging(car) ? car.path : car.base;
+  }
+
+  /**
+   * Straight on over a plain join (no junction) where the next street's lanes sit off to one side of this one —
+   * it narrows by a lane or two, or its line jogs across: the car eases over down the last stretch of this street,
+   * the way a driver merges, instead of hopping sideways across the join in a metre (user, 2026-12-30: "vehicles turn
+   * instantly to 45°"). Call with car.next just chosen, before its turn is built from car.path.
+   */
+  mergeOut(car) {
+    if (car.mode !== 'edge' || !car.base || this.merging(car)) return; // (already easing over: it carries on)
+    const base = car.base, nx = car.next, hop = nx?.hop ?? 0;
+    car.path = base;
+    car.mergeAt = Infinity;
+    if (Math.abs(hop) < 0.5 || this.nodes[car.dir > 0 ? car.edge.b : car.edge.a].clear) return; // (a junction's turn is long enough to take it)
+    const E = base.sample(base.length, this._mE ??= {});
+    const pts = nx.edge.pts, k = nx.dir > 0 ? 0 : pts.length - 1, j = nx.dir > 0 ? 1 : pts.length - 2;
+    const tx = pts[j][0] - pts[k][0], tz = pts[j][1] - pts[k][1];
+    const shift = (hop * (tx * E.dx + tz * E.dz)) / (Math.hypot(tx, tz) || 1); // (the hop, across this street's end)
+    const Lm = Math.min(base.length - car.s - this.axleOf(car) - 0.5, Math.max(10, Math.min(30, Math.abs(shift) * 8)));
+    if (Lm < 6) return; // no room left: it takes the join as it comes
+    car.path = this.mergePath(base, shift, Lm);
+    car.mergeAt = base.length - Lm;
+  }
+
+  /** `base` with its last `Lm` m eased `shift` m across (+ = right of travel), for mergeOut. */
+  mergePath(base, shift, Lm) {
+    const out = [], c = {}, sA = base.length - Lm, p = base.p;
+    for (let i = 0; i < base.n && base.cum[i] < sA - 0.05; i++) out.push(p[i * 2], p[i * 2 + 1]);
+    const m = Math.max(4, Math.ceil(Lm / 2));
+    for (let i = 0; i <= m; i++) {
+      const t = i / m, off = shift * t * t * (3 - 2 * t);
+      base.sample(sA + Lm * t, c);
+      out.push(c.x - c.dz * off, c.z + c.dx * off);
+    }
+    return new Polyline(out);
   }
 
   // --- spawning -----------------------------------------------------------------------------
@@ -802,7 +857,8 @@ export class TrafficSystem {
       const p0 = nx.dir > 0 ? nx.edge.pts[0] : nx.edge.pts[nx.edge.pts.length - 1];
       if (!cl.test(p0[0], p0[1])) continue;
       const endNode = car.dir > 0 ? car.edge.b : car.edge.a;
-      car.next = this.chooseNext(car.edge, car.dir, endNode, car.lane, car.path, car);
+      car.next = this.chooseNext(car.edge, car.dir, endNode, car.lane, this.wayFrom(car), car);
+      this.mergeOut(car);
       if (car.next) {
         const t = this.turnPath(car.path, car.next.finale ?? car.next.path ?? this.lanePath(car.next.edge, car.next.dir, car.next.lane));
         car.turn = t.path;
@@ -1229,14 +1285,52 @@ export class TrafficSystem {
     return car.s;
   }
 
-  /** Where `car` will be `ds` m further on its way (on into its junction, or out of it), into `out`. */
-  aheadOnPath(car, ds, out) {
-    let s = car.s + ds, p = car.path;
+  /**
+   * The lane point `ds` m from `car`'s place on its way (ahead +, behind −), into `out` (x, z, dx, dz): ahead round its
+   * turn and on into the lane after it, behind back through the paths it came along (back1: the last, back2: the one
+   * before); past what's known, straight on from the last end.
+   */
+  wayAt(car, ds, out) {
+    let p = car.path, s = car.s + ds;
     if (s > p.length) {
+      const nx = car.next;
       if (car.mode === 'edge' && car.turn) { s -= p.length; p = car.turn; }
-      else if (car.mode === 'turn' && car.next?.edge) { s -= p.length; p = car.next.path ?? this.lanePath(car.next.edge, car.next.dir, car.next.lane); }
+      if (s > p.length && car.mode !== 'finale' && nx) {
+        const after = nx.finale ?? nx.path ?? (nx.edge ? this.lanePath(nx.edge, nx.dir, nx.lane) : null);
+        if (after) { s -= p.length; p = after; }
+      }
+      if (s > p.length) {
+        p.sample(p.length, out);
+        out.x += out.dx * (s - p.length); out.z += out.dz * (s - p.length);
+        return out;
+      }
+    } else if (s < 0) {
+      if (car.back1) { p = car.back1; s += p.length; }
+      if (s < 0 && car.back2) { p = car.back2; s += p.length; }
+      if (s < 0) {
+        p.sample(0, out);
+        out.x += out.dx * s; out.z += out.dz * s;
+        return out;
+      }
     }
-    p.sample(Math.min(s, p.length), out);
+    return p.sample(s, out);
+  }
+
+  /**
+   * The body's pose with its middle `ds` m on along the way, like a real vehicle's: front and rear axles both on the
+   * lane line, `car.axle` m either side of the middle (its half wheelbase, at least 2.2 m), so it only turns as it rolls
+   * forward — over its whole wheelbase, a bus slowest of all — and never swings round on the spot at a kink in the lane
+   * (user, 2026-12-30: "vehicles, especially buses, turn instantly to 45° instead of turning like a normal car where you
+   * have to move forward to turn"). Into `out`: x, z its middle (cutting a little inside a bend), fx, fz its heading.
+   */
+  bodyAt(car, ds, out) {
+    const h = this.axleOf(car);
+    const F = this.wayAt(car, ds + h, this._axF ??= {}), R = this.wayAt(car, ds - h, this._axR ??= {});
+    const fx = F.x - R.x, fz = F.z - R.z, L = Math.hypot(fx, fz);
+    out.x = (F.x + R.x) / 2;
+    out.z = (F.z + R.z) / 2;
+    if (L > 1e-3) { out.fx = fx / L; out.fz = fz / L; } else { out.fx = F.dx; out.fz = F.dz; }
+    return out;
   }
 
   /**
@@ -1244,17 +1338,17 @@ export class TrafficSystem {
    * lanes squeezed together on a narrow street — may carry on, but never push further in.)
    */
   wouldHit(car, ds) {
-    const r = car.model.root.position, ox = r.x - car.pos.x, oz = r.z - car.pos.z;
-    const q = this._q ?? (this._q = {});
-    this.aheadOnPath(car, ds, q);
-    const px = q.x + ox, pz = q.z + oz, elev = car.elev ?? 0;
+    const r = car.model.root.position;
+    // its body now and `ds` on (bodyAt), carried with the same knock / pull-in offset it has now
+    const b0 = this.bodyAt(car, 0, this._wb0 ??= {}), q = this.bodyAt(car, ds, this._q ??= {});
+    const px = q.x + r.x - b0.x, pz = q.z + r.z - b0.z, elev = car.elev ?? 0;
     for (const o of this.cars) { // (everyone close, far off or not: crossing traffic comes from other streets)
       if (o === car || !(o.path || o.parked) || !o.circles || Math.abs((o.elev ?? 0) - elev) > 2) continue;
       const dx = o.pos.x - r.x, dz = o.pos.z - r.z;
       if (dx * dx + dz * dz > 196) continue;
       let now = -Infinity, then = -Infinity;
       for (let i = 0; i < car.offsets.length; i++) {
-        const c = car.circles[i], bx = px + q.dx * car.offsets[i], bz = pz + q.dz * car.offsets[i];
+        const c = car.circles[i], bx = px + q.fx * car.offsets[i], bz = pz + q.fz * car.offsets[i];
         for (const oc of o.circles) {
           const rs = c.r + oc.r;
           now = Math.max(now, rs - Math.hypot(c.x - oc.x, c.z - oc.z));
@@ -1694,10 +1788,11 @@ export class TrafficSystem {
     if ((car.suspect || car.chase || car.dest || (car.cop && car.goal)) && car.mode === 'edge' && !car.nextFresh && car.next && car.path.length - car.s < 35) {
       car.nextFresh = true;
       const endNode = car.dir > 0 ? car.edge.b : car.edge.a;
-      const next = this.chooseNext(car.edge, car.dir, endNode, car.lane, car.path, car);
+      const next = this.chooseNext(car.edge, car.dir, endNode, car.lane, this.wayFrom(car), car);
       if (next) {
-        const t = this.turnPath(car.path, next.path ?? this.lanePath(next.edge, next.dir, next.lane));
         car.next = next;
+        this.mergeOut(car);
+        const t = this.turnPath(car.path, next.path ?? this.lanePath(next.edge, next.dir, next.lane));
         car.turn = t.path;
         car.turnKind = t.kind;
       }
@@ -1897,10 +1992,12 @@ export class TrafficSystem {
         }
         car.s -= car.path.length;
         car.mode = 'turn';
+        car.back2 = car.back1; car.back1 = car.path;
         car.path = car.turn;
       } else if (car.next.finale) {
         car.s -= car.path.length;
         car.mode = 'finale';
+        car.back2 = car.back1; car.back1 = car.path;
         car.path = car.next.finale;
         car.turnKind = 'end';
         car.next = null;
@@ -1913,7 +2010,9 @@ export class TrafficSystem {
           nx.path = Math.abs(nx.start - off) > 0.2 ? this.veerPath(nx.edge, nx.dir, nx.start, nx.same) : null;
           nx.lane = nx.same;
         }
+        const b1 = car.path, b2 = car.back1;
         this.enterEdge(car, nx.edge, nx.dir, nx.lane, car.s, nx.path);
+        car.back1 = b1; car.back2 = b2; // (driven on into it: its tail is still back round the turn)
       }
     }
     car.path.sample(car.s, car.pos);
@@ -2227,11 +2326,16 @@ export class TrafficSystem {
   }
 
   place(car, dt = 0) {
-    const { x, z, dx, dz } = car.pos;
+    const { x, z } = car.pos;
+    let dx = car.pos.dx, dz = car.pos.dz, cx = 0, cz = 0;
+    if (car.path) { // the body on its axles (bodyAt): its heading, and how far its middle cuts inside the lane's bend
+      const B = this.bodyAt(car, 0, this._pb ??= {}), L = this.wayAt(car, 0, this._pl ??= {});
+      dx = B.fx; dz = B.fz; cx = B.x - L.x; cz = B.z - L.z;
+    }
     const r = car.model.root;
     r.visible = true;
     const pullIn = (car.bus ? car.pull * 0.8 : 0) + (car.yieldPull ?? 0) + (car.passOff ?? 0); // ease towards the curb (bus stop, or letting lights by), or out round a kerb stop
-    const px = x + car.bump.x - dz * pullIn, pz = z + car.bump.z + dx * pullIn;
+    const px = x + cx + car.bump.x - dz * pullIn, pz = z + cz + car.bump.z + dx * pullIn;
     // level: follow the deck we're on (entered at its ramp foot), else street grade
     car.elev ??= 0;
     if (this.decks) {
@@ -2255,7 +2359,7 @@ export class TrafficSystem {
     }
     r.position.set(px, groundAt(px, pz) + car.elev, pz);
     r.rotation.order = 'YXZ';
-    // steer smoothly onto the path heading (no single-frame snaps at segment joins)
+    // steer smoothly onto the body's heading (no single-frame snaps where its way changes)
     const latV = (car.weaveV ?? 0) + (car.passV ?? 0); // sideways: a weave, or easing out round a kerb stop
     const target = latV && car.speed > 1 ? Math.atan2(dx * car.speed - dz * latV, dz * car.speed + dx * latV) : Math.atan2(dx, dz);
     if (car.yaw == null || dt === 0) car.yaw = target;

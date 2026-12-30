@@ -1,17 +1,17 @@
 // day3.js — Week 2, Day 3 (Police Squad Car / Officer Lawson: Live Overlap, Crane Drop & Takedown).
 //
-// Starts on patrol on Solidarity Dr beside the Adler Planetarium, heading west toward the Shedd Aquarium,
+// Starts on patrol on Solidarity Dr midway between the Adler Planetarium and the Shedd Aquarium, heading west,
 // and responds to the tailgate lot. An AI CFD engine is already
 // spraying the first fire while the rival fan's muscle car idles in the lot. The moment Officer Lawson
 // gets visual contact with the lot, the exact Day 2 escape replays: the suspect peels out, hits the
 // second tailgate grill and parked car (starting a second fire) and flees onto S Special Olympics Dr.
 //
 // The pursuit route uses the existing racing-AI point-to-point route baker: lot -> S Michigan Ave ->
-// west on E 11th St past the construction crane (existing crane rig + concrete block), then on to the
-// Eisenhower Expressway escape point. During the scripted opening the suspect paces X metres ahead
-// (mission.config.openingGapMeters) and cannot be taken down. As the suspect passes under the crane,
-// the crane snaps and drops the block between it and the player. Once the player swerves around the
-// fallen block, normal PolicePursuit takedown rules take over (standard 15 mph side/nose spin-out;
+// west on E 11th St past the construction site, then on to the Eisenhower Expressway escape point.
+// During the scripted opening the suspect paces X metres ahead (mission.config.openingGapMeters) and
+// cannot be taken down. As the suspect passes the site, the flatbed pipe truck in the right-hand lane
+// loses its load to the left, spilling steel pipes across the road between it and the player. Once the
+// player gets past the spilled pipes, normal PolicePursuit takedown rules take over (standard 15 mph side/nose spin-out;
 // ramming the suspect never warns). Branch A: takedown -> arrested. Branch B: escape trigger -> gone.
 import * as THREE from 'three';
 import { bakePointRoute } from '../../route-baker.js';
@@ -19,7 +19,6 @@ import { PolicePursuit } from '../../modes/police.js';
 import { hitTier } from '../../modes/collisions.js';
 import { buildCarModel, PartBuilder } from '../../car.js';
 import { lampLevels, vehicleMaterial } from '../../materials.js';
-import { WEEK2_E11TH_CRANE } from '../../crane-sites.js';
 import { CellPhone } from '../cell-phone.js';
 import { WEEK2_DAY3_PHONE_SCRIPT } from './day3-phone-script.js';
 import { loadWeekDayProgress, storeWeekDayProgress, completeWeekDay } from '../story-progress.js';
@@ -34,16 +33,22 @@ const SUSPECT_TOP = 44; // m/s: base top speed of the baked racing line (route-b
 const SUSPECT_ACCEL = 30; // m/s²: quick launch / hard acceleration on the getaway
 const SUSPECT_BASE_PACE = 0.94; // suspect's own chase pace once the crane block event is over
 const SUSPECT_BAKE_TRIALS = 80;
+const PIPE_DROP_LAND_TIME = 1.0; // s: pipes off the bed and down on the road
 const CIVILIAN_HIT_COOLDOWN = 1.5; // s: one escalation step per civilian contact
-const E11TH_STAGE = Object.freeze({ x: 80, z: 1828 }); // route target on E 11th St after passing the crane
+const E11TH_STAGE = Object.freeze({ x: 80, z: 1828 }); // route target on E 11th St after passing the pipe spill
+const PIPE_SITE = Object.freeze({ x: 130, z: 1827 }); // E 11th St pipe-truck set-piece (north kerb, westbound lane)
 
 /** Live-editable Day 3 tuning (also on the mission in the Dev inspector: __chicago.modes.missions.storyWeek2Day3.config). */
 export const DAY3_CONFIG = Object.freeze({
-  openingGapMeters: 34, // X: suspect paces this far ahead of Officer Lawson during the opening
-  craneDropLeadSeconds: 1.66, // s: crane snap + block fall time, so the block lands just after the suspect clears it
-  craneDropClearance: 10, // m: distance behind the suspect where the dropped block lands
-  blockPassMargin: 5, // m past the fallen block before normal takedowns unlock
+  openingGapMeters: 58, // X: suspect paces this far ahead of Officer Lawson during the opening
+  openingHoldGap: 140, // m: far ahead of the player (kept for tuning; the suspect slows but never stops dead)
+  pipeClipAhead: 6, // m east of the truck centre where the suspect reaches it (fallback trigger if the clip miss)
+  pipeSpillSideShove: 3.2, // m/s of extra leftward shove so the load crosses the road
+  blockPassMargin: 5, // m past the spill before normal takedowns unlock
   escapeRadius: 28, // m: reaching this zone on the Eisenhower Expressway is a clean escape
+  escapeDist: 230, // m: out of sight this far away (same as normal PolicePursuit escape distance)
+  escapeGrace: 2, // s out of sight before the suspect is gone (normal PolicePursuit grace)
+  escapeCatchTime: 30, // s min chase time before the out-of-sight escape rule applies (normal PolicePursuit)
   lotSightRadius: 95, // m: Officer Lawson must get this close to the lot with line of sight to trigger
 });
 
@@ -129,10 +134,17 @@ export class StoryWeek2Day3 extends PolicePursuit {
     this.chaseT = 0;
     this.collateralHits = 0;
     this.stage = null;
-    this.crane = null;
-    this.craneDropped = false;
     this.craneDropSpeed = 0;
-    this.craneBlockS = null;
+    this.pipeDropped = false;
+    this.pipeDropAge = 0;
+    this.pipeSpill = deps.pipeSpill ?? null;
+    this.pipeSpot = null;
+    this.pipeSpillX = null;
+    this.pipeSpillZ = null;
+    this.exitClosures = [];
+    this.e11thClosures = [];
+    this.spotted = false;
+    this.hiddenFor = 0;
     this.escapeEvent = null;
 
     const accept = (e) => /Special Olympics/i.test(e.name ?? '');
@@ -140,7 +152,7 @@ export class StoryWeek2Day3 extends PolicePursuit {
     this.suspectStart = laneSpotNear(this.traffic, this.map, STADIUM.pursuitStart.x, STADIUM.pursuitStart.z, accept, (dx) => dx < 0)
       ?? laneSpotNear(this.traffic, this.map, STADIUM.pursuitStart.x, STADIUM.pursuitStart.z, accept)
       ?? { x: STADIUM.pursuitStart.x, z: STADIUM.pursuitStart.z, yaw: -Math.PI / 2, edge: null };
-    // Officer Lawson starts on Solidarity Dr beside the Adler Planetarium, heading west toward the Shedd Aquarium
+    // Officer Lawson starts on Solidarity Dr midway between the Adler Planetarium and the Shedd Aquarium, heading west
     this.playerStart = laneSpotNear(this.traffic, this.map, STADIUM.playerPursuitStart.x, STADIUM.playerPursuitStart.z, acceptSolidarity, (dx) => dx < -0.5)
       ?? laneSpotNear(this.traffic, this.map, STADIUM.playerPursuitStart.x, STADIUM.playerPursuitStart.z, acceptSolidarity, (dx, dz) => dz > 0.5 && dx < 0.5)
       ?? { x: STADIUM.playerPursuitStart.x, z: STADIUM.playerPursuitStart.z, yaw: -Math.PI / 2 };
@@ -177,9 +189,13 @@ export class StoryWeek2Day3 extends PolicePursuit {
     this.chaseT = 0;
     this.collateralHits = 0;
     this.suspectPace = SUSPECT_BASE_PACE;
-    this.craneDropped = false;
     this.craneDropSpeed = 0;
-    this.craneBlockS = null;
+    this.pipeDropped = false;
+    this.pipeDropAge = 0;
+    this.spotted = false;
+    this.hiddenFor = 0;
+    this.openLotExit();
+    this.openE11th();
     this.escapeEvent = null;
     this.input.cutscene = true; // hold the squad car until the dispatch alert is accepted
     this.phone?.reset();
@@ -197,6 +213,7 @@ export class StoryWeek2Day3 extends PolicePursuit {
     this.player.vel.set(0, 0);
 
     this.setupStage();
+    this.closeE11th();
     this.hudUpdate();
     this.phoneTrigger('start', {
       onContinue: () => {
@@ -218,9 +235,9 @@ export class StoryWeek2Day3 extends PolicePursuit {
     this.input.cutscene = false;
     this.phone?.reset();
     this.clear();
+    this.openLotExit();
+    this.openE11th();
     this.clearStage();
-    if (this.crane) this.crane.scriptedHold = false;
-    this.crane = null;
     this.city.tailgate?.setFireSafeZone?.(null);
     this.city.tailgate?.setSmoke?.(true);
     this.city.tailgate?.setForce?.(null);
@@ -346,21 +363,48 @@ export class StoryWeek2Day3 extends PolicePursuit {
     group.add(suspect.root);
     S.suspect = { model: suspect, x: idleX, z: idleZ };
 
-    // find the guaranteed E 11th St crane site in the city's existing crane runtime
-    const runtime = this.city.craneSites?.group?.userData?.runtime ?? [];
-    let best = null, bd = Infinity;
-    for (const rt of runtime) {
-      if (rt.site?.edge?.name !== 'E 11th St') continue;
-      const d = Math.hypot(rt.site.blockX - WEEK2_E11TH_CRANE.x, rt.site.blockZ - WEEK2_E11TH_CRANE.z);
-      if (d < bd) { bd = d; best = rt; }
+    // the flatbed's waiting spot: E 11th St right-hand (westbound) lane, north kerb side
+    const accept11 = (e) => /E 11th St/i.test(e.name ?? '');
+    this.pipeSpot = laneSpotNear(this.traffic, this.map, PIPE_SITE.x, PIPE_SITE.z, accept11, (dx) => dx < -0.5)
+      ?? laneSpotNear(this.traffic, this.map, PIPE_SITE.x, PIPE_SITE.z, accept11);
+    this.pipeSpillX = this.pipeSpot?.x ?? PIPE_SITE.x;
+    this.pipeSpillZ = this.pipeSpot?.z ?? PIPE_SITE.z;
+    // the loaded flatbed stands in the right-hand lane waiting from the start of the mission
+    const ps = this.pipeSpill;
+    ps?.stationTruck?.(this.pipeSpot, this.player);
+    if (ps?.car) {
+      // the suspect clipping the waiting flatbed triggers the spill
+      ps.car.onImpact = (closing) => {
+        if (closing > 1 && !this.pipeDropped && (this.state === 'opening' || this.state === 'pursuit')) {
+          this.dropPipeTruck(Math.abs(this.suspect?.speed ?? 0));
+        }
+      };
     }
-    this.crane = best;
-    if (this.crane) this.crane.scriptedHold = true;
+  }
+
+  /** Pack away the scripted pipe spill (if any) and hand the flatbed back to the traffic. */
+  releasePipeSpill() {
+    const ps = this.pipeSpill;
+    if (!ps?.car) return;
+    if (ps.spot) {
+      ps.pack();
+      ps.duty = ps.stint();
+      ps.spawnT = 0;
+      ps.away = 0;
+    }
+    if (ps.car) {
+      ps.car.parked = false;
+      ps.car.kerb = false;
+      ps.car.hold = false;
+      ps.car.noAvoid = false;
+      ps.car.onImpact = ps.defaultImpact ?? ps.car.onImpact;
+    }
   }
 
   clearStage() {
     const S = this.stage;
-    if (!S) { this.crane = null; return; }
+    this.releasePipeSpill();
+    if (!S) return;
     for (const c of S.cols) c.off = true;
     this.scene.remove(S.group);
     S.group.traverse((o) => o.geometry?.dispose?.());
@@ -378,8 +422,62 @@ export class StoryWeek2Day3 extends PolicePursuit {
     for (const s of S.second.smokes) { s.group.visible = true; S.smokes.push(s); }
   }
 
+  /** Close the lot exit onto S Special Olympics Dr / Lake Shore Dr so the suspect pulls out into clear road. */
+  closeLotExit() {
+    if (this.exitClosures.length) return;
+    const J = { x: 634, z: 2029.7 }; // junction of the lot exit, Roosevelt Rd and S DuSable Lake Shore Dr
+    const R = 95;
+    const inExit = (x, z) => Math.hypot(x - J.x, z - J.z) < R;
+    for (const e of this.map.edges) {
+      const name = e.name ?? '';
+      const exitStreet = /S Special Olympics Dr/i.test(name);
+      if (!exitStreet && !/E Roosevelt Rd/i.test(name) && !/S DuSable Lake Shore Dr/i.test(name)) continue;
+      let near = false;
+      for (const [x, z] of e.pts) if (inExit(x, z)) { near = true; break; }
+      if (!near) continue;
+      const cl = this.traffic.closeStretch?.(e, exitStreet ? () => true : inExit, J);
+      if (cl) this.exitClosures.push(cl);
+    }
+    // move any non-pool vehicle (cruiser, fire engine, flatbed …) off the exit and the junction
+    const P = this.player.pos;
+    for (const car of [...(this.traffic.cars ?? [])]) {
+      if (!car.path || car === this.suspect || car.suspect || car.racer || car.cop || car.pool) continue;
+      const d = Math.min(Math.hypot(car.pos.x - J.x, car.pos.z - J.z), Math.hypot(car.pos.x - 715, car.pos.z - 2038));
+      if (d < 90) this.traffic.spawnNear?.(car, P.x, P.z, 160, 260);
+    }
+  }
+
+  openLotExit() {
+    for (const cl of this.exitClosures ?? []) this.traffic.openStretch?.(cl);
+    this.exitClosures = [];
+  }
+
+  /** Close all of E 11th St to ambient traffic during the mission so only the waiting flatbed is on it. */
+  closeE11th() {
+    if (this.e11thClosures.length) return;
+    const on11 = (e) => /E 11th St/i.test(e?.name ?? '');
+    for (const e of this.map.edges) {
+      if (!on11(e)) continue;
+      const cl = this.traffic.closeStretch?.(e, () => true);
+      if (cl) this.e11thClosures.push(cl);
+    }
+    // move any other traffic already on E 11th off it (the waiting flatbed stays)
+    const P = this.player.pos;
+    for (const car of [...(this.traffic.cars ?? [])]) {
+      if (!car.path || car === this.suspect || car === this.pipeSpill?.car) continue;
+      if (car.suspect || car.racer || car.cop || car.pool) continue;
+      if (on11(car.edge) || on11(car.next?.edge)) this.traffic.spawnNear?.(car, P.x, P.z, 160, 300);
+    }
+  }
+
+  openE11th() {
+    for (const cl of this.e11thClosures ?? []) this.traffic.openStretch?.(cl);
+    this.e11thClosures = [];
+  }
+
   /** The exact Day 2 escape: idle muscle car peels out, hits the second grill/car and leaves the lot. */
   beginEscapeEvent() {
+    this.closeLotExit();
     const S = this.stage;
     if (!S?.suspect) { this.beginOpening(); return; }
     const lotX = STADIUM.tailgateFire.x, lotZ = STADIUM.tailgateFire.z;
@@ -478,19 +576,14 @@ export class StoryWeek2Day3 extends PolicePursuit {
     const P = this.player, X = Math.max(5, this.config.openingGapMeters);
     const d = Math.hypot(s.pos.x - P.pos.x, s.pos.z - P.pos.z);
     const pSpeed = Math.abs(P.speed ?? 0);
-    // keep the suspect rolling while the block is in the air, so the block always lands behind it
-    const dropping = this.craneDropped && this.crane && !this.crane.landed;
-    if (!dropping && d > X + 22 && pSpeed < 6) {
-      s.hold = true;
-      s.speed = 0;
-      s.cruise = 0;
-      if (s.ai) s.ai.pace = 0.01;
-      if (s.model?.brake) s.model.brake.visible = true;
-      return;
-    }
+    // keep the suspect rolling while the pipes are coming off the truck, so they always land behind it
+    const dropping = this.pipeDropped && this.pipeDropAge < PIPE_DROP_LAND_TIME;
+    // never stop dead when far ahead: keep rolling at a slow pace so the suspect is always moving
     s.hold = false;
     if (s.model?.brake) s.model.brake.visible = false;
-    const want = pSpeed - (d - X) * 1.1; // gap too big: ease off; gap too small: pull away
+    // let the gap open a little before easing off, so the suspect never looks like it is waiting
+    const slowAt = X + 30;
+    const want = pSpeed + (d < X ? (X - d) * 1.1 : 0) - Math.max(0, d - slowAt) * 1.1;
     const lo = dropping ? Math.max(0.12, Math.min(1.12, this.craneDropSpeed / SUSPECT_TOP)) : 0.12;
     const target = clamp(want / SUSPECT_TOP, lo, 1.12);
     const cur = s.pace ?? SUSPECT_BASE_PACE;
@@ -499,45 +592,53 @@ export class StoryWeek2Day3 extends PolicePursuit {
     if (s.ai) s.ai.pace = s.pace;
   }
 
-  /** Arc distance along the suspect's route from its current position to the E 11th St crane block. */
-  craneRemaining() {
-    const L = this.suspectRoute?.line, s = this.suspect, rt = this.crane;
-    if (!L || !s || !rt) return null;
-    if (this.craneBlockS == null) {
-      const sp = {};
-      let bs = 0, bd = Infinity;
-      for (let q = 0; q <= L.length; q += 1) {
-        L.sample(q, sp);
-        const d = (sp.x - rt.site.blockX) ** 2 + (sp.z - rt.site.blockZ) ** 2;
-        if (d < bd) { bd = d; bs = q; }
-      }
-      this.craneBlockS = bs;
-    }
-    return this.craneBlockS - (s.ai?.splS ?? 0);
-  }
-
-  /** As the suspect scrapes past the E 11th St crane, snap the cable and drop the block. */
-  dropCrane(speed = 0) {
-    const rt = this.crane;
-    if (!rt || this.craneDropped) return;
-    this.craneDropped = true;
+  /** As the suspect clears the E 11th St site, the flatbed in the right-hand lane drops its pipes to the left. */
+  dropPipeTruck(speed = 0) {
+    if (this.pipeDropped) return;
+    this.pipeDropped = true;
     this.craneDropSpeed = Math.max(0, speed);
-    rt.scriptedHold = true;
-    rt.hasRolledForApproach = true;
-    rt.state = 'SNAPPING';
-    rt.snapT = 0;
-    rt.snapTime = 0.45; // same short lift-and-release as a normal crane site
-    rt.light.visible = true;
+    this.pipeDropAge = 0;
+    const ps = this.pipeSpill, spot = this.pipeSpot;
+    if (!ps?.car) return;
+    if (!ps.car.path || !spot || ps.car.hasSpilled || Math.hypot(ps.car.pos.x - spot.x, ps.car.pos.z - spot.z) > 3) {
+      // safety: the waiting flatbed was moved or packed away, put it back at the site
+      if (ps.spot) ps.pack();
+      ps.stationTruck?.(spot, this.player);
+    }
+    const car = ps.car;
+    if (!car?.path) return;
+    car.parked = false;
+    car.kerb = false; // (from here the spill's roadblock band holds the traffic, not a kerb stop)
+    car.hold = false;
+    car.noAvoid = false;
+    car.speed = 0;
+    ps.player = this.player;
+    ps.duty = 1e9; // stays on the road for the whole set-piece
+    ps.away = 0;
+    ps.state = 'cruising';
+    ps.spill('scripted');
+    // bias the load to spill to the truck's left (south, across both lanes of E 11th St)
+    const shove = this.config.pipeSpillSideShove ?? 3.2;
+    const { fx, fz } = ps.spot ?? { fx: -1, fz: 0 };
+    const lx = fz, lz = -fx; // left of the truck's heading
+    for (const b of ps.sim?.bodies ?? []) {
+      const k = b.kick;
+      if (!k) continue;
+      k.v[0] += lx * shove;
+      k.v[2] += lz * shove;
+    }
   }
 
   enterPursuit(s) {
     this.state = 'pursuit';
     this.released = true;
+    this.openLotExit();
+    // E 11th St stays closed to ambient traffic until the chase is over
     this.city.tailgate?.setSmoke?.(false); // smoke was for the start of Day 3 at the lot
     if (s) {
       s.hold = false;
       if (s.model?.brake) s.model.brake.visible = false;
-      // the crane block is now on the road: resume normal pacing
+      // the pipes are now on the road: resume normal pacing
       this.craneDropSpeed = 0;
       s.pace = SUSPECT_BASE_PACE;
       s.cruise = SUSPECT_TOP * SUSPECT_BASE_PACE;
@@ -569,7 +670,7 @@ export class StoryWeek2Day3 extends PolicePursuit {
     return false;
   }
 
-  /** After the crane block event the suspect runs at its own fixed pace, no longer linked to the player. */
+  /** After the pipe spill the suspect runs at its own fixed pace, no longer linked to the player. */
   ownSuspectPace(s) {
     s.hold = false;
     if (s.model?.brake) s.model.brake.visible = false;
@@ -606,6 +707,7 @@ export class StoryWeek2Day3 extends PolicePursuit {
 
   beginCaught() {
     if (this.state !== 'pursuit') return;
+    this.openE11th();
     const s = this.suspect;
     if (s) {
       s.caught = true;
@@ -635,6 +737,7 @@ export class StoryWeek2Day3 extends PolicePursuit {
 
   beginEscaped() {
     if (this.state !== 'pursuit') return;
+    this.openE11th();
     this.state = 'escaped';
     this.siren = false;
     this.input.cutscene = true;
@@ -738,8 +841,8 @@ export class StoryWeek2Day3 extends PolicePursuit {
       const s = this.suspect;
       if (!s) { this.state = 'pursuit'; this.beginEscaped(); return; }
       this.chaseT += dt;
-      const rt = this.crane;
-      const eventDone = this.craneDropped && rt?.landed; // the block has landed: cut the suspect's link to the player
+      if (this.pipeDropped) this.pipeDropAge += dt;
+      const eventDone = this.pipeDropped && this.pipeDropAge >= PIPE_DROP_LAND_TIME; // pipes on the road: cut the suspect's link to the player
       if (eventDone) this.ownSuspectPace(s);
       else this.paceOpening(dt, s);
       this.marker.visible = true;
@@ -748,16 +851,14 @@ export class StoryWeek2Day3 extends PolicePursuit {
         this.marker.position.set(q.x, q.y + 4.2 + Math.sin(this.clock * 4) * 0.25, q.z);
         this.marker.rotation.y += dt * 2;
       }
-      if (!this.craneDropped && rt) {
-        const v = Math.abs(s.speed ?? 0);
-        // start the snap so the block lands `craneDropClearance` metres behind the suspect, never on its roof
-        const lead = v * this.config.craneDropLeadSeconds - this.config.craneDropClearance;
-        const rem = this.craneRemaining();
-        if (rem != null && rem <= lead) this.dropCrane(v);
+      if (this.onScreen(s)) this.spotted = true;
+      if (!this.pipeDropped && this.pipeSpillX != null && s.pos.x <= this.pipeSpillX + this.config.pipeClipAhead) {
+        // fallback: the suspect reaches the waiting flatbed (the clip contact normally triggers it first)
+        this.dropPipeTruck(Math.abs(s.speed ?? 0));
       }
       if (eventDone) {
         const P = this.player.pos;
-        if (P.x < rt.site.blockX - this.config.blockPassMargin) this.enterPursuit(s);
+        if (P.x < this.pipeSpillX - this.config.blockPassMargin) this.enterPursuit(s);
       }
       if (s.spinning) this.spinStep(s, dt); // (just in case it was nudged into a spin)
     } else if (this.state === 'pursuit') {
@@ -785,10 +886,18 @@ export class StoryWeek2Day3 extends PolicePursuit {
             this.marker.position.set(q.x, q.y + 4.2 + Math.sin(this.clock * 4) * 0.25, q.z);
             this.marker.rotation.y += dt * 2;
           }
-          // Branch B: suspect reaches the highway escape trigger (or end of its baked route) clean
+          // Branch B: suspect reaches the highway escape trigger, the end of its route, or escapes
+          // the way the normal PolicePursuit does: out of sight long enough and far enough away
+          const P = this.player.pos;
+          const gap = Math.hypot(s.pos.x - P.x, s.pos.z - P.z);
+          const seen = this.onScreen(s) && gap < 150;
+          const inSight = seen || (this.spotted && this.inSight(s, this.config.escapeDist));
+          this.hiddenFor = inSight ? 0 : this.hiddenFor + dt;
+          if (seen) this.spotted = true;
+          const lost = this.spotted && this.chaseT >= this.config.escapeCatchTime && this.hiddenFor > this.config.escapeGrace;
           const atEscape = Math.hypot(s.pos.x - this.escapePoint.x, s.pos.z - this.escapePoint.z) < this.config.escapeRadius;
           const atRouteEnd = this.suspectRoute && s.ai?.splS != null && s.ai.splS >= this.suspectRoute.line.length - 6;
-          if (atEscape || atRouteEnd) this.beginEscaped();
+          if (atEscape || atRouteEnd || lost) this.beginEscaped();
         }
       }
     } else if (this.state === 'caught' || this.state === 'escaped') {
