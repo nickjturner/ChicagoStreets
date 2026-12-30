@@ -91,6 +91,7 @@ function mixAt(h, w) {
 
 // --- the walk lines -----------------------------------------------------------------------------------------------------
 const STEP = 1.5; // m between samples along a walk line
+const SLICE = 32; // samples a block's build lays out between checks of the time budget (Walkways.ensure)
 const OFF = 2.1; // m in from the kerb (the block's edge) to the middle lane
 const LANES = [-1.2, -0.6, 0, 0.6, 1.2]; // m across the line (− towards the kerb)
 // out of a car's way: its next HORIZON tenths of a second foreseen; a walker's BODY radius (m); and the ways to go — a
@@ -160,17 +161,25 @@ class Walkways {
     this.queue = [];
     this.cross = new Crosswalks(ctx);
   }
-  /** Build the blocks round (x, z) out to r, nearest first, for at most `ms` (all of them if ms is Infinity). */
+  /** Build the blocks round (x, z) out to r, nearest first, for at most `ms` (all of them if ms is Infinity). A block is
+   *  laid out a slice at a time (build yields): a big one (Grant Park's, Millennium Park's) took 10–40 ms in one go, a
+   *  long frame on a phone, so the one under way carries on at the next call. Returns the blocks still to do. */
   ensure(x, z, r, ms) {
     const t0 = performance.now(), want = [];
     for (let i = Math.floor((x - r) / BLOCK_CELL); i <= Math.floor((x + r) / BLOCK_CELL); i++) for (let j = Math.floor((z - r) / BLOCK_CELL); j <= Math.floor((z + r) / BLOCK_CELL); j++) {
       for (const b of this.byCell.get(KEY(i, j)) ?? []) if (!b.built && !b.queued && Math.hypot(b.cx - x, b.cz - z) - b.r < r) { b.queued = true; want.push(b); }
     }
     if (want.length) { this.queue.push(...want); this.queue.sort((a, b) => Math.hypot(a.cx - x, a.cz - z) - Math.hypot(b.cx - x, b.cz - z)); }
-    while (this.queue.length && performance.now() - t0 < ms) this.build(this.queue.shift());
-    return this.queue.length;
+    while ((this.cur || this.queue.length) && performance.now() - t0 < ms) {
+      const job = this.cur ?? (this.cur = this.build(this.queue.shift()));
+      if (job.next().done) this.cur = null;
+    }
+    return this.pending;
   }
-  build(b) {
+  /** Blocks queued or under way. */
+  get pending() { return this.queue.length + (this.cur ? 1 : 0); }
+  /** One block's walk lines (a generator: it yields every SLICE samples, see ensure). */
+  *build(b) {
     b.built = true;
     const { onSidewalk, surface } = this.ctx, Q = inset(b.P, OFF);
     let area = 0;
@@ -188,6 +197,7 @@ class Walkways {
         let mask = 0;
         for (let k = 0; k < LANES.length; k++) if (onSidewalk(x + nx * LANES[k], z + nz * LANES[k], 0.3)) mask |= 1 << k;
         S.push({ x, z, tx, tz, nx, nz, mask });
+        if (S.length % SLICE === 0) yield;
       }
     }
     if (S.length < 8) return;
@@ -209,13 +219,17 @@ class Walkways {
       if (sp.n < 8) continue; // (under 12 m: a nook, not a walk)
       const n = sp.n, run = { n, closed: sp.closed, x: new Float32Array(n), z: new Float32Array(n), y: new Float32Array(n), tx: new Float32Array(n), tz: new Float32Array(n),
         nx: new Float32Array(n), nz: new Float32Array(n), mask: new Uint8Array(n), w: new Float32Array(n * 5) };
+      const ws = new Array(n);
       for (let k = 0; k < n; k++) {
         const s = S[(sp.from + k) % S.length];
         run.x[k] = s.x; run.z[k] = s.z; run.tx[k] = s.tx; run.tz[k] = s.tz; run.nx[k] = s.nx; run.nz[k] = s.nz; run.mask[k] = s.mask;
         run.y[k] = groundAt(s.x, s.z) + (surface?.heightAt?.(s.x, s.z) ?? 0);
-        const w = this.zoneOf(s.x, s.z);
-        run.w.set(w, k * 5);
-        const ck = KEY(Math.floor(s.x / CELL), Math.floor(s.z / CELL));
+        run.w.set((ws[k] = this.zoneOf(s.x, s.z)), k * 5);
+        if (k % (SLICE * 4) === SLICE * 4 - 1) yield; // (the ground and zone lookups: cheaper than the five lane tests)
+      }
+      // (filed for spawning only once it's whole: no one is put on a run that's half laid out)
+      for (let k = 0; k < n; k++) {
+        const w = ws[k], s = S[(sp.from + k) % S.length], ck = KEY(Math.floor(s.x / CELL), Math.floor(s.z / CELL));
         let c = this.cells.get(ck);
         if (!c) this.cells.set(ck, (c = { refs: [], w: new Float32Array(5), cx: (Math.floor(s.x / CELL) + 0.5) * CELL, cz: (Math.floor(s.z / CELL) + 0.5) * CELL }));
         c.refs.push(run, k);
@@ -458,7 +472,11 @@ export class SidewalkCrowd {
     if (Math.hypot(pl.x - this.lastX, pl.z - this.lastZ) > 150) this.filled = false;
     this.lastX = pl.x; this.lastZ = pl.z;
     const C = this.centre();
-    this.stats.blocksQueued = this.walkways.ensure(C.x, C.z, B.radius + 40, this.filled ? B.buildMs : B.buildMs * 4);
+    // (the budget is a drawn frame's, shared by its steps — cull starts the next — so a slow frame that runs more steps
+    // doesn't build more and slow the next one too; with no renderer culling, each step gets the lot)
+    const budget = (this.filled ? B.buildMs : B.buildMs * 4) - (this.culled ? this.buildSpent ?? 0 : 0), t = performance.now();
+    this.stats.blocksQueued = this.walkways.ensure(C.x, C.z, B.radius + 40, Math.max(0, budget));
+    this.buildSpent = (this.buildSpent ?? 0) + performance.now() - t;
     this.time += dt;
     if ((this.clock -= dt) <= 0 || !this.filled) { this.clock = TICK; this.census(C); }
     this.transit(Math.min(dt, 0.1), C);
@@ -495,7 +513,7 @@ export class SidewalkCrowd {
     const first = !this.filled;
     let n = first ? target : B.spawn;
     while (this.walkers.length < target && n-- > 0) if (!this.spawn(pl.x, pl.z, R, first)) break;
-    if (first && this.walkways.queue.length === 0) this.filled = true;
+    if (first && this.walkways.pending === 0) this.filled = true;
     this.crossFill(pl, first);
     this.stats.target = target;
     this.stats.active = this.walkers.length;
@@ -1336,6 +1354,7 @@ export class SidewalkCrowd {
     this.minAngle = minAngle || this.minAngle; // (for noticed(), with this frame's view and skyline)
     this._occ = occ;
     this.culled = true;
+    this.buildSpent = 0; // (a new frame: the walk lines' build budget starts afresh, see update)
     _fr.setFromProjectionMatrix(_vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     const P = _fr.planes, lists = this._lists ?? (this._lists = this.meshes.map(() => ({ close: [], near: [], far: [], lod: [] })));
     for (const L of lists) { L.close.length = 0; L.near.length = 0; L.far.length = 0; L.lod.length = 0; }

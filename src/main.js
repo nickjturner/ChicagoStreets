@@ -277,7 +277,14 @@ void RE_IndirectDiffuse_Toon(`,
   sight.occlusion = drawDistance.occlusion ?? null; // (the buildings' height map: its `strict` test)
   traffic.sight = sight;
   city.eggs.sight = sight;
+  // Every material's shaders, built behind the splash. The scene is drawn into the comic filter's target, and three.js
+  // builds a program for the target it draws into (its colour space and tone mapping), so compile against that one:
+  // against the canvas each program was built again the first time its thing came into view, a hitch each on a phone
+  // (some 30 of them in a few minutes' drive: fountains, the lions, the eggs' people, hydrant spray, …).
+  const drawTarget = renderer.getRenderTarget();
+  if (comic.enabled) renderer.setRenderTarget(comic.target);
   city.props.prewarm(renderer, scene, camera);
+  renderer.setRenderTarget(drawTarget);
   rig.snap(player);
 
   const hud = new HUD(map);

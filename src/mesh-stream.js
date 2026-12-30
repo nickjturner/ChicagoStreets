@@ -246,5 +246,17 @@ export class MeshStream {
       this.warmers.push(mesh);
       this.group.add(mesh);
     }
+    // (and the fog silhouettes' — silhouetteMesh: position only, never in the shadows — which only come once a far
+    // square is fogged, after the splash)
+    const p = new Float32Array(9), geo = new THREE.BufferGeometry();
+    for (let i = 0; i < 3; i++) { p[i * 3] = this.focus.x; p[i * 3 + 2] = this.focus.z; }
+    geo.setAttribute('position', new THREE.BufferAttribute(p, 3));
+    const sil = new THREE.Mesh(geo, fogSilhouetteMaterial());
+    sil.castShadow = sil.receiveShadow = false;
+    sil.frustumCulled = false;
+    sil.matrixAutoUpdate = false;
+    sil.name = 'shader-warmer';
+    this.warmers.push(sil);
+    this.group.add(sil);
   }
 }

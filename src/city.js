@@ -64,16 +64,34 @@ import { breathe } from './breathe.js';
 const UP = [0, 1, 0];
 
 // --- small helpers -------------------------------------------------------------------------
-/** Inside a keep-clear zone? Polygon zones cache a bounding box: the list runs to a couple of thousand entries
- *  (wall strips, court fences, the Metra cut) and every lamp, tree and prop asks. */
+/** Inside a keep-clear zone? The list runs to a couple of thousand entries (wall strips, court fences, the Metra cut)
+ *  and every lamp, tree and prop asks — and the sidewalk crowd asks five times every 1.5 m of a block's walk line as
+ *  you drive. So the zones are filed by KEEP_CELL square of their bounding box (the list only ever grows: new entries
+ *  are filed at the next ask) and a point tests only its own square's. */
+const KEEP_CELL = 32; // m
+const keepIndex = new WeakMap(); // list → { n: entries filed so far, cells: Map(square → entries) }
 function inKeepClear(list, x, z) {
-  for (const c of list) {
+  let ix = keepIndex.get(list);
+  if (!ix) keepIndex.set(list, (ix = { n: 0, cells: new Map() }));
+  while (ix.n < list.length) {
+    const c = list[ix.n++];
+    let x0, x1, z0, z1;
     if (c.poly) {
-      let b = c._bb;
-      if (!b) {
-        b = c._bb = [Infinity, -Infinity, Infinity, -Infinity];
-        for (const [px, pz] of c.poly) { b[0] = Math.min(b[0], px); b[1] = Math.max(b[1], px); b[2] = Math.min(b[2], pz); b[3] = Math.max(b[3], pz); }
-      }
+      const b = c._bb = [Infinity, -Infinity, Infinity, -Infinity];
+      for (const [px, pz] of c.poly) { b[0] = Math.min(b[0], px); b[1] = Math.max(b[1], px); b[2] = Math.min(b[2], pz); b[3] = Math.max(b[3], pz); }
+      [x0, x1, z0, z1] = b;
+    } else if (c.r) [x0, x1, z0, z1] = [c.x - c.r, c.x + c.r, c.z - c.r, c.z + c.r];
+    else [x0, x1, z0, z1] = [c.x0, c.x1, c.z0, c.z1];
+    // (a zone with a NaN bound never matched a point: it's filed nowhere)
+    for (let i = Math.floor(x0 / KEEP_CELL); i <= Math.floor(x1 / KEEP_CELL); i++) for (let j = Math.floor(z0 / KEEP_CELL); j <= Math.floor(z1 / KEEP_CELL); j++) {
+      const k = i * 65536 + j;
+      (ix.cells.get(k) ?? ix.cells.set(k, []).get(k)).push(c);
+    }
+  }
+  const here = ix.cells.get(Math.floor(x / KEEP_CELL) * 65536 + Math.floor(z / KEEP_CELL));
+  if (here) for (const c of here) {
+    if (c.poly) {
+      const b = c._bb;
       if (x >= b[0] && x <= b[1] && z >= b[2] && z <= b[3] && inRing(x, z, c.poly)) return true;
     } else if (c.r ? Math.hypot(x - c.x, z - c.z) < c.r : x > c.x0 && x < c.x1 && z > c.z0 && z < c.z1) return true;
   }

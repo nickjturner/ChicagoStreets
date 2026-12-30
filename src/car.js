@@ -630,6 +630,34 @@ function taxiLettering(pb, cy, cz, half) {
   })));
 }
 
+// A big vehicle's body and wheels (car-heavy.js) are thousands of extruded, creased and lathed faces: 10–20 ms to write
+// on a fast laptop, a long frame on a phone, every time an ambulance, a fire engine or a garbage truck turns up (each
+// ambient event). What's written depends only on the kind, the colour and the variant, so each is written once and its
+// arrays copied after. (Float32 copies: build() makes Float32 attributes of them anyway, so the model comes out the same.)
+// Only the kinds the ambient events bring out again and again are kept (about 1 MB a look): the traffic's buses and vans
+// are built once, at the start.
+const PART_CACHE = new Map(); // key → { pos, nrm, col, lamp, out }
+const PART_KINDS = new Set(['ambulance', 'fire', 'garbage']);
+const PART_KEEP = 8; // entries kept (the oldest goes first)
+function cachedParts(pb, key, write) {
+  const hit = key != null ? PART_CACHE.get(key) : null;
+  if (!hit) {
+    const n0 = [pb.pos.length, pb.nrm.length, pb.col.length, pb.lamp.length];
+    const out = write();
+    if (key != null) {
+      if (PART_CACHE.size >= PART_KEEP) PART_CACHE.delete(PART_CACHE.keys().next().value);
+      PART_CACHE.set(key, { pos: Float32Array.from(pb.pos.slice(n0[0])), nrm: Float32Array.from(pb.nrm.slice(n0[1])), col: Float32Array.from(pb.col.slice(n0[2])), lamp: Float32Array.from(pb.lamp.slice(n0[3])), out: out === undefined ? undefined : structuredClone(out) });
+    }
+    return out;
+  }
+  for (const k of ['pos', 'nrm', 'col', 'lamp']) { const src = hit[k], dst = pb[k]; for (let i = 0; i < src.length; i++) dst.push(src[i]); }
+  return hit.out === undefined ? undefined : structuredClone(hit.out); // (its own copy: the brake boxes, the seats)
+}
+function heavyBody(pb, kind, color, variant) {
+  const key = PART_KINDS.has(kind) && (typeof color === 'string' || typeof color === 'number') ? `body|${kind}|${color}|${variant}` : null;
+  return cachedParts(pb, key, () => HEAVY_KINDS[kind](pb, color, { LAMP, starOfLife, variant }));
+}
+
 export function buildCarModel(kind, color, { steerable = false, variant = 0 } = {}) {
   // the photoreal test's high-detail cars (car-hq.js; ?hq=0 for these low-poly ones)
   if (isHQ(kind)) {
@@ -648,7 +676,7 @@ export function buildCarModel(kind, color, { steerable = false, variant = 0 } = 
   let heavy = null; // the big vehicles in the cars' graphic language (car-heavy.js)
 
   if (HQ_ON && HEAVY_KINDS[kind]) {
-    heavy = HEAVY_KINDS[kind](pb, color, { LAMP, starOfLife, variant });
+    heavy = heavyBody(pb, kind, color, variant);
     ({ length, width, wheelZ, wheelX, wheelR } = heavy);
     seats = heavy.seats ?? null;
     extraAxle = heavy.extraAxle ?? null;
@@ -1203,9 +1231,12 @@ export function buildCarModel(kind, color, { steerable = false, variant = 0 } = 
   const wheelAt = heavy ? (pbb, x, y, z, s) => heavyWheel(pbb, x, y, z, wheelR, heavy.tyreW, s, heavy.wheel)
     : (pbb, x, y, z, s) => { pbb.wheel(x, y, z, wheelR, 0.56, TYRE); hubs(pbb, x, y, z, s); };
   const rearZ = wheelZRear ?? -wheelZ;
-  for (const s of [-1, 1]) wheelAt(wp, s * wheelX, wheelR, rearZ, s);
-  if (!steerable) for (const s of [-1, 1]) wheelAt(wp, s * wheelX, wheelR, wheelZ, s);
-  if (extraAxle != null) for (const s of [-1, 1]) wheelAt(wp, s * wheelX, wheelR, extraAxle, s);
+  // (a big vehicle's lathed wheels: the same for every one of its kind and variant, so cached like its body)
+  cachedParts(wp, heavy && PART_KINDS.has(kind) ? `wheels|${kind}|${variant}|${steerable}` : null, () => {
+    for (const s of [-1, 1]) wheelAt(wp, s * wheelX, wheelR, rearZ, s);
+    if (!steerable) for (const s of [-1, 1]) wheelAt(wp, s * wheelX, wheelR, wheelZ, s);
+    if (extraAxle != null) for (const s of [-1, 1]) wheelAt(wp, s * wheelX, wheelR, extraAxle, s);
+  });
   root.add(assembleVehicle(wp.build()));
   const frontWheels = [];
   if (steerable) {

@@ -156,6 +156,10 @@ export class AmbientEvents {
     this._truckSpotsRetryAt = 0;
     this.cool = TEST_GAP ? 2 : FIRST_GAP;
     this.lastType = null;
+    // the vehicles these events bring out, built once now, behind the splash, so the first of each to turn up isn't a long
+    // frame on a phone (~20–30 ms each on a fast laptop): the squad car's kits (the traffic never builds one) and the fire
+    // engine's, the ambulance's and the garbage truck's bodies and wheels (car.js keeps those to copy)
+    for (const [kind, color] of [['police', '#1b1c22'], ['fire', '#c8202a'], ['ambulance', '#f4f4f0'], ['garbage', GARBAGE.color]]) buildCarModel(kind, color);
     this.centres = new Map(); // a street's centreline in a direction of travel (kerb placement)
     // shared blinking lens materials: every ambient siren and hazard light flashes together, so the
     // whole layer costs two materials and two geometries, not one per car
