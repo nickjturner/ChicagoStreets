@@ -481,6 +481,35 @@ function hoodCowl(pb, Y, color, N = 12) {
   for (let i = 0; i < O.length; i++) { const j = (i + 1) % O.length; quadN(pb, [O[i], O[j], I[j], I[i]], [up, up, up, up], color, below); }
 }
 
+/** Where a beanie's folded cuff starts at each angle round the head (0 ahead): above the brows, over the ear tops. */
+const BEANIE_LINE = [[0, 1.656], [1.1, 1.638], [1.75, 1.626], [Math.PI, 1.608]];
+/**
+ * A knitted beanie (Y: the figure's height scale): a folded cuff round the head from BEANIE_LINE, standing well proud of
+ * the crown with hard creases at its fold and its top edge and ribbed in two shades, then the crown, knit in faint ribs
+ * that close in to a soft rounded top a little above the head. N: sides round.
+ */
+function beanie(pb, Y, color, N = 16, { ribs = true } = {}) {
+  const cols = Array.from({ length: N }, (_, j) => {
+    const tt = Math.PI / 2 + Math.PI / N + (j / N) * Math.PI * 2, c = Math.cos(tt), sn = Math.sin(tt);
+    return { psi: Math.atan2(c, sn), dx: Math.sign(c) * Math.abs(c) ** (2 / 2.25), dz: Math.sign(sn) * Math.abs(sn) ** (2 / 2.25) };
+  });
+  const at0 = (q, dy, grow) => { const y = lineAt(BEANIE_LINE, q.psi) + dy, S = at(HEAD, y); return [(S.a + grow) * q.dx, Y(y), S.cz + (S.b + grow) * q.dz]; };
+  const rib = (band, i) => (ribs && i % 2 ? shade(color, 0.82) : color);
+  // the cuff: rolled under at its foot, its face, its fold over at the top
+  const cuff = [[-0.003, 0.01], [0.002, 0.022], [0.04, 0.023], [0.047, 0.014]].map(([dy, g]) => cols.map((q) => at0(q, dy, g)));
+  loft(pb, cuff, (band, i) => (band === 1 ? rib(band, i) : shade(color, 0.9)), { creases: [1, 2] });
+  // the crown: a soft dome from just inside the fold, over the head, to a rounded top ~4.5 cm above the crown of it
+  const ytop = CROWN + 0.045, steps = 6, crown = [];
+  for (let k = 0; k <= steps; k++) {
+    const th = ((k / steps) * Math.PI) / 2, c = Math.cos(th), sn = Math.sin(th);
+    crown.push(cols.map((q) => {
+      const y0 = lineAt(BEANIE_LINE, q.psi) + 0.045, S = at(HEAD, y0), g = 0.017 + 0.006 * Math.sin(th * 2); // (a little slack in the knit)
+      return [(S.a + g) * q.dx * c, Y(y0 + (ytop - y0) * sn), S.cz * c + (S.b + g) * q.dz * c - 0.008 * sn];
+    }));
+  }
+  loft(pb, crown, (band, i) => (ribs && i % 2 ? shade(color, 0.93) : color));
+}
+
 /** A baseball cap's peak (unscaled y): curved across, out from the crown's front (dir 1; −1: worn backwards). */
 function capPeak(pb, P, c, dir = 1, t = 0.02, { y0 = 1.652, len: L = 0.074, droop = 0.01 } = {}) {
   const K = 6, H = at(HEAD, y0), pts = [], th = 0.008;
@@ -717,7 +746,7 @@ export function buildPerson(o = {}) {
   const earsHidden = ['long', 'fringe', 'bob', 'afro'].includes(W.hairStyle) || W.hoodUp || o.trapper;
   if (!far && !earsHidden) for (const sx of [-1, 1]) ear(pb, headAt, P, sx, shade(skin, 0.94), near ? 6 : 5); // the ears
   // the hair: a shell over the round crown down to its hairline (shellRings), in its style
-  const capped = !!(o.cap || o.trapper || W.head), hs = W.hairStyle, NHH = far ? 8 : near ? 20 : 14, lk = far ? 0 : 1;
+  const capped = !!(o.cap || o.trapper || W.head), hs = W.hairStyle, NHH = far ? 8 : near ? 20 : 14, lk = far || capped ? 0 : 1; // (no locks under a hat)
   const shell = (K, t, top, c, opt = {}) => loft(pb, shellRings(NHH, K, t, top, { ...opt, far, ...(far ? { steps: 3 } : {}) }).map((R) => R.map(([x, y, z]) => [x, P(y), z])), c, { capEnd: true });
   if (hs !== 'bald' && !o.trapper && !W.hoodUp) {
     const hc = hs === 'buzz' ? mix(hair, skin, 0.35) : hair;
@@ -741,10 +770,7 @@ export function buildPerson(o = {}) {
     shell(LINES.cap, 0.02, 0.03, capC);
     capPeak(pb, P, capC, W.backCap && !o.cap ? -1 : 1);
   }
-  if (W.head === 'beanie') {
-    shell(LINES.beanie, 0.018, 0.045, W.headCol);
-    if (!far) loft(pb, [ring(NH, P(1.638), H0.a + 0.024, H0.b + 0.024, 0, H0.cz - 0.004, 2.3), ring(NH, P(1.672), H0.a + 0.024, H0.b + 0.024, 0, H0.cz - 0.004, 2.3)], shade(W.headCol, 0.8)); // its turn-up, above the eyes
-  }
+  if (W.head === 'beanie') beanie(pb, P, W.headCol, far ? 8 : near ? 20 : 14, { ribs: !far }); // a knitted beanie, its cuff folded up
   if (o.trapper) {
     const fur = o.fur ?? '#8a6a48';
     loft(pb, [ring(NH, P(1.625), H0.a + 0.014, H0.b + 0.014, 0, H0.cz, 2.3), ring(NH, P(1.752), H0.a * 0.8, H0.b * 0.8, 0, H0.cz, 2.3)], o.trapper, { capEnd: true });
@@ -1009,7 +1035,7 @@ export function crowdCut(cut, pose = 'stand', tier = false) {
   if (close && !(fem && (base === 'tee' || base === 'coat' || base === 'jacket'))) for (const sx of [-1, 1]) b.as(SKIN, 0, () => ear(b, headAt, Y, sx, '#eeeeee', 6));
   const shellB = (slot, K, t, top, opt = {}, col = W) => b.as(slot, 0, () => loft(b, shellRings(close ? (opt.locks ? 18 : 14) : N, K, t, top, { ...opt, far: !close, ...(far ? { steps: 2 } : {}) }).map((R) => R.map(([x, y, z]) => [x, Y(y), z])), col, { capEnd: true }));
   const lk2 = close ? 1 : 0; // (the close cut's hair in locks)
-  if (base === 'puffer') shellB(HAIR, LINES.beanie, 0.018, 0.045); // (a beanie: its colour the hair slot's)
+  if (base === 'puffer') b.as(HAIR, 0, () => beanie(b, Y, W, far ? 6 : close ? 16 : 10, { ribs: !far })); // (a beanie: its colour the hair slot's)
   else if (capOn) { if (!far) shellB(FIX, LINES.short, 0.008, 0.014, { steps: 2 }, '#2a1d16'); shellB(HAIR, LINES.cap, 0.02, 0.03); b.as(HAIR, 0, () => capPeak(b, Y, W)); }
   else if (fem && (base === 'tee' || base === 'coat')) shellB(HAIR, LINES.long, 0.012, 0.02, { drop: 1.35, flare: 0.012, locks: lk2 });
   else if (fem && base === 'jacket') shellB(HAIR, LINES.bob, 0.016, 0.022, { drop: 1.49, flare: 0.016, locks: lk2 });
