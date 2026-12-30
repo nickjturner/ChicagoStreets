@@ -22,6 +22,8 @@ import { buildLaSallePlaza } from './lasalle.js';
 import { buildChasePlaza } from './chase-plaza.js';
 import { theatreSign } from './theatre-sign.js';
 import { aicLions } from './aic-lions.js';
+import { aicBanners } from './aic-banners.js';
+import { aicFront, aicStair, LOGGIA } from './aic-front.js';
 import { LIB, libraryBays, libraryDress } from './library-dress.js';
 import * as gothic from './churches.js';
 import { WINTER } from './calendar.js';
@@ -1595,12 +1597,14 @@ const BUILDERS = {
   // with the galleries behind and Renzo Piano's Modern Wing under its floating "flying carpet" roof.
   artinst(ctx, lm) {
     const { B, world, occluders } = ctx;
-    const lime = '#ddd4c0', limeDark = '#c7bda7', roofC = '#cfc5b0', banner = ['#c8323c', '#e0782f', '#c8323c'];
+    const lime = '#ddd4c0', limeDark = '#c7bda7', roofC = '#cfc5b0';
     const ring = lm.outlines.reduce((a, b) => (b.length > a.length ? b : a));
-    for (const o of lm.outlines) B.building({ outer: o, holes: [] }, 0, 13, lime, stone('#6d7890'), roofC);
     // the Michigan Ave front: OSM maps the central entrance pavilion as a short wall jutting out a few
     // metres from the long Allerton facade; find both
     const f = frontEdge(ring, -1, 0);
+    // the galleries behind, kept a metre back of the front's walls (its arches are cut right through)
+    const behind = (o) => (f ? o.map(([x, z]) => { const n = (x - f.x) * f.nx + (z - f.z) * f.nz + 6; return n > 0 ? [x - f.nx * n, z - f.nz * n] : [x, z]; }) : o);
+    for (const o of lm.outlines) B.building({ outer: behind(o), holes: [] }, 0, 13, lime, stone('#6d7890'), roofC);
     if (f) {
       const F = { x: f.x, z: f.z, nx: f.nx, nz: f.nz, tx: f.tx, tz: f.tz };
       const tOf = (x, z) => (x - f.x) * f.tx + (z - f.z) * f.tz, nOf = (x, z) => (x - f.x) * f.nx + (z - f.z) * f.nz;
@@ -1609,47 +1613,19 @@ const BUILDERS = {
       let t0 = -f.half, t1 = f.half;
       for (const e of facade) { const tc = tOf(e.x, e.z); t0 = Math.min(t0, tc - e.half); t1 = Math.max(t1, tc + e.half); }
       const W = Math.min(t1 - t0, 110), tc = (t0 + t1) / 2, D = 46, PW = f.half * 2;
-      const rot = Math.atan2(f.tx, f.tz), nrot = Math.atan2(f.nx, f.nz);
-      // the Allerton building (1893): the taller limestone block along the whole Michigan Ave front
+      const nrot = Math.atan2(f.nx, f.nz);
+      // the Allerton building (1893): the limestone block along the whole Michigan Ave front, and the front itself —
+      // pediment, loggia, blind arcades (aic-front.js)
       const [ax, az] = [f.x + f.tx * tc - f.nx * (dep + D / 2 - 0.2), f.z + f.tz * tc - f.nz * (dep + D / 2 - 0.2)];
-      B.building({ outer: rectRing(ax, az, W, D, nrot), holes: [] }, 0, 20, lime, stone('#5e6a80'), roofC);
-      faceBox(B, F, tc, 20.6, -dep + 0.5, W + 1.2, 1.2, 1.4, limeDark); // cornice
-      faceBox(B, F, tc, 1.6, -dep + 0.35, W, 3.2, 0.5, limeDark); // rusticated base
-      for (let t = t0 + 5; t <= t1 - 5; t += 5.2) { // arched windows of the piano nobile
-        if (Math.abs(t) < f.half + 1.5) continue;
-        faceBox(B, F, t, 11.5, -dep + 0.26, 2.6, 6, 0.1, '#46506a', { cast: false });
-        faceBox(B, F, t, 14.8, -dep + 0.26, 1.8, 0.7, 0.1, '#46506a', { cast: false });
-      }
-      // the entrance pavilion (OSM's own projection), rising above the block with an attic
-      faceBox(B, F, 0, 11.75, (0.3 - dep) / 2, PW, 23.5, dep + 0.3, lime);
-      faceBox(B, F, 0, 23.9, 0.1, PW + 1, 1.2, 1.4, limeDark); // its cornice
-      faceBox(B, F, 0, 25.6, -1.2, PW - 6, 2.4, 2.6, lime); // attic
-      faceBox(B, F, 0, 18.4, 0.75, PW + 0.4, 1.3, 1.2, limeDark); // entablature, on the columns
-      // engaged Corinthian columns across the upper storey, the exhibition banners hung between them
-      const cols = [-3, -1, 1, 3].map((k) => (k * PW) / 8);
-      for (const t of cols) {
-        const x = f.x + f.tx * t + f.nx * 0.75, z = f.z + f.tz * t + f.nz * 0.75;
-        B.geometry(GEO.cyl8, place(x, 12.4, z, 0.6, 10.8, 0.6), '#ece5d4');
-        B.obox(x, 17.5, z, 1.6, 0.6, 1.6, rot, limeDark); // capital
-        B.obox(x, 6.85, z, 1.5, 0.5, 1.5, rot, limeDark); // base
-      }
-      faceBox(B, F, 0, 6.3, 0.6, PW + 0.4, 0.6, 1.0, limeDark); // belt course the columns stand on
-      for (let i = 0; i < 3; i++) faceBox(B, F, (cols[i] + cols[i + 1]) / 2, 12.2, 0.42, 1.9, 6.6, 0.06, banner[i % 3], { cast: false });
-      // three arched doorways at the top of the stair
-      for (const t of [-PW / 4, 0, PW / 4]) {
-        faceBox(B, F, t, 3.2, 0.31, 3.4, 4.4, 0.06, '#2f2a38', { cast: false });
-        faceBox(B, F, t, 5.7, 0.31, 2.4, 0.6, 0.06, '#2f2a38', { cast: false });
-      }
-      // flags on 45° poles over the outer doorways: the Stars and Stripes and the Chicago flag
-      for (const [t, kind] of [[-PW / 4, 'usa'], [PW / 4, 'chicago']]) artFlag(B, F, t, 7.2, 0.9, kind);
-      // the broad granite stair down to the Michigan Ave sidewalk (each step a little shorter), lions at its foot
-      // (the forecourt lawns stand 0.35 m proud of the street, so the stair rises from a plinth at that height)
-      const SW = PW + 6, L0 = 6.2, steps = 5, base = 0.42, rise = 0.24;
-      faceBox(B, F, 0, base / 2, L0 / 2 + 0.3, SW + 0.6, base, L0 + 0.6, '#cfc7b4');
-      for (let k = 0; k < steps; k++) {
-        const Lk = L0 - k * (L0 / steps), top = base + (k + 1) * rise;
-        faceBox(B, F, 0, top / 2, Lk / 2, SW - k * 0.8, top, Lk, k % 2 ? '#e4ddcc' : '#d9d1bf');
-      }
+      B.building({ outer: rectRing(ax, az, W, D, nrot), holes: [] }, 0, 17.2, '#d3c5a4', { style: 0, color: '#5e6a80' }, roofC);
+      (ctx.dynamic ??= []).push(aicFront(B, F, { hw: f.half + 0.9, dep, t0: tc - W / 2, t1: tc + W / 2, D }));
+      // the two exhibition banners, hung in the loggia's outer arches (aic-banners.js)
+      (ctx.dynamic ??= []).push(aicBanners([[1, 'pitchfork'], [-1, 'sunflowers']].map(([sd, art]) => ({ art, x: f.x + f.tx * sd * LOGGIA.pitch + f.nx * LOGGIA.back, z: f.z + f.tz * sd * LOGGIA.pitch + f.nz * LOGGIA.back, nx: f.nx, nz: f.nz }))));
+      // flags on 45° poles off the outer columns' feet: the Stars and Stripes and the Chicago flag
+      for (const [sd, kind] of [[1, 'usa'], [-1, 'chicago']]) artFlag(B, F, sd * LOGGIA.pitch * 1.5, 8.9, 1.3, kind);
+      // the broad stone stair down to the Michigan Ave sidewalk, lions at its foot
+      const SW = PW + 6, L0 = 6.2;
+      aicStair(B, F, { w: SW, out: L0 });
       world.addPolygon(rectRing(f.x + f.nx * (L0 / 2), f.z + f.nz * (L0 / 2), SW, L0, nrot));
       // Kemeys's bronze lions on their granite pedestals, either side of the stair's foot, facing the avenue: the
       // north one roaring, the south one on the prowl, both wreathed in December (aic-lions.js); the pedestal a plain

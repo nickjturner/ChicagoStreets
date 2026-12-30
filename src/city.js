@@ -792,7 +792,7 @@ function buildBuildings(ctx) {
     if (sig?.build) {
       // a building drawn its own way (signature.js): on its footprint, or its parts, as the walls it shares are pulled in
       const part = (k) => (b.parts?.[k] ? shell(b.parts[k].o, at.parts?.[k]) : null);
-      const r = sig.build(B, b, { keepClear, overheads, part, ring: shell(b.o, at.o), dynamic: (ctx.dynamic ??= []) });
+      const r = sig.build(B, b, { world: ctx.world, keepClear, overheads, part, ring: shell(b.o, at.o), dynamic: (ctx.dynamic ??= []) });
       if (r) {
         const box = (o, y0, y1) => {
           let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;

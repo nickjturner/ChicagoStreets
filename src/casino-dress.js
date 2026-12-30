@@ -20,7 +20,7 @@ const SCRIPT = '"Snell Roundhand", "Brush Script MT", "Segoe Script", "Lucida Ha
 const GOLD = '#d7a948', GOLD_DK = '#9c7428';
 
 /** Toon with a painted map and an emissive map that comes up after dark (`floor`: its share by day). */
-function paintedToon(map, emissiveMap, { floor = 0.15, key, color = '#ffffff', both = false }) {
+export function paintedToon(map, emissiveMap, { floor = 0.15, key, color = '#ffffff', both = false }) {
   const m = new THREE.MeshToonMaterial({ color, map, emissiveMap, emissive: emissiveMap ? 0xffffff : 0x000000, gradientMap: getGradientMap(), side: both ? THREE.DoubleSide : THREE.FrontSide });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uNight = nightLevel;
