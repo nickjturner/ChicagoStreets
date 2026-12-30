@@ -275,10 +275,11 @@ function leanBodyWarp(kit) {
       const T = top(z), r = R(z), u = ax / s.hw; // (u: the curve back in plan goes by this, not by height: no shear up the flank)
       let y = y0;
       if (!s.overTop || y0 < T + 0.005) [ax, y] = roundCorner(ax, y0, s.hw - r, T - r, r, s.bevel, segs); // (overTop: not what stands over the top line, as a pickup's bed sides)
-      let k = 1;
-      if (y < S) k -= s.roll * (1 - Math.max(0, (y - s.yB) / (S - s.yB))) ** 2; // (rolling in to the sills)
-      else k -= s.leanIn * Math.min(1, (y - S) / Math.max(0.05, T - S)) ** 2; // (and a little over the shoulder)
       const E = z < 0 ? s.rearEnd ?? s : s, f = Math.max(0, Math.min(1, (Math.abs(z) - zs) / s.endLen)), f2 = f * f;
+      const roll = s.roll + ((E.roll ?? s.roll) - s.roll) * f; // (rearEnd.roll: the tail's own, less tucked under than the flanks)
+      let k = 1;
+      if (y < S) k -= roll * (1 - Math.max(0, (y - s.yB) / (S - s.yB))) ** 2; // (rolling in to the sills)
+      else k -= s.leanIn * Math.min(1, (y - S) / Math.max(0.05, T - S)) ** 2; // (and a little over the shoulder)
       k *= 1 - E.pinch * f2;
       if (H) { // the haunches: the flank swelling out over each wheel, from over the arch's foot up through the shoulder
         const t = Math.min(1, Math.abs(Math.abs(z) - s.wheelZ) / H.w);
@@ -1093,13 +1094,15 @@ function buildHardware(s, d) {
 // tall flanks rolling in under a shoulder line through the handles; dark glass with a black B-pillar; flat disc wheel
 // covers.
 const SEDAN = {
-  L: 4.85, W: 2.3, hw: 1.05, yB: 0.2, wheelR: 0.36, wheelZ: 1.45, wheelX: 0.84, tyreW: 0.28, rimFrac: 0.74, archR: 0.415, bevel: 0.07,
+  L: 4.85, W: 2.3, hw: 1.05, yB: 0.2, wheelR: 0.36, wheelZ: 1.45, wheelX: 0.84, rearX: 0.88, tyreW: 0.28, rimFrac: 0.74, archR: 0.415, bevel: 0.07,
   // (every outward corner rounded at least as much as the bevel (0.07): a tighter one folds over when the flank is set in)
   body: [[2.18, 0.21, 0.08], [2.36, 0.28, 0.1], [2.43, 0.46, 0.14], [2.425, 0.72, 0.1], [2.37, 0.94, 0.2], [1.85, 1.0, 0.35], [1.15, 1.015, 0.12],
-    [-1.5, 1.07, 0.2], [-2.15, 1.1, 0.12], [-2.38, 1.115, 0.08], [-2.45, 0.98, 0.08], [-2.46, 0.6, 0.14], [-2.36, 0.22, 0.08]],
+    [-1.5, 1.07, 0.2], [-2.15, 1.1, 0.12], [-2.38, 1.115, 0.08], [-2.45, 0.98, 0.08], [-2.46, 0.6, 0.14], [-2.43, 0.21, 0.08]],
   belt: 1.04, roof: 1.54, th: 0.28, endK: 0.22, pinch: 0.1, endLen: 1.0, shoulder: 0.86, roll: 0.15, leanIn: 0.02,
   haunch: { w: 0.7, b: 0.035 }, // (the flank swelling 3.5 cm over each wheel, fading out 0.7 m either side)
-  rearEnd: { endK: 0.1, pinch: 0.07 },
+  // (the tail stands square and wide on the road, as the coupe's: narrowing and tucked under like a hull, it looked afloat
+  // from the chase camera (the user))
+  rearEnd: { endK: 0.1, pinch: 0.025, roll: 0.035 },
   // (the rounded section: the top edge over endR at the hood and trunk, cabR along the cabin (z in `cab`, blending over
   // `ramp`), the roof into the side glass over `glass`; topZ: where the top line ends and the nose and tail fall away)
   round: { endR: 0.22, cabR: 0.14, cab: [-1.85, 1.2], ramp: 0.45, glass: 0.18 }, topZ: [-2.37, 2.33],
@@ -1116,7 +1119,7 @@ const SEDAN = {
 // rolled into the side glass, broad sail panels round the back glass. The tail as on the icon: a black panel sunk between
 // the deck's lip and the quarters' ends (tailPanel), a lamp at each end of it, a heavy chrome bumper with the plate in it.
 const SPORT = {
-  L: 5.0, W: 2.4, hw: 1.08, yB: 0.2, wheelR: 0.41, wheelZ: 1.55, wheelX: 0.9, tyreW: 0.33, rimFrac: 0.6, archR: 0.5, bevel: 0.022,
+  L: 5.0, W: 2.4, hw: 1.08, yB: 0.2, wheelR: 0.41, wheelZ: 1.55, wheelX: 0.9, rearX: 0.92, tyreW: 0.33, rimFrac: 0.6, archR: 0.5, bevel: 0.022,
   // (the tail face: points (r 0) at the sunk panel's top and bottom and 12 mm outside them, rows for its step)
   // (the nose 12 cm shorter than the 5 m the car is counted as (user): L stays, so its handling and collisions don't change)
   body: [[2.26, 0.2, 0.03], [2.36, 0.3, 0.05], [2.38, 0.5, 0.03], [2.38, 0.86, 0.03], [2.3, 0.93, 0.07], [0.62, 0.97, 0.14],
@@ -1135,7 +1138,7 @@ const SPORT = {
   mirror: { z: 0.5, y: 1.04 }, handles: [-0.44], doors: [0.92, -0.84],
 };
 const SUV = {
-  L: 5.0, W: 2.35, hw: 1.06, yB: 0.25, wheelR: 0.42, wheelZ: 1.55, wheelX: 0.88, tyreW: 0.3, rimFrac: 0.6, archR: 0.5, bevel: 0.035,
+  L: 5.0, W: 2.35, hw: 1.06, yB: 0.25, wheelR: 0.42, wheelZ: 1.55, wheelX: 0.88, rearX: 0.9, tyreW: 0.3, rimFrac: 0.6, archR: 0.5, bevel: 0.035,
   body: [[2.32, 0.25, 0.05], [2.46, 0.36, 0.08], [2.5, 0.62, 0.12], [2.46, 0.95, 0.1], [2.26, 1.04, 0.25], [0.98, 1.13, 0.1],
     [-2.36, 1.17, 0.07], [-2.47, 1.06, 0.07], [-2.5, 0.62, 0.1], [-2.4, 0.25, 0.05]],
   belt: 1.14, roof: 1.76, th: 0.2, endK: 0.1, pinch: 0, endLen: 1.0,
@@ -1149,7 +1152,7 @@ const SUV = {
 };
 const PICKUP = {
   overTop: true, // (the bed's sides stand over the body's top line, unrounded)
-  L: 5.5, W: 2.35, hw: 1.08, yB: 0.28, wheelR: 0.43, wheelZ: 1.75, wheelX: 0.9, tyreW: 0.31, rimFrac: 0.6, archR: 0.51,
+  L: 5.5, W: 2.35, hw: 1.08, yB: 0.28, wheelR: 0.43, wheelZ: 1.75, wheelX: 0.9, rearX: 0.925, tyreW: 0.31, rimFrac: 0.6, archR: 0.51,
   body: [[2.62, 0.28, 0.03], [2.74, 0.4, 0.06], [2.76, 0.7, 0.05], [2.74, 1.12, 0.06], [2.58, 1.19, 0.12], [1.1, 1.25, 0.08],
     [-0.8, 1.27, 0.03], [-0.82, 0.97, 0], [-2.74, 0.97, 0], [-2.76, 0.28, 0.03]],
   belt: 1.25, roof: 1.9, th: 0.17, endK: 0.07, pinch: 0, endLen: 0.9, rearEnd: { endK: 0.015, pinch: 0 }, bevel: 0.02, // (a tight edge: the bed floor runs just over the rear arches)
@@ -1309,7 +1312,11 @@ function sedanEnds(kit) {
   kit.decal(rect(-2.38, 0.83, -2.16, 0.96, 0.02), FIN.tail, { off: 0.008 }); // a plate's walls can't follow the corner's curve)
   kit.rear(rect(0.66, 0.7, 0.94, 0.76, 0.01), 0.012, FIN.ind, { inset: 0.004 });
   if (!min) kit.rear(rect(0.46, 0.7, 0.62, 0.76, 0.01), 0.012, FIN.reverse, { inset: 0.004 });
-  if (!bare) kit.rear(rect(-0.9, 0.22, 0.9, 0.36, 0.03), 0.012, FIN.black, { inset: 0.008, both: false });
+  // the black lower bumper, right across the tail and round its corners to the arches, and black sills between the wheels:
+  // no body colour near the road, so the car's dark foot runs into its contact shadow
+  kit.rear(rect(-1.045, 0.25, 1.045, 0.41, 0), 0.014, FIN.black, { inset: 0, both: false });
+  kit.decal(rect(-2.45, 0.225, -1.9, 0.41, 0), FIN.black, { off: 0.006 });
+  kit.decal(rect(-0.99, 0.225, 0.99, 0.31, 0), FIN.black, { off: 0.006 });
   plate(kit, 0.56, { rear: true });
 }
 /** The flanks: the doors' shut lines (flat dark decals), handles in the body colour on the shoulder line. */
@@ -1732,7 +1739,9 @@ function lensCentres(heads, s) {
   }
   return acc.map((c, i) => (c.n ? { x: c.x / c.n, y: c.y / c.n, z: c.z / c.n } : { x: (i ? 1 : -1) * s.hw * 0.7, y: 0.7, z: s.L / 2 }));
 }
-const wheelSpots = (s) => [[1, 1], [-1, 1], [1, -1], [-1, -1]].map(([sx, sz]) => ({ x: sx * s.wheelX, z: sz * s.wheelZ, front: sz > 0, flip: sx < 0 }));
+// (`rearX`: a rear track a touch wider than the front's, so the rear tyres show from the chase camera — only the drawn
+// wheels: model.wheelX, which the ride, the skids and the tyre tracks go by, stays)
+const wheelSpots = (s) => [[1, 1], [-1, 1], [1, -1], [-1, -1]].map(([sx, sz]) => ({ x: sx * (sz < 0 ? s.rearX ?? s.wheelX : s.wheelX), z: sz * s.wheelZ, front: sz > 0, flip: sx < 0 }));
 
 // --- materials ------------------------------------------------------------------------------------------------------------
 // Cel-shaded, like the rest of the city: the same 3-step toon ramp as the classic cars (materials.js), no reflections
@@ -1897,7 +1906,7 @@ export function buildHQModel(kind, color, { steerable = false, variant = 0 } = {
     if (hard) hard.visible = !on;
     brake.geometry = (on ? F.brake : k.brake) ?? brake0;
   };
-  root.add(api.contactShadow(s.L - 0.1, 2 * s.hw - 0.05));
+  root.add(api.contactShadow(s.L, 2 * s.hw));
   const { beam, headlights, headGlows } = api.attachLamps(root, { steerable, lenses: k.lenses, length: s.L, width: s.W });
   return {
     root, body, shell, built: { geometry: kitFor(key, 'lod').silhouette, shellCount: kitFor(key, 'lod').silhouette.getAttribute('position').count },

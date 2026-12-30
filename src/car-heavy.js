@@ -693,7 +693,8 @@ function tourbus(pb, color, { LAMP }) {
   const L = 11.2, W = 2.55, hw = W / 2, wz = 3.4, R = 0.52, AR = 0.64, yB = 0.34, fz = L / 2, BV = 0.08, DECK = 2.8;
   const CREAM = '#f3e6c4', SEAT = '#2f5fb8', FLOOR = '#7d8290', SKIRT = darker(color, 0.7), BAND = 0.98;
   const arches = [{ z: -wz, y: R, r: AR }, { z: wz, y: R, r: AR }];
-  const outline = [[fz, yB, 0.06], [fz, BAND, 0], [fz, 1.04, 0], [fz - 0.05, 2.5, 0.04], [fz - 0.1, DECK, 0.1], [-fz + 0.08, DECK, 0.1], [-fz, 2.5, 0], [-fz, BAND, 0], [-fz, yB + 0.06, 0.08], ...archPts(-wz, R, AR, yB, 14), ...archPts(wz, R, AR, yB, 14)];
+  // (a point at 2.6, front and back: the cream band's foot. The colour goes by whole triangles, so it needs an edge there)
+  const outline = [[fz, yB, 0.06], [fz, BAND, 0], [fz, 1.04, 0], [fz - 0.05, 2.5, 0.04], [fz - 0.067, 2.6, 0], [fz - 0.1, DECK, 0.1], [-fz + 0.08, DECK, 0.1], [-fz + 0.027, 2.6, 0], [-fz, 2.5, 0], [-fz, BAND, 0], [-fz, yB + 0.06, 0.08], ...archPts(-wz, R, AR, yB, 14), ...archPts(wz, R, AR, yB, 14)];
   const O = new Outline(outline), front = (y) => O.zAt(y, true), back = (y) => O.zAt(y, false);
   body(pb, outline, -hw, hw, (cx, cy, cz, nx, ny) => (ny > 0.9 && cy > DECK - 0.02 ? FLOOR : Math.abs(nx) < 0.97 && cy < BAND ? SKIRT : Math.abs(nx) < 0.97 && cy > 2.6 ? CREAM : color), { bevel: BV, segs: 2, curve: 4, arches });
   for (const p of band(-fz + BV, fz - BV, yB + BV, BAND, arches, BV)) flank(pb, p, hw, -0.004, 0.004, SKIRT);

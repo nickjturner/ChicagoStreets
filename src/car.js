@@ -188,36 +188,54 @@ export function starOfLife(pb, at, u, v, n, r, { rim = false, step = r * 0.018, 
   rect(0.06, 0.4, 0.055, 0.06, L, C.white); // its head
 }
 
-// --- contact shadow: a tight, dark, soft-edged decal hugging the road under every car ---------------
-let shadowTex = null;
-function contactShadowTexture() {
-  if (shadowTex) return shadowTex;
-  const S = 64, c = document.createElement('canvas');
-  c.width = c.height = S;
-  const g = c.getContext('2d');
-  const img = g.createImageData(S, S);
-  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-    // rounded-rectangle falloff: solid core, soft 20% rim
-    const u = Math.abs((x + 0.5) / S * 2 - 1), v = Math.abs((y + 0.5) / S * 2 - 1);
-    const d = Math.hypot(Math.max(0, u - 0.55), Math.max(0, v - 0.55)) / 0.45;
-    const a = Math.max(0, Math.min(1, 1 - d)) ** 1.6;
-    img.data.set([255, 255, 255, Math.round(a * 255)], (y * S + x) * 4);
-  }
-  g.putImageData(img, 0, 0);
-  shadowTex = new THREE.CanvasTexture(c);
-  return shadowTex;
-}
+// --- contact shadow: a dark, soft-edged patch on the road under every car ---------------------------
+// One quad (two triangles, one draw) per car, all on one material. It is what grounds a car where the sun's shadow can't:
+// in the shade of the buildings, and past the distance traffic stops casting (traffic.js cull). The falloff is worked out
+// per pixel from the car's footprint (`dims`: half width, half length), so the edge is as soft round a bus as a coupe.
+const SHADOW_REACH = 0.32; // m past the footprint: where it has faded to nothing (the quad's margin)
 const shadowGeos = new Map();
 let shadowMat = null;
+function contactShadowMaterial() {
+  if (shadowMat) return shadowMat;
+  const m = (shadowMat = new THREE.MeshBasicMaterial({
+    color: '#0e0c18', transparent: true, opacity: 0.92, depthWrite: false, blending: THREE.CustomBlending,
+    polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
+  }));
+  m.blendEquation = THREE.AddEquation;
+  m.blendSrc = THREE.SrcAlphaFactor;
+  m.blendDst = THREE.OneMinusSrcAlphaFactor;
+  m.blendSrcAlpha = THREE.ZeroFactor; // (the ground's material tag in the alpha stays as it is: comic.js)
+  m.blendDstAlpha = THREE.OneFactor;
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec2 dims;\nvarying vec2 vDims;\nvarying vec2 vP;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvDims = dims;\nvP = position.xz;')
+      // pulled 0.2 m toward the eye along its line of sight (same pixels), as the underglow: the road's crown never cuts it
+      .replace('#include <project_vertex>', '#include <project_vertex>\nmvPosition.xyz *= max( 0.0, 1.0 - 0.2 / length( mvPosition.xyz ) );\ngl_Position = projectionMatrix * mvPosition;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vDims;\nvarying vec2 vP;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        // signed distance to the footprint, its corners rounded (negative under the car): dark right out to the sills and
+        // the bumpers, then falling off fast (a wide, even blur reads as a car hovering over it), gone at SHADOW_REACH
+        vec2 q = abs( vP ) - ( vDims - 0.3 );
+        float d = length( max( q, 0.0 ) ) + min( max( q.x, q.y ), 0.0 ) - 0.3;
+        float out1 = clamp( 1.0 - d / ${SHADOW_REACH.toFixed(2)}, 0.0, 1.0 );
+        diffuseColor.a *= d < 0.0 ? 1.0 - 0.15 * smoothstep( -0.25, 0.0, d ) : 0.85 * out1 * out1;`);
+  };
+  m.customProgramCacheKey = () => 'contact-shadow-soft-v2';
+  return m;
+}
+/** The patch under a car `length` × `width` (its body's footprint). */
 function contactShadow(length, width) {
   const key = `${length}|${width}`;
-  if (!shadowGeos.has(key)) shadowGeos.set(key, new THREE.PlaneGeometry(width + 0.5, length + 0.6).rotateX(-Math.PI / 2));
-  shadowMat ??= new THREE.MeshBasicMaterial({
-    color: '#2a2440', alphaMap: contactShadowTexture(), transparent: true, opacity: 0.62, depthWrite: false,
-    polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
-  });
-  const m = new THREE.Mesh(shadowGeos.get(key), shadowMat);
-  m.position.y = 0.035;
+  let g = shadowGeos.get(key);
+  if (!g) {
+    g = new THREE.PlaneGeometry(width + 2 * SHADOW_REACH, length + 2 * SHADOW_REACH).rotateX(-Math.PI / 2);
+    g.setAttribute('dims', new THREE.Float32BufferAttribute(Array.from({ length: 4 }, () => [width / 2, length / 2]).flat(), 2));
+    shadowGeos.set(key, g);
+  }
+  const m = new THREE.Mesh(g, contactShadowMaterial());
+  m.position.y = 0.02;
   m.renderOrder = 1;
   m.name = 'contact-shadow';
   return m;
@@ -1957,6 +1975,8 @@ export class PlayerCar {
     r.rotation.y = this.heading;
     r.rotation.x = (this.groundPitch ?? 0) + (this.landTilt ?? 0);
     r.rotation.z = this.groundRoll ?? 0;
+    if (this._shadowOf !== this.model) { this._shadowOf = this.model; this._shadow = r.getObjectByName('contact-shadow'); }
+    if (this._shadow) this._shadow.visible = !this.flying; // (off the ground: no patch hanging under the car)
   }
 
   updateVisual(dt) {

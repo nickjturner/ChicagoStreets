@@ -374,6 +374,7 @@ export class CraneRecoveryStop {
     group.add(carRoot);
     this.carRoot = carRoot;
     this.carModel = carModel;
+    this.carShadow = carModel.root.getObjectByName('contact-shadow');
     this.carPivotY = carModel.wheelR ?? 0.34;
 
     for (const sx of [-1, 1]) {
@@ -479,6 +480,7 @@ export class CraneRecoveryStop {
     this.carRoot.position.set(this.carX, this.carGroundY + this.carLift + COM_Y, this.carZ);
     this.carRoot.rotation.set(pitch, this.yaw, roll);
     this.carModel.body.position.y = this.carPivotY;
+    if (this.carShadow) this.carShadow.visible = this.carLift < 0.05; // (on the hook: no patch hanging under it)
     this.carRoot.updateMatrixWorld(true);
   }
 
@@ -606,6 +608,7 @@ export class CraneRecoveryStop {
     this.carRoot.position.set(f.x, f.y, f.z);
     this.carRoot.rotation.set(f.pitch, f.yaw, f.roll);
     this.carModel.body.position.y = this.carPivotY + this.suspY;
+    if (this.carShadow) this.carShadow.visible = !!f.landed;
     this.carRoot.updateMatrixWorld(true);
     if (this.droppedCar) this.updateDroppedObstacle(f);
     if (f.justLanded) {
