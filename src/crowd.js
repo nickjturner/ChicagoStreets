@@ -31,6 +31,31 @@ const SEATED = { summer: ['tee', 'tee:f', 'jacket:cap', 'hoodie:f'], winter: ['j
 /** The crowds' wardrobe, for other crowds built on the same figures (sidewalk-crowd.js). */
 export const WARDROBE = { SUMMER_TOPS, WINTER_TOPS, BOTTOMS, SHORTS, HATS, SKIN, HAIR, SKIRTS, CUTS };
 
+// --- the walk (crowdMaterial draws it): the stride's phase goes on by exactly the ground covered, over a stride that
+// lengthens with the pace as people's do (the walk ratio: about 0.0065 m a step per step a minute — 1.48 m a stride, 1.9
+// steps a second at 1.4 m/s), each person's own a little longer or shorter, so the planted feet never slide ---
+/** m: the longest stride the figures take (a sprint, a leap: their cadence quickens instead). */
+export const STRIDE_MAX = 1.7;
+/** The stride's phase with the legs apart (one heel just down ahead, the other foot back on its toe): a leap's. */
+export const GAIT_APART = 0.314;
+const TAU = Math.PI * 2;
+/** A full stride (two steps, m) at v m/s. */
+export const strideAt = (v) => Math.min(STRIDE_MAX, 2 * Math.sqrt(0.39 * Math.max(0, v)));
+/** A person's own stride length (× strideAt), from their offset (no draw on anyone's random stream); a skirt's shorter. */
+export const strideScale = (off, skirt = false) => (0.93 + 0.14 * ((Math.sin(off * 91.7) * 43758.5453) % 1 + 1) % 1) * (skirt ? 0.9 : 1);
+/**
+ * Person p has covered ds m in dt s: their ground speed (eased: p.gv), the stride for it (p.sl, by their own p.gk), and
+ * the phase on by that ground over that stride. (From a standstill the speed's taken as it is, not eased up from an old one.)
+ */
+export function gaitStep(p, ds, dt) {
+  const v = dt > 0 ? ds / dt : 0;
+  p.gv = p.amp > 0.05 && p.gv != null ? p.gv + (v - p.gv) * Math.min(1, dt * 6) : v;
+  p.sl = Math.max(0.3, strideAt(p.gv) * (p.gk ?? 1));
+  p.phase = (p.phase + (TAU * ds) / p.sl) % TAU;
+}
+/** iAnim.y: the stride the shader draws, in 1.44 m units — the stride eased in and out with p.amp (0 standing). */
+export const gaitAttr = (p) => (p.amp * (p.sl ?? 1.44)) / 1.44;
+
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1), _up = new THREE.Vector3(0, 1, 0), _c = new THREE.Color();
 const _fr = new THREE.Frustum(), _vp = new THREE.Matrix4(), _box = { x0: 0, x1: 0, z0: 0, z1: 0, y1: 0 };
 const LIVE = new Set(); // the crowds drawn person by person (cullCrowds)
@@ -77,8 +102,11 @@ export class Crowd {
         top: pick(tops), bot: cn === 'tank' ? pick(SHORTS) : look === 'f' && cn === 'tee' && mode !== 'sit' ? pick(SKIRTS) : pick(BOTTOMS), skin: pick(SKIN), hair: cn === 'puffer' || look === 'cap' ? pick(HATS) : pick(HAIR),
         off: rng() * 6.283, kind: kind ?? (r < dance ? 3 : r < dance + cheer ? 2 : r < dance + cheer + wave ? 1 : 0),
         phase: rng() * 6.283, amp: 0, state: 'idle', t: rng() * 6, speed: 1.0 + rng() * 0.4, tx: s.x, tz: s.z, stuck: 0,
+        skirt: look === 'f' && cn === 'tee' && mode !== 'sit', gv: 0, sl: 1.44,
       };
     });
+    for (const p of this.people) p.gk = strideScale(p.off, p.skirt);
+    this.seated = mode === 'sit'; // (iAnim.w + 8: no weight shifted from leg to leg)
     const geoPose = geo ?? (mode === 'sit' ? pose : 'stand'), mat = crowdMaterial(); // (geo 'skate': on blades, temperament 4)
     for (const p of this.people) { p.col = new Float32Array(12); [p.top, p.bot, p.skin, p.hair].forEach((c, k) => { _c.set(c); p.col.set([_c.r, _c.g, _c.b], k * 3); }); p.mx = new Float32Array(16); }
     // per cut: its mesh (culled: and its far build's), sized for all its people
@@ -132,7 +160,7 @@ export class Crowd {
     else this.place(p);
     const c = p.col, at = m.userData.attrs; // (iTop, iBot, iSkin, iHair: their rgb in col, in that order)
     for (let k = 0; k < 4; k++) { const a = at[k].array; a[i * 3] = c[k * 3]; a[i * 3 + 1] = c[k * 3 + 1]; a[i * 3 + 2] = c[k * 3 + 2]; }
-    A.iAnim.setXYZW(i, p.phase, p.amp, p.off, p.kind);
+    A.iAnim.setXYZW(i, p.phase, gaitAttr(p), p.off, this.seated ? p.kind + 8 : p.kind);
   }
   show(on) {
     this.shown = on;
@@ -227,7 +255,7 @@ export class Crowd {
       if (p.stuck > 3) { p.state = 'idle'; p.t = 1 + this.rng() * 3; } // (hemmed in: wait a moment, then choose again)
       p.x = nx; p.z = nz;
       if (this.yAt) p.y = this.yAt(nx, nz);
-      p.phase += (step / 0.72) * Math.PI;
+      gaitStep(p, step, dt);
       p.amp = Math.min(1, p.amp + dt * 3);
       if (v > 0.05) p.yaw = turnToward(p.yaw, Math.atan2(vx, vz), dt * 5);
       touched.add(p);
@@ -236,7 +264,7 @@ export class Crowd {
     const dirty = new Set();
     for (const p of touched) {
       this.place(p);
-      p.mesh.geometry.getAttribute('iAnim').setXYZW(p.i, p.phase, p.amp, p.off, p.kind);
+      p.mesh.geometry.getAttribute('iAnim').setXYZW(p.i, p.phase, gaitAttr(p), p.off, this.seated ? p.kind + 8 : p.kind);
       dirty.add(p.mesh);
     }
     for (const m of dirty) { m.instanceMatrix.needsUpdate = true; m.geometry.getAttribute('iAnim').needsUpdate = true; }

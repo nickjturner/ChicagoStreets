@@ -34,7 +34,7 @@
 import * as THREE from 'three';
 import { crowdCut, CROWD_FEAT } from './people.js';
 import { crowdMaterial } from './materials.js';
-import { WARDROBE } from './crowd.js';
+import { WARDROBE, gaitStep, gaitAttr, strideScale, GAIT_APART, STRIDE_MAX } from './crowd.js';
 import { groundAt } from './terrain.js';
 import { MONTH } from './calendar.js';
 import { mulberry32, SLAB_H } from './mapData.js';
@@ -426,11 +426,12 @@ export class SidewalkCrowd {
       arch, archName: ARCHS[a], cut, transit: null, path: null, then: null, resume: null, faceYaw: null, gone: false,
       cross: null, hk: -1, lastCross: null, crossedAt: -1e9, lean: 0, hop: 0, laneQuick: false,
       speed: arch.speed[0] + r() * (arch.speed[1] - arch.speed[0]), v: 0, state: 'walk', t: 0, flee: null,
-      phase: r() * 6.283, amp: 0, off: r() * 6.283, yaw: 0,
+      phase: r() * 6.283, amp: 0, off: r() * 6.283, yaw: 0, gv: 0, sl: 1.44,
       top: r() < arch.dark ? pick(darks) : pick(this.season === 'winter' ? P.WINTER_TOPS : P.SUMMER_TOPS),
       bot: cn === 'tank' ? pick(P.SHORTS) : look === 'f' && cn === 'tee' ? pick(P.SKIRTS) : pick(P.BOTTOMS), skin: pick(P.SKIN), hair: cn === 'puffer' || look === 'cap' ? pick(P.HATS) : pick(P.HAIR),
     });
     p.col = [p.top, p.bot, p.skin, p.hair].map((c) => { _c.set(c); return [_c.r, _c.g, _c.b]; });
+    p.gk = strideScale(p.off, look === 'f' && cn === 'tee'); // (their own stride; a skirt's shorter)
     return p;
   }
   remove(k) { const p = this.walkers[k]; this.walkers[k] = this.walkers[this.walkers.length - 1]; this.walkers.pop(); p.run = null; this.free.push(p); }
@@ -562,7 +563,7 @@ export class SidewalkCrowd {
       this.place(p);
       const mx = p.x - ox, mz = p.z - oz;
       if (mx * mx + mz * mz > 1e-6) p.yaw = turn(p.yaw, Math.atan2(mx, mz), dt * 5);
-      p.phase += (ds / 0.72) * Math.PI;
+      gaitStep(p, ds, dt);
       p.amp = Math.min(1, p.amp + dt * 3);
       // a crossing's kerb here: now and then they turn off to cross (crossWant)
       const hk = ((Math.round(p.i) % R.n) + R.n) % R.n;
@@ -767,7 +768,7 @@ export class SidewalkCrowd {
       const ds = Math.min(v * dt, Math.max(0, F.max - F.gone)), nx = p.x + F.ax * ds, nz = p.z + F.az * ds;
       if (F.cross ? !ctx.world.hits(nx, nz, 0.25) : ctx.onSidewalk(nx, nz, 0.25)) { p.x = nx; p.z = nz; F.gone += ds; }
       if (F.ax || F.az) p.yaw = turn(p.yaw, Math.atan2(F.ax, F.az), dt * (F.dive >= 0 ? 14 : 9));
-      p.phase = leap ? Math.PI / 2 : p.phase + (ds / 0.9) * Math.PI; // (mid-leap: legs apart, no stride)
+      if (leap) { p.phase = GAIT_APART; p.sl = STRIDE_MAX; } else gaitStep(p, ds, dt); // (mid-leap: legs flung apart, no stride)
       p.y = groundAt(p.x, p.z) + (ctx.surface?.heightAt?.(p.x, p.z) ?? 0) + (p.hop ?? 0);
       if (F.t <= 0) {
         p.lean = 0; p.hop = 0;
@@ -782,7 +783,7 @@ export class SidewalkCrowd {
       const ds = Math.min(d, 1.2 * dt);
       p.x += (dx / d) * ds; p.z += (dz / d) * ds;
       p.yaw = turn(p.yaw, Math.atan2(dx, dz), dt * 5);
-      p.phase += (ds / 0.72) * Math.PI;
+      gaitStep(p, ds, dt);
       p.y = groundAt(p.x, p.z) + (this.walkways.ctx.surface?.heightAt?.(p.x, p.z) ?? 0);
       return;
     }
@@ -812,7 +813,7 @@ export class SidewalkCrowd {
     const ds = Math.min(d, 1.2 * dt);
     p.x += (dx / d) * ds; p.z += (dz / d) * ds;
     p.yaw = turn(p.yaw, Math.atan2(dx, dz), dt * 5);
-    p.phase += (ds / 0.72) * Math.PI;
+    gaitStep(p, ds, dt);
     p.amp = Math.min(1, p.amp + dt * 3);
     p.y = groundAt(p.x, p.z) + (this.walkways.ctx.surface?.heightAt?.(p.x, p.z) ?? 0);
   }
@@ -853,8 +854,8 @@ export class SidewalkCrowd {
     if (d > 1e-4) { p.x += (dx / d) * ds; p.z += (dz / d) * ds; p.yaw = turn(p.yaw, Math.atan2(dx, dz), dt * 6); }
     const f = Math.max(0, Math.min(1, 1 - (d - ds) / p.from.d));
     p.y = T.y != null && p.from.y != null ? p.from.y + (T.y - p.from.y) * f : groundAt(p.x, p.z) + (this.walkways.ctx.surface?.heightAt?.(p.x, p.z) ?? 0);
-    p.phase += (ds / 0.72) * Math.PI;
-    p.amp = Math.min(1, p.amp + dt * 3) * (p.v < 0.6 ? 0.5 : 1);
+    gaitStep(p, ds, dt); // (a slow shuffle: its own short stride)
+    p.amp = Math.min(1, p.amp + dt * 3);
     if (d - ds > 0.05) return;
     p.from = { x: p.x, z: p.z, y: T.y ?? p.y, d: 0 };
     if (++p.pi < p.path.length) { const N = p.path[p.pi]; p.from.d = Math.hypot(N.x - p.x, N.z - p.z) || 1e-3; return; }
@@ -1357,7 +1358,7 @@ export class SidewalkCrowd {
       for (let k = 0; k < 2; k++) for (const p of k ? then ?? NONE : first) {
         m.setMatrixAt(n, _m.compose(_p.set(p.x, p.y, p.z), (p.lean ? _q.setFromEuler(_e.set(p.lean, p.yaw, 0, 'YXZ')) : _q.setFromAxisAngle(_up, p.yaw)), _s));
         A.iTop.setXYZ(n, ...p.col[0]); A.iBot.setXYZ(n, ...p.col[1]); A.iSkin.setXYZ(n, ...p.col[2]); A.iHair.setXYZ(n, ...p.col[3]);
-        A.iAnim.setXYZW(n, p.phase, p.amp, p.off, p.d > B.animR ? -1 : 0);
+        A.iAnim.setXYZW(n, p.phase, gaitAttr(p), p.off, p.d > B.animR ? -1 : 0);
         n++;
       }
       m.count = n;

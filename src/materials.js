@@ -234,15 +234,20 @@ export function dancerMaterial() {
 
 let crowdMat = null;
 /**
- * The crowds (crowd.js): people.js's crowd cuts, instanced, every person their own colours and their own movement. Each
- * vertex's `slot` picks the person's colour it wears (iTop, iBot, iSkin, iHair; slot 4 its own), the vertex colour
- * shading it; its `part` says which limb it is on (1 / 2 legs, 3 / 4 arms), swung about the hip / shoulder by iAnim =
- * (stride phase, stride: 0 standing … 1 walking, the person's own beat offset, temperament: 0 at ease, 1 a waver, 2 a
- * cheerer, 3 a dancer) — a walker's real stride with a bob; at rest a slight sway; a waver's arm up now and then, a
- * cheerer's both, a dancer bouncing with fists pumping. All on the crowd clock: nothing per frame for a crowd at rest.
+ * The crowds (crowd.js, sidewalk-crowd.js): people.js's crowd cuts, instanced, every person their own colours and their
+ * own movement. Each vertex's `slot` picks the person's colour it wears (iTop, iBot, iSkin, iHair; slot 4 its own), the
+ * vertex colour shading it; its `part` says which limb it is on (1 / 2 legs, 5 / 6 legs under a skirt, 3 / 4 arms: the
+ * odd ones on −x), posed about the hips (0.88 m), knees (0.48 m) and shoulders (1.385 m) by iAnim = (stride phase,
+ * stride in 1.44 m units: 0 standing, the person's own offset, temperament: 0 at ease, 1 a waver, 2 a cheerer, 3 a
+ * dancer, 4 a skater; +8 seated; −1 a figure far off, left as built). The walk (crowdGait) is locked to the ground: the
+ * callers advance the phase by the distance covered over a stride that grows with speed (crowd.js gaitStep), and each
+ * planted shoe rolls heel → toe with the body riding over it, so its contact never slides. ~60 % stance, the knee bent
+ * only to swing the foot through, the arms swinging against the legs (elbows soft), the hips and shoulders turning
+ * against each other, a lean into the pace; at rest, breathing and the weight shifted from leg to leg. Each person's own
+ * arm swing, cadence and posture come from their offset. All on the crowd clock: nothing per frame for a crowd at rest.
  */
 export function crowdMaterial() {
-  return (crowdMat ??= lampToonMaterial('cjs2-crowd-v6', (sh) => {
+  return (crowdMat ??= lampToonMaterial('cjs2-crowd-v7', (sh) => {
     sh.uniforms.uTime = crowdTime;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
@@ -254,8 +259,11 @@ attribute vec3 iBot;
 attribute vec3 iSkin;
 attribute vec3 iHair;
 attribute vec4 iAnim;
+// turns about x (+: what's above the pivot forward, below it back), z, and y (+: the −x side forward)
 vec3 crowdTurn( vec3 p, float a ) { float c = cos( a ), s = sin( a ); return vec3( p.x, p.y * c - p.z * s, p.y * s + p.z * c ); }
 vec3 crowdTurnZ( vec3 p, float a ) { float c = cos( a ), s = sin( a ); return vec3( p.x * c - p.y * s, p.x * s + p.y * c, p.z ); }
+vec3 crowdYaw( vec3 p, float a ) { float c = cos( a ), s = sin( a ); return vec3( p.x * c + p.z * s, p.y, p.z * c - p.x * s ); }
+float crowdHash( float x, float k ) { return fract( sin( x * k ) * 43758.5453 ); }
 // a skater (temperament 4): the legs push out to the side in turn, the arms held a little out, swinging with them
 vec3 crowdSkate( vec3 q, float pt, float ph ) {
   float s1 = max( 0.0, sin( ph ) ), s2 = max( 0.0, -sin( ph ) );
@@ -263,47 +271,108 @@ vec3 crowdSkate( vec3 q, float pt, float ph ) {
   if ( pt > 2.5 && pt < 4.5 ) { float side = pt < 3.5 ? -1.0 : 1.0; return crowdTurnZ( crowdTurn( q, 0.3 * sin( ph ) * side ), side * ( 0.3 + 0.06 * sin( ph ) ) ); }
   return q;
 }
-// a walking leg's knee (legs 1 / 2, a skirt's 5 / 6; not on skates): it bends as the leg swings forward through under the
-// body — most just before it passes (~60°), straight while the foot's down. Each leg half a stride after the other.
-float crowdKnee( float pt, vec4 an ) {
-  if ( an.w > 3.5 || !( ( pt > 0.5 && pt < 2.5 ) || pt > 4.5 ) ) return 0.0;
-  float side = pt < 1.5 || ( pt > 4.5 && pt < 5.5 ) ? 0.0 : 3.14159265;
-  return an.y * ( pt > 4.5 ? 0.75 : 1.05 ) * pow( max( 0.0, -cos( an.x + side + 0.3 ) ), 1.5 );
+// A planted foot: the leg straight from the hip (0.88 m) to the shoe, rocking on its heel corner (0.075 m behind the
+// ankle) until the foot's flat, then on its toe (0.205 m ahead), the body q m on past the foot-flat moment. Returns the
+// hip angle and how far the hips sit below their standing height for that corner to touch the ground.
+vec2 crowdRock( float q ) {
+  if ( q < 0.0 ) { float a = asin( clamp( ( 0.075 + q ) / 0.88319, -1.0, 1.0 ) ) - 0.085022; return vec2( a, 0.88 * cos( a ) - 0.075 * sin( a ) - 0.88 ); }
+  float a = asin( clamp( ( q - 0.205 ) / 0.903562, -1.0, 1.0 ) ) + 0.228873;
+  return vec2( a, 0.88 * cos( a ) + 0.205 * sin( a ) - 0.88 );
 }
-float crowdAngle( float pt, vec4 an, float t ) {
-  float sw = sin( an.x ), off = an.z, kind = an.w;
-  if ( pt > 0.5 && pt < 2.5 ) return ( pt < 1.5 ? 1.0 : -1.0 ) * an.y * 0.42 * sw;
-  if ( pt > 4.5 ) return ( pt < 5.5 ? 1.0 : -1.0 ) * an.y * 0.3 * sw; // (legs under a skirt: a shorter stride)
-  if ( pt > 2.5 ) {
-    float right = step( 3.5, pt ), side = right > 0.5 ? 1.0 : -1.0;
-    float rest = side * ( -an.y * 0.34 * sw ) + 0.05 * sin( t * 1.1 + off + pt );
-    float up = smoothstep( 0.55, 0.8, sin( t * 0.33 + off * 1.7 ) ) * ( 1.0 - an.y );
-    float raised = -2.7 + 0.18 * sin( t * 5.0 + off );
-    if ( kind > 2.5 ) return mix( -0.35 - 0.45 * abs( sin( t * 3.3 + off ) ), -2.4 - 0.3 * abs( sin( t * 3.3 + off ) ), up );
-    if ( kind > 1.5 ) return mix( rest, raised, up );
-    if ( kind > 0.5 ) return mix( rest, raised, up * right );
-    return rest;
+// One leg at u of its cycle (0: its heel strike) on a stride of S m, in stance for the first beta of it: (hip angle,
+// knee bend, the hips' height it allows or −1 off the ground). In stance the leg stays straight and its contact stays
+// put (the body's travel u·S past the strike, 34 % of the stance on the heel); over the last 5 % of it the foot gives
+// up the weight (the hips free to drop onto the other leg: no jolt as it lifts). In swing the knee folds at once,
+// most (~55° at a full stride) by 30 % of the way, straight again at the next strike, while the thigh comes through
+// quickly — a little past the heel's mark by 40 %, back onto it as the leg reaches out — so the foot clears the
+// ground without kicking up behind.
+vec3 crowdLeg( float u, float beta, float S, float sk, float qhs, vec2 hs, vec2 to ) {
+  if ( u < beta ) {
+    vec2 r = crowdRock( qhs + u * S );
+    return vec3( r.x, 0.0, r.y - 0.04 * sk * smoothstep( beta - 0.05, beta, u ) );
   }
-  return 0.0;
+  float s = ( u - beta ) / ( 1.0 - beta );
+  float a = mix( to.x, hs.x - 0.08 * sk, smoothstep( 0.0, 0.4, s ) ) + 0.08 * sk * smoothstep( 0.6, 1.0, s );
+  float k = 0.95 * sk * sin( 1.5707963 * min( s / 0.3, 1.0 ) ) * ( 1.0 - smoothstep( 0.5, 1.0, s ) );
+  return vec3( a, k, -1.0 );
+}
+// The pose: vertex p (its normal n) of a figure's part pt, by iAnim an at crowd time t.
+void crowdPose( inout vec3 p, inout vec3 n, float pt, vec4 an, float t ) {
+  float seated = step( 7.5, an.w ), kind = an.w - 8.0 * seated, off = an.z;
+  if ( kind > 3.5 ) { // (a skater: as they were)
+    vec3 piv = pt > 2.5 && pt < 4.5 ? vec3( 0.0, 1.385, 0.0 ) : vec3( 0.0, 0.88, 0.0 );
+    if ( pt > 0.5 ) { p = crowdSkate( p - piv, pt, an.x ) + piv; n = crowdSkate( n, pt, an.x ); }
+    p.y += an.y * 0.025 * abs( cos( an.x ) );
+    p.x += ( 1.0 - an.y ) * 0.014 * sin( t * 0.7 + off ) * clamp( p.y / 1.7, 0.0, 1.0 );
+    return;
+  }
+  float h1 = crowdHash( off, 12.9898 ), h2 = crowdHash( off, 78.233 ), h3 = crowdHash( off, 39.425 ), h4 = crowdHash( off, 26.651 );
+  float S = clamp( an.y * 1.44, 0.0, 1.75 ), walk = smoothstep( 0.05, 0.7, S ), idle = 1.0 - walk, sk = sqrt( clamp( S / 0.9, 0.0, 1.0 ) );
+  // the legs: stance shortening with speed, each person's own a touch either way; the second leg half a cycle on
+  float beta = 0.61 - 0.03 * smoothstep( 1.1, 1.6, S ) + ( h4 - 0.5 ) * 0.02, qhs = -0.34 * beta * S;
+  vec2 hs = crowdRock( qhs ), to = crowdRock( qhs + beta * S );
+  float u1 = fract( an.x * 0.15915494 ), u2 = fract( u1 + 0.5 );
+  vec3 g1 = crowdLeg( u1, beta, S, sk, qhs, hs, to ), g2 = crowdLeg( u2, beta, S, sk, qhs, hs, to );
+  float dy = max( g1.z, g2.z ); // (the body on whichever foot holds it highest: none goes through the ground)
+  // at rest: the weight on one leg a while, then the other (the hips over it, the free knee soft), breathing
+  float ws = ( smoothstep( -0.55, 0.55, sin( t * ( 0.21 + 0.1 * h2 ) + off * 7.0 ) ) * 2.0 - 1.0 ) * idle * ( 1.0 - seated );
+  float shift = 0.018 * ws;
+  bool leg = ( pt > 0.5 && pt < 2.5 ) || pt > 4.5, arm = pt > 2.5 && pt < 4.5;
+  float side = pt < 1.5 || ( pt > 2.5 && pt < 3.5 ) || ( pt > 4.5 && pt < 5.5 ) ? -1.0 : 1.0;
+  if ( leg ) {
+    vec3 g = side < 0.0 ? g1 : g2;
+    float relax = 0.14 * max( 0.0, -side * ws ), k = g.y + relax, a = g.x - 0.5 * relax;
+    // the knee: the shin and shoe, below 0.48 m, eased across the joint so it rounds, not notches; then the hip
+    float kw = k * ( 1.0 - smoothstep( 0.44, 0.51, p.y ) );
+    if ( kw > 0.0 ) { p = crowdTurn( p - vec3( 0.0, 0.48, 0.018 ), kw ) + vec3( 0.0, 0.48, 0.018 ); n = crowdTurn( n, kw ); }
+    p = crowdTurn( p - vec3( 0.0, 0.88, 0.0 ), a ) + vec3( 0.0, 0.88, 0.0 ); n = crowdTurn( n, a );
+    vec3 hp = vec3( side * 0.09, 0.88, 0.0 ); // (leaning under the shifted hips, the feet where they stand)
+    p = crowdTurnZ( p - hp, -shift / 0.88 ) + hp; n = crowdTurnZ( n, -shift / 0.88 );
+    p.x += shift;
+  } else {
+    if ( arm ) {
+      // swinging against the legs (back as its own side's foot reaches forward, a beat behind it), each their own
+      // amount, a little more forward than back; the elbow soft, bending further on the forward swing
+      float sw = cos( 6.2831853 * ( ( side < 0.0 ? u1 : u2 ) - 0.04 ) ), right = step( 3.5, pt );
+      float swing = -0.05 + 0.28 * sk * ( 0.8 + 0.4 * h1 ) * sw * walk + 0.03 * sin( t * 0.8 + off + pt ) * idle;
+      float up = smoothstep( 0.55, 0.8, sin( t * 0.33 + off * 1.7 ) ) * idle, raised = -2.7 + 0.18 * sin( t * 5.0 + off );
+      float ang = swing;
+      if ( kind > 2.5 ) ang = mix( -0.35 - 0.45 * abs( sin( t * 3.3 + off ) ), -2.4 - 0.3 * abs( sin( t * 3.3 + off ) ), up );
+      else if ( kind > 1.5 ) ang = mix( swing, raised, up );
+      else if ( kind > 0.5 ) ang = mix( swing, raised, up * right );
+      float elbow = ( 0.16 + 0.08 * h3 + 0.22 * sk * ( 0.5 - 0.5 * sw ) * walk ) * ( 1.0 - smoothstep( 1.03, 1.11, p.y ) );
+      if ( elbow > 0.0 ) { p = crowdTurn( p - vec3( 0.0, 1.07, -0.01 ), -elbow ) + vec3( 0.0, 1.07, -0.01 ); n = crowdTurn( n, -elbow ); }
+      p = crowdTurn( p - vec3( 0.0, 1.385, 0.0 ), ang ) + vec3( 0.0, 1.385, 0.0 ); n = crowdTurn( n, ang );
+    } else if ( p.y < 0.76 ) {
+      // a skirt's or a long coat's hem, carried along by the leg on its side
+      float aH = mix( g1.x, g2.x, smoothstep( -0.07, 0.07, p.x ) );
+      p.z -= sin( aH ) * ( 0.86 - p.y ) * 0.85 * ( 1.0 - smoothstep( 0.62, 0.76, p.y ) );
+    }
+    // the hips turning with the legs, the shoulders against them with the arms, the head kept to the front; a lean
+    // into the pace (and each their own carriage) from the waist up; the hips over the standing leg, the shoulders
+    // back over the feet; breathing
+    float hipT = 0.05 * sk * walk * cos( 6.2831853 * u1 ), shT = -0.045 * sk * walk * ( 0.8 + 0.4 * h2 ) * cos( 6.2831853 * ( u1 - 0.04 ) );
+    float up1 = arm ? 1.0 : smoothstep( 0.92, 1.32, p.y );
+    float yaw = mix( hipT, shT, up1 ) * ( arm ? 1.0 : 1.0 - smoothstep( 1.44, 1.56, p.y ) );
+    p = crowdYaw( p, yaw ); n = crowdYaw( n, yaw );
+    float tilt = ( 0.045 * S * walk + ( h3 - 0.5 ) * 0.03 ) * ( arm ? 1.0 : smoothstep( 0.84, 1.0, p.y ) );
+    p = crowdTurn( p - vec3( 0.0, 0.88, 0.0 ), tilt ) + vec3( 0.0, 0.88, 0.0 ); n = crowdTurn( n, tilt );
+    float chest = arm ? 1.0 : smoothstep( 0.95, 1.45, p.y );
+    p.x += shift * ( 1.0 - 0.6 * chest );
+    p.y += 0.0035 * sin( t * ( 1.45 + 0.35 * h4 ) + off * 3.1 ) * ( arm ? 1.0 : smoothstep( 1.0, 1.38, p.y ) );
+  }
+  // the body riding over the planted foot (lowest as the feet change, highest as they pass); a dancer's bounce; at rest
+  // a slow sway over the feet
+  p.y += dy;
+  if ( kind > 2.5 ) p.y += 0.045 * abs( sin( t * 3.3 + off ) ) * idle;
+  p.z += 0.006 * sin( t * 0.37 + off * 2.3 ) * idle * ( 1.0 - seated ) * p.y;
 }`)
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
-  // (temperament −1: a figure far off — no limb math at all, it stands as built)
-  float cAng = iAnim.w < -0.5 ? 0.0 : crowdAngle( part, iAnim, uTime );
-  // (the knee: the shin and shoe, below 0.48 m on a standing figure, eased across the joint so it rounds, not notches)
-  float cKnee = iAnim.w < -0.5 ? 0.0 : crowdKnee( part, iAnim ) * ( 1.0 - smoothstep( 0.44, 0.51, position.y ) );
-  if ( cKnee > 0.0 ) objectNormal = crowdTurn( objectNormal, cKnee );
-  if ( iAnim.w > -0.5 ) objectNormal = iAnim.w > 3.5 ? crowdSkate( objectNormal, part, iAnim.x ) : crowdTurn( objectNormal, cAng );`)
+  // (temperament −1: a figure far off — no pose at all, it stands as built)
+  vec3 cPos = position;
+  if ( iAnim.w > -0.5 ) crowdPose( cPos, objectNormal, part, iAnim, uTime );`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-  if ( iAnim.w > -0.5 ) {
-    if ( cKnee > 0.0 ) transformed = crowdTurn( transformed - vec3( 0.0, 0.48, 0.018 ), cKnee ) + vec3( 0.0, 0.48, 0.018 );
-    vec3 cPiv = part > 2.5 && part < 4.5 ? vec3( 0.0, 1.385, 0.0 ) : vec3( 0.0, 0.88, 0.0 );
-    if ( iAnim.w > 3.5 ) transformed = crowdSkate( transformed - cPiv, part, iAnim.x ) + cPiv;
-    else if ( part > 0.5 ) transformed = crowdTurn( transformed - cPiv, cAng ) + cPiv;
-    float cBob = iAnim.y * 0.025 * abs( cos( iAnim.x ) );
-    if ( iAnim.w > 2.5 && iAnim.w < 3.5 ) cBob += 0.045 * abs( sin( uTime * 3.3 + iAnim.z ) ) * ( 1.0 - iAnim.y );
-    transformed.y += cBob;
-    transformed.x += ( 1.0 - iAnim.y ) * 0.014 * sin( uTime * 0.7 + iAnim.z ) * clamp( transformed.y / 1.7, 0.0, 1.0 );
-  }`)
+  transformed = cPos;`)
       .replace('#include <color_vertex>', `#include <color_vertex>
   vColor.rgb *= slot < 0.5 ? iTop : slot < 1.5 ? iBot : slot < 2.5 ? iSkin : slot < 3.5 ? iHair : vec3( 1.0 );`);
   }));
