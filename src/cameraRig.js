@@ -18,6 +18,7 @@
 import * as THREE from 'three';
 import { angleDiff } from './path.js';
 import { segmentHitsBox } from './collision.js';
+import { inRing } from './ring.js';
 import { PHYS } from './car.js';
 
 const DEG = Math.PI / 180;
@@ -98,6 +99,9 @@ const WALL_FAR = 80, WALL_NEAR = 12;
 // The camera body is kept CLEAR m off a wall it would cross (the near plane is 1 m, so the wall never opens
 // up), and never comes closer than CAM_MIN m to the look-at point to get there.
 const CLEAR = 1.2, CAM_MIN = 5;
+// Low chase: an overhead structure whose underside is less than this far above the road under the car (m) is
+// something it is driving on, not under.
+const OVERHEAD_MIN = 1.5;
 // The pursuit tremor's frequency (Hz): fast enough to read as a shiver through the body, slow enough that a
 // 60 Hz frame still shows it as movement rather than noise. Its size is CHASE.tremor.
 const TREMOR_HZ = 14;
@@ -347,7 +351,8 @@ export class CameraRig {
     const minX = Math.min(a.x, b.x), maxX = Math.max(a.x, b.x), minZ = Math.min(a.z, b.z), maxZ = Math.max(a.z, b.z);
     for (const o of this.occluders) {
       if (o.maxX < minX || o.minX > maxX || o.maxZ < minZ || o.minZ > maxZ || o.maxY < Math.min(a.y, b.y)) continue;
-      if (segmentHitsBox(a.x, a.y, a.z, b.x, b.y, b.z, o)) return true;
+      if (!segmentHitsBox(a.x, a.y, a.z, b.x, b.y, b.z, o)) continue;
+      if (!o.rings || this._enter(a.x, a.y, a.z, b.x - a.x, b.y - a.y, b.z - a.z, o) <= 1) return true;
     }
     return false;
   }
@@ -657,7 +662,7 @@ export class CameraRig {
     this.modePitchEff = Math.atan2(c.y - this.view.y, flat) - this.cfg.pitch * DEG;
   }
 
-  /** Where the segment a → a + d first enters `box`, as a fraction 0…1 (Infinity if it misses). */
+  /** Where the segment a → a + d first enters `box` (its real footprint, where it has `rings`), as a fraction 0…1 (Infinity if it misses). */
   _enter(ax, ay, az, dx, dy, dz, b) {
     let t0 = 0, t1 = 1, ta, tb, s;
     if (Math.abs(dx) < 1e-9) { if (ax < b.minX || ax > b.maxX) return Infinity; } else {
@@ -681,7 +686,21 @@ export class CameraRig {
       if (tb < t1) t1 = tb;
       if (t0 > t1) return Infinity;
     }
-    return t0;
+    if (!b.rings) return t0;
+    // the box's corners can stand well out over the street beside an angled building: go by its outline
+    const x = ax + dx * t0, z = az + dz * t0;
+    let best = Infinity;
+    for (const r of b.rings) {
+      if (inRing(x, z, r)) return t0;
+      for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+        const ex = r[i][0] - r[j][0], ez = r[i][1] - r[j][1], den = dx * ez - dz * ex;
+        if (Math.abs(den) < 1e-9) continue;
+        const ox = r[j][0] - ax, oz = r[j][1] - az;
+        const t = (ox * ez - oz * ex) / den, u = (ox * dz - oz * dx) / den;
+        if (u >= 0 && u <= 1 && t >= t0 && t <= t1 && t < best) best = t;
+      }
+    }
+    return best;
   }
 
   /**
@@ -772,12 +791,40 @@ export class CameraRig {
     return t0;
   }
 
+  /** The sweep's clearance off something `gap` m from the car: less when the car itself is already close beside
+   *  it, so a wall alongside never swallows the start of the sweep (which would flick the camera in and out). */
+  _padFor(gap) {
+    return Math.min(this.lowCfg.clear, Math.max(0, gap) * 0.7);
+  }
+
+  /** Metres from a point to a box (0 inside it). */
+  _boxGap(p, b) {
+    return Math.hypot(Math.max(b.minX - p.x, 0, p.x - b.maxX), Math.max(b.minY - p.y, 0, p.y - b.maxY), Math.max(b.minZ - p.z, 0, p.z - b.maxZ));
+  }
+
+  /** The low chase's sweep against a building's real outline: each wall a thin slab grown by the clearance. */
+  _enterWalls(a, dx, dy, dz, b) {
+    let best = Infinity;
+    for (const r of b.rings) for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+      const [x0, z0] = r[j], ex = r[i][0] - x0, ez = r[i][1] - z0, L = Math.hypot(ex, ez);
+      if (L < 1e-6) continue;
+      const ux = ex / L, uz = ez / L, ox = a.x - x0, oz = a.z - z0;
+      const w = this._wall ?? (this._wall = { minZ: 0, maxZ: 0 }); // (in the wall's own frame: x along it, z off it)
+      w.minX = 0; w.maxX = L; w.minY = b.minY; w.maxY = b.maxY;
+      const p = this._wallP ?? (this._wallP = { x: 0, y: 0, z: 0 });
+      p.x = ox * ux + oz * uz; p.y = a.y; p.z = oz * ux - ox * uz;
+      const h = this._enterPadded(p.x, p.y, p.z, dx * ux + dz * uz, dy, dz * ux - dx * uz, w, this._padFor(this._boxGap(p, w)));
+      if (h > 0 && h < best) best = h;
+    }
+    return best;
+  }
+
   /**
    * Nearest fraction 0…1 along a → b where the segment enters a solid (buildings, overhead ceilings / L
    * structures, and the city's untagged round pillars / posts), each grown by the low chase's clearance.
    * 1 = the whole segment is clear.
    */
-  _chaseSweep(a, b, pillars) {
+  _chaseSweep(a, b, pillars, floor) {
     const pad = this.lowCfg.clear, dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
     const minX = Math.min(a.x, b.x) - pad, maxX = Math.max(a.x, b.x) + pad;
     const minY = Math.min(a.y, b.y) - pad, maxY = Math.max(a.y, b.y) + pad;
@@ -788,7 +835,10 @@ export class CameraRig {
       if (!list) continue;
       for (const o of list) {
         if (o.maxX + pad < minX || o.minX - pad > maxX || o.maxY + pad < minY || o.minY - pad > maxY || o.maxZ + pad < minZ || o.minZ - pad > maxZ) continue;
-        const h = this._enterPadded(a.x, a.y, a.z, dx, dy, dz, o, pad);
+        // a deck, a ramp or a tunnel's lid we're on top of is our road, not a ceiling (its box takes in its slope,
+        // so it stands a little over the road): only what clears the car's roof can be overhead
+        if (pass === 1 && o.minY < floor + OVERHEAD_MIN) continue;
+        const h = o.rings ? this._enterWalls(a, dx, dy, dz, o) : this._enterPadded(a.x, a.y, a.z, dx, dy, dz, o, this._padFor(this._boxGap(a, o)));
         if (h > 0 && h < t) t = h;
       }
     }
@@ -799,7 +849,7 @@ export class CameraRig {
       const dd = dx * dx + dz * dz;
       if (dd > 1e-9) for (const it of near) {
         if (it.type !== 1 || it.off || it.tag || it.r < 0.45 || it.r > 1.4) continue;
-        const r = it.r + pad, ox = a.x - it.x, oz = a.z - it.z;
+        const ox = a.x - it.x, oz = a.z - it.z, r = it.r + this._padFor(Math.hypot(ox, oz) - it.r);
         const c = ox * ox + oz * oz - r * r;
         if (c <= 0) continue;
         const bq = ox * dx + oz * dz;
@@ -864,14 +914,14 @@ export class CameraRig {
     const pivot = this._chasePivot.set(car.pos.x, car.pos.y + L.pivot + tall * 0.4, car.pos.z);
     const goal = this._chaseGoal.set(car.pos.x - sy * this.chaseDist, car.pos.y + hGoal, car.pos.z - cy * this.chaseDist);
     const pillars = !car.deck && (car.elev ?? 0) < 1.5;
-    goal.lerpVectors(pivot, goal, this._chaseSweep(pivot, goal, pillars));
+    goal.lerpVectors(pivot, goal, this._chaseSweep(pivot, goal, pillars, car.pos.y));
     if (instant) this.chasePos.copy(goal);
     else {
       // quick when an obstacle pushes the camera in, relaxed when the way opens up again
       const closing = goal.distanceToSquared(pivot) < this.chasePos.distanceToSquared(pivot);
       this.chasePos.lerp(goal, k(closing ? L.slideRate : L.posRate));
       // hard guarantee: never a frame inside a wall, ceiling or pillar (the clearance sweep again)
-      const hitT = this._chaseSweep(pivot, this.chasePos, pillars);
+      const hitT = this._chaseSweep(pivot, this.chasePos, pillars, car.pos.y);
       if (hitT < 1) this.chasePos.lerpVectors(pivot, this.chasePos, hitT);
       this.chasePos.y = Math.max(this.chasePos.y, car.pos.y + 0.75); // never under the road
     }

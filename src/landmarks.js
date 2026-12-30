@@ -203,7 +203,7 @@ function artFlag(B, F, t, y, n, kind) {
 function occlude(occluders, rings, top) {
   let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
   for (const r of rings) for (const [x, z] of r) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
-  occluders.push({ minX: x0, maxX: x1, minY: 0, maxY: top, minZ: z0, maxZ: z1 });
+  occluders.push({ minX: x0, maxX: x1, minY: 0, maxY: top, minZ: z0, maxZ: z1, rings });
 }
 const stone = (glass = '#7d8aa3') => ({ style: 1, color: glass });
 const POOL_DISC = new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2); // a lamp's light pool on the ground (night only)

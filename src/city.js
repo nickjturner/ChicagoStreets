@@ -779,7 +779,7 @@ function buildBuildings(ctx) {
         const box = (o, y0, y1) => {
           let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
           for (const [x, z] of o) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
-          return { minX: x0, maxX: x1, minY: y0, maxY: y1, minZ: z0, maxZ: z1 };
+          return { minX: x0, maxX: x1, minY: y0, maxY: y1, minZ: z0, maxZ: z1, rings: [o] };
         };
         occluders.push(box(b.o, 0, r.top));
         for (const t of r.boxes ?? []) occluders.push(box(t.ring, r.top, t.top)); // (a tower and its spire over the roof)
@@ -874,9 +874,9 @@ function buildBuildings(ctx) {
       // overhead (driving in shows the car's outline; kept low, so the camera doesn't rise over the roof for it)
       const { ground: g, strip: s } = arcade, h = b.arc.h;
       occluders.push({ ...g, minY: 0, maxY: h });
-      occluders.push({ minX: x0, maxX: x1, minY: h, maxY: Math.max(H, topY), minZ: z0, maxZ: z1 });
+      occluders.push({ minX: x0, maxX: x1, minY: h, maxY: Math.max(H, topY), minZ: z0, maxZ: z1, rings: [b.o] });
       overheads.push({ ...s, minY: h - 0.7, maxY: h + 1.5 });
-    } else occluders.push({ minX: x0, maxX: x1, minY: minH, maxY: Math.max(H, topY), minZ: z0, maxZ: z1 });
+    } else occluders.push({ minX: x0, maxX: x1, minY: minH, maxY: Math.max(H, topY), minZ: z0, maxZ: z1, rings: [b.o] }); // (rings: the real footprint, so an angled block's box corners never catch the camera over the street)
   }
 }
 
