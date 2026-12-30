@@ -29,24 +29,24 @@ const DROP_GROUPS = [
   { x: 787, z: 2019 }, // north bay
   { x: 812, z: 2042 }, // east side of the tailgate
 ];
-// Each fan has their own outfit: no alternating or repeating colour pattern.
+// Every fan wears an orange or navy blue top, matching the tailgate crowd; other colours vary per fan.
 const FAN_OUTFITS = [
   { coat: '#14264a', legs: '#262a36', shoes: '#1a1b22', skin: '#e7b48f', hair: '#2a1d16', hood: true },
   { coat: '#f27a24', legs: '#34363f', shoes: '#22232b', skin: '#8b5a3c', hair: '#1f1815', hood: false },
-  { coat: '#c8323c', legs: '#2a2f42', shoes: '#1a1b22', skin: '#c98e69', hair: '#4a3426', hood: true },
-  { coat: '#1f8a8a', legs: '#3a3d47', shoes: '#2b2c33', skin: '#6b4630', hair: '#111017', hood: false },
-  { coat: '#6b3fa0', legs: '#262a36', shoes: '#1f2027', skin: '#f0c3a0', hair: '#6b4a2a', hood: true },
-  { coat: '#e0a92e', legs: '#2f3346', shoes: '#22232b', skin: '#9c6742', hair: '#241a14', hood: false },
-  { coat: '#2f6b3a', legs: '#343a35', shoes: '#1a1b22', skin: '#d7a17d', hair: '#3b2a1e', hood: true },
-  { coat: '#c46a9a', legs: '#2a2f42', shoes: '#2b2c33', skin: '#7a4d31', hair: '#141218', hood: false },
-  { coat: '#2f5fd0', legs: '#262a36', shoes: '#1f2027', skin: '#e7b48f', hair: '#5a3c22', hood: true },
-  { coat: '#c9ccd6', legs: '#34363f', shoes: '#22232b', skin: '#b47a55', hair: '#1f1815', hood: false },
-  { coat: '#7a4a2a', legs: '#2f3346', shoes: '#1a1b22', skin: '#6b4630', hair: '#101014', hood: true },
-  { coat: '#26a6b8', legs: '#2a2f42', shoes: '#2b2c33', skin: '#f0c3a0', hair: '#8a5a32', hood: false },
-  { coat: '#7a1f2f', legs: '#262a36', shoes: '#1f2027', skin: '#c98e69', hair: '#2a1d16', hood: true },
-  { coat: '#f2d24a', legs: '#34363f', shoes: '#1a1b22', skin: '#8b5a3c', hair: '#1f1815', hood: false },
-  { coat: '#4b4e6d', legs: '#2f3346', shoes: '#22232b', skin: '#d7a17d', hair: '#4a3426', hood: true },
-  { coat: '#6e7a3a', legs: '#2a2f42', shoes: '#2b2c33', skin: '#9c6742', hair: '#241a14', hood: false },
+  { coat: '#1b3160', legs: '#2a2f42', shoes: '#1a1b22', skin: '#c98e69', hair: '#4a3426', hood: true },
+  { coat: '#e86a1c', legs: '#3a3d47', shoes: '#2b2c33', skin: '#6b4630', hair: '#111017', hood: false },
+  { coat: '#0f1e3d', legs: '#262a36', shoes: '#1f2027', skin: '#f0c3a0', hair: '#6b4a2a', hood: true },
+  { coat: '#d95d12', legs: '#2f3346', shoes: '#22232b', skin: '#9c6742', hair: '#241a14', hood: false },
+  { coat: '#14264a', legs: '#343a35', shoes: '#1a1b22', skin: '#d7a17d', hair: '#3b2a1e', hood: true },
+  { coat: '#f07f2a', legs: '#2a2f42', shoes: '#2b2c33', skin: '#7a4d31', hair: '#141218', hood: false },
+  { coat: '#1b3160', legs: '#262a36', shoes: '#1f2027', skin: '#e7b48f', hair: '#5a3c22', hood: true },
+  { coat: '#f27a24', legs: '#34363f', shoes: '#22232b', skin: '#b47a55', hair: '#1f1815', hood: false },
+  { coat: '#0f1e3d', legs: '#2f3346', shoes: '#1a1b22', skin: '#6b4630', hair: '#101014', hood: true },
+  { coat: '#e86a1c', legs: '#2a2f42', shoes: '#2b2c33', skin: '#f0c3a0', hair: '#8a5a32', hood: false },
+  { coat: '#14264a', legs: '#262a36', shoes: '#1f2027', skin: '#c98e69', hair: '#2a1d16', hood: true },
+  { coat: '#d95d12', legs: '#34363f', shoes: '#1a1b22', skin: '#8b5a3c', hair: '#1f1815', hood: false },
+  { coat: '#1b3160', legs: '#2f3346', shoes: '#22232b', skin: '#d7a17d', hair: '#4a3426', hood: true },
+  { coat: '#f07f2a', legs: '#2a2f42', shoes: '#2b2c33', skin: '#9c6742', hair: '#241a14', hood: false },
 ];
 
 function samplePath(path, cum, s) {
@@ -141,30 +141,44 @@ export class StoryWeek2Day1 {
       const cum = [0];
       for (let k = 1; k < path.length; k++) cum.push(cum[k - 1] + Math.hypot(path[k][0] - path[k - 1][0], path[k][1] - path[k - 1][1]));
       f.path = path; f.cum = cum; f.len = cum[cum.length - 1]; f.done = false;
+      f.offAt = cum[Math.min(1, cum.length - 1)]; // distance at which the fan is out of the coach / doorway
+      f.off = false;
       f.delay = delayFor(f, i);
       f.speed = speedFor(f, i);
       f.group.visible = false;
     }
+    this.allOff = false;
     this.walk = { t: 0 };
   }
 
   /** Advance every fan along their path; keep them at the end point when `hideAtEnd` is false. */
-  advanceWalk(dt, hideAtEnd, onDone) {
+  advanceWalk(dt, hideAtEnd, onDone, onAllOff = null) {
     const w = this.walk;
     if (!w || !this.fans.length) { this.walk = null; onDone(); return; }
     w.t += dt;
-    let done = 0;
+    let done = 0, offCount = 0;
     for (const f of this.fans) {
-      if (f.done) { done++; continue; }
+      if (f.done) {
+        done++;
+        if (f.len >= f.offAt) f.off = true;
+        if (f.off) offCount++;
+        continue;
+      }
       const elapsed = w.t - f.delay;
       if (elapsed < 0) continue;
       f.group.visible = true;
       const s = Math.min(f.len, elapsed * f.speed);
+      if (s >= f.offAt) f.off = true;
+      if (f.off) offCount++;
       const p = samplePath(f.path, f.cum, s);
       f.group.position.set(p.x, surfaceY(this.city, p.x, p.z), p.z);
       f.group.rotation.y = Math.atan2(p.dx, p.dz);
       f.rig.stride(s, 0.42, 0.34);
       if (s >= f.len) { f.done = true; done++; if (hideAtEnd) f.group.visible = false; }
+    }
+    if (onAllOff && !this.allOff && offCount >= this.fans.length) {
+      this.allOff = true;
+      onAllOff();
     }
     if (done >= this.fans.length) { this.walk = null; onDone(); }
   }
@@ -302,8 +316,11 @@ export class StoryWeek2Day1 {
     this.input.cutscene = true;
     this.player.vel.set(0, 0);
     if (this.dropRing) this.dropRing.visible = false;
-    // fans leave the coach in four groups and walk to different parts of the tailgate
+    // fans leave the coach in four groups and walk east towards the tailgate, along S Special Olympics Dr
     const door = this.frontDoorAt();
+    const P = this.player, h = P.heading;
+    const sideX = -Math.cos(h), sideZ = Math.sin(h); // the coach's door side, out from the bus
+    const frontX = P.pos.x + Math.sin(h) * ((P.model.length ?? 12) / 2 + 2.5);
     const rng = this.rng;
     const perGroup = Math.ceil(this.fans.length / DROP_GROUPS.length);
     this.startWalk(
@@ -311,9 +328,10 @@ export class StoryWeek2Day1 {
         const t = DROP_GROUPS[i % DROP_GROUPS.length];
         return [
           [door.x - 0.5 + (rng() - 0.5) * 0.4, door.z + (rng() - 0.5) * 0.5], // off the coach
-          [door.x - 2.0 - rng() * 2.5, door.z + (rng() - 0.5) * 3.5], // onto the kerb
-          [729 + rng() * 5, 2040 + (rng() - 0.5) * 4], // down S Special Olympics Dr to the ramp
-          [750 + rng() * 9, 2040 + (rng() - 0.5) * 8], // through the lot entrance
+          [door.x + sideX * (2.0 + rng() * 1.2), door.z + sideZ * (2.0 + rng() * 1.2)], // step clear of the coach
+          [Math.max(door.x, frontX) + 6 + rng() * 5, 2040 + (rng() - 0.5) * 4], // east along S Special Olympics Dr toward the ramp
+          [734 + rng() * 8, 2040 + (rng() - 0.5) * 5], // up the ramp into the lot
+          [752 + rng() * 8, 2040 + (rng() - 0.5) * 6], // through the lot entrance
           [t.x + (rng() - 0.5) * 3.0, t.z + (rng() - 0.5) * 3.0], // their part of the tailgate
         ];
       },
@@ -324,7 +342,12 @@ export class StoryWeek2Day1 {
   }
 
   updateDropoffWalk(dt) {
-    this.advanceWalk(dt, false, () => this.showDropoffMessage());
+    // the final text message opens as soon as every fan is out of the coach; the fans keep walking to the tailgate
+    this.advanceWalk(
+      dt, false,
+      () => { if (this.state === 'dropoff') this.showDropoffMessage(); },
+      () => { if (this.state === 'dropoff') this.showDropoffMessage(); },
+    );
   }
 
   showDropoffMessage() {
@@ -366,7 +389,7 @@ export class StoryWeek2Day1 {
       if (Math.hypot(P.pos.x - this.pickup.x, P.pos.z - this.pickup.z) < PICKUP_R && speed < SLOW) this.beginBoarding();
     } else if (this.state === 'boarding') {
       this.updateBoarding(dt);
-    } else if (this.state === 'dropoff') {
+    } else if (this.state === 'dropoff' || this.state === 'dropoffMsg') {
       this.updateDropoffWalk(dt);
     } else if (this.state === 'driving') {
       if (!this.midwayDone && Math.hypot(P.pos.x - this.dest.x, P.pos.z - this.dest.z) < MIDWAY_DIST) {
