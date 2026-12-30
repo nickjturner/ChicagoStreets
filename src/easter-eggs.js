@@ -95,8 +95,8 @@ export function merge(pb, sub, x, y, z, rot = 0) {
     pb.pos.push(x + px * c + pz * s, y + sub.pos[i + 1], z - px * s + pz * c);
     pb.nrm.push(nx * c + nz * s, sub.nrm[i + 1], -nx * s + nz * c);
   }
-  pb.col.push(...sub.col);
-  pb.lamp.push(...sub.lamp);
+  for (let i = 0; i < sub.col.length; i++) pb.col.push(sub.col[i]); // (a loop: spreading a big figure's arrays overflows the stack)
+  for (let i = 0; i < sub.lamp.length; i++) pb.lamp.push(sub.lamp[i]);
   for (const d of sub.dances ?? []) { // dancing figures inside come along, turned with the rest
     (pb.dances ??= []).push({ ...d, start: d.start + base, end: d.end + base, base: d.base + y, ax: d.ax * c + d.az * s, az: -d.ax * s + d.az * c });
   }
