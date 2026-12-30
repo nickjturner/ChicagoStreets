@@ -533,13 +533,39 @@ export function walkingPerson(o = {}, material = vehicleMaterial()) {
  * blue quilted parka and a fur-trimmed trapper hat, with his enormous steamer trunk. Facing each other.
  */
 function travellers() {
+  // (after the film's stills: the two of them side by side, the trunk carried between them by its end handles)
   const pb = new PartBuilder();
-  merge(pb, person({ coat: '#5f6370', long: true, legs: '#34363f', shirt: '#f2f0ea', tie: '#6b2433', hair: HAIR[16], skin: SKIN[1], shoes: '#1c1c22' }), -0.95, 0, 0, 1.05);
-  pb.box(-1.25, 0.42, -0.3, 0.12, 0.4, 0.5, '#5a3a26'); // briefcase
-  merge(pb, person({ coat: '#2f62d6', quilt: '#2550b4', hood: true, girth: 2, legs: '#3a3a48', shoes: '#4b3524', trapper: '#3b2a20', fur: '#8a6a48', moustache: '#3b2a1e', skin: SKIN[2] }), 0.85, 0, 0.05, -1.0);
-  pb.box(2.45, 0.45, -0.35, 1.2, 0.9, 0.75, '#7a4a2a'); // steamer trunk
-  pb.box(2.45, 0.92, -0.35, 1.24, 0.06, 0.79, '#4a2e1c');
-  for (const x of [1.95, 2.95]) pb.box(x, 0.45, -0.35, 0.06, 0.92, 0.8, '#c9a35a'); // brass straps
+  // the ad man: lean, silver hair, a long grey overcoat open over a grey suit, white shirt, maroon tie; his black case
+  const neal = person({ sex: 'm', style: 'coat', long: true, coat: '#5b5e66', legs: '#45474e', shirt: '#f2f0ea', tie: '#7a2430', hair: '#d6d3cc', hairStyle: 'side', hat: false, skin: '#efc3a4', shoes: '#1c1c22', girth: 0.88, face: 'long', height: 1.03 });
+  merge(pb, neal, -0.74, 0, 0, 0);
+  pb.box(-0.74 + neal.fig.hands[-1][0], neal.fig.hands[-1][1] - 0.24, 0, 0.12, 0.42, 0.56, '#1b1b20'); // the black case
+  pb.box(-0.74 + neal.fig.hands[-1][0], neal.fig.hands[-1][1] - 0.02, 0, 0.03, 0.04, 0.14, '#111114'); // its handle
+  // the salesman: big and round in a royal-blue down parka (its hood down), brown trousers, black boots, red gloves,
+  // a dark cap with its ear flaps tied up, a moustache; a tan bag in his other hand, another on a strap across him
+  const del = person({ sex: 'm', style: 'puffer', coat: '#2a5ad6', quilt: '#2248b4', hood: true, legs: '#3b2a22', shoes: '#19181a', gloves: '#c8323c', hair: '#2a1d16', hairStyle: 'short', cap: '#1d1b1b', skin: '#e8b896', moustache: '#2e2018', girth: 1.32, belly: 1, face: 'round', height: 1.05 });
+  { // the cap's ear flaps, folded up against its sides, their fleece showing
+    const f = del.fig, H = f.head;
+    for (const sx of [-1, 1]) {
+      del.box(sx * (H.w / 2 + 0.024), H.brow + 0.03, -0.012, 0.01, 0.044, 0.085, '#1d1b1b'); // (flat against the cap)
+      del.box(sx * (H.w / 2 + 0.026), H.brow + 0.009, -0.012, 0.008, 0.008, 0.08, '#6a5644'); // its fleece edge
+    }
+    // the bag's strap from his right shoulder across his chest to the bag at his left hip
+    f.paint(del, [[-0.17, 1.44], [-0.115, 1.44], [0.24, 1.0], [0.185, 1.0]], '#7a5636');
+    f.paint(del, [[-0.17, 1.44], [-0.115, 1.44], [0.24, 1.0], [0.185, 1.0]].map(([x, y]) => [-x, y]), '#7a5636', { back: true });
+    del.box(f.T[0].w / 2 + 0.03, 0.97, 0.03, 0.08, 0.2, 0.26, '#9a6a3a');
+  }
+  merge(pb, del, 0.76, 0, 0, 0);
+  pb.box(0.76 + del.fig.hands[1][0], del.fig.hands[1][1] - 0.18, 0, 0.15, 0.3, 0.38, '#a8743f'); // the tan bag
+  pb.box(0.76 + del.fig.hands[1][0], del.fig.hands[1][1] - 0.02, 0, 0.03, 0.05, 0.16, '#7a5636');
+  // the steamer trunk between them: olive canvas, dark leather bands and edges, brass corners, travel stickers, a
+  // handle at each end where they hold it
+  const tx0 = -0.74 + neal.fig.hands[1][0] + 0.06, tx1 = 0.76 + del.fig.hands[-1][0] - 0.06, tc = (tx0 + tx1) / 2, tl = tx1 - tx0, ty = Math.min(neal.fig.hands[1][1], del.fig.hands[-1][1]) - 0.06;
+  pb.box(tc, ty - 0.24, 0, tl, 0.46, 0.5, '#6d6a44');
+  pb.box(tc, ty - 0.005, 0, tl + 0.02, 0.03, 0.52, '#4a3020'); // its lid edge
+  for (const t of [-0.3, 0.3]) pb.box(tc + t * tl, ty - 0.24, 0, 0.05, 0.47, 0.51, '#4a3020'); // leather bands
+  for (const sx of [-1, 1]) for (const sy of [0, 1]) for (const sz of [-1, 1]) pb.box(tc + sx * (tl / 2 - 0.025), ty - 0.46 + sy * 0.44, sz * 0.235, 0.06, 0.05, 0.05, '#b8954a'); // brass corners
+  for (const sx of [-1, 1]) pb.box(tc + sx * (tl / 2 + 0.03), ty - 0.02, 0, 0.04, 0.03, 0.14, '#3a2416'); // the end handles
+  [[-0.2, -0.16, '#d8b44a'], [0.05, -0.28, '#c8323c'], [0.25, -0.12, '#efe3c8'], [-0.05, -0.38, '#2f6fd6'], [0.18, -0.35, '#3f8a4a']].forEach(([dx, dy, c]) => pb.box(tc + dx * tl, ty + dy, 0.252, 0.09, 0.07, 0.006, c)); // stickers
   return pb;
 }
 
@@ -575,14 +601,15 @@ function singers() {
   const suit = { coat: '#1c1d25', legs: '#1c1d25', shirt: '#f4f4f0', tie: '#16161c', shoes: '#111' };
   const black = '#121217';
   const step = { bounce: 0.22, sway: 0.15, freq: 104 / 120 }; // a bob on every beat of their 104 BPM cue (music.js)
-  // Elwood is the tall thin one; Jake is the short stocky one — a head and a bit shorter than his brother.
-  for (const [x, o] of [[-0.75, { scale: 1.2, hair: HAIR[2], skin: SKIN[1] }], [0.85, { scale: 1.0, wide: true, hair: HAIR[4], skin: SKIN[2] }]]) {
+  // Elwood is the tall thin one (long face, trousers cut short over white socks); Jake is the short round one — about a
+  // head shorter than his brother, with a full face and a smaller-brimmed hat
+  for (const [x, o, hat] of [[-0.75, { height: 1.085, girth: 0.84, face: 'long', socks: '#f2f0ea', hair: HAIR[2], skin: SKIN[1] }, { brim: 1, crown: 1.08 }], [0.85, { height: 0.955, girth: 1.36, belly: 1.3, face: 'round', hair: HAIR[4], skin: SKIN[2] }, { brim: 0.86, crown: 0.92 }]]) {
     // short, neat hair kept under the hat (no locks or curls showing below its brim)
-    const p = person({ ...suit, ...o, hairStyle: 'crop', hat: false }), H = p.fig.head, hs = H.w / 0.2; // (the head's own scale)
+    const p = person({ ...suit, ...o, sex: 'm', hairStyle: 'crop', hat: false }), H = p.fig.head, hs = H.w / 0.2; // (the head's own scale)
     // a narrow-brimmed black hat, set straight: the brim, a crown tapering a little, its band
-    const by = H.brow + 0.02, cz = -0.004;
-    geo(p, HAT_CYL, mat(0, by, cz, 0.132, 0.012, 0.152), black); // brim
-    geo(p, HAT_CROWN, mat(0, by + 0.058, cz - 0.004, 0.09, 0.105, 0.106), black); // crown
+    const by = H.brow + 0.02, cz = -0.004, ch = 0.105 * hat.crown;
+    geo(p, HAT_CYL, mat(0, by, cz, 0.132 * hat.brim, 0.012, 0.152 * hat.brim), black); // brim
+    geo(p, HAT_CROWN, mat(0, by + ch / 2 + 0.005, cz - 0.004, 0.09, ch, 0.106), black); // crown
     geo(p, HAT_CYL, mat(0, by + 0.017, cz - 0.004, 0.0915, 0.022, 0.1075), '#34343e'); // band
     // dark shades: two lenses a little wider at the top, the bar over them, the arms back to the ears
     const ey = H.eye + 0.002, lz = 0.099, ink = '#0b0b0e';
@@ -1065,7 +1092,10 @@ function spectator(rng, { flag = false } = {}) {
 
 /** A marching-band musician: maroon and white uniform, white shako and plume, with an instrument. */
 function bandMember(kind, rng) {
-  const pb = person({ coat: '#7a1f2b', legs: '#7a1f2b', shoes: '#f4f2ec', skin: pickSkin(rng), hair: HAIR[Math.floor(rng() * HAIR.length)], arms: kind === 'sousa' ? 'down' : 'carry' });
+  // (a trumpeter's hands go to the horn: the right on the valves, the left round the pipe in front of them)
+  const ty = 1.613 - 0.062, tilt = 0.12, tp = (z) => [0, ty + (z - 0.1) * Math.tan(tilt), z]; // (the horn rises a little from the lips)
+  const arms = kind === 'brass' ? { '-1': { to: [-0.012, tp(0.22)[1] - 0.06, 0.2] }, 1: { to: [0.02, tp(0.31)[1] - 0.055, 0.29] } } : kind === 'sousa' ? 'down' : 'carry';
+  const pb = person({ coat: '#7a1f2b', legs: '#7a1f2b', shoes: '#f4f2ec', skin: pickSkin(rng), hair: HAIR[Math.floor(rng() * HAIR.length)], arms, hairStyle: 'crop', hat: false });
   const f = pb.fig, k = f.k, H = f.head, hs = H.w / 0.2;
   onTorso(pb, f, f.hip + 0.05 * k, f.T[2].y - 0.02 * k, 0, 0.24 * k, '#f4f2ec'); // white front panel
   for (const s of [-1, 1]) frustum(pb, 0.1 * k, f.hip, { x: s * (f.feet + 0.08 * k), w: 0.012, d: 0.06 * k }, { x: s * 0.215 * k, w: 0.012, d: 0.07 * k }, '#f4f2ec'); // trouser stripes
@@ -1075,9 +1105,15 @@ function bandMember(kind, rng) {
   if (kind === 'sousa') { // white fibreglass sousaphone: bell over the shoulder, tubing round the body
     geo(pb, new THREE.CylinderGeometry(0.62, 0.14, 0.9, 10, 1, true), mat(-0.18, 2.35, 0.25, 1, 1, 1, 0, Math.PI / 2 - 0.35), '#f4f2ec');
     geo(pb, RING, mat(0, 1.35, 0, 0.42, 0.42, 0.42, 0, 1.2), '#f4f2ec');
-  } else if (kind === 'brass') {
-    geo(pb, new THREE.CylinderGeometry(0.2, 0.05, 0.42, 8, 1, true), mat(0, mouth, 0.55, 1, 1, 1, 0, Math.PI / 2), '#d4a73a');
-    beam(pb, [0, mouth, H.face], [0, mouth, 0.36], 0.06, '#d4a73a');
+  } else if (kind === 'brass') { // a trumpet: mouthpiece, lead pipe, the valve block and its loop under, the flared bell
+    const gold = '#d4a73a', dark = '#a07a24', at = (z, dy = 0) => { const q = tp(z); return [q[0], q[1] + dy, q[2]]; };
+    beam(pb, at(H.face + 0.004), at(0.44), 0.016, gold);
+    beam(pb, at(0.16, -0.045), at(0.42, -0.045), 0.014, gold); // the tuning loop under
+    beam(pb, at(0.16, -0.045), at(0.18, 0), 0.014, gold);
+    pb.box(0, at(0.27, -0.02)[1], at(0.27)[2], 0.034, 0.07, 0.085, dark); // valve casings
+    for (const z of [0.245, 0.27, 0.295]) pb.box(0, at(z, 0.025)[1], at(z)[2], 0.012, 0.02, 0.012, '#f2efe6'); // valve buttons
+    geo(pb, new THREE.CylinderGeometry(0.068, 0.016, 0.17, 12, 1, true), mat(...at(0.525), 1, 1, 1, 0, Math.PI / 2 - tilt), gold); // the bell
+    geo(pb, new THREE.CylinderGeometry(0.068, 0.016, 0.17, 12, 1, true), mat(...at(0.525), -0.94, 0.99, 0.94, 0, Math.PI / 2 - tilt), dark); // its inside
   } else if (kind === 'drum') {
     geo(pb, CYL8, mat(0, 1.05, 0.32, 0.3, 0.26, 0.3), '#f4f2ec');
     geo(pb, CYL8, mat(0, 1.19, 0.32, 0.31, 0.03, 0.31), '#c8323c');

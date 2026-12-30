@@ -401,6 +401,11 @@ function paintFace(pb, S, C, detail, { put = (k, f) => f(), eyeY = 1.612, fem = 
   if (fem) fill('lip', upp.slice().reverse(), 0.0012);
   strip('mouth', line0, line1, 0.0019);
   if (!fem) strip('nose', [[-0.011, my - 0.0118], [0, my - 0.0135], [0.011, my - 0.0118]], [[-0.011, my - 0.0104], [0, my - 0.0113], [0.011, my - 0.0104]], 0.0012); // (the shadow under his lower lip: a firmer chin)
+  if (C.moustache) { // (a caller's character's own: painted flat over the upper lip, thick, its ends drooping a little past the mouth)
+    const A = [], B = [];
+    for (let k = 0; k <= 6; k++) { const u = -1 + k / 3, x = u * (mw + 0.006), y = my + 0.0035 - 0.004 * u * u; A.push([x, y - 0.001]); B.push([x, y + 0.0095 - 0.003 * Math.abs(u)]); }
+    strip('moustache', A, B, 0.0024);
+  }
 }
 
 /** A profile's rows [[y, a, b, cz], …] with a row eased in between each pair (Catmull–Rom): a rounder lofted shape. */
@@ -581,7 +586,7 @@ function outfit(o) {
     fem, top, coat, accent, under, bottomKind, bottom, tights, shoeKind, shoes, sole: o.sole ?? (shoeKind === 'trainer' ? '#ecebe5' : '#1e1c1a'),
     neck: o.neck ?? (r(37) < 0.7 ? 'round' : 'v'), // (a tee's or a dress's neckline)
     hairStyle, head, headCol: o.beanie ?? pick(20, ['#24242c', '#d8392e', '#2f6fd6', '#e0b33a', '#2f9a4a', '#8a8f9c', '#f2f0ea', '#7a1f2b']), hoodUp, backCap: r(33) < 0.22,
-    girth: o.girth ?? (o.wide ? 1.4 : fem ? 0.92 + r(25) * 0.16 : 0.94 + r(25) * 0.18), tall: (fem ? 0.965 : 1) * (1 + (r(26) - 0.5) * 0.035), // (she's a little shorter)
+    girth: o.girth ?? (o.wide ? 1.4 : fem ? 0.92 + r(25) * 0.16 : 0.94 + r(25) * 0.18), tall: o.height ?? (fem ? 0.965 : 1) * (1 + (r(26) - 0.5) * 0.035), // (she's a little shorter; `height`: a caller's own, × 1.70 m)
   };
 }
 
@@ -612,10 +617,15 @@ export function buildPerson(o = {}) {
     const pts = legPts(sx), lf = top === 'suit' ? 0.88 : 1, secs = legSecs.map(([a, b]) => [a * gd * lf, b * gd * lf]); // (a suit's trousers slimmer)
     const keep = far ? [0, 2, 4] : near ? [0, 1, 2, 3, 4] : [0, 2, 3, 4];
     const kp = keep.map((i) => pts[i]), ks = keep.map((i) => secs[i]);
+    if (o.socks && !far) { // (trousers cut short over socks: the hem a ring of its own, the sock a little narrower below it)
+      const t = (0.17 - 0.05) / (0.3 - 0.05), m = midp(pts[0], pts[1], t), ms = [lerp(secs[0][0], secs[1][0], t), lerp(secs[0][1], secs[1][1], t)];
+      kp.splice(1, 0, [m[0], m[1] - 0.004, m[2]], m); ks.splice(1, 0, [ms[0] * 0.72, ms[1] * 0.72], ms); ks[0] = [ks[0][0] * 0.72, ks[0][1] * 0.72];
+    }
     // (shorts: the bare shin below the knee, the hem a touch wider; track pants: white stripes down the outer side)
     const colors = (band, side) => {
       const y = (kp[band][1] + kp[band + 1][1]) / 2 / s;
       if (W.bottomKind === 'shorts' && y < 0.5) return skin;
+      if (o.socks && y < 0.168) return o.socks;
       if (bare) return W.tights ?? skin;
       if (W.bottomKind === 'track' && !far && sideOf(side, sx)) return acc;
       return W.bottom;
@@ -658,7 +668,9 @@ export function buildPerson(o = {}) {
   // above the chest ---
   // (a suit's cut close: narrower through the body, in at the waist, a little in at the shoulders)
   const fit = (y) => (top !== 'suit' ? 1 : 0.9 - 0.04 * Math.max(0, 1 - Math.abs(y - 1.06) / 0.16) + 0.02 * Math.max(0, 1 - Math.abs(y - 1.36) / 0.08));
-  const tp = TOR.map(([y, a, b, cz]) => [P(y), a * (y > 0.8 && y < 1.42 ? g : 1) * fit(y), b * (y > 0.8 && y < 1.42 ? gd : 1) * (top === 'suit' ? 0.94 : 1), cz]);
+  // (`belly`: a round stomach out in front and a little at the sides, under the chest)
+  const bel = (y) => (o.belly ?? 0) * Math.max(0, 1 - Math.abs(y - 1.06) / 0.24) ** 1.4;
+  const tp = TOR.map(([y, a, b, cz]) => [P(y), a * (y > 0.8 && y < 1.42 ? g : 1) * fit(y) + 0.028 * bel(y), b * (y > 0.8 && y < 1.42 ? gd : 1) * (top === 'suit' ? 0.94 : 1) + 0.05 * bel(y), cz + 0.04 * bel(y)]);
   const yoke = top === 'tracksuit' ? 1.3 : null;
   const cuts = new Set((far ? tp.filter((_, i) => i !== 2 && i !== 4) : tp).map((t) => t[0]));
   for (const y of far ? [Math.max(0.79, hemY)] : [Math.max(0.79, hemY), hemY + 0.05, 0.965, 1.005, ...(yoke ? [yoke] : []), 1.34]) if (y > 0.785 && y < 1.47) cuts.add(P(y));
@@ -711,7 +723,7 @@ export function buildPerson(o = {}) {
       const V = [[-vx, ny + 0.012], [vx, ny + 0.012], [0, vb]];
       paint(V, o.shirt ?? '#f2f0ea');
       for (const sx of [-1, 1]) paint([[sx * 0.072, 1.445], [sx * 0.115, 1.39], [sx * 0.012, vb - 0.02], [sx * 0.002, vb]], shade(col, 0.8), 0.0026);
-      if (top === 'suit') { // the tie: its knot under the collar (the folded cloth a shade apart), then the blade on down,
+      if (top === 'suit' || (top === 'coat' && o.tie)) { // the tie: its knot under the collar (the folded cloth a shade apart), then the blade on down,
         // cut by the V's sides, so it goes on behind the jacket where the lapels close over it
         const tc = o.tie ?? W.under, knotC = light(tc) < 0.2 ? mix(tc, '#ffffff', 0.1) : shade(tc, 0.72);
         const blade = clipConvex([[-0.012, 1.428], [0.012, 1.428], [0.025, 1.25], [0.025, 1.0], [-0.025, 1.0], [-0.025, 1.25]], V);
@@ -733,16 +745,18 @@ export function buildPerson(o = {}) {
     const hi = top === 'shirt' || top === 'puffer' ? 1.5 : 1.48;
     loft(pb, [ring(N, P(1.43), 0.095, 0.076, 0, -0.004, 2.4), ring(N, P(hi), 0.075, 0.068, 0, -0.008, 2.4)], cc);
   }
+  if (o.hood && top !== 'hoodie' && !far) hoodCowl(pb, P, col, near ? 16 : 12); // (a parka's hood, down)
   if (top === 'hoodie' && !W.hoodUp) { if (far) loft(pb, [ring(N, P(1.39), 0.13, 0.065, 0, -0.09, 2.4), ring(N, P(1.5), 0.11, 0.058, 0, -0.105, 2.4)], [col], { capEnd: true }); else hoodCowl(pb, P, col, near ? 16 : 12); }
   if (longTop) { const Tc = torsoAt(P(0.88)); loft(pb, [ring(N, P(0.5), 0.22 * g, 0.155 * gd, 0, 0, 2.4), ring(N, P(0.88), Tc.a + 0.016, Tc.b + 0.016, 0, Tc.cz, 2.6)], col, { capStart: true }); }
   // --- neck and head ---
   const nk = W.fem ? 0.86 : 1; // (her neck slimmer)
   loft(pb, [ring(NL, P(1.45), 0.058 * nk, 0.056 * nk, 0, 0.002), ring(NL, P(1.54), 0.052 * nk, 0.05 * nk, 0, 0.008)], skin);
-  const hp = (W.fem ? HEAD : HEAD_M).map(([y, a, b, cz]) => [P(y), a, b, cz]), hpDraw = far ? HEAD_FAR.map((i) => hp[i]) : near ? refineRows(hp) : hp;
+  const faceK = (i) => (o.face === 'round' ? [1.18, 1.16, 1.12, 1.06, 1.03][i] ?? 1 : o.face === 'long' ? [0.92, 0.92, 0.95][i] ?? 1 : 1);
+  const hp = (W.fem ? HEAD : HEAD_M).map(([y, a, b, cz], i) => [P(y), a * faceK(i), b * (o.face === 'round' && i < 4 ? 1.04 : 1), cz]), hpDraw = far ? HEAD_FAR.map((i) => hp[i]) : near ? refineRows(hp) : hp;
   loft(pb, hpDraw.map(([y, a, b, cz]) => ring(NH, y, a, b, 0, cz, 2.25)), skin, { capEnd: true, capStart: true });
   const headAt = (y) => at(hpDraw, y);
   // the face, painted on (paintFace): eyes, brows, the nose's shadow, the mouth — dark eyes and brows only on the far figure
-  paintFace(pb, headSurface(headAt, P), faceColors(skin, hair, seedOf(o), W.fem), far ? 1 : 2, { fem: W.fem });
+  paintFace(pb, headSurface(headAt, P), { ...faceColors(skin, hair, seedOf(o), W.fem), moustache: o.moustache }, far ? 1 : 2, { fem: W.fem });
   const earsHidden = ['long', 'fringe', 'bob', 'afro'].includes(W.hairStyle) || W.hoodUp || o.trapper;
   if (!far && !earsHidden) for (const sx of [-1, 1]) ear(pb, headAt, P, sx, shade(skin, 0.94), near ? 6 : 5); // the ears
   // the hair: a shell over the round crown down to its hairline (shellRings), in its style
@@ -795,7 +809,7 @@ export function buildPerson(o = {}) {
   // --- arms ---
   for (const sx of [-1, 1]) {
     if ((o.wave && sx === 1) || o.noArm === sx) continue;
-    const pose = o.up === sx ? 'up' : o.reach === sx ? 'reach' : o.phone === sx ? 'phone' : o.arms ?? 'down';
+    const pose = o.up === sx ? 'up' : o.reach === sx ? 'reach' : o.phone === sx ? 'phone' : (o.arms && typeof o.arms === 'object' ? o.arms[sx] : o.arms) ?? 'down'; // (arms: a pose, or one a side { '-1': …, 1: … }; a pose { to: [x, y, z] } reaches the wrist there)
     fig.hands[sx] = personArmV2(rig ? (rig.arms[sx] = new PartBuilder()) : pb, fig, sx, pose);
     if (rig) rig.armAt[sx] = [sx * fig.shoulder[0], fig.shoulder[1], fig.shoulder[2]];
   }
@@ -832,11 +846,19 @@ export function armDown(fig, sx) {
  * hand: palm, curled fingers, thumb. `origin`: built about its shoulder joint at (0, 0, 0). Returns the hand's centre.
  */
 export function personArmV2(pb, fig, sx, pose = 'down', { origin = false } = {}) {
-  const lod = fig.lod ?? 1, NL = lod >= 2 ? 6 : 8, Pz = POSES[pose] ?? POSES.down;
+  const lod = fig.lod ?? 1, NL = lod >= 2 ? 6 : 8, Pz = (typeof pose === 'string' && POSES[pose]) || POSES.down, ak = (fig.k ?? 0.86) / 0.86; // (a taller figure's arms longer)
   const S = origin ? [0, 0, 0] : [sx * fig.shoulder[0], fig.shoulder[1], fig.shoulder[2]], out = pose === 'down' ? fig.armOut ?? 0 : 0;
-  const E = [S[0] + sx * (Pz[0][0] + out * 0.6), S[1] + Pz[0][1], S[2] + Pz[0][2]];
-  const W = Pz[1] ? [E[0] + sx * (Pz[1][0] + out * 0.4), E[1] + Pz[1][1], E[2] + Pz[1][2]]
+  let E = [S[0] + sx * (Pz[0][0] + out * 0.6) * ak, S[1] + Pz[0][1] * ak, S[2] + Pz[0][2] * ak];
+  let W = Pz[1] ? [E[0] + sx * (Pz[1][0] + out * 0.4) * ak, E[1] + Pz[1][1] * ak, E[2] + Pz[1][2] * ak]
     : [S[0] - sx * (fig.shoulder[0] - fig.head.w / 2 - 0.02), fig.head.eye - (origin ? fig.shoulder[1] : 0) - 0.02, S[2] + 0.05]; // (phone: by the cheek)
+  if (pose && typeof pose === 'object' && pose.to) { // the wrist to a point (the figure's own frame), the elbow out and down: two-bone IK
+    const T = origin ? sub(pose.to, [sx * fig.shoulder[0], fig.shoulder[1], fig.shoulder[2]]) : pose.to, Lu = 0.3 * ak, Lf = 0.265 * ak;
+    const d = sub(T, S), D = Math.max(0.05, Math.min(Math.hypot(d[0], d[1], d[2]), Lu + Lf - 0.004)), u = norm(d);
+    const a = (Lu * Lu - Lf * Lf + D * D) / (2 * D), h = Math.sqrt(Math.max(0, Lu * Lu - a * a)), pole = pose.pole ?? [sx * 0.55, -0.8, -0.15];
+    const v = norm(sub(pole, u.map((x) => x * dot(pole, u))));
+    E = [S[0] + u[0] * a + v[0] * h, S[1] + u[1] * a + v[1] * h, S[2] + u[2] * a + v[2] * h];
+    W = [S[0] + u[0] * D, S[1] + u[1] * D, S[2] + u[2] * D];
+  }
   const g = Math.min(1.2, 1 + (fig.g - 1) * 0.7) * (fig.fem ? 0.86 : 1) * (fig.style === 'suit' ? 0.88 : 1), cl = fig.coat, sk = fig.skin, kind = fig.sleeveKind ?? 'long';
   // the run: the shoulder (tucked in under the torso's shoulder line), the deltoid, upper arm, elbow, forearm, cuff, wrist
   const all = [[S[0] - sx * 0.025, S[1] + 0.004, S[2]], midp(S, E, 0.14), midp(S, E, 0.55), E, midp(E, W, 0.4), midp(E, W, 0.86), W];
