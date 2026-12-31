@@ -1382,7 +1382,7 @@ function buildCovers({ map, B, surface, decks, keepClear, overheads }) {
 
 // --- Lower Wacker: ramps dipping below the street into dark tunnel mouths ---------------------------
 function buildRamps({ map, B, world, surface }) {
-  const stoneC = '#cfc6b4', wallC = '#b4aec4', dark = '#121318';
+  const stoneC = '#cfc6b4', wallC = '#b4aec4', dark = '#050508';
   const ease = (t) => t * t * (3 - 2 * t);
   for (const r of map.ramps ?? []) {
     const pts = r.pts.filter((p, i) => i === 0 || Math.hypot(p[0] - r.pts[i - 1][0], p[1] - r.pts[i - 1][1]) > 0.05); // no zero-length legs (they'd turn the tunnel mouth)
@@ -1465,14 +1465,17 @@ function buildRamps({ map, B, world, surface }) {
     for (let t = -r.w; t <= r.w; t += 0.1) { const [px, pz] = at(-0.4, t); if (inRing(px, pz, ring)) { lo = Math.min(lo, t); hi = Math.max(hi, t); } }
     if (!(hi > lo)) { lo = -r.w / 2; hi = r.w / 2; }
     const cw = (lo + hi) / 2, span = hi - lo, TOP = -0.04;
-    let [ox, oz] = at(0.6, cw);
-    B.obox(ox, yF + (H - 0.7) / 2, oz, Math.max(0.5, span - 0.4), H - 0.7, 0.4, rot, dark, { cast: false, glow: true, sunk: true });
+    const LH = Math.min(1.2, Math.max(0.56, H * 0.32)); // the lintel's height: shallow on a shallow ramp, so the opening under it stays tall
+    // the opening: an unlit black wall from side to side and floor to lintel, just in front of the pit's own end wall
+    // (which stands up to 0.15 m short of the ramp's end and would hide it)
+    let [ox, oz] = at(-0.1, cw);
+    B.obox(ox, yF + (H - LH) / 2, oz, span, H - LH + 0.2, 0.3, rot, dark, { cast: false, glow: true, sunk: true });
     for (const t of [lo - 0.35, hi + 0.35]) {
       const [jx, jz] = at(0.1, t);
       B.obox(jx, yF + (H + TOP) / 2, jz, 0.7, H + TOP, 1.0, rot, stoneC, { sunk: true });
     }
     [ox, oz] = at(0.1, cw);
-    B.obox(ox, TOP - 0.6, oz, span + 0.6, 1.2, 1.2, rot, stoneC); // the lintel over the opening
+    B.obox(ox, TOP - LH / 2, oz, span + 0.6, LH, 1.2, rot, stoneC); // the lintel over the opening
     [ox, oz] = at(-0.52, cw);
     const signW = Math.min(span - 1, 5.5);
     if (signW > 1.5) {
