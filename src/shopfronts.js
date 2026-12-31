@@ -207,6 +207,7 @@ export function planShopfronts(ctx) {
     }
     // each mapped place on the front nearest it (one deep inside a big building — a mall's food court — has none)
     for (const [x, z, kind] of b.pois ?? []) {
+      if (kind === b.ownFront) continue; // (drawn with the building: signature.js)
       let best = null, bd = 18;
       for (const f of fr) { const q = onFront(f, x, z); if (q.d < bd) { bd = q.d; best = f; } }
       if (!best || !KINDS[kind] || best.bare) continue;

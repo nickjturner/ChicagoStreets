@@ -27,8 +27,9 @@ import { BLOCK_37 } from './block-37.js';
 import { MAG_MALLS } from './mag-mile-malls.js';
 import { LIB_STATION_SIG } from './library-station.js';
 import { NEWBERRY } from './newberry.js';
+import { WABASH_PUB } from './wabash-pub.js';
 
-export const SIGNATURE = new Map([...CHURCHES, ...CASINO, ...SKYLINE, ...SYMPHONY, ...CULTURAL, ...HOLY_NAME, ...MICHIGAN_SOUTH, ...PUMPING, ...CITY_HALL, ...REID, ...LOOP_FRONTS, ...PALACE, ...PALMER, ...CHASE, ...BLOCK_37, ...MAG_MALLS, ...NEWBERRY, LIB_STATION_SIG]);
+export const SIGNATURE = new Map([...CHURCHES, ...CASINO, ...SKYLINE, ...SYMPHONY, ...CULTURAL, ...HOLY_NAME, ...MICHIGAN_SOUTH, ...PUMPING, ...CITY_HALL, ...REID, ...LOOP_FRONTS, ...PALACE, ...PALMER, ...CHASE, ...BLOCK_37, ...MAG_MALLS, ...NEWBERRY, ...WABASH_PUB, LIB_STATION_SIG]);
 
 /** Before anything is built: the heights the city takes for these buildings, and which keep their walls clear. */
 export function prepSignature(map) {
@@ -37,6 +38,7 @@ export function prepSignature(map) {
     if (!s) continue;
     if (s.H) b.H = s.H;
     if (s.parts) b.parts = s.parts;
+    if (s.ownFront) b.ownFront = s.ownFront; // (the kind of place its builder draws itself: shopfronts.js leaves it to it)
     if (s.noShops) b.sig = true; // (shopfronts.js, crane-sites.js: no shop fronts, no scaffolds)
     if (s.noCollider && map.colliders?.buildings) { // (open underneath: its builder adds its own colliders)
       const xs = b.o.map((q) => q[0]), zs = b.o.map((q) => q[1]), x0 = Math.min(...xs) - 0.6, x1 = Math.max(...xs) + 0.6, z0 = Math.min(...zs) - 0.6, z1 = Math.max(...zs) + 0.6;
