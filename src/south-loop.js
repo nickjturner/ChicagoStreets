@@ -3,13 +3,13 @@
 //     lip at every floor, stepping back in terraces near the top, and its marina along the river
 //   • Dearborn Station at the foot of Printer's Row: red-brick Romanesque hall under its clock tower at Polk
 //   • the Union Station power plant across the river, just north of Roosevelt: brick turbine hall and two stacks
-//   • the Hilton Chicago on Michigan at Balbo: the great buff-brick E-plan block, mansard roofline and pavilions
+//   • the Hilton Chicago on Michigan at Balbo (hilton.js)
 //   • Grant Park's skate plaza and Abakanowicz's "Agora" (106 headless walking iron figures) by Michigan & Roosevelt
 // Plus Printer's Row itself: the lofts along Dearborn (brick, from the bake) get striped awnings, blade signs and a
 // few café tables at street level. All static geometry through the shared builder; no lights.
 import { GEO, place } from './builder.js';
+import { hilton } from './hilton.js';
 import { unionPowerHouse } from './union-power.js';
-import { openingOn, STONE, ROUND } from './churches.js';
 import { inRing, inPoly, mulberry32, SLAB_H } from './mapData.js';
 import { buildIntlSchool } from './intl-school.js';
 
@@ -160,55 +160,9 @@ export const SOUTH_LOOP_BUILDERS = {
     occluders.push({ minX: bb.x0, maxX: bb.x1, minY: 0, maxY: top, minZ: bb.z0, maxZ: bb.z1 });
   },
 
-  // The Hilton Chicago: a buff-brick E-plan block on Michigan, mansard roofline, two little rooftop pavilions.
-  hilton({ B, world, occluders, keepClear }) {
-    const X0 = 40, X1 = 150, Z0 = 1408, Z1 = 1534, BUFF = '#d8c8ad', BUFF_DK = '#c4b394', MANSARD = '#6f7a86';
-    const glass = { style: 1, color: '#55607a' };
-    const rect = (x0, z0, x1, z1) => ({ outer: [[x0, z0], [x1, z0], [x1, z1], [x0, z1]], holes: [] });
-    B.building(rect(X0, Z0, X1, Z1), 0, 30, BUFF_DK, glass, BUFF_DK); // the podium (ballrooms, lobby)
-    // the tower: a spine on the alley side and three wings reaching to Michigan (the E's arms)
-    const spine = [X0 + 2, Z0 + 2, X0 + 40, Z1 - 2], wings = [[Z0 + 2, Z0 + 34], [Z0 + 47, Z0 + 79], [Z1 - 34, Z1 - 2]];
-    const H = 88;
-    B.building(rect(...spine), 30, H, BUFF, glass, MANSARD);
-    for (const [z0, z1] of wings) B.building(rect(X0 + 40, z0, X1 - 4, z1), 30, H, BUFF, glass, MANSARD);
-    // cornice and the mansard roofline (a sloped band round each block) with its dormers
-    const blocks = [[spine[0], spine[1], spine[2], spine[3]], ...wings.map(([z0, z1]) => [X0 + 40, z0, X1 - 4, z1])];
-    for (const [x0, z0, x1, z1] of blocks) {
-      B.box(x0 - 0.6, H - 1, z0 - 0.6, x1 + 0.6, H, z1 + 0.6, '#efe5d1', { cast: false });
-      B.taperedBuilding((x0 + x1) / 2, (z0 + z1) / 2, 0, (x1 - x0) / 2, (z1 - z0) / 2, (x1 - x0) / 2 - 2.2, (z1 - z0) / 2 - 2.2, H, H + 6, MANSARD, { style: 0, color: MANSARD }, '#5f6874');
-    }
-    for (const z of [Z0 + 18, Z1 - 18]) { // the two rooftop pavilions on the Michigan wings
-      B.box(X1 - 30, H + 6, z - 7, X1 - 16, H + 13, z + 7, BUFF);
-      B.geometry(GEO.pyramid, place(X1 - 23, H + 16, z, 15, 6, 15), MANSARD);
-    }
-    // the Michigan front at street level: a coursed stone base two storeys high, arched windows along it, the long
-    // canopy over the entrance (its fascia, lit soffit, tie rods), lit glass doors under it, flags over it
-    B.building({ outer: [[X1, Z0 + 1], [X1 + 0.45, Z0 + 1], [X1 + 0.45, Z1 - 1], [X1, Z1 - 1]], holes: [] }, 0, 10, '#cdbfa5', { style: STONE, color: '#3a3f4c' }, '#cdbfa5');
-    B.box(X1 - 0.1, 10, Z0 + 0.5, X1 + 0.85, 10.7, Z1 - 0.5, '#e6dcc6', { cast: false }); // (its cornice)
-    for (let z = Z0 + 6; z < Z1 - 4; z += 7.5) if (z < Z0 + 47 || z > Z0 + 79) openingOn(B, [X1 + 0.45, z - 1.6], [X1 + 0.45, z + 1.6], [1, 0], 1.0, 8.6, ROUND, '#cdbfa5');
-    const C0 = Z0 + 50, C1 = Z0 + 76, CD = 4.2, CY = 4.6;
-    keepClear?.push({ x0: X1, x1: X1 + CD + 0.8, z0: C0 - 2, z1: C1 + 2 }); // (no lamp or prop under the canopy)
-    B.box(X1 + 0.45, CY, C0, X1 + 0.45 + CD, CY + 1.1, C1, '#2a2630'); // the canopy
-    B.box(X1 + 0.45 + CD - 0.02, CY + 0.15, C0, X1 + 0.47 + CD, CY + 0.95, C1, '#b89a5a', { cast: false }); // (its brass fascia line)
-    for (let z = C0 + 1.5; z < C1 - 1; z += 3) B.face([X1 + 1, CY - 0.01, z - 0.4], [X1 + CD, CY - 0.01, z - 0.4], [X1 + CD, CY - 0.01, z + 0.4], [X1 + 1, CY - 0.01, z + 0.4], [0, -1, 0], '#f4ecd8', { cast: false, lit: '#fff1cf' });
-    for (const z of [C0 + 2, (C0 + C1) / 2, C1 - 2]) B.beam(X1 + 0.45, CY + 4.2, z, X1 + 0.4 + CD, CY + 1.1, z, 0.08, '#2a2630');
-    B.face([X1 + 0.47, SLAB_H, C0 + 3], [X1 + 0.47, SLAB_H, C1 - 3], [X1 + 0.47, CY - 0.4, C1 - 3], [X1 + 0.47, CY - 0.4, C0 + 3], [1, 0, 0], '#3b4150', { lit: '#f2d9a6' });
-    for (let z = C0 + 3; z <= C1 - 3 + 0.01; z += 2.5) B.box(X1 + 0.47, SLAB_H, z - 0.08, X1 + 0.6, CY - 0.4, z + 0.08, '#6b5232', { cast: false });
-    for (const [z, flag] of [[C0 + 4, 'us'], [(C0 + C1) / 2, 'city'], [C1 - 4, 'us']]) {
-      const px = X1 + 0.45, py = 12.5, ex = px + 3.6, ey = py + 2.6;
-      B.beam(px, py, z, ex, ey, z, 0.12, '#d9d6cf');
-      const fy = ey - 0.2, fx = ex - 0.2; // (the flag hangs from the pole's end, out over the walk)
-      if (flag === 'us') {
-        for (let k = 0; k < 5; k++) B.box(fx - 0.04, fy - 1.6 + k * 0.32, z, fx + 0.04, fy - 1.6 + (k + 1) * 0.32, z + 2.4, k % 2 ? '#f2f0ea' : '#c8323c', { cast: false });
-        B.box(fx - 0.05, fy - 0.64, z, fx + 0.05, fy, z + 1.0, '#2b3f7a', { cast: false });
-      } else {
-        B.box(fx - 0.04, fy - 1.6, z, fx + 0.04, fy, z + 2.4, '#f2f0ea', { cast: false });
-        for (const y of [fy - 0.45, fy - 1.35]) B.box(fx - 0.05, y - 0.13, z, fx + 0.05, y + 0.13, z + 2.4, '#7fbfe6', { cast: false });
-        for (let k = 0; k < 4; k++) B.box(fx - 0.06, fy - 0.95, z + 0.4 + k * 0.5, fx + 0.06, fy - 0.75, z + 0.6 + k * 0.5, '#d5262d', { cast: false });
-      }
-    }
-    world.addBox(X0, Z0, X1, Z1);
-    occluders.push({ minX: X0, maxX: X1, minY: 0, maxY: H + 16, minZ: Z0, maxZ: Z1 });
+  // The Hilton Chicago on Michigan at Balbo: hilton.js.
+  hilton(ctx) {
+    hilton(ctx);
   },
 
   // Grant Park's skate plaza: a concrete pad with quarter pipes, a funbox, ledges, a rail and a small bowl.
