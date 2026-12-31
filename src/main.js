@@ -171,6 +171,16 @@ async function start() {
   sun.castShadow = true;
   const wideShadows = !mobile && debug.get('shadows') === 'wide'; // (?shadows=wide: the old desktop box, 4k over 420 m, to compare)
   sun.shadow.mapSize.set(wideShadows ? 4096 : 2048, wideShadows ? 4096 : 2048);
+  // (the map made here as three.js would, but for its colour picture, which nothing reads — only its depth is — in one
+  // byte a pixel instead of four: 12 MB, and as much less written every frame)
+  if (!noShadows) {
+    const n = sun.shadow.mapSize.x, map = (sun.shadow.map = new THREE.WebGLRenderTarget(n, n, { format: THREE.RedFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false }));
+    map.texture.name = 'sun.shadowMap';
+    const depth = (map.depthTexture = new THREE.DepthTexture(n, n, THREE.UnsignedIntType));
+    depth.name = 'sun.shadowMapDepth';
+    depth.compareFunction = THREE.LessEqualCompare;
+    depth.minFilter = depth.magFilter = THREE.LinearFilter;
+  }
   // A tight orthographic frustum round the player's car, 200 m (phones 190 m) each way, pushed a fixed 70 m ahead of
   // the car along its heading (updateSun), so forward shadow reach is about 270 m and rear reach 130 m and neither
   // depends on speed. The 2k map keeps ~20 cm texels over that span (a quarter of the old 4k / 420 m box's pixels

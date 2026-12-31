@@ -7,18 +7,14 @@
 //                    Michigan Ave.
 //
 // The awning, its sign and the tin picture go into the merged city geometry (one draw call per colour,
-// as usual). The queue is static low-poly people built from the shared person() figure (easter-eggs.js),
-// merged per shop into one vertex-coloured mesh (vehicleMaterial, the same material as every crowd), so
-// each queue is a single draw call. The queues are switched off outside normal business hours by the
+// as usual). The queue is a standing crowd (crowd.js), dressed for the season as the people on the sidewalks
+// are, each drawn plainer with distance. The queues are switched off outside normal business hours by the
 // game's time-of-day hour (TimeOfDay.hour): open 9 am – 9 pm, gone at 3 am.
 //
 // Nothing here adds a collider: the people stand on the sidewalk between the shop wall and the kerb, so
 // they never touch the road or the driving physics.
 import * as THREE from 'three';
-import { dropPageCopy } from './free-array.js';
-import { PartBuilder } from './car.js';
-import { vehicleMaterial } from './materials.js';
-import { person, pickSkin, HAIR, OUTFITS } from './easter-eggs.js';
+import { Crowd } from './crowd.js';
 import { drapeY } from './terrain.js';
 import { SLAB_H, mulberry32 } from './mapData.js';
 
@@ -143,19 +139,6 @@ function probeOut(ctx, ox, oz, nx, nz) {
     if (curb !== Infinity && ctx.insideBuilding(x, z, 0)) { wall = d; break; }
   }
   return { curb, wall };
-}
-
-/** Add one person() figure to a builder at (x, y, z), turned `yaw` (the figure's +z faces the yaw). */
-function addPerson(pb, p, x, y, z, yaw) {
-  const cs = Math.cos(yaw), sn = Math.sin(yaw);
-  for (let i = 0; i < p.pos.length; i += 3) {
-    const lx = p.pos[i], ly = p.pos[i + 1], lz = p.pos[i + 2];
-    pb.pos.push(x + lx * cs + lz * sn, y + ly, z - lx * sn + lz * cs);
-    const nx = p.nrm[i], ny = p.nrm[i + 1], nz = p.nrm[i + 2];
-    pb.nrm.push(nx * cs + nz * sn, ny, -nx * sn + nz * cs);
-    pb.col.push(p.col[i], p.col[i + 1], p.col[i + 2]);
-    pb.lamp.push(0);
-  }
 }
 
 /** One shop: finds the wall, builds the awning + sign + tin picture, and returns its frame for the queue. */
@@ -337,35 +320,20 @@ function buildQueue(ctx, site, shop, rng) {
     segs.push({ x0, z0, x1, z1, L, s0: total });
     total += L;
   }
-  const COATS = OUTFITS.filter((c) => c !== '#24242c' && c !== '#3a3b44'); // brighter coats read better at a distance
-  const pb = new PartBuilder();
-  let count = 0;
+  const spots = [];
   for (let s = 0; s <= total; s += 0.98) {
     const g = segs.find((q) => s <= q.s0 + q.L) ?? segs[segs.length - 1];
     if (!g) break;
     const f = Math.min(1, (s - g.s0) / g.L);
     const x = g.x0 + (g.x1 - g.x0) * f, z = g.z0 + (g.z1 - g.z0) * f;
-    const y = drapeY(x, ctx.surface.heightAt(x, z), z);
     if (!clear(x, z)) continue;
     // they face along the line towards the shop door (the head of the queue)
-    const yaw = Math.atan2(g.x0 - g.x1, g.z0 - g.z1) + (rng() - 0.5) * 0.3;
-    const p = person({
-      coat: COATS[Math.floor(rng() * COATS.length)],
-      legs: ['#3a3f55', '#5a4632', '#2b3350', '#4a4f60'][Math.floor(rng() * 4)],
-      shoes: '#24222c',
-      skin: pickSkin(rng),
-      hair: HAIR[Math.floor(rng() * HAIR.length)],
-      scale: 0.98 + rng() * 0.1,
-    });
-    addPerson(pb, p, x, y, z, yaw);
-    count++;
+    spots.push({ x, y: drapeY(x, ctx.surface.heightAt(x, z), z), z, rot: Math.atan2(g.x0 - g.x1, g.z0 - g.z1) + (rng() - 0.5) * 0.3 });
   }
-  const mesh = new THREE.Mesh(dropPageCopy(pb.build().geometry), vehicleMaterial());
-  mesh.name = `popcorn-queue-${site.id}`;
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  mesh.matrixAutoUpdate = false;
-  return { mesh, count };
+  // (crowd.js people: drawn one by one, plainer with distance — the queue was one mesh of full figures, drawn whole, and
+  // cast, from down the street)
+  const month = new Date().getMonth() + 1, season = month >= 11 || month <= 3 ? 'winter' : 'summer'; // (sidewalk-crowd.js's)
+  return spots.length ? new Crowd(spots, rng, { mode: 'stand', season, name: `popcorn-queue-${site.id}`, cast: true }) : null;
 }
 
 /** Build both shops. Returns { group, stats, update(hour) }. */
@@ -382,10 +350,10 @@ export function buildPopcornStands(ctx) {
     const queue = new THREE.Group();
     queue.name = `popcorn-queue-group-${site.id}`;
     queue.visible = false; // (hidden until the first business-hours frame, whatever hour the visit starts at)
-    queue.add(q.mesh);
+    if (q) queue.add(...q.meshes);
     group.add(queue);
     stats.shops++;
-    stats.shoppers += q.count;
+    stats.shoppers += q?.people.length ?? 0;
     site._queue = queue;
   }
   let open = false;

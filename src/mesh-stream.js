@@ -44,7 +44,7 @@ export function silhouetteMesh(s) {
   const mesh = new THREE.Mesh(geometryOf(s), fogSilhouetteMaterial());
   mesh.name = 'fog-silhouette';
   mesh.userData.silhouette = s.cell;
-  mesh.castShadow = false; // (unlit flat outline: never in the shadow pass, never lit by shadows)
+  mesh.castShadow = false; // (unlit flat outline; draw-distance.js has a far square's cast in its buildings' stead)
   mesh.receiveShadow = false;
   mesh.matrixAutoUpdate = false;
   return mesh;

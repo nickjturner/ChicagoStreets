@@ -90,11 +90,12 @@ export class Crowd {
    * `spots` [{ x, y, z, rot }] — where each starts (rot: the way they face). Options: mode ('wander', 'stand', 'sit'),
    * season ('summer' / 'winter': their clothes), pose for 'sit' ('bench', 'chair', 'ground'), shares of temperament
    * (wave, cheer, dance), and for 'wander': `area` (a ring they stay in), `blocked(x, z)`, `attractions` [{ x, z, rot,
-   * spread }] (a stall's front: rot is the way they face it), `yAt(x, z)` (the ground under them).
+   * spread }] (a stall's front: rot is the way they face it), `yAt(x, z)` (the ground under them). `cast`: those on
+   * screen cast shadows while the place is within the near shadow reach (draw-distance.js).
    */
-  constructor(spots, rng, { mode = 'stand', season = 'summer', pose = 'bench', geo = null, kind = null, wave = 0, cheer = 0, dance = 0, area = null, blocked = () => false, attractions = [], yAt = null, name = 'crowd', cull = true } = {}) {
+  constructor(spots, rng, { mode = 'stand', season = 'summer', pose = 'bench', geo = null, kind = null, wave = 0, cheer = 0, dance = 0, area = null, blocked = () => false, attractions = [], yAt = null, name = 'crowd', cull = true, cast = false } = {}) {
     this.mode = mode; this.rng = rng; this.area = area; this.blocked = blocked; this.attractions = attractions; this.yAt = yAt;
-    this.culled = cull; this.shown = true; this.drawn = true;
+    this.cast = cast; this.culled = cull; this.shown = true; this.drawn = true;
     const cuts = mode === 'sit' ? SEATED[season] : CUTS[season];
     const tops = season === 'winter' ? WINTER_TOPS : SUMMER_TOPS, pick = (a) => a[Math.floor(rng() * a.length) % a.length];
     this.people = spots.map((s) => {
@@ -182,6 +183,7 @@ export class Crowd {
     if (on && !fr.intersectsSphere(this.sphere)) on = false;
     if (on && occ && this.box && occ.hidden(this.box)) on = false; // (the whole place behind the buildings)
     if (!on) { if (this.drawn) this.hide(); return; }
+    if (this.cast) { const near = this.sphere.center.distanceTo(cam) - this.sphere.radius < (view?.shadowNear ?? 140); for (const m of this.meshes) m.castShadow = near; }
     const lodR = minAngle > 0 ? CROWD_FEAT / minAngle : Infinity, P = fr.planes, nFull = this._nF ?? (this._nF = []), nFar = this._nR ?? (this._nR = []), nNear = this._nC ?? (this._nC = []);
     for (let ci = 0; ci < this.full.length; ci++) { nFull[ci] = 0; nFar[ci] = 0; nNear[ci] = 0; }
     const seen = this._seen ?? (this._seen = []), closeR = minAngle > 0 ? CLOSE_FEAT / minAngle : 0;

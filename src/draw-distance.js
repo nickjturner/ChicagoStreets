@@ -16,7 +16,9 @@
 // that only the tall building chunks cast (no props, trees, lamps or impostors). Tall building chunks cast at every
 // distance: the sun's shadow camera frustum culls them itself, and a tall tower up to ~1.1 km up-sun of the shadow
 // box can still throw a long shadow into it at a low sun angle — cutting them off nearer would make that shadow pop
-// in as the car drives. The fog silhouettes never cast at all. Vehicles, bridges and L-pillars aren't handled here
+// in as the car drives. Past `shadowNear` a square's tall pieces cast as its fog silhouette does: the same building masses
+// in one call and a fraction of the triangles (its cornices and mullions are finer than the shadow is drawn from there), so a
+// far square needn't be sent to the graphics card in full just to throw its shadow. Vehicles, bridges and L-pillars aren't handled here
 // and always keep their shadows.
 // Instanced / batched sets elsewhere (the parked cars, road works, café furniture) opt in with
 // `userData.far` = { feat, low, detailMax, detailMin, pad }: the same pixel and fog rules, plus a detail swap
@@ -79,7 +81,7 @@ export class DrawDistance {
     if (!b) return;
     this.tracked.add(o);
     if (o.userData.silhouette != null) {
-      o.castShadow = false; // (a flat fog outline: never in the shadow pass)
+      o.castShadow = false; // (update: only for a far square, in its buildings' stead)
       o.receiveShadow = false;
       this.sil.set(o.userData.silhouette, { ...b, mesh: o, active: false });
     } else {
@@ -184,10 +186,6 @@ export class DrawDistance {
     occ?.update(camera, far);
     const past = (b) => // nearest view depth over the box (depth is linear, so the nearest corner is picked per axis)
       (fx > 0 ? fx * (b.x0 - cx) : fx * (b.x1 - cx)) + (fy > 0 ? fy * (b.y0 - cy) : fy * (b.y1 - cy)) + (fz > 0 ? fz * (b.z0 - cz) : fz * (b.z1 - cz)) > far;
-    for (const s of this.sil.values()) {
-      s.active = Math.hypot(s.x - cx, s.y - cy, s.z - cz) - s.r > far && past(s);
-      s.mesh.layers.mask = s.active && !occ?.hidden(s) ? SHOWN : HIDDEN;
-    }
     let hidden = 0, fogged = 0, occluded = 0;
     // shadow casting per map square (nearest point of the square to the camera): a tall building chunk always
     // casts (the shadow camera frustum culls what cannot land in the shadow box); anything else casts only while
@@ -202,6 +200,12 @@ export class DrawDistance {
       }
       return d;
     };
+    for (const [cell, s] of this.sil) {
+      s.active = Math.hypot(s.x - cx, s.y - cy, s.z - cz) - s.r > far && past(s);
+      s.casts = this.squares.has(cell) && nearOf(cell) > this.shadowNear; // (in its tall pieces' stead)
+      s.mesh.castShadow = s.casts;
+      s.mesh.layers.mask = (s.active && !occ?.hidden(s) ? SHOWN : HIDDEN) | (s.casts ? SHADOW_ONLY : HIDDEN);
+    }
     const kids = this.thinned?.children;
     if (kids) { // (its other children — the stand-ins, the shader warmers — first; then what's picked below)
       let n = 0;
@@ -218,10 +222,10 @@ export class DrawDistance {
         if (!_frustum.intersectsBox(_wb)) unseen = true;
         else if (occ?.hidden(q)) { unseen = true; occluded += q.items.length; }
       }
-      const near = q.cell === null || nearOf(q.cell) <= this.shadowNear;
+      const near = q.cell === null || nearOf(q.cell) <= this.shadowNear, tall = !this.sil.get(q.cell)?.casts; // (tall: its own tall pieces cast)
       for (const it of q.items) {
         if (unseen) {
-          const cast = it.cast && (it.canyon || near);
+          const cast = it.cast && ((it.canyon && tall) || near);
           if (it.cast && it.mesh.castShadow !== cast) it.mesh.castShadow = cast;
           let mask = cast ? SHADOW_ONLY : HIDDEN;
           if (cast) { const dist = Math.hypot(it.x - cx, it.y - cy, it.z - cz) - it.r; if (dist > 1 && it.feat <= dist * minAngle) mask = HIDDEN; }
@@ -236,7 +240,7 @@ export class DrawDistance {
         else if (it.part !== 'global' && dist > far && past(it) && ((it.part === 'high' && this.sil.get(it.cell)?.active) || this.groundBehind(it, cx, cy, cz))) { mask = SHADOW_ONLY; fogged++; }
         else if (occ && it.part !== 'global' && occ.hidden(it)) { mask = SHADOW_ONLY; occluded++; } // (behind the buildings)
         if (it.cast) {
-          const cast = it.canyon || it.cell == null || near;
+          const cast = (it.canyon && tall) || it.cell == null || near;
           if (it.mesh.castShadow !== cast) it.mesh.castShadow = cast;
           if (!cast && mask === SHADOW_ONLY) mask = HIDDEN; // (nothing to cast: out of the shadow pass too)
         } else if (mask === SHADOW_ONLY) mask = HIDDEN;
