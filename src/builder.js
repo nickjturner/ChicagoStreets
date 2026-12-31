@@ -1,12 +1,11 @@
 // builder.js — batches static geometry into merged meshes: one per shader class per map square, the colours riding
 // on the vertices (the merging itself: mesh-work.js, off the main thread in the game: mesh-stream.js).
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { toonVC, toonFacade, toonSurface, toonLitVC, lightPoolVC, unlitVC, grateMaterial, toonFoliageVC, toonThinVC, toonTier1VC, treeShadowMaterial } from './materials.js';
 import { terrainGrid } from './terrain.js';
 import { WATER_Y } from './mapData.js';
 import { runPass } from './mesh-work.js';
-import { TriStore, storeAttrs } from './tri-store.js';
+import { Floats, TriStore, storeAttrs } from './tri-store.js';
 import { MeshStream, staticMesh, silhouetteMesh } from './mesh-stream.js';
 import { Polyline } from './path.js';
 
@@ -29,6 +28,17 @@ const _s = new THREE.Vector3(1, 1, 1);
 const _up = new THREE.Vector3(0, 1, 0);
 const _dir = new THREE.Vector3();
 const _mid = new THREE.Vector3();
+
+const CAPS = new Floats(), SIDES = new Floats(); // (_extrudeParts' results, reused)
+/** Drop the points of a closed ring that sit on the one before (as THREE.ExtrudeGeometry does). */
+function dropRepeats(r) {
+  let prev = r[0];
+  for (let i = 1; i <= r.length; i++) {
+    const k = i % r.length, p = r[k], dx = p.x - prev.x, dy = p.y - prev.y, m = Math.max(Math.abs(p.x), Math.abs(p.y), Math.abs(prev.x), Math.abs(prev.y));
+    if (dx * dx + dy * dy <= 1e-10 * 1e-10 * m * m) { r.splice(k, 1); i--; continue; }
+    prev = p;
+  }
+}
 
 export class StaticBuilder {
   constructor() {
@@ -343,55 +353,74 @@ export class StaticBuilder {
    * Re-normalised flat for the faceted low-poly look; merged per colour in build().
    */
   geometry(geo, matrix, color, opts = {}) {
-    const g = (geo.index ? geo.toNonIndexed() : geo.clone()).applyMatrix4(matrix);
-    for (const name of Object.keys(g.attributes)) if (name !== 'position') g.deleteAttribute(name);
-    g.clearGroups();
-    g.computeVertexNormals();
-    if (this.pid >= 0) g.setAttribute('pid', new THREE.Float32BufferAttribute(new Float32Array(g.getAttribute('position').count).fill(this.pid), 1));
-    g.userData.size = sizeOf(g);
-    this.bucket(color, opts).geos.push(g);
+    // (written straight into the bucket's store: a geometry made and dropped for each of the city's thousands of placed
+    // pieces was a third of a GB of litter)
+    const p = geo.getAttribute('position').array, idx = geo.index?.array, n = idx ? idx.length : p.length / 3, e = matrix.elements;
+    const store = this.bucket(color, opts).placed, t0 = store.count;
+    store.pos.room(n * 3);
+    let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+    for (let k = 0; k < n; k++) {
+      const i = (idx ? idx[k] : k) * 3, x = p[i], y = p[i + 1], z = p[i + 2], w = 1 / (e[3] * x + e[7] * y + e[11] * z + e[15]);
+      const X = Math.fround((e[0] * x + e[4] * y + e[8] * z + e[12]) * w), Y = Math.fround((e[1] * x + e[5] * y + e[9] * z + e[13]) * w), Z = Math.fround((e[2] * x + e[6] * y + e[10] * z + e[14]) * w);
+      store.pos.push3(X, Y, Z);
+      if (X < x0) x0 = X; if (X > x1) x1 = X;
+      if (Y < y0) y0 = Y; if (Y > y1) y1 = Y;
+      if (Z < z0) z0 = Z; if (Z > z1) z1 = Z;
+    }
+    store.flatNormals(t0, Math.max(x1 - x0, y1 - y0, z1 - z0));
+    if (this.pid >= 0) store.tag(t0, this.pid);
   }
 
-  /** Extrude a footprint polygon {outer, holes} between y0 and y1 → [caps, sides] geometries (no bottom cap). */
+  /**
+   * Extrude a footprint polygon {outer, holes} between y0 and y1 → { caps, sides, size }: their triangles' corners
+   * (Floats, good until the next call; no bottom cap). THREE.ExtrudeGeometry's triangles, in its order, without the
+   * lists and texture coordinates it makes on the way.
+   */
   _extrudeParts(poly, y0, y1) {
-    const shape = new THREE.Shape(poly.outer.map(([x, z]) => new THREE.Vector2(x, z)));
-    for (const h of poly.holes ?? []) if (h.length >= 3) shape.holes.push(new THREE.Path(h.map(([x, z]) => new THREE.Vector2(x, z))));
-    const g = new THREE.ExtrudeGeometry(shape, { depth: Math.max(0.01, y1 - y0), bevelEnabled: false, curveSegments: 1 });
-    g.rotateX(Math.PI / 2); // shape (x, z) → world xz; extrusion runs downward from y = 0
-    g.translate(0, y1, 0);
-    const pos = g.getAttribute('position').array;
-    const parts = [null, null];
-    for (const grp of g.groups) {
-      let arr = pos.slice(grp.start * 3, (grp.start + grp.count) * 3);
-      if (grp.materialIndex === 0) {
-        // keep only upward-facing cap triangles (the bottom is never seen)
-        const keep = [];
-        for (let i = 0; i < arr.length; i += 9) {
-          const ax = arr[i + 3] - arr[i], az = arr[i + 5] - arr[i + 2];
-          const bx = arr[i + 6] - arr[i], bz = arr[i + 8] - arr[i + 2];
-          if (az * bx - ax * bz > 0) for (let k = 0; k < 9; k++) keep.push(arr[i + k]);
-        }
-        arr = new Float32Array(keep);
-      }
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.BufferAttribute(arr, 3));
-      geo.computeVertexNormals();
-      parts[grp.materialIndex] = parts[grp.materialIndex] ? mergeGeometries([parts[grp.materialIndex], geo]) : geo;
+    const depth = Math.max(0.01, y1 - y0), caps = CAPS, sides = SIDES;
+    caps.length = sides.length = 0;
+    const ring = (o) => { // (its points, a repeated one dropped)
+      const out = [];
+      for (const [x, z] of o) { const q = out[out.length - 1]; if (!q || q.x !== x || q.y !== z) out.push(new THREE.Vector2(x, z)); }
+      return out;
+    };
+    const outer = ring(poly.outer), holes = [];
+    for (const h of poly.holes ?? []) if (h.length >= 3) holes.push(ring(h));
+    if (!THREE.ShapeUtils.isClockWise(outer)) {
+      outer.reverse();
+      for (const h of holes) if (THREE.ShapeUtils.isClockWise(h)) h.reverse();
     }
-    g.dispose();
+    for (const r of [outer, ...holes]) dropRepeats(r);
+    const flat = [outer, ...holes].flat(); // (before the triangulation, which may drop a ring's closing point)
+    const faces = THREE.ShapeUtils.triangulateShape(outer, holes);
+    // the shape's (x, z) laid flat, its extrusion running down from y1
+    const s = Math.sin(Math.PI / 2), c = Math.cos(Math.PI / 2), f = Math.fround, D = f(depth);
+    const put = (to, p, low) => {
+      const x = f(p.x), v = f(p.y), w = low ? D : 0;
+      to.push3(x, f(f(c * v - s * w) + y1), f(s * v + c * w));
+    };
+    for (const low of [false, true]) for (const t of faces) { // (only the upward-facing cap triangles: the bottom is never seen)
+      const P = flat[t[low ? 0 : 2]], Q = flat[t[1]], R = flat[t[low ? 2 : 0]], n0 = caps.length;
+      put(caps, P, low); put(caps, Q, low); put(caps, R, low);
+      const a = caps.a, ax = a[n0 + 3] - a[n0], az = a[n0 + 5] - a[n0 + 2], bx = a[n0 + 6] - a[n0], bz = a[n0 + 8] - a[n0 + 2];
+      if (!(az * bx - ax * bz > 0)) caps.length = n0;
+    }
+    for (const r of [outer, ...holes]) for (let j = r.length - 1; j >= 0; j--) {
+      const p = r[j], q = r[j === 0 ? r.length - 1 : j - 1];
+      put(sides, p, false); put(sides, q, false); put(sides, p, true);
+      put(sides, q, false); put(sides, q, true); put(sides, p, true);
+    }
     // caps and sides are one thing: its footprint's span or its height, whichever is more
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
     for (const [x, z] of poly.outer) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
-    const size = Math.max(x1 - x0, z1 - z0, Math.abs(y1 - y0));
-    for (const p of parts) if (p) p.userData.size = size;
-    return parts;
+    return { caps, sides, size: Math.max(x1 - x0, z1 - z0, Math.abs(y1 - y0)) };
   }
 
   /** Extruded polygon slab/solid (land, sidewalks, lawns, railings). */
   extrude(poly, y0, y1, capColor, sideColor = capColor, opts = {}, sideOpts = opts) {
-    const [caps, sides] = this._extrudeParts(poly, y0, y1);
-    if (caps?.getAttribute('position').count) this.bucket(capColor, opts).geos.push(caps);
-    if (sides?.getAttribute('position').count) this.bucket(sideColor, sideOpts).geos.push(sides);
+    const { caps, sides, size } = this._extrudeParts(poly, y0, y1);
+    if (caps.length) this.bucket(capColor, opts).placed.addFlat(caps, size);
+    if (sides.length) this.bucket(sideColor, sideOpts).placed.addFlat(sides, size);
   }
 
   /** Building shell with facade-pattern attributes (window grid style + glass colour); roof cap in roofColor. */
@@ -399,19 +428,18 @@ export class StaticBuilder {
     // a solid block standing on the street: what the view can't see past (occlusion.js), when this.solids is a list
     if (this.solids && y0 <= 0.5 && y1 >= 3) this.solids.push({ o: poly.outer, y1 });
     const fc = new THREE.Color(facade.color);
-    const parts = this._extrudeParts(poly, y0, y1);
-    parts.forEach((geo, i) => {
-      if (!geo?.getAttribute('position').count) return;
-      const n = geo.getAttribute('position').count;
-      const fa = new Float32Array(n * 4), col = new Float32Array(n * 3);
+    const { caps, sides, size } = this._extrudeParts(poly, y0, y1);
+    [caps, sides].forEach((part, i) => {
+      if (!part.length) return;
+      const store = this.bucket(i === 1 ? color : roofColor, { ...opts, facade: true }).placed;
+      store.addFlat(part, size);
+      const fa = store.extraOf('facade', 4), col = store.extraOf('facadeColor', 3);
       const style = i === 1 ? facade.style : 0, raised = y0 > 1 ? 1 : 0; // (raised: no street level to dress)
-      for (let k = 0; k < n; k++) {
-        fa[k * 4] = style; fa[k * 4 + 1] = y1; fa[k * 4 + 2] = y0; fa[k * 4 + 3] = raised;
-        col[k * 3] = fc.r; col[k * 3 + 1] = fc.g; col[k * 3 + 2] = fc.b;
+      for (let k = part.length / 3; k > 0; k--) {
+        fa.push3(style, y1, y0);
+        fa.push(raised);
+        col.push3(fc.r, fc.g, fc.b);
       }
-      geo.setAttribute('facade', new THREE.BufferAttribute(fa, 4));
-      geo.setAttribute('facadeColor', new THREE.BufferAttribute(col, 3));
-      this.bucket(i === 1 ? color : roofColor, { ...opts, facade: true }).geos.push(geo);
     });
   }
 

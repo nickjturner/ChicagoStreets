@@ -308,10 +308,9 @@ function prepareElevated(d) {
   // the climb: full height over the freight corridor and beyond, easing down into the city over RAMP metres
   const FULL = 21, RAMP = { west: 150, north: 150, south: southEnd != null ? Math.max(70, Math.min(150, b.maxZ - southEnd - FULL)) : 150 };
   const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
+  const climb = (inward, ramp) => (inward < FULL + ramp ? smooth((FULL + ramp - inward) / ramp) : 0);
   const liftAt = (x, z) => {
-    let h = 0;
-    for (const [inward, ramp] of [[x - b.minX, RAMP.west], [z - b.minZ, RAMP.north], [b.maxZ - z, RAMP.south]]) if (inward < FULL + ramp) h = Math.max(h, smooth((FULL + ramp - inward) / ramp));
-    return h * L_LIFT;
+    return Math.max(climb(x - b.minX, RAMP.west), climb(z - b.minZ, RAMP.north), climb(b.maxZ - z, RAMP.south)) * L_LIFT;
   };
   return { corners, radius, trackOffset, railTop: 7.82, legs, loop, pieces, routes, stations, frame, inFrame, liftAt };
 }
@@ -322,7 +321,7 @@ export function distToL(elevated, x, z) {
   for (const p of elevated.pieces) {
     const pts = p.pts;
     for (let i = 1; i < pts.length; i++) {
-      const [ax, az] = pts[i - 1], [bx, bz] = pts[i];
+      const ax = pts[i - 1][0], az = pts[i - 1][1], bx = pts[i][0], bz = pts[i][1];
       if (Math.min(ax, bx) - best > x || Math.max(ax, bx) + best < x || Math.min(az, bz) - best > z || Math.max(az, bz) + best < z) continue;
       const dx = bx - ax, dz = bz - az;
       const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));

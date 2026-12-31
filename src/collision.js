@@ -205,7 +205,7 @@ function circleVsPolygon(x, z, r, pts) {
   let best = Infinity, bx = 0, bz = 0;
   let inside = false;
   for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
-    const [ax, az] = pts[j], [cx, cz] = pts[i];
+    const ax = pts[j][0], az = pts[j][1], cx = pts[i][0], cz = pts[i][1];
     if (az > z !== cz > z && x < ((ax - cx) * (z - cz)) / (az - cz) + cx) inside = !inside;
     const ex = cx - ax, ez = cz - az;
     const t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1)));

@@ -1729,6 +1729,7 @@ function buildFurniture(ctx) {
   // tall cream lamp posts, swan-neck arm reaching over the road (every ~32 m along real streets)
   const t = {};
   const placed = [];
+  const crowded = (x, z, d) => { for (let i = placed.length - 1; i >= 0; i--) if (Math.abs(placed[i][0] - x) < d && Math.abs(placed[i][1] - z) < d) return true; return false; };
   for (const e of map.edges) {
     if (!e.ai) continue;
     const A = map.nodes[e.a], N = map.nodes[e.b];
@@ -1741,7 +1742,7 @@ function buildFurniture(ctx) {
         for (const side of [-1, 1]) {
           const off = side * (map.curbAt(e, side, t.x, t.z) + 0.75); // (behind a parking bay where there is one)
           const x = t.x - t.dz * off, z = t.z + t.dx * off;
-          if (nearL(x, z) || placed.some(([px, pz]) => Math.abs(px - x) < 9 && Math.abs(pz - z) < 9)) continue;
+          if (nearL(x, z) || crowded(x, z, 9)) continue;
           if (!ctx.onSidewalk(x, z, 0.5) || ctx.decks?.query(x, z).length) continue;
           placed.push([x, z]);
           const id = ctx.poles.add(x, z, 'twin', 4.4);
@@ -1762,7 +1763,7 @@ function buildFurniture(ctx) {
           const pp = ctx.decks.parapetAt(deck, s, side);
           if (pp) {
             const { x, z, y } = pp;
-            if (nearL(x, z) || placed.some(([px, pz]) => Math.abs(px - x) < 7 && Math.abs(pz - z) < 7)) continue;
+            if (nearL(x, z) || crowded(x, z, 7)) continue;
             placed.push([x, z]);
             const dx = t.dz * side, dz = -t.dx * side;
             cobras.push({ x, z, y: groundAt(x, z) + y + SLAB_H, rot: Math.atan2(dx, dz), id: null }); // (its foot inside the parapet)
@@ -1774,7 +1775,7 @@ function buildFurniture(ctx) {
         }
         const off = side * (map.curbAt(e, side, t.x, t.z) + 0.8); // (behind a parking bay where there is one)
         const x = t.x - t.dz * off, z = t.z + t.dx * off;
-        if (nearL(x, z) || placed.some(([px, pz]) => Math.abs(px - x) < 7 && Math.abs(pz - z) < 7)) continue;
+        if (nearL(x, z) || crowded(x, z, 7)) continue;
         if (!ctx.onSidewalk(x, z, 0.5)) continue;
         placed.push([x, z]);
         const id = ctx.poles.add(x, z, 'lamp', 7.8);

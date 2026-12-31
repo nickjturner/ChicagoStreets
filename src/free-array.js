@@ -16,6 +16,16 @@ export function dropWhenUploaded() {
   this.array = new this.array.constructor(0);
 }
 
+/** Let go of the page's copy of a finished geometry once it's drawn: for one nothing reads, clones or moves afterwards.
+ *  Its bounds are worked out first (the culling goes by them). */
+export function dropPageCopy(g) {
+  if (!g.boundingBox) g.computeBoundingBox();
+  if (!g.boundingSphere) g.computeBoundingSphere();
+  g.userData = { ...g.userData, boxAt: g.attributes.position.version }; // (draw-distance.js watchBox: the box is up to date)
+  for (const a of [...Object.values(g.attributes), g.index]) a?.onUpload(dropWhenUploaded);
+  return g;
+}
+
 /** Texture `t`, painted on a canvas once and for all: when it's on the graphics card, let the canvas go. (Safari keeps a
  *  painted canvas on the graphics side too, so each was held twice more than it's needed.) */
 export function freeCanvasWhenUploaded(t) {

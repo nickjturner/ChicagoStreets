@@ -19,7 +19,7 @@
 // between them moves nothing.
 import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { PartBuilder } from './car.js';
+import { PartBuilder, setColor } from './car.js';
 
 export const HEIGHT = 1.7; // m, to the crown
 
@@ -71,21 +71,31 @@ const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const unit = (a) => { const l = Math.hypot(a[0], a[1], a[2]); return l > 1e-12 ? [a[0] / l, a[1] / l, a[2] / l] : [0, 1, 0]; };
 const _tc = new THREE.Color();
 /** One triangle with its own vertex normals (none if it has no area). */
-function triN(pb, P, N, color) {
-  const e = cross(sub(P[1], P[0]), sub(P[2], P[0]));
-  if (e[0] * e[0] + e[1] * e[1] + e[2] * e[2] < 1e-14) return;
-  _tc.set(color);
-  for (let k = 0; k < 3; k++) { pb.pos.push(P[k][0], P[k][1], P[k][2]); pb.nrm.push(N[k][0], N[k][1], N[k][2]); pb.col.push(_tc.r, _tc.g, _tc.b); pb.lamp.push(0); }
+function triN(pb, p, q, r, np, nq, nr, color) {
+  const ax = q[0] - p[0], ay = q[1] - p[1], az = q[2] - p[2], bx = r[0] - p[0], by = r[1] - p[1], bz = r[2] - p[2];
+  const ex = ay * bz - az * by, ey = az * bx - ax * bz, ez = ax * by - ay * bx;
+  if (ex * ex + ey * ey + ez * ez < 1e-14) return;
+  setColor(_tc, color);
+  const { pos, nrm, col, lamp } = pb;
+  pos.push(p[0], p[1], p[2], q[0], q[1], q[2], r[0], r[1], r[2]);
+  nrm.push(np[0], np[1], np[2], nq[0], nq[1], nq[2], nr[0], nr[1], nr[2]);
+  col.push(_tc.r, _tc.g, _tc.b, _tc.r, _tc.g, _tc.b, _tc.r, _tc.g, _tc.b);
+  lamp.push(0, 0, 0);
 }
 /** A convex polygon with its vertex normals, turned to face along d (a fan from its first corner). */
 function polyN(pb, P, N, color, d) {
   const rev = dot(newell(P), d) < 0, Q = rev ? [...P].reverse() : P, M = rev ? [...N].reverse() : N;
-  for (let i = 1; i + 1 < Q.length; i++) triN(pb, [Q[0], Q[i], Q[i + 1]], [M[0], M[i], M[i + 1]], color);
+  for (let i = 1; i + 1 < Q.length; i++) triN(pb, Q[0], Q[i], Q[i + 1], M[0], M[i], M[i + 1], color);
 }
 /** A quad of a surface with its corners' normals, turned to face away from C (`inward`: toward it). */
-function quadN(pb, Q, NQ, color, C, inward = false) {
-  if ((dot(newell(Q), sub(centre(Q), C)) >= 0) !== inward) { triN(pb, [Q[0], Q[1], Q[2]], [NQ[0], NQ[1], NQ[2]], color); triN(pb, [Q[0], Q[2], Q[3]], [NQ[0], NQ[2], NQ[3]], color); }
-  else { triN(pb, [Q[0], Q[2], Q[1]], [NQ[0], NQ[2], NQ[1]], color); triN(pb, [Q[0], Q[3], Q[2]], [NQ[0], NQ[3], NQ[2]], color); }
+function quadN(pb, a, b, c, d, na, nb, nc, nd, color, C, inward = false) {
+  // (its normal by Newell's sum, against the way from C to its middle)
+  const x = (a[1] - b[1]) * (a[2] + b[2]) + (b[1] - c[1]) * (b[2] + c[2]) + (c[1] - d[1]) * (c[2] + d[2]) + (d[1] - a[1]) * (d[2] + a[2]);
+  const y = (a[2] - b[2]) * (a[0] + b[0]) + (b[2] - c[2]) * (b[0] + c[0]) + (c[2] - d[2]) * (c[0] + d[0]) + (d[2] - a[2]) * (d[0] + a[0]);
+  const z = (a[0] - b[0]) * (a[1] + b[1]) + (b[0] - c[0]) * (b[1] + c[1]) + (c[0] - d[0]) * (c[1] + d[1]) + (d[0] - a[0]) * (d[1] + a[1]);
+  const mx = a[0] / 4 + b[0] / 4 + c[0] / 4 + d[0] / 4 - C[0], my = a[1] / 4 + b[1] / 4 + c[1] / 4 + d[1] / 4 - C[1], mz = a[2] / 4 + b[2] / 4 + c[2] / 4 + d[2] / 4 - C[2];
+  if ((x * mx + y * my + z * mz >= 0) !== inward) { triN(pb, a, b, c, na, nb, nc, color); triN(pb, a, c, d, na, nc, nd, color); }
+  else { triN(pb, a, c, b, na, nc, nb, color); triN(pb, a, d, c, na, nd, nc, color); }
 }
 /** The soft normals of a run of rings (each vertex's from its neighbours round the ring and along the run), outward. */
 function ringNormals(rings) {
@@ -126,7 +136,7 @@ function loft(pb, rings, colors, { capStart = false, capEnd = false, flat = fals
     for (let i = 0; i < A.length; i++) {
       const j = (i + 1) % A.length;
       if (flat) facet(pb, [A[i], A[j], B[j], B[i]], colOf(r, i), C);
-      else quadN(pb, [A[i], A[j], B[j], B[i]], [BN[r][0][i], BN[r][0][j], BN[r][1][j], BN[r][1][i]], colOf(r, i), C, inside);
+      else quadN(pb, A[i], A[j], B[j], B[i], BN[r][0][i], BN[r][0][j], BN[r][1][j], BN[r][1][i], colOf(r, i), C, inside);
     }
   }
   const all = centre(rings.flat());
@@ -330,7 +340,7 @@ function bandOn(pb, rows, y, h, color, grow = 0.0018) {
   for (let k = 0; k + 1 < edges.length; k++) {
     const ya = edges[k] + 1e-5, yb = edges[k + 1] - 1e-5, A = rowRing(rows, ya, grow), B = rowRing(rows, yb, grow), C = centre([...A, ...B]);
     const NA = rowNormals(rows, ya), NB = rowNormals(rows, yb);
-    for (let i = 0; i < A.length; i++) { const j = (i + 1) % A.length; quadN(pb, [A[i], A[j], B[j], B[i]], [NA[i], NA[j], NB[j], NB[i]], color, C); }
+    for (let i = 0; i < A.length; i++) { const j = (i + 1) % A.length; quadN(pb, A[i], A[j], B[j], B[i], NA[i], NA[j], NB[j], NB[i], color, C); }
   }
 }
 const circ = (cx, cy, r, n, ry = r) => Array.from({ length: n }, (_, k) => { const t = (k / n) * Math.PI * 2; return [cx + Math.cos(t) * r, cy + Math.sin(t) * ry]; });
@@ -483,7 +493,7 @@ function hoodCowl(pb, Y, color, N = 12) {
   loft(pb, lin, shade(color, 0.62), { inside: true });
   const O = rings[rings.length - 1], I = lin[lin.length - 1], C = centre(O), below = [C[0], C[1] - 0.2, C[2]];
   const up = [0, 1, 0];
-  for (let i = 0; i < O.length; i++) { const j = (i + 1) % O.length; quadN(pb, [O[i], O[j], I[j], I[i]], [up, up, up, up], color, below); }
+  for (let i = 0; i < O.length; i++) { const j = (i + 1) % O.length; quadN(pb, O[i], O[j], I[j], I[i], up, up, up, up, color, below); }
 }
 
 /** Where a beanie's folded cuff starts at each angle round the head (0 ahead): above the brows, over the ear tops. */

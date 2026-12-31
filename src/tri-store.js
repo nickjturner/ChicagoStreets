@@ -110,6 +110,25 @@ export class TriStore {
     for (const [name, a] of Object.entries(rest)) this.extraOf(name, a.itemSize).append(a.array);
   }
 
+  /** The corners of the triangles from t0 on are in: their flat normals (reckoned as THREE does), and their size. */
+  flatNormals(t0, size) {
+    const p = this.pos.a, f = Math.fround;
+    for (let i = t0 * 9; i < this.pos.length; i += 9) {
+      const cx = p[i + 6] - p[i + 3], cy = p[i + 7] - p[i + 4], cz = p[i + 8] - p[i + 5], ax = p[i] - p[i + 3], ay = p[i + 1] - p[i + 4], az = p[i + 2] - p[i + 5];
+      const x = f(cy * az - cz * ay), y = f(cz * ax - cx * az), z = f(cx * ay - cy * ax), k = 1 / (Math.sqrt(x * x + y * y + z * z) || 1);
+      for (let n = this.smooth ? 3 : 1; n > 0; n--) this.nrm.push3(x * k, y * k, z * k);
+    }
+    this.size.fillTo(t0, Infinity);
+    this.size.fillTo(this.count, size);
+  }
+
+  /** Take in flat triangles, `corners` (Floats) nine numbers each, of a thing `size` m across. */
+  addFlat(corners, size) {
+    const t0 = this.count;
+    this.pos.append(corners.view());
+    this.flatNormals(t0, size);
+  }
+
   /** The triangles from t0 on belong to pole `id`. */
   tag(t0, id) {
     this.pid ??= new Floats();

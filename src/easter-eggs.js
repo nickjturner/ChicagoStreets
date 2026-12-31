@@ -28,6 +28,7 @@
 // lamp tags, so they glow with the shared night level like car lights. No real lights anywhere.
 // Preview: ?month=3 or ?month=12 forces a season; ?eggs=all spawns every pop-up straight away.
 import * as THREE from 'three';
+import { dropPageCopy } from './free-array.js';
 import { PartBuilder, LAMP, assembleVehicle } from './car.js';
 import { buildPerson, personArmV2, crowdBody as crowdFigureBody, crowdHead as crowdFigureHead } from './people.js';
 import { Crowd, walkGrid } from './crowd.js';
@@ -124,7 +125,7 @@ function mesh(pb, x, z, rot, y = 0, name = 'egg') {
     g.setAttribute('anim', new THREE.BufferAttribute(A, 4));
     g.setAttribute('animAxis', new THREE.BufferAttribute(X, 3));
   }
-  const m = new THREE.Mesh(g, pb.dances?.length ? dancerMaterial() : vehicleMaterial());
+  const m = new THREE.Mesh(dropPageCopy(g), pb.dances?.length ? dancerMaterial() : vehicleMaterial());
   m.name = name;
   m.castShadow = m.receiveShadow = true;
   m.position.set(x, groundAt(x, z) + y, z);
@@ -1041,24 +1042,13 @@ export function scaffold(width, height, depth) {
   return pb;
 }
 
-/** A spectator / shopper in winter clothes; some wave, some are kids, a few hold little flags. */
-function spectator(rng, { flag = false } = {}) {
-  const pb = new PartBuilder();
-  // (the draws as they always were, so the rest of the crowd falls the same: but no children now, everyone an adult
-  // of ~1.70 m — people.js's crowd figure)
-  const kid = rng() < 0.16, k = kid ? 0.7 : 1.05 + rng() * 0.12, coat = OUTFITS[Math.floor(rng() * OUTFITS.length)]; // eslint-disable-line no-unused-vars
-  const skin = pickSkin(rng), legs = rng() < 0.6 ? '#2e3a5c' : '#24242c';
-  rng(); // (the old blocks' chest width)
-  const wave = rng() < 0.3, hand = [0.3, 1.88, 0.05];
-  crowdFigureBody(pb, coat, { legs, up: wave });
-  if (rng() < 0.35) crowdFigureHead(pb, skin, { beanie: OUTFITS[Math.floor(rng() * OUTFITS.length)] });
-  else crowdFigureHead(pb, skin, { hair: HAIR[Math.floor(rng() * HAIR.length)] });
-  if (flag && wave) { // a little stars-and-stripes on a stick
-    beam(pb, [hand[0], hand[1] - 0.05, hand[2]], [hand[0], hand[1] + 0.5, hand[2]], 0.03, '#d9d4c8');
-    pb.box(hand[0] + 0.2, hand[1] + 0.38, hand[2], 0.36, 0.22, 0.02, '#c8323c');
-    pb.box(hand[0] + 0.11, hand[1] + 0.44, hand[2] + 0.01, 0.16, 0.1, 0.02, '#2a3f8f');
-  }
-  return pb;
+/** The random draws an old spectator figure took. (The crowds are crowd.js's now; the draws are still made so everything
+ *  placed after one falls where it always did. Building the figures as well, only to drop them, was 400 MB of litter.) */
+function spectatorDraws(rng) {
+  if (rng() >= 0.16) rng(); // (an adult's height)
+  rng(); // the coat
+  pickSkin(rng);
+  for (let i = 0; i < 5; i++) rng(); // the legs, the chest, a wave, a hat or not, its colour or the hair's
 }
 
 /** A marching-band musician: maroon and white uniform, white shako and plume, with an instrument. */
@@ -1161,7 +1151,8 @@ function streetFloat(rng) {
 /**
  * The whole parade on a closed street block (local: +z along the street, x across; road at y = 0).
  * Returns the fixed part — sawhorses, barriers and the cheering crowd — and the marching column (band,
- * float, flag bearers) on its own, so the column can march south while the crowd stays put.
+ * float, flag bearers) on its own, so the column can march south while the crowd stays put. The column is a generator:
+ * a figure a step, handing over each finished row (a PartBuilder) — it's only made when a parade is coming up.
  */
 function streetParade(L, w, onWalk, rng, floatAt = null) {
   const fans = []; // the spectators' spots (block-local), for their crowd
@@ -1177,31 +1168,38 @@ function streetParade(L, w, onWalk, rng, floatAt = null) {
         const x = s * (w / 2 + off) + (rng() - 0.5) * 0.25;
         if (!onWalk(x, z)) continue;
         rng(); rng(); rng(); rng(); // (the old figures' beat: drawn still, so the column after falls as it always did)
-        const flag = rng() < 0.2;
-        spectator(rng, { flag });
+        rng(); // (a flag)
+        spectatorDraws(rng);
         fans.push({ x, z, rot: s > 0 ? -Math.PI / 2 + (rng() - 0.5) * 0.6 : Math.PI / 2 + (rng() - 0.5) * 0.6 }); // (crowd.js: watching, waving)
       }
     }
   }
   // in the street: the marching band leads, the float follows, flag bearers bring up the rear — a
   // column of its own, so it can march slowly south through the blockade
-  const column = new PartBuilder();
   const kinds = ['sousa', 'sousa', 'brass', 'brass', 'brass', 'drum'];
   // line the float up with `floatAt` (local z) when given, keeping band and flags inside the barriers
   const lead = kinds.length * 1.9 + 8.5; // band front → float centre
   const front = floatAt == null ? L / 2 - 9 : Math.max(-L / 2 + lead + 11, Math.min(L / 2 - 4, floatAt + lead));
-  kinds.forEach((kind, r) => {
-    for (let c = 0; c < 5; c++) dance(column, bandMember(kind, rng), (c - 2) * 1.55 + (rng() - 0.5) * 0.15, 0, front - r * 1.9, (rng() - 0.5) * 0.25, { bounce: 0.2, sway: 0.03, freq: 1 }); // high-stepping in time
-  });
-  const fz = front - kinds.length * 1.9 - 8.5;
-  merge(column, streetFloat(rng), 0, 0, fz, 0);
-  for (let c = 0; c < 4; c++) {
-    const fb = person({ coat: '#2a3f8f', legs: '#f4f2ec', shirt: '#f4f2ec', skin: pickSkin(rng), hair: HAIR[Math.floor(rng() * HAIR.length)], arms: 'carry' });
-    const [px, , pz] = fb.fig.hands[1]; // the pole in the hand
-    beam(fb, [px, 0.9, pz], [px, 3.6, pz], 0.06, '#d9d9df');
-    for (let r = 0; r < 5; r++) fb.box(px + 0.7, 3.4 - r * 0.16, pz, 1.35, 0.16, 0.03, r % 2 ? '#f4f4f0' : '#c8323c');
-    fb.box(px + 0.33, 3.25, pz + 0.01, 0.6, 0.48, 0.04, '#2a3f8f');
-    dance(column, fb, (c - 1.5) * 1.8, 0, fz - 9.5, 0, { phase: Math.PI / 2, bounce: 0.16, sway: 0.05, freq: 1 });
+  function* column() {
+    for (const [r, kind] of kinds.entries()) {
+      const row = new PartBuilder();
+      for (let c = 0; c < 5; c++) { dance(row, bandMember(kind, rng), (c - 2) * 1.55 + (rng() - 0.5) * 0.15, 0, front - r * 1.9, (rng() - 0.5) * 0.25, { bounce: 0.2, sway: 0.03, freq: 1 }); yield null; } // high-stepping in time
+      yield row;
+    }
+    const fz = front - kinds.length * 1.9 - 8.5, float = new PartBuilder();
+    merge(float, streetFloat(rng), 0, 0, fz, 0);
+    yield float;
+    const flags = new PartBuilder();
+    for (let c = 0; c < 4; c++) {
+      const fb = person({ coat: '#2a3f8f', legs: '#f4f2ec', shirt: '#f4f2ec', skin: pickSkin(rng), hair: HAIR[Math.floor(rng() * HAIR.length)], arms: 'carry' });
+      const [px, , pz] = fb.fig.hands[1]; // the pole in the hand
+      beam(fb, [px, 0.9, pz], [px, 3.6, pz], 0.06, '#d9d9df');
+      for (let r = 0; r < 5; r++) fb.box(px + 0.7, 3.4 - r * 0.16, pz, 1.35, 0.16, 0.03, r % 2 ? '#f4f4f0' : '#c8323c');
+      fb.box(px + 0.33, 3.25, pz + 0.01, 0.6, 0.48, 0.04, '#2a3f8f');
+      dance(flags, fb, (c - 1.5) * 1.8, 0, fz - 9.5, 0, { phase: Math.PI / 2, bounce: 0.16, sway: 0.05, freq: 1 });
+      yield null;
+    }
+    yield flags;
   }
   return { still: pb, column, front, fans };
 }
@@ -1958,7 +1956,7 @@ export class EasterEggs {
     const parade = streetParade(L, w, onWalk, rng, floatAt);
     // the column marches south (the block's local +z) and stops short of the sawhorses at the south end
     const drift = { speed: 0.4, limit: Math.max(0, L / 2 - parade.front - 2), dir: [Math.sin(rot), Math.cos(rot)] };
-    const spot = { x: m.x, z: m.z, rot, y: 0, colliders: cols, edges: [e], extras: [{ name: 'column', build: () => { const c = parade.column; parade.column = null; return c; }, drift }] };
+    const spot = { x: m.x, z: m.z, rot, y: 0, colliders: cols, edges: [e], extras: [], later: { name: 'column', steps: parade.column(), drift } };
     { // the spectators: crowd.js people, standing behind the barriers watching the column, some waving or cheering
       const y = groundAt(m.x, m.z) + SLAB_H;
       spot.crowd = new Crowd(parade.fans.map((p) => { const [x, z] = world(p.x, p.z); return { x, y, z, rot: rot + p.rot }; }), mulberry32(1987), { mode: 'stand', season: 'winter', wave: 0.35, cheer: 0.12, name: 'parade-spectators' });
@@ -2156,7 +2154,24 @@ export class EasterEggs {
     return { x: Math.round(x * 10) / 10, z: Math.round(z * 10) / 10, wall: Math.round(face.L) };
   }
 
+  /** Make a spot's pieces that wait for its first showing: one step a call (`all`: the rest of them now). True once made. */
+  prepare(s, all = false) {
+    while (s.later) {
+      const { value, done } = s.later.steps.next();
+      if (done) s.later = null;
+      else if (value) {
+        const x = { name: s.later.name, drift: s.later.drift, moved: 0, mesh: mesh(value, s.x, s.z, s.rot, s.y ?? SLAB_H, `egg-parade-${s.later.name}`) };
+        x.mesh.visible = false;
+        this.group.add(x.mesh);
+        s.extras.push(x);
+      }
+      if (!all) break;
+    }
+    return !s.later;
+  }
+
   spawn(pop, spot) {
+    this.prepare(spot, true);
     pop.active = spot;
     pop.alive = 0;
     spot.mesh.visible = true;
@@ -2228,6 +2243,9 @@ export class EasterEggs {
         x.mesh.updateMatrix(); // mesh() turns auto-update off
       }
     }
+    // (a minute before it could come, a parade's marchers are made, a figure a frame: 14 MB and a long build that most
+    // visits never needed)
+    for (const p of this.pops) if (!p.active && p.cool < 60) for (const s of p.spots) if (s.later) this.prepare(s);
     if ((this.clock -= dt) > 0) return;
     const step = 2.5;
     this.clock = step;
@@ -2241,7 +2259,7 @@ export class EasterEggs {
         continue;
       }
       if (p.hours && !hourIn(this.hour, p.hours)) continue; // 9 am – 8 pm for the parade
-      if ((p.cool -= step) > 0) continue;
+      if ((p.cool -= step) > 0 || p.spots.some((s) => s.later)) continue;
       const spots = p.spots.filter((s) => { const d = Math.hypot(s.x - px, s.z - pz); return d > 180 && d < 900 && !this.seen(s); });
       if (!spots.length || this.rng() > (p.chance ?? 0.3)) continue;
       this.spawn(p, spots[Math.floor(this.rng() * spots.length)]);
@@ -2336,7 +2354,7 @@ export class EasterEggs {
     // them falls as it always did.)
     const plazaY = groundAt(pic.x, pic.z) + SLAB_H, spots = [];
     for (const p of people) {
-      spectator(rng);
+      spectatorDraws(rng);
       const rot = rng() * Math.PI * 2;
       rng(); rng(); rng(); rng();
       spots.push({ x: p.x, y: plazaY, z: p.z, rot });

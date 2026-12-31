@@ -10,19 +10,19 @@ import * as THREE from 'three';
 const N = 256;
 let tex = null;
 
-/** A hashed unit gradient for lattice point (ix, iy) of one octave. */
-function gradAt(ix, iy, seed) {
+/** (dx, dy) along the hashed unit gradient of lattice point (ix, iy) of one octave. */
+function gradDot(ix, iy, seed, dx, dy) {
   let h = (ix * 374761393 + iy * 668265263 + seed * 2147483647) | 0;
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   h ^= h >>> 16;
   const a = ((h >>> 0) / 4294967296) * Math.PI * 2;
-  return [Math.cos(a), Math.sin(a)];
+  return Math.cos(a) * dx + Math.sin(a) * dy;
 }
 const fade = (t) => t * t * t * (t * (t * 6 - 15) + 10);
 /** Gradient noise over the unit tile with `period` cells across it, wrapping at the tile's edges (≈ −0.7 … 0.7). */
 function perlin(u, v, period, seed) {
   const x = u * period, y = v * period, x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0;
-  const dot = (ix, iy, dx, dy) => { const g = gradAt(((ix % period) + period) % period, ((iy % period) + period) % period, seed); return g[0] * dx + g[1] * dy; };
+  const dot = (ix, iy, dx, dy) => gradDot(((ix % period) + period) % period, ((iy % period) + period) % period, seed, dx, dy);
   const a = dot(x0, y0, fx, fy), b = dot(x0 + 1, y0, fx - 1, fy), c = dot(x0, y0 + 1, fx, fy - 1), d = dot(x0 + 1, y0 + 1, fx - 1, fy - 1);
   const sx = fade(fx), sy = fade(fy);
   return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;

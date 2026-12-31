@@ -21,6 +21,15 @@ const HEX_FACES = [
 ];
 
 const _c = new THREE.Color();
+const RGB = new Map(); // a colour's name → its (linear) parts: parsed once, not once a box
+/** Set `c` to a colour: a '#rrggbb' or anything THREE.Color takes. */
+export function setColor(c, color) {
+  if (typeof color !== 'string') return c.set(color);
+  let m = RGB.get(color);
+  if (!m) { c.set(color); RGB.set(color, (m = [c.r, c.g, c.b])); }
+  c.r = m[0]; c.g = m[1]; c.b = m[2];
+  return c;
+}
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _n = new THREE.Vector3();
 
 // Lamp tags for vehicle lenses (read by vehicleMaterial: they light up after dark).
@@ -36,12 +45,14 @@ export class PartBuilder {
 
   /** Any convex hexahedron given 8 corners [x,y,z] (bit0 +x, bit1 +y, bit2 +z). */
   hexa(c, color, lamp = 0) {
-    _c.set(color);
-    for (const [a, b, cc, d] of HEX_FACES) {
+    setColor(_c, color);
+    for (let f = 0; f < 6; f++) {
+      const F = HEX_FACES[f], a = F[0], b = F[1], cc = F[2], d = F[3];
       _a.fromArray(c[b]).sub(_b.fromArray(c[a]));
       _n.fromArray(c[cc]).sub(_b.fromArray(c[a]));
       _n.crossVectors(_a, _n).normalize();
-      for (const i of [a, b, cc, a, cc, d]) {
+      for (let k = 0; k < 6; k++) {
+        const i = k === 0 || k === 3 ? a : k === 1 ? b : k === 5 ? d : cc;
         this.pos.push(c[i][0], c[i][1], c[i][2]);
         this.nrm.push(_n.x, _n.y, _n.z);
         this.col.push(_c.r, _c.g, _c.b);
@@ -52,7 +63,7 @@ export class PartBuilder {
 
   /** One flat triangle, facing the way its winding turns. */
   tri(p0, p1, p2, color) {
-    _c.set(color);
+    setColor(_c, color);
     _a.fromArray(p1).sub(_b.fromArray(p0));
     _n.fromArray(p2).sub(_b);
     _n.crossVectors(_a, _n).normalize();
@@ -66,7 +77,7 @@ export class PartBuilder {
 
   /** A flat quad through four corners [x,y,z] in order, facing the way their winding turns (two triangles). */
   quad(p0, p1, p2, p3, color) {
-    _c.set(color);
+    setColor(_c, color);
     _a.fromArray(p1).sub(_b.fromArray(p0));
     _n.fromArray(p2).sub(_b);
     _n.crossVectors(_a, _n).normalize();
@@ -102,7 +113,7 @@ export class PartBuilder {
     g.computeVertexNormals();
     g.translate(cx, cy, cz);
     const p = g.getAttribute('position'), n = g.getAttribute('normal');
-    _c.set(color);
+    setColor(_c, color);
     for (let i = 0; i < p.count; i++) {
       this.pos.push(p.getX(i), p.getY(i), p.getZ(i));
       this.nrm.push(n.getX(i), n.getY(i), n.getZ(i));
@@ -116,7 +127,7 @@ export class PartBuilder {
    * cap. One-sided, `segs` triangles; at 10 sides its corners line up with wheel()'s.
    */
   rim(cx, cy, cz, r, sx, color, segs = 10) {
-    _c.set(color);
+    setColor(_c, color);
     const step = (2 * Math.PI) / segs;
     for (let i = 0; i < segs; i++) {
       const a = i * step, b = a + step;

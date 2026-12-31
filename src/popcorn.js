@@ -15,6 +15,7 @@
 // Nothing here adds a collider: the people stand on the sidewalk between the shop wall and the kerb, so
 // they never touch the road or the driving physics.
 import * as THREE from 'three';
+import { dropPageCopy } from './free-array.js';
 import { PartBuilder } from './car.js';
 import { vehicleMaterial } from './materials.js';
 import { person, pickSkin, HAIR, OUTFITS } from './easter-eggs.js';
@@ -359,7 +360,7 @@ function buildQueue(ctx, site, shop, rng) {
     addPerson(pb, p, x, y, z, yaw);
     count++;
   }
-  const mesh = new THREE.Mesh(pb.build().geometry, vehicleMaterial());
+  const mesh = new THREE.Mesh(dropPageCopy(pb.build().geometry), vehicleMaterial());
   mesh.name = `popcorn-queue-${site.id}`;
   mesh.castShadow = true;
   mesh.receiveShadow = true;

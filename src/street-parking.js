@@ -371,7 +371,7 @@ export class ParkedCars {
     if (!this.cars.length) return this;
     const kinds = [...new Set(this.cars.map((c) => c.kind))];
     // (the high-detail kinds bring their own hazard lenses and paint tags; a low-poly kind among them gets per-vertex pbr)
-    // (with them every kind is welded and packed into bytes: each square's batch keeps its own copy of every kind in it)
+    // (with them every kind is welded and packed into bytes)
     const low = (g) => (HQ_ON ? packParked(withPbr(g)) : g);
     const geos = Object.fromEntries(kinds.map((k) => [k, isHQ(k)
       ? { full: packParked(withPatch(hqParkedGeometry(k, false), k)), lod: packParked(withPatch(hqParkedGeometry(k, true), k)) }
@@ -384,10 +384,23 @@ export class ParkedCars {
       (squares.get(k) ?? squares.set(k, []).get(k)).push(c);
     }
     const mat = HQ_ON ? parkedHQMaterial() : parkedCarMaterial(), col = new THREE.Color();
+    // every square draws from the one set of models (each had its own copy, half a MB in the page and again on the
+    // graphics card, eighty times over): the first batch takes them in, the rest are handed its geometry and its list
+    // of what's where in it
+    let models = null, ids = null;
     for (const cars of squares.values()) {
-      const here = [...new Set(cars.map((c) => c.kind))]; // (only the kinds parked in this square: a car never changes kind or square)
-      const bm = new THREE.BatchedMesh(cars.length, vertsOf(here), indicesOf(here), mat);
-      const ids = Object.fromEntries(here.map((k) => [k, { full: bm.addGeometry(geos[k].full), lod: bm.addGeometry(geos[k].lod) }]));
+      const bm = new THREE.BatchedMesh(cars.length, vertsOf(kinds), indicesOf(kinds), mat);
+      if (!models) {
+        models = bm;
+        ids = Object.fromEntries(kinds.map((k) => [k, { full: bm.addGeometry(geos[k].full), lod: bm.addGeometry(geos[k].lod) }]));
+        // (the models' own bounds are worked out first: nothing reads their vertices after they're uploaded)
+        for (const { full, lod } of Object.values(ids)) for (const id of [full, lod]) { bm.getBoundingBoxAt(id, _bb); bm.getBoundingSphereAt(id, _bs); }
+        for (const a of [...Object.values(bm.geometry.attributes), bm.geometry.index]) a?.onUpload(dropWhenUploaded);
+      } else {
+        bm.geometry.dispose();
+        bm.geometry = models.geometry;
+        for (const k of ['_geometryInfo', '_geometryCount', '_nextVertexStart', '_nextIndexStart', '_geometryInitialized']) bm[k] = models[k];
+      }
       const cell = { bm, ids, cars, cx: 0, cy: 0, cz: 0, r: 0, far: true };
       for (const c of cars) {
         c.id = bm.addInstance(ids[c.kind].lod);
@@ -415,10 +428,6 @@ export class ParkedCars {
       };
       bm.receiveShadow = true;
       bm.name = 'parked-cars';
-      // each square holds its own copy of its models (nearly 1 MB): the page's goes once the graphics card has it. (The
-      // models' own bounds are worked out first: nothing reads their vertices after that.)
-      for (const { full, lod } of Object.values(ids)) for (const id of [full, lod]) { bm.getBoundingBoxAt(id, _bb); bm.getBoundingSphereAt(id, _bs); }
-      for (const a of [...Object.values(bm.geometry.attributes), bm.geometry.index]) a?.onUpload(dropWhenUploaded);
       bm.computeBoundingBox();
       bm.computeBoundingSphere();
       bm.boundingSphere.radius += 20;
