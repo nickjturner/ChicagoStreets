@@ -51,13 +51,35 @@ export function wall(B, F, dress) {
     }
     if (n0 !== null) slab(pts, holes, n0, n1, color, { front: false, ...opts });
   };
-  /** A moulded ring round an arch's head, `d` wide. */
-  const archivolt = (t, w, ys, d, n0, n1, color, n = 12) => {
+  /** A moulded ring round an arch's head, `d` wide (`flat`: its face alone, laid just off the wall). */
+  const archivolt = (t, w, ys, d, n0, n1, color, n = 12, flat = false) => {
     const arc = (r) => Array.from({ length: n + 1 }, (_, k) => [t + Math.cos((k / n) * Math.PI) * r, ys + Math.sin((k / n) * Math.PI) * r]);
-    slab([...arc(w / 2 + d), ...arc(w / 2 + 0.02).reverse()], [], n0, n1, color, { cast: false });
+    slab([...arc(w / 2 + d), ...arc(w / 2 + 0.02).reverse()], [], n0, flat ? n0 + 0.05 : n1, color, { cast: false, edges: !flat });
   };
-  const dentils = (t0, t1, y0, y1, n0, n1, step, color) => { const k = Math.max(1, Math.round((t1 - t0) / step)); for (let i = 0; i < k; i++) { const c = t0 + ((i + 0.5) * (t1 - t0)) / k; box(c - step * 0.26, c + step * 0.26, y0, y1, n0, n1, color, { cast: false }); } };
-  return { at, box, geo, slab, skin, archivolt, dentils };
+  // (what follows leaves out the faces that lie against the wall or under a cornice, where nobody sees them)
+  const quad = (a, b, c, d, m) => [[a, b, c, m], [a, c, d, m]];
+  const ribs = (t0, t1, y0, y1, n0, n1) => [...quad([t0, y0, n1], [t1, y0, n1], [t1, y1, n1], [t0, y1, n1], [0, 0, 1]), ...quad([t0, y0, n0], [t0, y0, n1], [t0, y1, n1], [t0, y1, n0], [-1, 0, 0]), ...quad([t1, y0, n0], [t1, y0, n1], [t1, y1, n1], [t1, y1, n0], [1, 0, 0])];
+  /** An upright strip on the wall: its face and two sides. */
+  const rib = (t0, t1, y0, y1, n0, n1, color, opts) => soup(ribs(t0, t1, y0, y1, n0, n1), color, opts);
+  /** A ledge on the wall: its face, and its underside (its top, if below eye level). */
+  const sill = (t0, t1, y0, y1, n0, n1, color, opts = { cast: false }) => { const y = y0 > 4 ? y0 : y1; soup([...quad([t0, y0, n1], [t1, y0, n1], [t1, y1, n1], [t0, y1, n1], [0, 0, 1]), ...quad([t0, y, n0], [t1, y, n0], [t1, y, n1], [t0, y, n1], [0, y0 > 4 ? -1 : 1, 0])], color, opts); };
+  /** Flat strips [t0, t1, y0, y1, n] facing out, in one colour. */
+  const strips = (S, color, opts = { cast: false }) => soup(S.flatMap(([t0, t1, y0, y1, n]) => quad([t0, y0, n], [t1, y0, n], [t1, y1, n], [t0, y1, n], [0, 0, 1])), color, opts);
+  /** A row of blocks under a cornice: face and sides (`top`: standing free, their tops seen). */
+  const dentils = (t0, t1, y0, y1, n0, n1, step, color, top = false) => {
+    const k = Math.max(1, Math.round((t1 - t0) / step)), T = [];
+    for (let i = 0; i < k; i++) { const c = t0 + ((i + 0.5) * (t1 - t0)) / k, a = c - step * 0.26, z = c + step * 0.26; T.push(...ribs(a, z, y0, y1, n0, n1)); if (top) T.push(...quad([a, y1, n0], [z, y1, n0], [z, y1, n1], [a, y1, n1], [0, 1, 0])); }
+    soup(T, color, { cast: false });
+  };
+  /** The same row painted: a band leaning out from (y0, n0) to (y1, n1), `region` (see brackets) repeated every `len` m or so. */
+  const cove = (region, t0, t1, y0, y1, n0, n1, len) => {
+    const r = dress.regions[region], k = Math.max(1, Math.round((t1 - t0) / len)), p = (t1 - t0) / k, n = [F.nx, 0, F.nz];
+    for (let i = 0; i < k; i++) {
+      const a = t0 + i * p, Q = [at(a, y0, n0), at(a + p, y0, n0), at(a + p, y1, n1), at(a, y1, n1)], U = [[0, r.y0], [r.mw, r.y0], [r.mw, r.y0 + r.mh], [0, r.y0 + r.mh]];
+      for (const T of flip > 0 ? [[0, 1, 2], [0, 2, 3]] : [[0, 2, 1], [0, 3, 2]]) dress.tri(T.map((j) => Q[j]), n, region, T.map((j) => U[j]));
+    }
+  };
+  return { at, box, geo, soup, slab, skin, archivolt, rib, sill, strips, dentils, cove };
 }
 /** The frame of the wall p → q ([x, z]) of a building whose inside is at `inn`: t from p along it, n out; `len` its length. */
 export function frameOn(p, q, inn) {
@@ -117,6 +139,8 @@ export function wreath(g, x, y, r) {
 }
 /** Glass with bronze bars, or (emit) its light. */
 export const GLASS = (g, emit, x, y, w, h) => { if (emit) g.fillStyle = '#ffd28c'; else { const q = g.createLinearGradient(0, y, 0, y + h); q.addColorStop(0, '#232730'); q.addColorStop(1, '#46515e'); g.fillStyle = q; } g.fillRect(x, y, w, h); };
+/** Paint for a cove: n blocks across mw × mh m, the shade between them. */
+export const brackets = (n, mw, mh, light, dark) => (g, emit) => { if (emit) return; fill(g, dark, -1, -1, mw + 2, mh + 2); const s = mw / n; for (let k = -1; k <= n; k++) { const x = (k + 0.24) * s; fill(g, light, x, -1, s * 0.52, mh + 2); fill(g, 'rgba(40,30,22,0.2)', x + s * 0.44, -1, s * 0.08, mh + 2); fill(g, 'rgba(40,30,22,0.22)', x, -1, s * 0.52, 1 + mh * 0.14); } fill(g, 'rgba(40,30,22,0.16)', -1, mh * 0.88, mw + 2, 1); };
 export const fill = (g, c, x, y, w, h) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
 /** A framed window w × h at (x, y): cols × rows of panes in `frame`, its glass lit f (0 … 1) after dark, a blind part down. */
 export function sashes(g, emit, { x = 0, y = 0, w, h, cols = 1, rows = 2, frame = '#3a342e', bar = 0.09, f = 0.6, blind = 0, top = '#2b333f', foot = '#5d7086' }) {

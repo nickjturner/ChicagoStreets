@@ -11,11 +11,11 @@
 // names or signs. Above the first few storeys the detail is broad and plain: the camera only sees it from afar.
 import * as THREE from 'three';
 import { buildArcade } from './arcades.js';
-import { Dress, archPts, band, carved, eggs, fan, fill, frameOn, garland, lathe, moulding, rectPts, sashes, wall } from './facade-kit.js';
+import { Dress, archPts, band, brackets, carved, eggs, fan, fill, frameOn, garland, lathe, moulding, rectPts, sashes, wall } from './facade-kit.js';
 
 const LINE = 'rgba(70,58,46,0.6)', SOFT = 'rgba(70,58,46,0.3)', IRON = '#2b2c30', LAMP = '#ffdf9e';
 const SHAFT = new THREE.CylinderGeometry(0.44, 0.5, 1, 12).translate(0, 0.5, 0), FOOT = lathe([[0.66, 0], [0.66, 0.18], [0.54, 0.34], [0.5, 0.4]], 12), CUSHION = lathe([[0.46, 0], [0.5, 0.1], [0.72, 0.5], [0.72, 0.6]], 12);
-const GLOBE = new THREE.IcosahedronGeometry(0.2, 1);
+const GLOBE = new THREE.SphereGeometry(0.2, 7, 4);
 /** A stout column with a carved cushion cap. */
 function column(W, t, n, y0, y1, r, shaft, cap) {
   W.geo(FOOT, t, y0, n, cap, undefined, [r, r, r]); W.geo(SHAFT, t, y0 + 0.4 * r, n, shaft, undefined, [r, y1 - y0 - 1.2 * r, r]);
@@ -29,6 +29,7 @@ const from = (x, p, mw) => (t, y) => [((t - x) / p) * mw, y];
 const LIME = '#d3c8b0', LIME_LT = '#e4dbc6', LIME_DK = '#a99d84', GRAN = '#958e85', GRAN_LT = '#aaa399', GRAN_DK = '#6f6962', SASH = '#4b423a';
 const AY = { g: 7.4, base: 12.7, four: 16.2, arc: 29.7, twin: 37, top: 41, cor: 43 }, AB = 5.15, AA = { w: 3.7, y0: 16.7, ys: 27 };
 const AUD_R = {
+  dent: { x: 322, y: 772, w: 206, h: 33, mw: 4.12, y0: 0, mh: 0.65 },
   gran: { x: 4, y: 4, w: 310, h: 764, mw: AB, y0: 0, mh: AY.base },
   four: { x: 322, y: 4, w: 206, h: 140, mw: AB, y0: AY.base, mh: AY.four - AY.base },
   arc: { x: 322, y: 152, w: 206, h: 540, mw: AB, y0: AY.four, mh: AY.arc - AY.four },
@@ -42,6 +43,7 @@ const AUD_R = {
 };
 const arcHood = (g, c, w, y0, ys, d, light) => { for (const [o, l, col] of [[d / 2, d, light], [0.03, 0.06, LINE], [d * 0.55, 0.05, SOFT], [d, 0.07, LINE]]) { const r = w / 2 + o; g.strokeStyle = col; g.lineWidth = l; g.beginPath(); g.moveTo(c - r, y0); g.lineTo(c - r, ys); g.arc(c, ys, r, Math.PI, 0, true); g.lineTo(c + r, y0); g.stroke(); } };
 const AUD_P = {
+  dent: brackets(4, 4.12, 0.65, LIME_LT, '#b3a78d'),
   plain(g, emit) { if (!emit) fill(g, LIME, -1, -1, 4, 4); },
   gran(g, emit) { // the granite: a bay of the base, its ground window and the pair over it
     if (emit) return;
@@ -77,12 +79,12 @@ const AUD_P = {
 };
 /** One limestone bay from x, p wide, from y0 up: the fourth floor, the giant arch, the twin arches. */
 function limeBay(W, x, p) {
-  const c = x + p / 2, uv = from(x, p, AB), e = { edges: false }, head = archPts(c, AA.w, AA.y0, AA.ys, 10);
+  const c = x + p / 2, uv = from(x, p, AB), e = { edges: false }, head = archPts(c, AA.w, AA.y0, AA.ys, 8);
   W.skin('four', uv, rectPts(c, p, AY.base, AY.four), [], null, 0);
   W.skin('arc', uv, rectPts(c, p, AY.four, AY.arc), [head], -0.75, 0, LIME, e);
   W.skin('inner', (t, y) => [t - c + AA.w / 2, y], head, [], null, -0.7);
-  W.archivolt(c, AA.w, AA.ys, 0.34, 0, 0.2, LIME_LT, 8);
-  W.box(c - AA.w / 2 - 0.1, c + AA.w / 2 + 0.1, AA.y0 - 0.3, AA.y0, 0, 0.26, LIME_LT, { cast: false });
+  W.archivolt(c, AA.w, AA.ys, 0.34, 0, 0.2, LIME_LT, 8, true);
+  W.sill(c - AA.w / 2 - 0.1, c + AA.w / 2 + 0.1, AA.y0 - 0.3, AA.y0, 0, 0.26, LIME_LT);
   W.skin('upper', uv, rectPts(c, p, AY.arc, AY.top), [], null, 0);
 }
 /** One granite bay: a ground window (from the street up: 'full', else only the pair over the arcade). */
@@ -90,7 +92,7 @@ function granBay(W, x, p, full) {
   const c = x + p / 2, uv = from(x, p, AB), y0 = full ? 0 : AY.g, holes = [rectPts(c, 3.4, 8.3, 11)];
   if (full) holes.push(rectPts(c, 3.6, 0.9, 4.3));
   W.skin('gran', uv, rectPts(c, p, y0, AY.base), holes, -0.7, 0, GRAN, { edges: false });
-  W.skin('pair', (t, y) => [t - c + 1.7, y - 8.3], holes[0], [], null, -0.5); W.box(c - 1.85, c + 1.85, 8.05, 8.3, 0, 0.25, GRAN_LT, { cast: false });
+  W.skin('pair', (t, y) => [t - c + 1.7, y - 8.3], holes[0], [], null, -0.5); W.sill(c - 1.85, c + 1.85, 8.05, 8.3, 0, 0.25, GRAN_LT);
   if (full) W.skin('shop', (t, y) => [t - c + 1.8, y - 0.9], holes[1], [], null, -0.4);
 }
 function auditorium(B, b, ctx) {
@@ -104,7 +106,7 @@ function auditorium(B, b, ctx) {
   B.building({ outer: [[139.4, 1050.9], [140.1, 1101], [33.8, 1104.1], [32.7, 1057.1], [89.4, 1055.9], [89.2, 1047.5], [134.1, 1046.1], [134.3, 1051.1]], holes: [] }, y0, AY.cor, LIME, { style: 1, color: '#5b6472' }, '#8d877b');
   E.box(fE.len - 0.3, fE.len, 0, AY.cor, -1.6, -0.02, LIME); // (the front's end over the light court)
   // the limestone round the three streets
-  for (const [W, L] of [[E, fE.len], [S, fS.len], [Wb, fW.len]]) { const k = Math.round(L / AB), p = L / k; for (let i = 0; i < k; i++) limeBay(W, i * p, p); W.dentils(0.2, L - 0.2, AY.top + 0.1, AY.top + 0.75, 0, 0.55, 1.03, LIME_LT); }
+  for (const [W, L] of [[E, fE.len], [S, fS.len], [Wb, fW.len]]) { const k = Math.round(L / AB), p = L / k; for (let i = 0; i < k; i++) limeBay(W, i * p, p); W.cove('dent', 0, L, AY.top + 0.1, AY.top + 0.75, 0.05, 0.7, 4.12); }
   { const L = fS.len, k = Math.round(L / AB), p = L / k; for (let i = 0; i < k; i++) granBay(S, i * p, p, !arc); }
   { const L = fW.len, k = Math.round(L / AB), p = L / k; for (let i = 0; i < k; i++) granBay(Wb, i * p, p, i < k - 1 || !arc); if (arc) openEnd(Wb, L - p, p, true); }
   // --- Michigan: two bays, the entrance under its loggia, two bays ---

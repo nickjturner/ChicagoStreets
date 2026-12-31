@@ -1,5 +1,5 @@
 // aic-lions.js — Edward Kemeys's two bronze lions (1894) at the foot of the Art Institute's Michigan Ave stair, after
-// photos of the real pair: larger than life (~2.9 m to the top of the head), each striding on a rocky bronze base on
+// photos of the real pair: larger than life (~2.9 m to the top of the head), each striding on a bronze base on
 // its granite pedestal, both facing the avenue — the north one with its head up and its jaw open, the south one with
 // its head level and its mouth shut ("on the prowl"). Heavy shaggy manes down the chest and over the shoulders, deep
 // chests, tucked bellies, massive forelegs, the tail hung in a long S down to the base. Verdigris patina, pale where
@@ -7,8 +7,8 @@
 //
 // Sculpted, not boxed (lion-sculpt.js): smooth normals, so the cel shading falls in clean bands and the comic ink
 // finds the silhouette, the mane's locks and the jaw; Tier 1 ink, like the cars and people. Two levels (THREE.LOD):
-// the detailed mesh (~9k triangles) within LION_NEAR metres of the camera, a plain one (~2.6k) past it. The plain
-// ones are made at load (~10 ms each); the detailed ones are sculpted in a worker (lion-worker.js) and swapped in
+// the detailed mesh (~1.2k triangles) within LION_NEAR metres of the camera, a plain one (~500) past it. The plain
+// ones are made at load (~15 ms each); the detailed ones are sculpted in a worker (lion-worker.js) and swapped in
 // when they arrive, the plain one standing in until then. In December each wears a holiday wreath with a red bow,
 // as the real ones do (lion-wreath.js; preview with ?month=12).
 import * as THREE from 'three';
@@ -19,7 +19,7 @@ import { sculptWreath } from './lion-wreath.js';
 import { MONTH } from './calendar.js';
 
 export const LION_NEAR = 55; // (m from the camera: the detailed mesh within it, the plain one past it)
-const NEAR_H = 0.08, FAR_H = 0.15; // (the meshes' spacing, m)
+const NEAR = { h: 0.08, tris: 1200 }, FAR = { h: 0.15, tris: 500 }; // (how finely each is sculpted (m), and what it is cut down to)
 
 let material = null;
 const lionMaterial = () => (material ??= tagTier1(new THREE.MeshToonMaterial({ color: '#ffffff', gradientMap: getGradientMap(), vertexColors: true })));
@@ -49,7 +49,7 @@ export function aicLions(spots) {
   for (const s of spots) {
     const lod = new THREE.LOD();
     lod.name = `aic-lion-${s.pose}`;
-    lod.addLevel(lionMesh(sculptLion(s.pose, FAR_H)), 0);
+    lod.addLevel(lionMesh(sculptLion(s.pose, FAR.h, FAR.tris)), 0);
     if (MONTH === 12) lod.add(lionMesh(sculptWreath(s.pose, s.bow ?? 1))); // (not a level: shown at every distance)
     const fwd = new THREE.Vector3(s.nx, 0, s.nz).normalize(), right = new THREE.Vector3().crossVectors(fwd, up);
     lod.matrixAutoUpdate = false;
@@ -72,7 +72,7 @@ export function aicLions(spots) {
       }
       if (--left === 0) worker.terminate();
     };
-    for (const pose of lods.keys()) worker.postMessage({ pose, h: NEAR_H });
+    for (const pose of lods.keys()) worker.postMessage({ pose, ...NEAR });
   }
   return group;
 }

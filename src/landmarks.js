@@ -6,6 +6,7 @@
 // Colliders: big bases (buildings, fountain basins, stage, tower blocks, Chagall's wall) collide;
 // plaza sculptures only collide where their feet / pedestal actually touch the ground.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { GEO, place } from './builder.js';
 import { PALETTE, toon } from './materials.js';
@@ -282,19 +283,21 @@ insetRing.flip = (ring, d) => insetRing(ring.slice().reverse(), d);
 const outsetRing = (ring, d) => insetRing(ring, d).map(([x, z], i) => [2 * ring[i][0] - x, 2 * ring[i][1] - z]);
 
 let petalGeo = null, petalOpenGeo = null;
+// one of Marina City's parking decks, seen from below: its edge and underside
+const DECK = mergeGeometries([new THREE.CylinderGeometry(1, 1, 1, 16, 1, true), new THREE.CircleGeometry(1, 16).rotateX(Math.PI / 2).translate(0, -0.5, 0)]);
 /**
- * Marina City's scalloped "corncob" balcony slab (outer radius 10.4, inner cusp 8.3): 16 scallops of 4 points
- * (252 triangles; 6 points made 380 and the extra facets never read; 3 turns the scallops into a zig-zag).
- * `open`: the same slab without its top face (190), for slabs above VIEW_CEILING: the camera is always below them,
+ * Marina City's scalloped "corncob" balcony slab (outer radius 10.4, inner cusp 8.3): 16 scallops of 3 points,
+ * two of them out near the scallop's shoulders so it still reads round (188 triangles; spaced evenly they'd zig-zag).
+ * `open`: the same slab without its top face (142), for slabs above VIEW_CEILING: the camera is always below them,
  * so a top face there only ever faces away (and the sun's shadow pass draws the undersides, not the tops).
  */
 function petalGeometry(open = false) {
   if (!petalGeo) {
     const shape = new THREE.Shape();
-    const N = 16, K = 4;
+    const N = 16, S = [0, 0.27, 0.73], K = S.length;
     for (let i = 0; i < N * K; i++) {
-      const a = (i / (N * K)) * Math.PI * 2;
-      const rad = 8.3 + 2.1 * Math.sqrt(Math.sin(((i % K) / K) * Math.PI));
+      const a = ((Math.floor(i / K) + S[i % K]) / N) * Math.PI * 2;
+      const rad = i % K ? 10.3 : 8.3;
       if (i === 0) shape.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
       else shape.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
     }
@@ -537,7 +540,7 @@ const BUILDERS = {
     const H = 179 * HEIGHT_SCALE, FH = H / 61, s = m.r / 10.4;
     const g0 = groundAt(m.x, m.z);
     B.geometry(GEO.cyl16, place(m.x, H / 2, m.z, 6.4 * s, H, 6.4 * s), '#d8d0e6');
-    for (let f = 0; f < 19; f++) B.geometry(GEO.cyl16, place(m.x, (f + 1) * FH - 0.2, m.z, 9.4 * s, 0.4, 9.4 * s), '#c2bcd8');
+    for (let f = 0; f < 19; f++) B.geometry((f + 1) * FH > 40 ? DECK : GEO.cyl16, place(m.x, (f + 1) * FH - 0.2, m.z, 9.4 * s, 0.4, 9.4 * s), '#c2bcd8');
     for (let f = 19; f < 60; f++) B.geometry(petalGeometry(g0 + (f + 1) * FH > VIEW_CEILING), place(m.x, (f + 1) * FH - 0.55, m.z, s, 0.55 / 0.34, s), '#faf6fb');
     B.geometry(GEO.cyl16, place(m.x, H + 0.5, m.z, 9 * s, 1, 9 * s), '#faf6fb');
     B.box(m.x - 2.5 * s, H + 1, m.z - 2.5 * s, m.x + 2.5 * s, H + 3, m.z + 2.5 * s, PALETTE.hvac2);

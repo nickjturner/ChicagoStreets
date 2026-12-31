@@ -68,6 +68,10 @@ export function lionField(pose) {
     const ax = dx * ct - z * st, az = dx * st + z * ct; // (turned)
     return [(ax * cp + dy * sp) / HS, (-ax * sp + dy * cp) / HS, az / HS]; // (and pitched)
   };
+  const fromHead = (a, b, c) => {
+    const ax = (a * cp - b * sp) * HS, az = c * HS;
+    return [hx + ax * ct + az * st, hy + (a * sp + b * cp) * HS, -ax * st + az * ct];
+  };
   // the jaw hinges below the ear: open by `jaw`
   const toJaw = (x, y, z) => { const jx = x - 0.04, jy = y + 0.12; return [jx * cj - jy * sj, jx * sj + jy * cj, z]; };
 
@@ -98,6 +102,12 @@ export function lionField(pose) {
     return d * HS;
   }
 
+  /** How high on a lock of the mane: 0 down in a groove, 1 along a ridge. */
+  function lock(x, y, z) {
+    const dx = x - MC[0], dy = y - MC[1], al = dx * nux + dy * nuy, ac = -dx * nuy + dy * nux;
+    return Math.abs(Math.sin(Math.atan2(z, ac + 0.25 * dy) * 5 + al * 5 + Math.sin(al * 7) * 0.7));
+  }
+
   // the mane: a heavy ruff framing the face, down the neck, the chest and over the shoulders, its locks cut into it
   function mane(x, y, z) {
     const dx = x - MC[0], dy = y - MC[1];
@@ -108,11 +118,8 @@ export function lionField(pose) {
     d = smin(d, ell(x, y, z, 1.0, 1.18, 0, 0.32, 0.5, 0.36), 0.16); // hanging down the chest
     d = smin(d, ell(x, y, z, 0.58, 1.74, 0, 0.5, 0.4, 0.48), 0.14); // over the shoulders
     if (d > 0.12) return d;
-    // locks: ridges that run back from the face and curl round the neck, in ragged tiers
-    const th = Math.atan2(z, ac + 0.25 * (y - MC[1]));
-    const lock = Math.sin(th * 9 + al * 6 + Math.sin(al * 13) * 0.6);
-    const tier = Math.sin(al * 14 + th * 2.2);
-    return d - 0.055 * (lock * lock * 1.4 - 0.5) - 0.025 * tier;
+    // locks: a few bold ridges that run back from the face and curl round the neck
+    return d - 0.085 * (lock(x, y, z) * 1.5 - 0.8);
   }
 
   function body(x, y, z) {
@@ -147,26 +154,27 @@ export function lionField(pose) {
     if (Math.hypot(x - MC[0], y - MC[1], z) < 1.6) d = smin(d, mane(x, y, z), 0.08);
     return Math.max(d, -y - 0.02); // (nothing below the base's top)
   };
-  // what a point of the surface is: 'mouth' inside the open jaw, 'mane', or the body
+  // what a point of the surface is: 'mouth' inside the open jaw, a 'lock' of the mane, the 'mane' between them, or the body
   const part = (x, y, z) => {
     const [a, b, c] = toHead(x, y, z), [ja, jb] = toJaw(a, b, c);
     if (P.jaw > 0.1 && a > 0.18 && a < 0.54 && Math.abs(c) < 0.11 && b < -0.06 && jb > -0.1) return 'mouth';
-    const mn = mane(x, y, z), bd = body(x, y, z);
-    return mn < bd - 0.01 && mn < 0.06 ? 'mane' : 'body';
+    const mn = mane(x, y, z);
+    if (mn > 0.06 || mn > body(x, y, z) - 0.01 || mn > head(x, y, z)) return 'body';
+    return lock(x, y, z) > 0.66 ? 'lock' : 'mane';
   };
-  return { field, part, neck: { from: N0, to: N1 }, box: [[-1.55, -0.05, -0.66], [hx + 0.8, hy + 0.62, 0.66]] };
+  return { field, part, fromHead, neck: { from: N0, to: N1 }, box: [[-1.55, -0.05, -0.66], [hx + 0.8, hy + 0.62, 0.66]] };
 }
 
-/** The rocky bronze base: a low slab with broken edges, a few boulders on its top. */
-function baseField(x, y, z) {
-  const cx = -0.18, hx = 1.6, hz = 0.72, hy = (BASE_DROP + 0.05) / 2, cy = 0.03 - hy;
-  const qx = Math.abs(x - cx) - hx + 0.12, qy = Math.abs(y - cy) - hy + 0.05, qz = Math.abs(z) - hz + 0.12;
-  let d = Math.hypot(Math.max(qx, 0), Math.max(qy, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qy, qz), 0) - 0.08; // (a rounded slab)
-  d -= 0.03 * Math.sin(x * 4.3 + z * 2.1) * Math.sin(z * 5.2 - x * 1.7) + 0.015 * Math.sin(x * 11.1 + z * 7.3); // broken
-  d = smin(d, ell(x, y, z, -1.45, 0.02, 0.38, 0.3, 0.1, 0.24), 0.08); // boulders
-  d = smin(d, ell(x, y, z, 1.02, 0.0, -0.4, 0.26, 0.08, 0.22), 0.08);
-  d = smin(d, ell(x, y, z, -0.3, 0.0, 0.52, 0.3, 0.06, 0.16), 0.06);
-  return d;
+/** The bronze base: a plain flat block, its underside left out. */
+function base() {
+  const x0 = -1.86, x1 = 1.5, z0 = -0.7, z1 = 0.7, y0 = -BASE_DROP, y1 = 0.02, pos = [], nrm = [], col = [], idx = [];
+  const side = (n, c, ...q) => { const o = pos.length / 3; for (const v of q) { pos.push(...v); nrm.push(...n); col.push(c.r, c.g, c.b); } idx.push(o, o + 1, o + 2, o, o + 2, o + 3); };
+  side([0, 1, 0], PATINA.baseLight, [x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0]);
+  side([0, 0, 1], PATINA.base, [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]);
+  side([0, 0, -1], PATINA.base, [x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0]);
+  side([1, 0, 0], PATINA.base, [x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1]);
+  side([-1, 0, 0], PATINA.base, [x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]);
+  return { pos, nrm, col, idx };
 }
 
 // --- surface nets: the zero surface of f in a box, at spacing h → indexed triangles -----------------------------------
@@ -233,32 +241,123 @@ function settle(f, pos, h) {
   return nrm;
 }
 
+/**
+ * The mesh cut down to about `target` triangles, the cheapest edge folded away first (Garland and Heckbert's quadric
+ * error): flat flanks end up as a few big triangles, the face, the paws and the mane's locks keep theirs. `weight`(x, y, z)
+ * makes a place dearer to simplify.
+ */
+function simplify({ pos, idx }, target, weight = () => 1) {
+  const n = pos.length / 3, Q = new Float64Array(n * 10), T = idx.slice(), alive = new Uint8Array(T.length / 3).fill(1), stamp = new Uint32Array(n);
+  const tris = Array.from({ length: n }, () => new Set()), p = Float64Array.from(pos);
+  const normal = (a, b, c) => { // (the triangle's normal, as long as twice its area)
+    const ux = p[b] - p[a], uy = p[b + 1] - p[a + 1], uz = p[b + 2] - p[a + 2], vx = p[c] - p[a], vy = p[c + 1] - p[a + 1], vz = p[c + 2] - p[a + 2];
+    return [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+  };
+  let count = 0;
+  for (let t = 0; t < T.length; t += 3) {
+    const [a, b, c] = [T[t], T[t + 1], T[t + 2]], N = normal(a * 3, b * 3, c * 3), l = Math.hypot(...N);
+    for (const v of [a, b, c]) tris[v].add(t / 3);
+    count++;
+    if (l < 1e-12) continue;
+    const [x, y, z] = N.map((v) => v / l), d = -(x * p[a * 3] + y * p[a * 3 + 1] + z * p[a * 3 + 2]);
+    const w = l * weight(p[a * 3], p[a * 3 + 1], p[a * 3 + 2]), q = [x * x, x * y, x * z, x * d, y * y, y * z, y * d, z * z, z * d, d * d];
+    for (const v of [a, b, c]) for (let k = 0; k < 10; k++) Q[v * 10 + k] += q[k] * w;
+  }
+  const q = new Float64Array(10);
+  const err = (x, y, z) => q[0] * x * x + 2 * q[1] * x * y + 2 * q[2] * x * z + 2 * q[3] * x + q[4] * y * y + 2 * q[5] * y * z + 2 * q[6] * y + q[7] * z * z + 2 * q[8] * z + q[9];
+  // an edge's cost and where its two ends would meet: the quadric's lowest point, or the best of the ends and the middle
+  const plan = (a, b) => {
+    for (let k = 0; k < 10; k++) q[k] = Q[a * 10 + k] + Q[b * 10 + k];
+    const A = p.subarray(a * 3, a * 3 + 3), B = p.subarray(b * 3, b * 3 + 3), M = [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2, (A[2] + B[2]) / 2];
+    const len2 = (A[0] - B[0]) ** 2 + (A[1] - B[1]) ** 2 + (A[2] - B[2]) ** 2;
+    const c0 = q[4] * q[7] - q[5] * q[5], c1 = q[2] * q[5] - q[1] * q[7], c2 = q[1] * q[5] - q[2] * q[4], det = q[0] * c0 + q[1] * c1 + q[2] * c2;
+    let best = null, e = Infinity;
+    const spots = [M, A, B];
+    if (Math.abs(det) > 1e-14) {
+      const s = [-(c0 * q[3] + c1 * q[6] + c2 * q[8]) / det, -(c1 * q[3] + (q[0] * q[7] - q[2] * q[2]) * q[6] + (q[1] * q[2] - q[0] * q[5]) * q[8]) / det, -(c2 * q[3] + (q[1] * q[2] - q[0] * q[5]) * q[6] + (q[0] * q[4] - q[1] * q[1]) * q[8]) / det];
+      if ((s[0] - M[0]) ** 2 + (s[1] - M[1]) ** 2 + (s[2] - M[2]) ** 2 < len2) spots.push(s);
+    }
+    for (const s of spots) { const v = err(s[0], s[1], s[2]); if (v < e) { e = v; best = [s[0], s[1], s[2]]; } }
+    return { a, b, at: best, cost: Math.max(0, e) + len2 * 1e-7, sa: stamp[a], sb: stamp[b] }; // (a nudge: short edges first where it is flat)
+  };
+  const heap = [];
+  const push = (o) => { let i = heap.push(o) - 1; while (i) { const u = (i - 1) >> 1; if (heap[u].cost <= o.cost) break; heap[i] = heap[u]; i = u; } heap[i] = o; };
+  const pop = () => {
+    const top = heap[0], o = heap.pop(), m = heap.length;
+    if (m) { let i = 0; for (;;) { let c = 2 * i + 1; if (c >= m) break; if (c + 1 < m && heap[c + 1].cost < heap[c].cost) c++; if (heap[c].cost >= o.cost) break; heap[i] = heap[c]; i = c; } heap[i] = o; }
+    return top;
+  };
+  const ring = (v) => { const s = new Set(); for (const t of tris[v]) for (let k = 0; k < 3; k++) s.add(T[t * 3 + k]); s.delete(v); return s; };
+  for (let v = 0; v < n; v++) for (const u of ring(v)) if (u > v) push(plan(v, u));
+  while (count > target && heap.length) {
+    const { a, b, at, sa, sb } = pop();
+    if (sa !== stamp[a] || sb !== stamp[b]) continue; // (one of its ends has moved since)
+    const ra = ring(a), rb = ring(b);
+    let shared = 0;
+    for (const v of ra) if (rb.has(v)) shared++;
+    if (shared !== 2) continue; // (folding it would pinch the surface)
+    let flips = false;
+    for (const v of [a, b]) for (const t of tris[v]) { // (no triangle may turn over)
+      const c = [T[t * 3], T[t * 3 + 1], T[t * 3 + 2]];
+      if (c.includes(a) && c.includes(b)) continue;
+      const was = normal(c[0] * 3, c[1] * 3, c[2] * 3), old = [p[v * 3], p[v * 3 + 1], p[v * 3 + 2]];
+      p.set(at, v * 3);
+      const now = normal(c[0] * 3, c[1] * 3, c[2] * 3);
+      p.set(old, v * 3);
+      if (was[0] * now[0] + was[1] * now[1] + was[2] * now[2] < 0.25 * Math.hypot(...was) * Math.hypot(...now)) { flips = true; break; }
+    }
+    if (flips) continue;
+    p.set(at, a * 3);
+    for (let k = 0; k < 10; k++) Q[a * 10 + k] += Q[b * 10 + k];
+    for (const t of tris[b]) {
+      const i = [0, 1, 2].find((k) => T[t * 3 + k] === b);
+      if (tris[a].has(t)) { alive[t] = 0; count--; for (let k = 0; k < 3; k++) if (T[t * 3 + k] !== b) tris[T[t * 3 + k]].delete(t); } else { T[t * 3 + i] = a; tris[a].add(t); }
+    }
+    tris[b].clear();
+    stamp[a]++; stamp[b]++;
+    for (const u of ring(a)) push(plan(a, u));
+  }
+  const at = new Int32Array(n).fill(-1), out = { pos: [], idx: [] };
+  for (let t = 0; t < alive.length; t++) if (alive[t]) for (let k = 0; k < 3; k++) {
+    const v = T[t * 3 + k];
+    if (at[v] < 0) { at[v] = out.pos.length / 3; out.pos.push(p[v * 3], p[v * 3 + 1], p[v * 3 + 2]); }
+    out.idx.push(at[v]);
+  }
+  return out;
+}
+
 // --- the patina: light verdigris where the weather washes, dark bronze in the hollows --------------------------------
 const C = (hex) => new THREE.Color(hex); // (linear, as vertex colours are taken)
-const PATINA = { light: C('#84b8a7'), mid: C('#548a7b'), blue: C('#5f9a94'), dark: C('#2a443d'), mane: C('#4a7d6f'), maneLight: C('#6fa594'), mouth: C('#1c2826'), base: C('#456b60'), baseLight: C('#5f9283') };
+const PATINA = { light: C('#84b8a7'), mid: C('#548a7b'), dark: C('#2a443d'), mane: C('#356053'), lock: C('#5c9482'), mouth: C('#2a443d'), nose: C('#41705f'), base: C('#456b60'), baseLight: C('#5f9283') };
 const sstep = (a, b, t) => { const u = Math.min(1, Math.max(0, (t - a) / (b - a))); return u * u * (3 - 2 * u); };
 
-function paint(f, part, pos, nrm, kind) {
-  const col = new Float32Array(pos.length), c = new THREE.Color();
-  for (let i = 0; i < pos.length; i += 3) {
-    const x = pos[i], y = pos[i + 1], z = pos[i + 2], ny = nrm[i + 1];
-    // hollows: how far the field opens out a hand's breadth off the surface (1 = open, 0 = a crease)
-    const r = 0.09, open = Math.min(1, Math.max(0, f(x + nrm[i] * r, y + nrm[i + 1] * r, z + nrm[i + 2] * r) / r));
-    const what = part ? part(x, y, z) : kind;
-    if (what === 'mouth') { c.copy(PATINA.mouth); }
-    else {
-      const [lo, hi] = what === 'mane' ? [PATINA.mane, PATINA.maneLight] : what === 'base' ? [PATINA.base, PATINA.baseLight] : [PATINA.mid, PATINA.light];
-      c.copy(lo).lerp(hi, sstep(0.15, 0.75, ny) * sstep(0.55, 0.9, open)); // (washed pale on top)
-      const mott = Math.sin(x * 2.7 + y * 1.9 + z * 3.1) * Math.sin(x * 1.3 - z * 2.6 + y * 3.7); // (the patina's blotches)
-      c.lerp(mott > 0 ? PATINA.blue : hi, Math.abs(mott) * 0.35);
-      const run = Math.abs(nrm[i + 1]) < 0.55 ? sstep(0.75, 1, Math.abs(Math.sin(x * 9.1 + z * 13.7 + Math.sin(y * 3.1) * 0.8))) : 0; // (rain runs down the flanks)
-      c.lerp(PATINA.light, run * 0.3);
-      c.lerp(PATINA.dark, sstep(0.75, 0.3, open) * 0.85); // (dark bronze down in the creases)
-      if (y < 0.35 && what !== 'base') c.lerp(PATINA.dark, sstep(0.35, 0.05, y) * 0.35); // (paws and the base's shadowed foot)
+/**
+ * Painted a triangle at a time by what it is, corners doubled where two kinds meet: the mane's edge and its locks come
+ * out crisp, as if drawn, with no triangles spent on them.
+ */
+function paint(f, part, { pos, idx }, nrm) {
+  const out = { pos: [], nrm: [], col: [], idx: [] }, seen = new Map(), c = new THREE.Color();
+  for (let t = 0; t < idx.length; t += 3) {
+    const mid = [0, 1, 2].map((k) => (pos[idx[t] * 3 + k] + pos[idx[t + 1] * 3 + k] + pos[idx[t + 2] * 3 + k]) / 3), what = part(...mid);
+    for (let q = 0; q < 3; q++) {
+      const v = idx[t + q], key = `${v}${what}`;
+      if (!seen.has(key)) {
+        const x = pos[v * 3], y = pos[v * 3 + 1], z = pos[v * 3 + 2], nx = nrm[v * 3], ny = nrm[v * 3 + 1], nz = nrm[v * 3 + 2];
+        // hollows: how far the field opens out a hand's breadth off the surface (1 = open, 0 = a crease)
+        const r = 0.09, open = Math.min(1, Math.max(0, f(x + nx * r, y + ny * r, z + nz * r) / r));
+        if (what === 'mouth') c.copy(PATINA.mouth);
+        else if (what === 'mane' || what === 'lock') c.copy(PATINA[what]);
+        else {
+          c.copy(PATINA.mid).lerp(PATINA.light, 0.35 + 0.65 * sstep(0.1, 0.75, ny)); // (washed pale on top)
+          c.lerp(PATINA.dark, sstep(0.7, 0.25, open) * 0.6); // (dark bronze down in the creases)
+        }
+        seen.set(key, out.pos.length / 3);
+        out.pos.push(x, y, z); out.nrm.push(nx, ny, nz); out.col.push(c.r, c.g, c.b);
+      }
+      out.idx.push(seen.get(key));
     }
-    col[i] = c.r; col[i + 1] = c.g; col[i + 2] = c.b;
   }
-  return col;
+  return out;
 }
 
 /**
@@ -282,18 +381,19 @@ function smoothNormals(nrm, idx, passes) {
   }
 }
 
-function meshPart(f, part, box, h, kind, { dropBelow = -Infinity } = {}) {
-  const { pos, idx } = surfaceNets(f, box, h);
-  const nrm = settle(f, pos, h);
-  smoothNormals(nrm, idx, 1);
-  const col = paint(f, part, pos, nrm, kind);
+function meshPart(f, part, box, h, { dropBelow = -Infinity, target, weight } = {}) {
+  const fine = surfaceNets(f, box, h);
+  settle(f, fine.pos, h);
+  const { pos, idx } = simplify(fine, target, weight);
+  const nrm = settle(f, pos, h * 0.5); // (the normals, taken again where the corners ended up)
+  smoothNormals(nrm, idx, 2);
   const keep = [];
   for (let t = 0; t < idx.length; t += 3) { // (what rests on the pedestal is never seen)
     const a = idx[t], b = idx[t + 1], cc = idx[t + 2];
     if (Math.max(pos[a * 3 + 1], pos[b * 3 + 1], pos[cc * 3 + 1]) < dropBelow) continue;
     keep.push(a, b, cc);
   }
-  return { pos, nrm, col, idx: keep };
+  return paint(f, part, { pos, idx: keep }, nrm);
 }
 
 /** The tail: a tapered tube hung from the rump in a long S down to the base, its tuft curled at the end. */
@@ -346,10 +446,48 @@ export function merge(parts) {
   return { position: pos, normal: nrm, color: col, index: nv > 65535 ? idx : Uint16Array.from(idx) };
 }
 
-/** One lion and its base, at a detail (h: the mesh's spacing, m) → typed arrays in the lion's frame. */
-export function sculptLion(pose, h) {
-  const L = lionField(pose), fine = h < 0.1;
-  const lion = meshPart(L.field, L.part, L.box, h, 'body', { dropBelow: -0.015 });
-  const base = meshPart(baseField, null, [[-1.95, -BASE_DROP - 0.06, -0.86], [1.6, 0.14, 0.86]], h * 1.6, 'base', { dropBelow: -BASE_DROP + 0.02 });
-  return merge([lion, base, tail(pose, fine ? 28 : 14, fine ? 8 : 5)]);
+/** The face's shadows, laid on its surface: an almond eye under each brow, the nose, and the shut mouth's line. */
+function features(L, pose, mesh) {
+  const pos = [], nrm = [], col = [], idx = [], O = new THREE.Vector3(), D = new THREE.Vector3(), N = new THREE.Vector3();
+  const ray = new THREE.Ray(), hit = new THREE.Vector3(), V = (i) => new THREE.Vector3().fromArray(mesh.pos, i * 3), faces = [];
+  for (let t = 0; t < mesh.idx.length; t += 3) { const f = [V(mesh.idx[t]), V(mesh.idx[t + 1]), V(mesh.idx[t + 2])]; if (f[0].x > 1) faces.push(f); }
+  // the first point of the face met from `from` (the head's frame) going `way`, stood just off it
+  let tone = PATINA.mane; // (shadows in the bronze, not drawn lines: the mane's own dark green)
+  const land = (from, way, off = 0.022) => {
+    O.set(...L.fromHead(...from)); D.set(...L.fromHead(from[0] + way[0], from[1] + way[1], from[2] + way[2])).sub(O).normalize();
+    ray.set(O, D);
+    let best = Infinity;
+    for (const [a, b, c] of faces) if (ray.intersectTriangle(a, b, c, true, hit)) { const d = hit.distanceTo(ray.origin); if (d < best) { best = d; N.crossVectors(b.clone().sub(a), c.clone().sub(a)).normalize(); } }
+    if (best < Infinity) O.addScaledVector(D, best);
+    pos.push(O.x + N.x * off, O.y + N.y * off, O.z + N.z * off); nrm.push(N.x, N.y, N.z);
+    col.push(tone.r, tone.g, tone.b);
+    return pos.length / 3 - 1;
+  };
+  const tri = (a, b, c) => { // (wound to face out)
+    const P = [a, b, c].map((i) => new THREE.Vector3(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2])), n = P[1].clone().sub(P[0]).cross(P[2].sub(P[0]));
+    idx.push(...(n.x * nrm[a * 3] + n.y * nrm[a * 3 + 1] + n.z * nrm[a * 3 + 2] > 0 ? [a, b, c] : [a, c, b]));
+  };
+  const fan = (pts) => { for (let i = 1; i < pts.length - 1; i++) tri(pts[0], pts[i], pts[i + 1]); };
+  for (const s of [-1, 1]) {
+    fan([[0.3, 0.045], [0.255, 0.1], [0.17, 0.1], [0.2, 0.05]].map(([a, b]) => land([a + 0.3, b + 0.03, s * 0.6], [-0.3, -0.03, -s * 0.45])));
+    if (pose === 'prowl') { // (the roaring one's open jaw is its own dark)
+      const line = [[0.5, -0.11], [0.47, -0.125], [0.43, -0.14], [0.38, -0.15], [0.32, -0.15], [0.25, -0.14]].map(([a, b], i) => [0.013, -0.013].map((w) => land(i ? [a + (i < 3 ? 0.23 : 0), b + w * (i === 5 ? 0.3 : 1), s * 0.6] : [0.9, b + w, 0], i ? [i < 3 ? -0.5 : 0, 0, -s] : [-1, 0, 0], i ? 0.025 : 0.01)));
+      for (const i of [0, 1, 2, 3, 4]) fan([line[i][0], line[i][1], line[i + 1][1], line[i + 1][0]]);
+    }
+  }
+  tone = PATINA.nose;
+  fan([[0.0, 0], [0.045, 0.085], [0.055, 0], [0.045, -0.085], [-0.03, -0.06], [-0.065, 0], [-0.03, 0.06], [0.045, 0.085]].map(([b, c]) => land([0.9, b, c], [-1, 0, 0], 0.025))); // the nose
+  return { pos, nrm, col, idx };
+}
+
+/**
+ * One lion and its base → typed arrays in the lion's frame. Sculpted finely (h: the spacing, m), then cut down to about
+ * `tris` triangles in all: far better looking than a coarse sculpture of the same count. The face keeps most of them,
+ * then the mane's locks; the smooth body and legs get by on few.
+ */
+export function sculptLion(pose, h, tris) {
+  const L = lionField(pose), [hx, hy] = POSES[pose].head, near = tris > 1000;
+  const weight = (x, y, z) => (Math.hypot(x - hx - 0.25, y - hy, z) < 0.45 ? 5 : x > 0.2 && y > 0.9 ? 1.6 : 0.6);
+  const lion = meshPart(L.field, L.part, L.box, h, { dropBelow: -0.015, target: tris - (near ? 130 : 70), weight });
+  return merge([lion, features(L, pose, lion), base(), tail(pose, near ? 8 : 5, near ? 5 : 3)]);
 }

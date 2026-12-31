@@ -4,7 +4,7 @@
 // friezes and cornices, the bronze doors. The pavilion is mirror-symmetric, so the atlas holds half of it, and one bay
 // of the wings. One atlas (and a quarter-size glow atlas: doors and windows after dark), one draw call. A headless
 // build has no canvas: then nothing (the walls behind stand alone).
-import { DEEP, Dress, GLASS, LIGHT, LINE, STONE, carved, eggs, moulding, plain, rng, wreath } from './facade-kit.js';
+import { DEEP, Dress, GLASS, brackets, LIGHT, LINE, STONE, carved, eggs, moulding, plain, rng, wreath } from './facade-kit.js';
 
 /** The front's measures (m), shared with its shapes (aic-front.js). u: from the pavilion's middle, or across a bay. */
 export const AIC = {
@@ -17,7 +17,9 @@ export const AIC = {
   RW: 4.4, RH: 1.86, // a relief
 };
 const AW = 2048, AH = 1024;
-const REGION = { // px in the atlas; m: its metres across and up, from (0, y0)
+const REGION = {
+  dent: { x: 1390, y: 472, w: 210, h: 18, mw: 4.2, y0: 0, mh: 0.35 },
+  // px in the atlas; m: its metres across and up, from (0, y0)
   ground: { x: 4, y: 4, w: 846, h: 459, mw: AIC.HW, y0: 0, mh: 8.2 },
   loggia: { x: 4, y: 472, w: 496, h: 428, mw: AIC.E, y0: 8.75, mh: 7.65 },
   side: { x: 508, y: 472, w: 336, h: 428, mw: 6.3, y0: 8.75, mh: 7.65 },
@@ -45,6 +47,7 @@ function robed(g, x, y, h, f, pose, R) {
 }
 // --- the pieces ------------------------------------------------------------------------------------------------------------
 const PAINT = {
+  dent: brackets(5, 4.2, 0.35, '#e6dabc', '#c2b28c'),
   ground(g, emit) {
     if (emit) return;
     const { door, blind, P, G1, HW } = AIC;

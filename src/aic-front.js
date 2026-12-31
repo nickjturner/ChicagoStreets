@@ -16,47 +16,48 @@ const GLASS = '#2c2a34', SHADE = '#3c342f', GLOW = '#ffd48a';
 /** The pavilion's arches: centres along the front (m from its middle), and the loggia's opening. */
 export const LOGGIA = { pitch: 5.4, w: 4, sill: 8.75, spring: 14, back: -0.42 };
 
-const ROUNDEL = new THREE.CylinderGeometry(1, 1.15, 1, 12).rotateX(Math.PI / 2), BOSS = new THREE.CylinderGeometry(0.5, 0.6, 1, 8).rotateX(Math.PI / 2);
+/** A boss: a round face and its rim (no back, it sits on the wall). */
+const boss = (r0, r1, n) => mergeGeometries([new THREE.CylinderGeometry(r0, r1, 1, n, 1, true), new THREE.CircleGeometry(r0, n).rotateX(-Math.PI / 2).translate(0, 0.5, 0)]).rotateX(Math.PI / 2);
+const ROUNDEL = boss(1, 1.15, 10), BOSS = boss(0.5, 0.6, 7);
 const HEAD = new THREE.IcosahedronGeometry(1, 0);
-const BASE = lathe([[0.62, 0], [0.62, 0.14], [0.52, 0.2], [0.52, 0.32], [0.45, 0.38]], 12), NECK = lathe([[0.385, 0], [0.45, 0.04], [0.45, 0.12], [0.385, 0.16]], 12);
-const SHAFT = (() => { // fluted: 16 grooves
-  const g = new THREE.CylinderGeometry(0.4, 0.46, 1, 32, 1, true), p = g.getAttribute('position');
-  for (let i = 0; i < p.count; i++) if (i % 33 % 2) { p.setX(i, p.getX(i) * 0.86); p.setZ(i, p.getZ(i) * 0.86); }
+const BASE = lathe([[0.62, 0], [0.62, 0.15], [0.52, 0.22], [0.45, 0.38]], 10), NECK = lathe([[0.385, 0], [0.46, 0.08], [0.385, 0.16]], 10);
+const SHAFT = (() => { // fluted: 12 grooves
+  const g = new THREE.CylinderGeometry(0.4, 0.46, 1, 24, 1, true), p = g.getAttribute('position');
+  for (let i = 0; i < p.count; i++) if (i % 25 % 2) { p.setX(i, p.getX(i) * 0.86); p.setZ(i, p.getZ(i) * 0.86); }
   return g.translate(0, 0.5, 0);
 })();
-const BELL = lathe([[0.38, 0], [0.4, 0.5], [0.62, 0.84]], 12);
-const LEAF = (r, y, h, n, turn) => mergeGeometries(Array.from({ length: n }, (_, k) => new THREE.ConeGeometry(0.17, h, 4).scale(1, 1, 0.5).rotateX(0.32).translate(0, y + h / 2, r).rotateY(((k + turn) / n) * Math.PI * 2)));
+const BELL = lathe([[0.38, 0], [0.4, 0.5], [0.62, 0.84]], 8);
+const LEAF = (r, y, h, n, turn) => mergeGeometries(Array.from({ length: n }, (_, k) => new THREE.ConeGeometry(0.17, h, 4, 1, true).scale(1, 1, 0.5).rotateX(0.32).translate(0, y + h / 2, r).rotateY(((k + turn) / n) * Math.PI * 2)));
 const LEAVES = mergeGeometries([LEAF(0.44, 0, 0.52, 8, 0), LEAF(0.5, 0.26, 0.56, 8, 0.5)]);
-const URN = lathe([[0.001, 0], [0.42, 0], [0.42, 0.12], [0.24, 0.26], [0.5, 0.46], [1.0, 0.72], [1.12, 0.98], [1.22, 1.02], [1.22, 1.14], [0.001, 1.14]], 14);
+const URN = lathe([[0.42, 0], [0.24, 0.24], [0.56, 0.48], [1.02, 0.72], [1.22, 1.04], [1.22, 1.14], [0.5, 1.14]], 10);
 
-/** One wing's wall from t0 to t1, its face at n: square windows below, a blind arcade over them, frieze and cornice. */
-function arcade(W, t0, t1, n) {
+/** One wing's wall from t0 to t1 (`flat`: the block's ends, their windows and arches painted on, not cut in), its face at n: square windows below, a blind arcade over them, frieze and cornice. */
+function arcade(W, t0, t1, n, flat = false) {
   const k = Math.max(1, Math.round((t1 - t0) / AIC.BAY)), p = (t1 - t0) / k, face = n + 0.45, { wing, win } = AIC;
-  const run = (region, a, b, c, d, f) => { for (let i = 0; i < k; i++) { const x = t0 + i * p; W.skin(region, (t, y) => [((t - x) / p) * AIC.BAY, y], [[x, a], [x + p, a], [x + p, b], [x, b]], [], c, d, f); } };
+  const run = (region, a, b, c, d, f) => { for (let i = 0; i < k; i++) { const x = t0 + i * p; W.skin(region, (t, y) => [((t - x) / p) * AIC.BAY, y], [[x, a], [x + p, a], [x + p, b], [x, b]], [], null, d); } W.slab([[t0, a], [t1, a], [t1, b], [t0, b]], [], c, d, f, { front: false }); };
   for (let i = 0; i < k; i++) {
-    const x = t0 + i * p, t = x + p / 2, head = archPts(t, wing.w, wing.y0, wing.ys, 8);
-    W.skin('wing', (u, y) => [((u - x) / p) * AIC.BAY, y], [[x, 0], [x + p, 0], [x + p, 15.5], [x, 15.5]], [rectPts(t, win.w, win.y0, win.y1), head], n, face, STONE);
-    W.skin('gable', (u, y) => [u - x + 2, y + 10], head, [], null, n + 0.05); // the blind arch's back wall
-    W.skin('win', (u, y) => [u - t + win.w / 2, y], rectPts(t, win.w, win.y0, win.y1), [], null, n + 0.08);
-    W.box(t - 1.3, t + 1.3, 3.2, 3.6, n, face + 0.18, LIGHT, { cast: false }); // the sills
-    W.box(t - 1.5, t + 1.5, 9.0, 9.3, n, face + 0.16, LIGHT, { cast: false });
-    W.archivolt(t, wing.w, wing.ys, 0.3, face, face + 0.16, LIGHT, 8);
+    const x = t0 + i * p, t = x + p / 2, head = archPts(t, wing.w, wing.y0, wing.ys, 7);
+    W.skin('wing', (u, y) => [((u - x) / p) * AIC.BAY, y], [[x, 0], [x + p, 0], [x + p, 15.5], [x, 15.5]], flat ? [] : [rectPts(t, win.w, win.y0, win.y1), head], flat ? null : n, face, STONE);
+    W.skin('gable', (u, y) => [u - x + 2, y + 10], head, [], null, flat ? face + 0.02 : n + 0.05); // the blind arch's back wall
+    W.skin('win', (u, y) => [u - t + win.w / 2, y], rectPts(t, win.w, win.y0, win.y1), [], null, flat ? face + 0.02 : n + 0.08);
+    W.sill(t - 1.3, t + 1.3, 3.2, 3.6, face, face + 0.18, LIGHT); // the sills
+    W.sill(t - 1.5, t + 1.5, 9.0, 9.3, face, face + 0.16, LIGHT);
+    W.archivolt(t, wing.w, wing.ys, 0.3, face, face + 0.16, LIGHT, 7, true);
   }
   for (let i = 0; i <= k; i++) { // an impost band across each pier
     const t = t0 + i * p, g = p / 2 - wing.w / 2;
-    W.box(Math.max(t0, t - g), Math.min(t1, t + g), 12.52, 12.82, n, face + 0.18, LIGHT, { cast: false });
+    W.sill(Math.max(t0, t - g), Math.min(t1, t + g), 12.52, 12.82, face, face + 0.18, LIGHT);
   }
   W.box(t0, t1, 0, 1.9, n, face + 0.3, DARK); // the plinth
   W.box(t0, t1, 8.2, 8.8, n, face + 0.35, LIGHT); // the string course
   run('wing', 15.5, 16.4, n, face + 0.16, STONE); // the frieze
-  W.dentils(t0, t1, 16.4, 16.7, n, face + 0.5, 0.84, LIGHT);
-  W.box(t0, t1, 16.4, 16.7, n, face + 0.16, DARK, { cast: false });
+  W.cove('dent', t0, t1, 16.4, 16.7, face + 0.16, face + 0.75, 4.2);
   run('wing', 16.7, 17.4, n, face + 1.0, LIGHT); // the cornice
 }
 
 /** A palmette (the shell-like finial on a pediment): leaves fanned h tall about (t, y), curls at its foot; `half`: ±1, leaning in from that corner. */
 function palmette(W, t, y, h, n0, n1, half = 0) {
-  const leaf = (a, L, w) => { const c = Math.cos(a), s = Math.sin(a), P = [[0.12, 0], [0.4, w * 0.6], [0.78, w], [0.95, w * 0.6], [1, 0], [0.95, -w * 0.6], [0.78, -w], [0.4, -w * 0.6]]; return P.map(([r, q]) => [t + (c * r - s * q) * L, y + (s * r + c * q) * L]); };
+  const leaf = (a, L, w) => { const c = Math.cos(a), s = Math.sin(a), P = [[0.12, 0], [0.74, w], [0.97, w * 0.5], [0.97, -w * 0.5], [0.74, -w]]; return P.map(([r, q]) => [t + (c * r - s * q) * L, y + (s * r + c * q) * L]); };
   const fan = half ? [0, 1, 2, 3, 4].map((k) => Math.PI / 2 + half * k * 0.36) : [-4, -3, -2, -1, 0, 1, 2, 3, 4].map((k) => Math.PI / 2 + k * 0.35);
   fan.forEach((a, i) => { const m = half ? i : Math.abs(i - 4); W.slab(leaf(a, h * (1 - 0.1 * m), 0.17), [], n0, n1 + (i % 2 ? 0 : 0.16), LIGHT); });
   W.geo(ROUNDEL, t, y + h * 0.1, n1 + 0.16, LIGHT, { cast: false }, [h * 0.2, h * 0.2, 0.3]);
@@ -74,7 +75,7 @@ export function aicFront(B, F, { hw, dep, t0, t1, D }) {
   arcade(W, hw - 0.3, t1, back + 0.2);
   for (const s of [-1, 1]) {
     const e = s < 0 ? t0 : t1, mid = back + 0.2 - D / 2, x = F.x + F.tx * e + F.nx * mid, z = F.z + F.tz * e + F.nz * mid;
-    arcade(wall(B, { x, z, nx: F.tx * s, nz: F.tz * s, tx: F.nx, tz: F.nz }, dress), -D / 2, D / 2 + 0.45, 0);
+    arcade(wall(B, { x, z, nx: F.tx * s, nz: F.tz * s, tx: F.nx, tz: F.nz }, dress), -D / 2, D / 2 + 0.45, 0, true);
   }
   // --- the pavilion's body, behind its skins ---
   W.box(-hw, hw, 0, 18.4, back - 0.3, -0.5, STONE);
@@ -98,10 +99,10 @@ export function aicFront(B, F, { hw, dep, t0, t1, D }) {
   halves('loggia', E, LOGGIA.sill, top, { ...AIC.arch, n: 16 }, (s) => [archPts(s * P, LOGGIA.w, LOGGIA.sill + 0.01, LOGGIA.spring, 16)], -0.5, C, STONE);
   for (const t of door) {
     W.slab(archPts(t, LOGGIA.w, LOGGIA.sill, LOGGIA.spring, 16), [], -0.5, LOGGIA.back, SHADE, { cast: false, edges: false });
-    W.archivolt(t, LOGGIA.w, LOGGIA.spring, 0.34, C, C + 0.18, LIGHT, 16);
+    W.archivolt(t, LOGGIA.w, LOGGIA.spring, 0.34, C, C + 0.18, LIGHT, 16, true);
     W.box(t - 0.2, t + 0.2, 15.85, top, C, C + 0.42, LIGHT, { cast: false }); // the keystone
     W.box(t - 2, t + 2, 9.16, 9.32, -0.12, 0.14, LIGHT, { cast: false }); // the balustrade's rail and balusters
-    for (let k = 0; k < 9; k++) W.box(t - 1.78 + k * 0.445 - 0.08, t - 1.78 + k * 0.445 + 0.08, LOGGIA.sill, 9.16, -0.08, 0.1, LIGHT, { cast: false });
+    for (let k = 0; k < 9; k++) W.rib(t - 1.78 + k * 0.445 - 0.08, t - 1.78 + k * 0.445 + 0.08, LOGGIA.sill, 9.16, -0.08, 0.1, LIGHT, { cast: false });
   }
   // the middle arch: a tall window, lit from inside after dark
   W.slab(archPts(0, 3.4, 9.4, LOGGIA.spring, 12), [], LOGGIA.back, LOGGIA.back + 0.16, GLASS, { cast: false, lit: GLOW, edges: false });
@@ -129,7 +130,7 @@ export function aicFront(B, F, { hw, dep, t0, t1, D }) {
   // --- the entablature and the pediment ---
   const strip = (region, x, y0, y1, n0, n1, color, opts) => { for (const [a, b] of [[-x, 0], [0, x]]) W.skin(region, fold, [[a, y0], [b, y0], [b, y1], [a, y1]], [], n0, n1, color, opts); };
   strip('frieze', hw, top, 17.8, -0.5, 1.3, STONE);
-  W.dentils(-hw, hw, 17.8, 18.15, 1.0, 1.75, 0.85, LIGHT);
+  W.cove('dent', -hw, hw, 17.8, 18.15, 1.32, 2.0, 4.2);
   W.box(-hw, hw, 17.8, 18.15, -0.5, 1.3, STONE);
   const X = hw + 1.05, Y = 18.8, A = 25, N1 = 2.3, sl = (A - Y) / X, d = 1.0; // (its half-width, foot, peak, face and slope)
   strip('cornice', X, 18.15, Y, back - 0.6, N1, LIGHT); // the cornice
@@ -163,7 +164,7 @@ export function aicStair(B, F, { w, out }) {
     W.box(t - 1.15, t + 1.15, 3.3, 3.55, n - 1.15, n + 1.15, LIGHT);
     W.geo(URN, t, 3.55, n, LIGHT);
     for (let k = 0; k < 12; k++) { // the grass: blades arching out of the bowl
-      const a = (k / 12) * Math.PI * 2, r = k % 2 ? 0.5 : 0.95, g = new THREE.ConeGeometry(0.26, 1.35, 4).translate(0, 0.62, 0).rotateZ(-r).rotateY(a);
+      const a = (k / 12) * Math.PI * 2, r = k % 2 ? 0.5 : 0.95, g = new THREE.ConeGeometry(0.26, 1.35, 3, 1, true).translate(0, 0.62, 0).rotateZ(-r).rotateY(a);
       W.geo(g, t + Math.cos(a) * 0.35, 4.6, n - Math.sin(a) * 0.35, k % 3 ? '#5f8f3e' : '#4b7a36', { cast: false });
       g.dispose();
     }

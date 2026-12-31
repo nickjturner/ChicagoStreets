@@ -6,7 +6,7 @@
 // wall on the alley. Openings are cut through a skin of stone, the carving painted (facade-kit.js). The frieze has
 // garlands all along, where the real one carries the library's name; the banners are plain colours and shapes.
 import * as THREE from 'three';
-import { Dress, archPts, band, carved, eggs, fan, fill, frameOn, garland, lathe, moulding, rectPts, sashes, wall } from './facade-kit.js';
+import { Dress, archPts, band, brackets, carved, eggs, fan, fill, frameOn, garland, moulding, rectPts, sashes, wall } from './facade-kit.js';
 import { WINTER } from './calendar.js';
 
 const ID = 15899437;
@@ -18,6 +18,7 @@ const BAY = 7.9, Y = { base: 6.2, floor: 16.6, cap: 24.9, frieze: 27.2, bed: 28.
 const ARCH = { w: 4.4, y0: 7.1, ys: 12.4 }, SMALL = { w: 1.4, y0: 2.3, y1: 4.5, d: 1.3 };
 
 const REGION = {
+  dent: { x: 1652, y: 622, w: 264, h: 26, mw: 6.6, y0: 0, mh: 0.42 },
   base: { x: 4, y: 4, w: 474, h: 372, mw: BAY, y0: 0, mh: Y.base },
   arch: { x: 4, y: 384, w: 474, h: 624, mw: BAY, y0: Y.base, mh: Y.floor - Y.base },
   doors: { x: 486, y: 4, w: 474, h: 372, mw: BAY, y0: 0, mh: Y.base },
@@ -50,6 +51,7 @@ function palmette(g, x, y, h) {
 }
 
 const PAINT = {
+  dent: brackets(5, 6.6, 0.42, LIGHT, '#c6b89d'),
   base(g, emit) {
     if (emit) return;
     fill(g, STONE, -1, -1, BAY + 2, 9); fill(g, SHADE, -1, -1, BAY + 2, 1.9); moulding(g, -1, BAY + 1, 0.9, 1.08, LIGHT);
@@ -137,21 +139,25 @@ const PAINT = {
   banner2(g, emit) { const k = emit ? 0.25 : 1, c = (h) => `#${new THREE.Color(h).multiplyScalar(k).getHexString()}`; fill(g, c('#e2622b'), -1, -1, 4, 6); g.fillStyle = c('#f7d25a'); for (let i = 0; i < 4; i++) { g.beginPath(); g.arc(0, 0.2 + i * 1.0, 0.75, -Math.PI / 2, Math.PI / 2); g.fill(); } g.fillStyle = c('#7d2350'); for (let i = 0; i < 4; i++) { g.beginPath(); g.arc(1.3, 0.7 + i * 1.0, 0.5, Math.PI / 2, -Math.PI / 2); g.fill(); } },
 };
 
-const SHAFT = (() => { const g = new THREE.CylinderGeometry(0.42, 0.5, 1, 20, 1, true), p = g.getAttribute('position'); for (let i = 0; i < p.count; i++) if ((i % 21) % 2) { p.setX(i, p.getX(i) * 0.88); p.setZ(i, p.getZ(i) * 0.88); } return g.translate(0, 0.5, 0); })();
-const FOOT = lathe([[0.68, 0], [0.68, 0.16], [0.56, 0.26], [0.6, 0.4], [0.5, 0.5]], 10), DISC = new THREE.CylinderGeometry(1, 1.12, 1, 14).rotateX(Math.PI / 2), SCROLL = new THREE.CylinderGeometry(0.27, 0.27, 1, 9).rotateX(Math.PI / 2);
+// (a column's back, to the wall, is never seen: only the part of it that faces the street)
+const ARC = [-Math.PI * 0.6, Math.PI * 1.2];
+const SHAFT = (() => { const k = 14, g = new THREE.CylinderGeometry(0.42, 0.5, 1, k, 1, true, ...ARC), p = g.getAttribute('position'); for (let i = 0; i < p.count; i++) if ((i % (k + 1)) % 2) { p.setX(i, p.getX(i) * 0.88); p.setZ(i, p.getZ(i) * 0.88); } return g.translate(0, 0.5, 0); })();
+const FOOT = new THREE.LatheGeometry([[0.68, 0], [0.66, 0.24], [0.5, 0.5]].map(([r, y]) => new THREE.Vector2(r, y)), 6, ...ARC);
+const DISC = new THREE.CircleGeometry(1, 12), CAP = new THREE.CylinderGeometry(1, 1.12, 1, 12).rotateX(Math.PI / 2);
+const SCROLL = (() => { const r = 0.27, n = 7, P = [], at = (k, z) => [Math.sin((k / n) * 2 * Math.PI) * r, Math.cos((k / n) * 2 * Math.PI) * r, z]; for (let k = 0; k < n; k++) { const a = at(k, 0.5), b = at(k + 1, 0.5), c = at(k, -0.5), d = at(k + 1, -0.5); P.push(0, 0, 0.5, ...b, ...a, ...a, ...b, ...c, ...b, ...d, ...c); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); return g; })(); // (a drum, its face to the street)
 
 /** A fluted column on (t, n) from y0 to y1; ionic: its scrolls (else a plain Doric cap). */
 function column(W, t, n, y0, y1, r = 1, ionic = true) {
   W.geo(FOOT, t, y0, n, LIGHT, undefined, [r, r, r]);
   W.geo(SHAFT, t, y0 + 0.5 * r, n, LIGHT, undefined, [r, y1 - y0 - 0.5 * r - 0.62, r]);
-  if (ionic) { for (const s of [-1, 1]) W.geo(SCROLL, t + s * 0.46 * r, y1 - 0.42, n, LIGHT, { cast: false }, [r, r, 1.04 * r]); W.box(t - 0.5 * r, t + 0.5 * r, y1 - 0.62, y1 - 0.24, n - 0.5 * r, n + 0.44 * r, STONE, { cast: false }); }
-  else W.geo(DISC, t, y1 - 0.4, n, LIGHT, { cast: false }, [0.6 * r, 0.2, 1.1 * r]);
-  W.box(t - 0.64 * r, t + 0.64 * r, y1 - 0.24, y1, n - 0.6 * r, n + 0.6 * r, LIGHT, { cast: false });
+  if (ionic) { for (const s of [-1, 1]) W.geo(SCROLL, t + s * 0.46 * r, y1 - 0.42, n, LIGHT, { cast: false }, [r, r, 1.04 * r]); W.rib(t - 0.5 * r, t + 0.5 * r, y1 - 0.62, y1 - 0.24, n - 0.5 * r, n + 0.44 * r, STONE, { cast: false }); }
+  else W.geo(CAP, t, y1 - 0.4, n, LIGHT, { cast: false }, [0.6 * r, 0.2, 1.1 * r]);
+  W.rib(t - 0.64 * r, t + 0.64 * r, y1 - 0.24, y1, n - 0.6 * r, n + 0.6 * r, LIGHT, { cast: false });
 }
 function balustrade(W, t0, t1, y, n) {
   W.box(t0, t1, y, y + 0.16, n - 0.34, n, LIGHT, { cast: false }); W.box(t0, t1, y + 0.9, y + 1.1, n - 0.38, n + 0.04, LIGHT);
-  const k = Math.round((t1 - t0) / 0.42);
-  for (let i = 0; i < k; i++) { const x = t0 + ((i + 0.5) * (t1 - t0)) / k; W.box(x - 0.09, x + 0.09, y + 0.16, y + 0.9, n - 0.26, n - 0.08, STONE, { cast: false }); }
+  const k = Math.round((t1 - t0) / 0.5);
+  for (let i = 0; i < k; i++) { const x = t0 + ((i + 0.5) * (t1 - t0)) / k; W.rib(x - 0.1, x + 0.1, y + 0.16, y + 0.9, n - 0.26, n - 0.08, STONE, { cast: false }); }
 }
 
 /** The arched floors from t0 to t1, k arches, the wall's face at n (m0, m1: plain margins at its ends). */
@@ -164,19 +170,19 @@ function arches(W, t0, t1, n, k, { m0 = 0, m1 = 0, doors = false } = {}) {
     else {
       const holes = [-1, 1].map((s) => rectPts(c + s * SMALL.d, SMALL.w, SMALL.y0, SMALL.y1));
       W.skin('base', uv, rectPts(c, p, 0, Y.base), holes, n - 0.6, n, STONE, ends);
-      for (const s of [-1, 1]) { const e = c + s * SMALL.d; W.skin('small', (t, y) => [t - e + SMALL.w / 2, y - SMALL.y0], holes[s < 0 ? 0 : 1], [], null, n - 0.45); W.box(e - 0.78, e + 0.78, SMALL.y0 - 0.34, SMALL.y0 + 0.04, n, n + 0.34, '#4f4a42', { cast: false }); }
+      for (const s of [-1, 1]) { const e = c + s * SMALL.d; W.skin('small', (t, y) => [t - e + SMALL.w / 2, y - SMALL.y0], holes[s < 0 ? 0 : 1], [], null, n - 0.45); W.sill(e - 0.78, e + 0.78, SMALL.y0 - 0.34, SMALL.y0 + 0.04, n, n + 0.34, '#4f4a42'); }
     }
-    const head = archPts(c, ARCH.w, ARCH.y0, ARCH.ys, 14);
+    const head = archPts(c, ARCH.w, ARCH.y0, ARCH.ys, 10);
     W.skin('arch', uv, rectPts(c, p, Y.base, Y.floor), [head], back, n, STONE, ends);
     W.skin('archwin', (t, y) => [t - c + ARCH.w / 2, y], head, [], null, n - 0.85);
-    W.archivolt(c, ARCH.w, ARCH.ys, 0.3, n, n + 0.22, LIGHT, 14);
-    W.box(c - ARCH.w / 2 - 0.15, c + ARCH.w / 2 + 0.15, ARCH.y0 - 0.28, ARCH.y0, n, n + 0.3, LIGHT, { cast: false });
+    W.archivolt(c, ARCH.w, ARCH.ys, 0.3, n, n + 0.22, LIGHT, 10, true);
+    W.sill(c - ARCH.w / 2 - 0.15, c + ARCH.w / 2 + 0.15, ARCH.y0 - 0.28, ARCH.y0, n, n + 0.3, LIGHT);
     W.slab([[c - 0.22, 14.75], [c + 0.22, 14.75], [c + 0.34, 15.75], [c - 0.34, 15.75]], [], n, n + 0.36, LIGHT, { cast: false });
     for (const e of i ? [x] : m0 ? [x] : []) disc(W, e, n);
     if (i === k - 1 && m1) disc(W, x + p, n);
   }
 }
-const disc = (W, t, n) => { W.geo(DISC, t, 14.3, n + 0.08, LIGHT, { cast: false }, [0.6, 0.6, 0.16]); W.geo(DISC, t, 14.3, n + 0.2, SHADE, { cast: false }, [0.4, 0.4, 0.1]); };
+const disc = (W, t, n) => { W.geo(DISC, t, 14.3, n + 0.06, LIGHT, { cast: false }, [0.64, 0.64, 1]); W.geo(DISC, t, 14.3, n + 0.1, SHADE, { cast: false }, [0.42, 0.42, 1]); };
 /** The colonnade from t0 to t1: `per` windows between two half piers pw wide, columns between the windows. */
 function colonnade(W, t0, t1, n, per, pw) {
   const a = t0 + pw, w = (t1 - pw - a) / per;
@@ -192,7 +198,7 @@ function crown(W, t0, t1, n) {
     const x = t0 + i * p, run = (r, y0, y1, m, e0 = 0, e1 = 0) => W.skin(r, (t, y) => [((t - x) / p) * BAY, y], [[x - (i ? 0 : e0), y0], [x + p + (i < k - 1 ? 0 : e1), y0], [x + p + (i < k - 1 ? 0 : e1), y1], [x - (i ? 0 : e0), y1]], [], null, m);
     run('frieze', Y.cap, Y.frieze, n); run('bed', Y.frieze, Y.bed, n + 0.22, 0.22, 0.22);
   }
-  W.dentils(t0, t1, Y.bed - 0.42, Y.bed, n + 0.22, n + 1.0, 1.32, LIGHT);
+  W.cove('dent', t0, t1, Y.bed - 0.42, Y.bed, n + 0.25, n + 1.1, 6.6);
 }
 
 function culturalCenter(B, b, ctx) {

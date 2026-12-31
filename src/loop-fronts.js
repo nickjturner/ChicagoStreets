@@ -7,7 +7,7 @@
 //     at the foot and the top, rounded at the corners, rows of oriels; arches and a projecting cornice on the south half;
 //   • the Reliance (Burnham's office, 1895; OSM way 124865461): cream terracotta and glass, oriels, a thin flat cornice.
 import * as THREE from 'three';
-import { Dress, archPts, band, carved, eggs, fan, fill, moulding, rectPts, sashes } from './facade-kit.js';
+import { Dress, brackets, archPts, band, carved, eggs, fan, fill, moulding, rectPts, sashes } from './facade-kit.js';
 import { ABC, GOLD, IRON, LINE, SOFT, doors, front, grid, lamp, oriel, pack, paneR, panes, shopFront } from './loop-kit.js';
 
 const steps = (y0, h, n) => Array.from({ length: n + 1 }, (_, k) => y0 + k * h);
@@ -46,13 +46,13 @@ function rookerySide(B, dress, p, q, inn, mid) {
   for (const [a, z] of spans) {
     const n = Math.round((z - a) / 5.2), bp = (z - a) / n, wins = [{ d: -0.98, w: 1.75, a: 0.5, b: 3.2 }, { d: 0.98, w: 1.75, a: 0.5, b: 3.2 }];
     grid(W, { t0: a, t1: z, n, ys: [0, RY.cor], region: 'base', wins: [{ d: 0, w: 3.9, a: 0.001, b: 7.8 }], glass: (m, w, y0, y1, d, i) => rkShop(B, W, m, w, d, i), wall: GR, depth: 0.55 });
-    grid(W, { t0: a, t1: z, n, ys: [RY.cor, ...steps(RY.three, 3.8, 3)], region: 'win', wins, panes: ABC('w'), wall: RB, seed: 3 });
+    grid(W, { t0: a, t1: z, n, ys: [RY.cor, ...steps(RY.three, 3.8, 3)], region: 'win', wins, panes: ABC('w'), wall: RB, seed: 3, flat: RY.three });
     for (let i = 0; i < n; i++) {
-      const x = a + i * bp, m = x + bp / 2, H = archPts(m, 3.7, RY.four + 0.4, RY.four + 13, 12);
-      W.panel('arc', x, x + bp, RY.four, RY.arc, 0, [H], -0.75, RB); W.pane(i % 2 ? 'in' : 'in2', H, m, 3.7, RY.four + 0.4, RY.four + 14.8, -0.6); W.archivolt(m, 3.7, RY.four + 13, 0.34, 0, 0.22, RL, 12);
+      const x = a + i * bp, m = x + bp / 2, H = archPts(m, 3.7, RY.four + 0.4, RY.four + 13, 8);
+      W.panel('arc', x, x + bp, RY.four, RY.arc, 0, [H], -0.75, RB); W.pane(i % 2 ? 'in' : 'in2', H, m, 3.7, RY.four + 0.4, RY.four + 14.8, -0.6); W.archivolt(m, 3.7, RY.four + 13, 0.34, 0, 0.22, RL, 8, true);
       for (const y of [RY.arc, RY.arc + 3.7]) W.panel('attic', x, x + bp, y, y + 3.7); W.panel('top', x, x + bp, RY.attic, RY.top);
-      if (i) { W.box(x - 0.36, x + 0.36, RY.cor, RY.three - 0.3, 0, 0.3, RB); W.box(x - 0.36, x + 0.36, RY.three + 0.2, RY.four + 12.5, 0, 0.3, RB); W.box(x - 0.46, x + 0.46, RY.four + 12.5, RY.four + 13.1, 0, 0.42, RL); }
-      W.box(x + bp / 2 - 1.95 - 0.28, x + bp / 2 - 1.95, 0, 7.8, -0.3, 0.16, GR_LT, { cast: false });
+      if (i) { W.rib(x - 0.36, x + 0.36, RY.cor, RY.four + 12.5, 0, 0.3, RB); W.rib(x - 0.46, x + 0.46, RY.four + 12.5, RY.four + 13.1, 0, 0.42, RL); }
+      W.rib(x + bp / 2 - 1.95 - 0.28, x + bp / 2 - 1.95, 0, 7.8, 0, 0.16, GR_LT, { cast: false });
     }
   }
   if (mid) {
@@ -63,9 +63,9 @@ function rookerySide(B, dress, p, q, inn, mid) {
     const ys = [...steps(RY.cor, 3.8, 10)]; for (let j = 0; j < 10; j++) W.panel((j * 3 + mid) % 5 < 3 ? 'mid' : 'midA', c - 4.4, c + 4.4, ys[j], ys[j + 1], 0.35); W.panel('attic', c - 4.4, c + 4.4, ys[10], RY.attic + 1, 0.35);
     for (const s of [-1, 1]) { const t = c + s * 5.2; W.box(t - 0.8, t + 0.8, RY.cor, RY.top + 1, -0.5, O + 0.2, RB); for (const y of [RY.three, RY.four, RY.arc]) W.box(t - 0.95, t + 0.95, y - 0.25, y + 0.2, 0, O + 0.36, RL); W.geo(TUR, t, RY.top + 0.4, O - 0.4, RB); W.geo(CONE, t, RY.top + 3.6, O - 0.4, RL); }
     for (const y of [RY.three + 0.05, 32.2]) { W.box(c - 4.4, c + 4.4, y, y + 0.35, 0.3, 1.5, RL, { bottom: true }); W.box(c - 4.4, c + 4.4, y + 0.35, y + 1.15, 1.2, 1.45, RB); W.dentils(c - 4.2, c + 4.2, y - 0.5, y, 0.35, 1.2, 1.2, RL); }
-    W.panel('top', c - 4.4, c + 4.4, RY.attic, RY.top, 0.4); W.box(c - 4.4, c + 4.4, RY.top, RY.top + 1.2, -0.6, 0.6, RB); W.dentils(c - 4.2, c + 4.2, RY.top + 1.2, RY.top + 2, -0.2, 0.5, 1.4, RB);
+    W.panel('top', c - 4.4, c + 4.4, RY.attic, RY.top, 0.4); W.box(c - 4.4, c + 4.4, RY.top, RY.top + 1.2, -0.6, 0.6, RB); W.dentils(c - 4.2, c + 4.2, RY.top + 1.2, RY.top + 2, -0.2, 0.5, 1.4, RB, true);
   }
-  const k = Math.round(L / 1.6); for (let i = 0; i < k; i++) if (!mid || Math.abs((i + 0.5) * (L / k) - c) > 6.2) W.box((i + 0.22) * (L / k), (i + 0.78) * (L / k), RY.top, RY.top + 0.9, -0.5, 0.12, RB);
+  for (const [a, z] of mid ? [[0, c - 6], [c + 6, L]] : [[0, L]]) W.dentils(a, z, RY.top, RY.top + 0.9, -0.5, 0.12, 2.1, RB, true);
 }
 const TUR = new THREE.CylinderGeometry(0.95, 0.95, 3.2, 8).translate(0, 1.6, 0), CONE = new THREE.CylinderGeometry(0.1, 1.15, 2.4, 8).translate(0, 1.2, 0);
 function rookery(B, b, ctx) {
@@ -125,11 +125,14 @@ const COL = new THREE.CylinderGeometry(0.92, 1.08, 1, 14).translate(0, 0.5, 0);
 // --- the Monadnock --------------------------------------------------------------------------------------------------------------
 const DB = '#8a7064', DL = '#9d8274', SB = '#987262', SL = '#b8917e', DF = '#241f1d';
 const NY = { g: 5.4, two: 7, f: 3.7, cove: 55, top: 60 };
-const NK_R = pack(1024, 1024, { brick: [2, 6, 20], brickS: [2, 6, 20], face: [2.7, 3.7, 40], faceB: [2.7, 3.7, 40], side: [1.2, 3.7, 40], sideB: [1.2, 3.7, 40], door: [3.6, 5.4, 40], faceS: [2.7, 3.7, 40], faceT: [2.7, 3.7, 40], sideS: [1.2, 3.7, 40], ...paneR('n', 1.3, 2.3, 34) });
-const bow = (w, col, light, f) => (g, emit) => { fill(g, emit ? '#000' : col, -1, -1, 5, 6); if (!emit) fill(g, light, -1, 0.62, 5, 0.16); if (w > 2) for (const x of [0.12, 1.41]) sashes(g, emit, { x, y: 0.8, w: 1.17, h: 2.3, rows: 2, frame: DF, f: x < 1 ? f : f * 0.6, blind: f < 0.3 ? 0.4 : 0 }); else sashes(g, emit, { x: 0.14, y: 0.8, w: 0.92, h: 2.3, rows: 2, frame: DF, f }); };
+const NK_R = pack(1024, 1024, { brick: [2, 6, 20], brickS: [2, 6, 20], dent: [6, 1, 34], face: [2.7, 11.1, 40], faceB: [2.7, 11.1, 40], side: [1.2, 11.1, 40], sideB: [1.2, 11.1, 40], door: [3.6, 5.4, 40], faceS: [2.7, 11.1, 40], faceT: [2.7, 11.1, 40], sideS: [1.2, 11.1, 40], ...paneR('n', 1.3, 2.3, 34) });
+/** Three floors of an oriel's face or side, w wide, lit f[floor]; `lip`: a moulding painted at each floor. */
+const bow = (w, col, light, f, lip = false) => (g, emit) => { fill(g, emit ? '#000' : col, -1, -1, 5, 14); for (let k = 0; k < 3; k++) { const y = k * 3.7, l = f[k], two = w > 2; if (!emit) { fill(g, light, -1, y + 0.62, 5, 0.16); if (lip) { fill(g, SL, -1, y - 0.1, 5, 0.2); fill(g, 'rgba(40,20,14,0.4)', -1, y + 3.42, 5, 0.18); } } for (const [x, v] of two ? [[0.12, 1.17], [1.41, 1.17]] : [[0.14, 0.92]]) sashes(g, emit, { x, y: y + 0.8, w: v, h: 2.3, rows: 2, frame: DF, f: x < 1 ? l : l * 0.6, blind: two && l < 0.3 ? 0.4 : 0 }); } };
 const NK_P = {
   brick(g, emit) { if (!emit) fill(g, DB, -1, -1, 4, 8); }, brickS(g, emit) { if (!emit) fill(g, SB, -1, -1, 4, 8); },
-  face: bow(2.7, DB, DL, 0.75), faceB: bow(2.7, DB, DL, 0.15), side: bow(1.2, DB, DL, 0.5), sideB: bow(1.2, DB, DL, 0.12), faceS: bow(2.7, SB, SL, 0.7), faceT: bow(2.7, SB, SL, 0.2), sideS: bow(1.2, SB, SL, 0.4),
+  dent: brackets(4, 6, 1, SL, '#7d5c4e'),
+  face: bow(2.7, DB, DL, [0.75, 0.15, 0.7]), faceB: bow(2.7, DB, DL, [0.15, 0.75, 0.2]), side: bow(1.2, DB, DL, [0.5, 0.12, 0.45]), sideB: bow(1.2, DB, DL, [0.12, 0.5, 0.15]),
+  faceS: bow(2.7, SB, SL, [0.7, 0.2, 0.6], true), faceT: bow(2.7, SB, SL, [0.2, 0.7, 0.15], true), sideS: bow(1.2, SB, SL, [0.4, 0.1, 0.5], true),
   door(g, emit) { doors(g, emit, 3.6, 5.4, 4, '#6a4a2a'); fan(g, emit, 1.8, 3.6, 1.8, 7, '#6a4a2a'); },
   ...panes('n', { w: 1.3, h: 2.3, rows: 2, frame: DF }),
 };
@@ -143,8 +146,10 @@ function northBays(B, dress, W, t0, t1, n, seed) {
   for (let i = 0; i < n; i++) {
     const x = t0 + i * p, c = x + p * 0.62, k = x + p * 0.17, wide = Math.min(4.4, p * 0.8), D = rectPts(c - 0.2, wide, 0.7, 4.7);
     W.panel('brick', x, x + p, 0, NY.g, 0.5, [D], -0.2, DB); shopFront(B, W, c - 0.2, wide, 0.7, 4.7, 0.05, { frame: '#3a2a20', foot: 0.95 });
-    for (let j = 0; j < 13; j++) { const y = FLR[j], H = [rectPts(k, 1.25, y + 0.8, y + 3.1)], low = j === 0 || j === 12; if (low) H.push(rectPts(c, 2.6, y + 0.8, y + 3.1)); W.panel('brick', x, x + p, y, FLR[j + 1], 0, H, -0.5, DB); H.forEach((h, q) => W.pane('n' + 'ABC'[(i * 2 + j + q + seed) % 3], h, q ? c : k, q ? 2.6 : 1.25, y + 0.8, y + 3.1, -0.38)); }
-    oriel(B, dress, W, c, 4.0, 2.4, 0.95, FLR.slice(1, 13), { face: ['face', 'faceB'], side: ['side', 'sideB'], trim: DB, foot: 0.7, head: 0.6, seed: i + seed });
+    // (its lowest floor's windows are cut in; higher up they are painted on)
+    W.panel('brick', x, x + p, FLR[1], FLR[13]);
+    for (let j = 0; j < 13; j++) { const y = FLR[j], H = [rectPts(k, 1.25, y + 0.8, y + 3.1)], low = j === 0 || j === 12; if (low) H.push(rectPts(c, 2.6, y + 0.8, y + 3.1)); if (!j) W.panel('brick', x, x + p, y, FLR[1], 0, H, -0.5, DB); H.forEach((h, q) => W.pane('n' + 'ABC'[(i * 2 + j + q + seed) % 3], h, q ? c : k, q ? 2.6 : 1.25, y + 0.8, y + 3.1, j ? 0.03 : -0.38)); }
+    oriel(B, dress, W, c, 4.0, 2.4, 0.95, FLR.slice(1, 13), { face: ['face', 'faceB'], side: ['side', 'sideB'], trim: DB, foot: 0.7, head: 0.6, seed: i + seed, tall: 3 });
   }
   for (let j = 1; j + 1 < PROFILE.length; j++) if (j !== 3) lean(B, W, t0, t1, PROFILE[j][0], PROFILE[j + 1][0], PROFILE[j][1], PROFILE[j + 1][1], DB);
 }
@@ -153,11 +158,11 @@ function southBays(B, dress, W, t0, t1, n, seed, door) {
   for (let i = 0; i < n; i++) {
     const x = t0 + i * p, c = x + p / 2, d = i === door, D = d ? archPts(c, 3.6, 0.001, 3.6, 14) : rectPts(c, 4.4, 0.001, 4.2), U = rectPts(c, 4, 6.2, 8.6);
     W.panel('brickS', x, x + p, 0, 9.6, 0.3, [D, U], -0.5, SB); if (d) W.pane('door', D, c, 3.6, 0, 5.4, -0.2); else shopFront(B, W, c, 4.4, 0, 4.2, -0.2, { frame: '#3a2a20', door: [1, -1, 0][i % 3] }); W.pane('faceS', U, c, 4, 5.4, 9.2, -0.1);
-    if (d) { W.archivolt(c, 3.6, 3.6, 0.6, 0.3, 0.6, SL, 14); for (const s of [-2.6, 2.6]) lamp(W, c + s, 3, 0.3, 0.24); } W.box(x - (i ? 0.5 : 0), x + 0.5, 0, 9.1, 0.3, 0.62, SL);
-    for (let j = 0; j < 12; j++) { const y = 10.2 + j * NY.f, k = [x + 0.95, x + p - 0.95], H = k.map((t) => rectPts(t, 0.95, y + 0.8, y + 3.1)); W.panel('brickS', x, x + p, j ? y : 9.6, y + NY.f, 0, H, -0.5, SB); H.forEach((h, q) => W.pane('n' + 'ABC'[(i + j * 2 + q + seed) % 3], h, k[q], 0.95, y + 0.8, y + 3.1, -0.38)); }
-    oriel(B, dress, W, c, 3.9, 2.4, 0.95, Array.from({ length: 12 }, (_, j) => 10.2 + j * NY.f), { face: ['faceS', 'faceT'], side: ['sideS'], trim: SL, foot: 0.6, head: 0.5, lip: 0.14, seed: i + seed }); W.panel('brickS', x, x + p, 54.6, NY.top);
+    if (d) { W.archivolt(c, 3.6, 3.6, 0.6, 0.3, 0.6, SL, 10); for (const s of [-2.6, 2.6]) lamp(W, c + s, 3, 0.3, 0.24); } W.rib(x - (i ? 0.5 : 0), x + 0.5, 0, 9.1, 0.3, 0.62, SL);
+    for (let j = 0; j < 12; j++) { const y = 10.2 + j * NY.f, k = [x + 0.95, x + p - 0.95], H = k.map((t) => rectPts(t, 0.95, y + 0.8, y + 3.1)); if (!j) W.panel('brickS', x, x + p, 9.6, y + NY.f, 0, H, -0.5, SB); H.forEach((h, q) => W.pane('n' + 'ABC'[(i + j * 2 + q + seed) % 3], h, k[q], 0.95, y + 0.8, y + 3.1, j ? 0.03 : -0.38)); }
+    oriel(B, dress, W, c, 3.9, 2.4, 0.95, Array.from({ length: 12 }, (_, j) => 10.2 + j * NY.f), { face: ['faceS', 'faceT'], side: ['sideS'], trim: SL, foot: 0.6, head: 0.5, seed: i + seed, tall: 3 }); W.panel('brickS', x, x + p, 10.2 + NY.f, NY.top);
   }
-  W.box(t0, t1, 9.1, 9.7, -0.3, 0.85, SL); W.box(t0, t1, 54.4, 54.9, 0, 0.4, SL); W.dentils(t0 + 0.4, t1 - 0.4, 57.0, 58, 0, 1.3, 1.5, SL); W.box(t0, t1, 58, 58.8, -0.4, 1.8, SL, { bottom: true });
+  W.box(t0, t1, 9.1, 9.7, -0.3, 0.85, SL); W.box(t0, t1, 54.4, 54.9, 0, 0.4, SL); W.cove('dent', t0 + 0.2, t1 - 0.2, 57.0, 58, 0.03, 1.5, 6); W.box(t0, t1, 58, 58.8, -0.4, 1.8, SL, { bottom: true });
 }
 function monadnock(B, b, ctx) {
   const [NE, NW, SW, SE] = b.o, inn = [-274, 912], dress = new Dress({ name: 'monadnock-dress', W: 1024, H: 1024, regions: NK_R, paint: NK_P, glow: 0.5, bg: DB }), R = 1.0;

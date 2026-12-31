@@ -39,18 +39,18 @@ const low = (c, w, y0, ys, h, n = 10) => archPts(c, w, y0, 0, n).map(([t, y], i)
 /** n warehouse bays from t0 to t1: the street floor, five floors of wide windows, the arched top floor. */
 function bays(B, W, t0, t1, n, { shops = true, seed = 1 } = {}) {
   const p = (t1 - t0) / n, w = p - 1.15;
-  grid(W, { t0, t1, n, ys: FL, region: 'bay', wins: [{ d: 0, w, a: 0.68, b: 3.3 }], panes: ABC('w'), wall: BRICK, seed });
+  grid(W, { t0, t1, n, ys: FL, region: 'bay', wins: [{ d: 0, w, a: 0.68, b: 3.3 }], panes: ABC('w'), wall: BRICK, seed, flat: FL[1] });
   for (let i = 0; i < n; i++) {
-    const c = t0 + (i + 0.5) * p, D = rectPts(c, w, 0.001, 3.9), A = low(c, w, Y.arch + 0.68, Y.arch + 3.7, 1.45);
+    const c = t0 + (i + 0.5) * p, D = rectPts(c, w, 0.001, 3.9), A = low(c, w, Y.arch + 0.68, Y.arch + 3.7, 1.45, 6);
     W.panel('street', c - p / 2, c + p / 2, 0, Y.g, 0, [D], -0.7, BRICK); if (shops) shopFront(B, W, c, w, 0, 3.9, -0.55, { frame: FRAME, door: [1, 0, -1][i % 3] }); else W.pane('wB', D, c, w, 0, 3.9, -0.55);
-    W.panel('arch', c - p / 2, c + p / 2, Y.arch, Y.top, 0, [A], -0.55, BRICK); W.pane('a' + 'ABC'[(i * 2 + seed) % 3], A, c, w, Y.arch + 0.68, Y.arch + 5.2);
+    W.panel('arch', c - p / 2, c + p / 2, Y.arch, Y.top); W.pane('a' + 'ABC'[(i * 2 + seed) % 3], A, c, w, Y.arch + 0.68, Y.arch + 5.2, 0.03);
   }
-  for (let i = 0; i <= n; i++) { const t = t0 + i * p; W.box(t - 0.34, t + 0.34, 0, Y.arch + 3.2, 0, 0.3, BRICK); W.box(t - 0.42, t + 0.42, Y.arch + 3.2, Y.arch + 3.6, 0, 0.4, TERRA, { cast: false }); }
+  for (let i = 0; i <= n; i++) { const t = t0 + i * p; W.rib(t - 0.34, t + 0.34, 0, Y.arch + 3.2, 0, 0.3, BRICK); W.sill(t - 0.42, t + 0.42, Y.arch + 3.2, Y.arch + 3.6, 0, 0.4, TERRA); }
 }
 /** An end pavilion: three narrow windows a floor, a low gable over the parapet. */
 function pavilion(W, t0, t1, seed) {
-  grid(W, { t0, t1, n: 3, ys: [0, ...FL, Y.arch + Y.f], region: 'pav', wins: [{ d: 0, w: 2, a: 0.7, b: 3.2 }], panes: ABC('n'), wall: BRICK, sill: TERRA, seed }); W.panel('pier', t0, t1, Y.arch + Y.f, Y.top);
-  for (const t of [t0 + 0.35, t1 - 0.35]) W.box(t - 0.55, t + 0.55, 0, Y.top, 0, 0.34, BRICK); const c = (t0 + t1) / 2, w = (t1 - t0) / 2; W.slab([[t0, Y.top], [t1, Y.top], [t1, Y.top + 0.5], [c + w * 0.3, Y.top + 2], [c - w * 0.3, Y.top + 2], [t0, Y.top + 0.5]], [], -0.7, 0.36, BRICK);
+  grid(W, { t0, t1, n: 3, ys: [0, ...FL, Y.arch + Y.f], region: 'pav', wins: [{ d: 0, w: 2, a: 0.7, b: 3.2 }], panes: ABC('n'), wall: BRICK, sill: TERRA, seed, flat: FL[1] }); W.panel('pier', t0, t1, Y.arch + Y.f, Y.top);
+  for (const t of [t0 + 0.35, t1 - 0.35]) W.rib(t - 0.55, t + 0.55, 0, Y.top, 0, 0.34, BRICK); const c = (t0 + t1) / 2, w = (t1 - t0) / 2; W.slab([[t0, Y.top], [t1, Y.top], [t1, Y.top + 0.5], [c + w * 0.3, Y.top + 2], [c - w * 0.3, Y.top + 2], [t0, Y.top + 0.5]], [], -0.7, 0.36, BRICK);
   W.slab([[t0 - 0.2, Y.top + 0.5], [c - w * 0.3 - 0.1, Y.top + 2], [c + w * 0.3 + 0.1, Y.top + 2], [t1 + 0.2, Y.top + 0.5], [t1 + 0.2, Y.top + 0.9], [c + w * 0.3, Y.top + 2.45], [c - w * 0.3, Y.top + 2.45], [t0 - 0.2, Y.top + 0.9]], [], -0.8, 0.6, TERRA);
 }
 function reid(B, b, ctx) {
@@ -61,15 +61,15 @@ function reid(B, b, ctx) {
   { // --- the tower's foot in the front, and the tower ---
     const c = (T0 + T1) / 2, OUT = 0.7, D = archPts(c, 3.6, 0.001, 2.6, 12);
     S.panel('pier', T0, T1, 0, Y.g + 1, OUT, [D], -0.6, BRICK); shopFront(B, S, c, 3.6, 0, 4.4, -0.3, { frame: FRAME, door: 1 }); S.archivolt(c, 3.6, 2.6, 0.4, OUT, OUT + 0.25, TERRA);
-    for (let j = 0; j < 6; j++) { const y = FL[j] + (j ? 0 : 1), y1 = j < 5 ? FL[j + 1] : Y.top, H = [-3.1, -1.03, 1.03, 3.1].map((d) => rectPts(c + d, 1.35, FL[j] + 1.15, FL[j] + 3.35)); S.panel('pier', T0, T1, y, y1, OUT, H, OUT - 0.5, BRICK); H.forEach((h, k) => S.pane('n' + 'ABC'[(j + k * 2) % 3], h, c + [-3.1, -1.03, 1.03, 3.1][k], 1.35, FL[j] + 1.15, FL[j] + 3.35, OUT - 0.4)); S.box(c - 4.1, c + 4.1, FL[j] + 0.85, FL[j] + 1.1, OUT, OUT + 0.18, TERRA, { cast: false }); }
+    for (let j = 0; j < 6; j++) { const y = FL[j] + (j ? 0 : 1), y1 = j < 5 ? FL[j + 1] : Y.top, H = [-3.1, -1.03, 1.03, 3.1].map((d) => rectPts(c + d, 1.35, FL[j] + 1.15, FL[j] + 3.35)); S.panel('pier', T0, T1, y, y1, OUT, j ? [] : H, j ? null : OUT - 0.5, BRICK); H.forEach((h, k) => S.pane('n' + 'ABC'[(j + k * 2) % 3], h, c + [-3.1, -1.03, 1.03, 3.1][k], 1.35, FL[j] + 1.15, FL[j] + 3.35, j ? OUT + 0.03 : OUT - 0.4)); S.sill(c - 4.1, c + 4.1, FL[j] + 0.85, FL[j] + 1.1, OUT, OUT + 0.18, TERRA); }
     for (const s of [T0, T1]) S.box(s - 0.02, s + 0.02, 0, Y.top, -0.6, OUT, BRICK); for (const s of [T0 + 0.7, T1 - 0.7]) S.box(s - 0.7, s + 0.7, 0, Y.tower - 1, OUT, OUT + 0.36, BRICK);
     const w = T1 - T0, R = [S.F.at(T0, OUT), S.F.at(T1, OUT), S.F.at(T1, OUT - w), S.F.at(T0, OUT - w)], ti = S.F.at(c, OUT - w / 2);
     B.extrude({ outer: [S.F.at(T0 + 0.5, OUT - 0.5), S.F.at(T1 - 0.5, OUT - 0.5), S.F.at(T1 - 0.5, OUT - w + 0.5), S.F.at(T0 + 0.5, OUT - w + 0.5)], holes: [] }, Y.top - 1, Y.tower, ROOF, BRICK);
     for (let k = 0; k < 4; k++) {
       const W = front(B, dress, R[k], R[(k + 1) % 4], ti), m = W.len / 2, cy = 42.9;
       W.panel('tower', 0, W.len, Y.top, Y.tower); W.panel('clock', m - 3.2, m + 3.2, cy - 3.2, cy + 3.2, 0.12);
-      const ring = (r) => Array.from({ length: 25 }, (_, i) => [m + Math.cos((i / 12) * Math.PI) * r, cy + Math.sin((i / 12) * Math.PI) * r]).slice(0, 24); W.slab(ring(3.35), [ring(2.8)], 0.05, 0.42, TERRA, { cast: false });
-      W.box(m - 3.7, m + 3.7, 37.5, 37.95, 0, 1.15, TERRA, { bottom: true }); W.dentils(m - 3.4, m + 3.4, 36.8, 37.5, 0, 0.9, 1.5, TERRA); W.box(m - 3.7, m + 3.7, 38.75, 39.0, 0.8, 1.15, TERRA); for (let i = 0; i < 13; i++) W.box(m - 3.5 + i * 0.583 - 0.1, m - 3.5 + i * 0.583 + 0.1, 37.95, 38.75, 0.88, 1.06, TERRA, { cast: false });
+      const ring = (r) => Array.from({ length: 16 }, (_, i) => [m + Math.cos((i / 8) * Math.PI) * r, cy + Math.sin((i / 8) * Math.PI) * r]); W.slab(ring(3.35), [ring(2.8)], 0.05, 0.42, TERRA, { cast: false });
+      W.box(m - 3.7, m + 3.7, 37.5, 37.95, 0, 1.15, TERRA, { bottom: true }); W.dentils(m - 3.4, m + 3.4, 36.8, 37.5, 0, 0.9, 1.5, TERRA); W.box(m - 3.7, m + 3.7, 38.75, 39.0, 0.8, 1.15, TERRA); W.strips(Array.from({ length: 11 }, (_, i) => [m - 3.5 + i * 0.7 - 0.12, m - 3.5 + i * 0.7 + 0.12, 37.95, 38.75, 1.06]), TERRA);
       if (k) for (const s of [0.7, W.len - 0.7]) W.box(s - 0.7, s + 0.7, Y.top - 0.4, Y.tower - 1, 0, 0.36, BRICK);
     }
     band(B, R, 0.55, Y.tower - 1, Y.tower - 0.3, TERRA); band(B, R, 1.1, Y.tower - 0.3, Y.tower + 0.2, DARK);

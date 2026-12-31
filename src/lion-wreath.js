@@ -1,12 +1,12 @@
 // lion-wreath.js — the Art Institute lions' holiday wreaths (December, as the real ones wear them: aic-lions.js): a big
 // evergreen wreath round each lion's neck, resting on the mane — high on the shoulders behind, hanging low on the chest
 // in front — with a red bow and its two tails on the lion's outer flank. The ring is fitted to the lion's own surface
-// (its distance field, lion-sculpt.js), so it lies on the mane wherever the sculpture swells; its boughs are a twisting
-// star-shaped section, painted in two greens. One mesh a lion (~2.5k triangles), in the lion's frame and material.
+// (its distance field, lion-sculpt.js), so it lies on the mane wherever the sculpture swells; its boughs are a
+// jagged six-sided section, painted leaf by leaf in greens. One mesh a lion (~450 triangles), in the lion's frame and material.
 import * as THREE from 'three';
 import { lionField, merge } from './lion-sculpt.js';
 
-const RING = 72, AROUND = 14; // (the ring's segments, and round its section)
+const RING = 28, AROUND = 6; // (the ring's segments, and round its section)
 const THICK = 0.21; // the wreath's half-thickness (m): the real ones are fat, a good 0.4 m through
 const C = (hex) => new THREE.Color(hex);
 const GREEN = { deep: C('#173a22'), mid: C('#245230'), tip: C('#3b7a45') }, RED = C('#c41f2b');
@@ -29,15 +29,15 @@ function bow(frame) {
   for (const s of [-1, 1]) {
     // a loop: a flattened ring out to each side, tipped up a little
     M.makeTranslation(s * 0.27, 0.05, 0.04).multiply(R.makeRotationZ(s * 0.22)).multiply(S.makeScale(1, 0.64, 0.55));
-    parts.push(part(new THREE.TorusGeometry(0.23, 0.08, 7, 18), RED, at(M)));
+    parts.push(part(new THREE.TorusGeometry(0.23, 0.08, 4, 8), RED, at(M)));
     // a tail: a ribbon hanging from the knot, splayed out, its end cut in a V
     const w = 0.19, L = 0.78, shape = new THREE.Shape([[-w / 2, 0], [w / 2, 0], [w / 2, -L], [0, -L + 0.1], [-w / 2, -L]].map(([x, y]) => new THREE.Vector2(x, y)));
-    const tail = new THREE.ExtrudeGeometry(shape, { depth: 0.035, bevelEnabled: false });
-    M.makeTranslation(s * 0.05, -0.03, 0.0).multiply(R.makeRotationZ(s * 0.32)).multiply(new THREE.Matrix4().makeRotationX(-0.12));
+    const tail = new THREE.ShapeGeometry(shape); // (flat, seen from outside: the wreath is behind it)
+    M.makeTranslation(s * 0.05, -0.03, 0.035).multiply(R.makeRotationZ(s * 0.32)).multiply(new THREE.Matrix4().makeRotationX(-0.12));
     parts.push(part(tail, RED, at(M)));
   }
   M.makeTranslation(0, 0.01, 0.09).multiply(S.makeScale(0.13, 0.115, 0.1)); // the knot
-  parts.push(part(new THREE.SphereGeometry(1, 10, 7), RED, at(M)));
+  parts.push(part(new THREE.IcosahedronGeometry(1, 0), RED, at(M)));
   return parts;
 }
 
@@ -71,10 +71,10 @@ export function sculptWreath(pose, side = 1) {
     reach.push(last);
   }
   // eased round the ring (the mane's locks would make it wobble), and lifted to sit on them rather than in them
-  const R = reach.map((_, i) => { let sum = 0; for (let k = -3; k <= 3; k++) sum += reach[(i + k + RING) % RING]; return sum / 7 + THICK * 0.85; });
+  const R = reach.map((_, i) => { let sum = 0; for (let k = -1; k <= 1; k++) sum += reach[(i + k + RING) % RING]; return sum / 3 + THICK * 0.85; });
   const centre = (i) => { const t = (i / RING) * Math.PI * 2; return new THREE.Vector3().copy(c).addScaledVector(u, Math.cos(t) * R[(i + RING) % RING]).addScaledVector(w, Math.sin(t) * R[(i + RING) % RING]); };
 
-  // the boughs: a tube whose section is a seven-pointed star, twisting round the ring, the tips paler
+  // the boughs: a six-sided tube, every other corner a paler tip standing out, the next ring's between them
   const pos = [], nrm = [], col = [], idx = [], cc = new THREE.Color(), T = new THREE.Vector3(), o = new THREE.Vector3(), b = new THREE.Vector3();
   for (let i = 0; i < RING; i++) {
     const P = centre(i), th = (i / RING) * Math.PI * 2;
@@ -82,8 +82,8 @@ export function sculptWreath(pose, side = 1) {
     o.subVectors(P, c); o.addScaledVector(T, -o.dot(T)).normalize(); // (out from the neck, square to the ring)
     b.crossVectors(T, o).normalize();
     for (let j = 0; j < AROUND; j++) {
-      const a = (j / AROUND) * Math.PI * 2, tuft = Math.cos(7 * a + th * 11), clump = Math.sin(th * 17 + a * 2) * Math.sin(th * 7 - a);
-      const r = THICK * (1 + 0.2 * tuft + 0.08 * clump);
+      const a = (j / AROUND) * Math.PI * 2, tuft = (i + j) % 2 ? 1 : -1, clump = Math.sin(th * 17 + a * 2) * Math.sin(th * 7 - a);
+      const r = THICK * (1.04 + 0.1 * tuft + 0.08 * clump);
       const ca = Math.cos(a), sa = Math.sin(a);
       pos.push(P.x + (o.x * ca + b.x * sa) * r, P.y + (o.y * ca + b.y * sa) * r, P.z + (o.z * ca + b.z * sa) * r);
       nrm.push(o.x * ca + b.x * sa, o.y * ca + b.y * sa, o.z * ca + b.z * sa);
@@ -93,7 +93,7 @@ export function sculptWreath(pose, side = 1) {
   }
   for (let i = 0; i < RING; i++) for (let j = 0; j < AROUND; j++) {
     const a = i * AROUND + j, b2 = i * AROUND + ((j + 1) % AROUND), c2 = ((i + 1) % RING) * AROUND + j, d2 = ((i + 1) % RING) * AROUND + ((j + 1) % AROUND);
-    idx.push(a, b2, c2, b2, d2, c2); // (wound to face out)
+    if ((i + j) % 2) idx.push(a, b2, d2, a, d2, c2); else idx.push(a, b2, c2, b2, d2, c2); // (wound to face out; the diagonals join the tips in diamonds, not a twist)
   }
   const parts = [{ pos: Float32Array.from(pos), nrm: Float32Array.from(nrm), col: Float32Array.from(col), idx }];
   // the bow on the outer flank, a little forward of the side, standing out from the wreath

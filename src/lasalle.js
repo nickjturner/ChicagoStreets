@@ -118,39 +118,43 @@ function along(a, b, r) {
 }
 
 // --- the goddesses' sculpted forms --------------------------------------------------------------------------------
-const FIGURE = '#d9cdb6', FIGURE_SH = '#c9bca2', FIGURE_DK = '#b4a68b', PED_SH = '#b9a584', PED_LT = '#cfc0a0';
-const LIMB = new THREE.CylinderGeometry(0.85, 1, 1, 8, 1, false); // a tapered limb, wide at its base
-const RING = new THREE.TorusGeometry(1, 0.14, 6, 18).rotateX(Math.PI / 2); // a band round the vertical (belt, wreath, fillet)
-const RIM = new THREE.TorusGeometry(1, 0.14, 6, 18); // a ring facing forward (a horn's mouth, a pedestal's wreath)
-/** The robed body: a lathe from the hem to the shoulders with deep drapery folds cut into it. */
-const ROBE = (() => {
-  const prof = [[0.62, 0], [0.6, 0.1], [0.54, 0.32], [0.49, 0.62], [0.45, 0.98], [0.41, 1.34], [0.36, 1.66], [0.295, 1.86], [0.32, 2.02], [0.385, 2.18], [0.42, 2.32], [0.4, 2.44], [0.29, 2.52], [0.16, 2.56]];
-  const g = new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y)), 22), p = g.getAttribute('position');
+const FIGURE = '#d9cdb6', FIGURE_SH = '#c9bca2', FIGURE_DK = '#b4a68b', PED_SH = '#b9a584';
+const LIMB = new THREE.CylinderGeometry(0.85, 1, 1, 5, 1, true); // a tapered limb, wide at its base (open: its ends lie in a joint)
+const HEAD = new THREE.SphereGeometry(1, 8, 5), BALL = GEO.ico; // a head, the hair; a joint, a hand, a fruit
+const lathe = (prof, seg) => new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y)), seg);
+/** The robe from the hem to the belt, its folds seven ridges all round; the bodice above it. */
+const SKIRT = (() => {
+  const g = lathe([[0.6, 0], [0.47, 0.8], [0.3, 1.86]], 14), p = g.getAttribute('position');
   for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), r = Math.hypot(x, z), th = Math.atan2(x, z);
-    const fall = Math.max(0, Math.min(1, (2.05 - y) / 2.05)), amp = 0.062 * Math.pow(fall, 0.7) * (0.72 + 0.28 * Math.sin(y * 3.1 + 0.6));
-    const nr = r + amp * (Math.sin(th * 7 + y * 1.5) + 0.55 * Math.sin(th * 12 - y * 2.2 + 0.7));
-    p.setX(i, Math.sin(th) * nr); p.setZ(i, Math.cos(th) * nr);
+    const y = p.getY(i), k = 1 + (Math.round((Math.atan2(p.getX(i), p.getZ(i)) / Math.PI) * 7) % 2 ? 0.15 : -0.13) * (1 - y / 2.2);
+    p.setX(i, p.getX(i) * k); p.setZ(i, p.getZ(i) * k);
   }
   return g;
 })();
-/** Industry's cogwheel: a 14-tooth gear, extruded with its face in the XY plane. */
+const BODICE = lathe([[0.3, 1.94], [0.41, 2.28], [0.39, 2.44], [0.13, 2.56], [0.11, 2.72]], 8); // (up to the neck)
+const DISC = new THREE.CircleGeometry(1, 8);
+const BELT = lathe([[0.32, 1.84], [0.32, 1.96]], 8);
+/** A wheat sheaf in one piece: the bundled stalks up to the band, the ears splaying out above. */
+const STALKS = lathe([[0.17, 0], [0.09, 0.95]], 6), BAND = lathe([[0.13, 0.95], [0.13, 1.08]], 6), EARS = (() => {
+  const g = lathe([[0.1, 1.08], [0.31, 1.7], [0, 1.72]], 10), p = g.getAttribute('position');
+  for (let i = 0; i < p.count; i++) if (p.getY(i) === Math.fround(1.7)) p.setY(i, Math.round((Math.atan2(p.getX(i), p.getZ(i)) / Math.PI) * 5) % 2 ? 1.92 : 1.6); // (a ragged top)
+  return g;
+})();
+/** Industry's cogwheel: an eight-toothed gear, extruded with its face in the XY plane. */
 const COG = (() => {
-  const N = 14, ro = 0.68, rr = 0.565, sh = new THREE.Shape();
+  const N = 8, ro = 0.69, rr = 0.54, sh = new THREE.Shape();
   for (let i = 0; i < N; i++) {
-    const a = (i / N) * Math.PI * 2, w = (Math.PI / N) * 0.52;
-    [[rr, a - w], [ro, a - w * 0.62], [ro, a + w * 0.62], [rr, a + w]].forEach(([r, ang], k) => { const px = Math.cos(ang) * r, py = Math.sin(ang) * r; if (!i && !k) sh.moveTo(px, py); else sh.lineTo(px, py); });
+    const a = (i / N) * Math.PI * 2, w = (Math.PI / N) * 0.55;
+    [[rr, a - w], [ro, a - w * 0.7], [ro, a + w * 0.7], [rr, a + w]].forEach(([r, ang], k) => { const px = Math.cos(ang) * r, py = Math.sin(ang) * r; if (!i && !k) sh.moveTo(px, py); else sh.lineTo(px, py); });
   }
   sh.closePath();
-  const g = new THREE.ExtrudeGeometry(sh, { depth: 0.14, bevelEnabled: false, curveSegments: 1 });
-  return g.translate(0, 0, -0.07);
+  return new THREE.ExtrudeGeometry(sh, { depth: 0.14, bevelEnabled: false, curveSegments: 1 }).translate(0, 0, -0.07);
 })();
-/** A smooth tapered tube through the points `pts` with radii `radii` (the cornucopia's horn, a draped sash). */
-function tubeGeo(pts, radii, seg = 10, steps = 12) {
-  const curve = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), fr = curve.computeFrenetFrames(steps, false), pos = [], idx = [];
-  const R = (t) => { const f = t * (radii.length - 1), i = Math.min(radii.length - 2, Math.floor(f)); return radii[i] + (radii[i + 1] - radii[i]) * (f - i); };
+/** A smooth tapered tube through the points `pts` with radii `radii` (the cornucopia's horn). */
+function tubeGeo(pts, radii, seg = 6) {
+  const curve = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), steps = radii.length - 1, fr = curve.computeFrenetFrames(steps, false), pos = [], idx = [];
   for (let i = 0; i <= steps; i++) {
-    const t = i / steps, c = curve.getPointAt(t), n = fr.normals[i], b = fr.binormals[i], r = R(t);
+    const c = curve.getPointAt(i / steps), n = fr.normals[i], b = fr.binormals[i], r = radii[i];
     for (let k = 0; k < seg; k++) { const a = (k / seg) * Math.PI * 2, ca = Math.cos(a) * r, sa = Math.sin(a) * r; pos.push(c.x + n.x * ca + b.x * sa, c.y + n.y * ca + b.y * sa, c.z + n.z * ca + b.z * sa); }
   }
   for (let i = 0; i < steps; i++) for (let k = 0; k < seg; k++) { const a = i * seg + k, b = i * seg + ((k + 1) % seg), c = a + seg, d = b + seg; idx.push(a, b, c, b, d, c); }
@@ -158,16 +162,6 @@ function tubeGeo(pts, radii, seg = 10, steps = 12) {
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setIndex(idx);
   return g;
-}
-/** A bound wheat sheaf, its stalks rising and splaying into ears. */
-function wheat(put, limb, ball, wx, wz) {
-  for (let k = 0; k < 7; k++) {
-    const a = (k / 7) * Math.PI * 2 + 0.3, sp = 0.1 + (k % 2) * 0.05, c = Math.cos(a), sn = Math.sin(a);
-    const b0 = [wx + c * sp * 0.7, 0.12, wz + sn * sp * 0.7], m = [wx + c * sp * 0.25, 1.04, wz + sn * sp * 0.25], tp = [wx + c * sp * 1.9, 1.62 + (k % 3) * 0.07, wz + sn * sp * 1.9];
-    limb(b0, m, 0.028, FIGURE_SH); limb(m, tp, 0.022, FIGURE_SH);
-    ball(tp[0] + c * 0.05, tp[1] + 0.12, tp[2] + sn * 0.05, 0.065, 0.17, 0.065, FIGURE, 0, 0, -c * 0.28);
-  }
-  put(RING, place(wx, 1.04, wz, 0.145, 0.6, 0.145), FIGURE_SH);
 }
 
 /** One goddess on her pedestal at (x, z) facing (fx, fz), the plaza floor at y0. */
@@ -180,10 +174,10 @@ function goddess(B, world, { x, z, face: [fx, fz], kind }, y0) {
   block(0, 0, y0 + 0.62, y0 + 0.72, 3.02, 1.44, SANDSTONE_LT); // its foot moulding
   block(0, 0, y0 + 1.45, y0 + 1.59, 3.1, 1.5, SANDSTONE_LT); // its cornice
   block(0, 0, y0 + 1.59, y0 + 1.81, 2.5, 1.1, FIGURE); // the statue's own base
-  // a recessed panel and a carved wreath on the pedestal's face
-  block(0, 0.675, y0 + 0.78, y0 + 1.36, 2.05, 0.03, PED_SH);
-  block(0, 0.69, y0 + 0.83, y0 + 1.31, 1.82, 0.025, PED_LT);
-  { const [wx, , wz] = P(0, 0.725, 0); B.geometry(RIM, place(wx, y0 + 1.07, wz, 0.12, 0.12, 0.12, rot), SANDSTONE_LT); }
+  { // a panel on the pedestal's face, flat
+    const [q0, q1, q2, q3] = [[-0.95, 0.8], [0.95, 0.8], [0.95, 1.34], [-0.95, 1.34]].map(([a, y]) => P(a, 0.69, y0 + y));
+    B.face(q0, q1, q2, q3, [fx, 0, fz], PED_SH);
+  }
   world.addPolygon([P(-1.6, -0.8, 0), P(1.6, -0.8, 0), P(1.6, 0.8, 0), P(-1.6, 0.8, 0)].map(([px, , pz]) => [px, pz]));
 
   // the figure in her own frame: x to her left, y up from its base, z the way she faces
@@ -191,56 +185,35 @@ function goddess(B, world, { x, z, face: [fx, fz], kind }, y0) {
   const fig = new THREE.Matrix4().makeRotationY(rot).setPosition(x, Y, z);
   const put = (geo, m, color = FIGURE, opts) => B.geometry(geo, fig.clone().multiply(m), color, opts);
   const at = (px, py, pz, sx = 1, sy = 1, sz = 1, ry = 0, rx = 0, rz = 0) => place(px, py, pz, sx, sy, sz, ry, rx, rz);
-  const ball = (px, py, pz, sx, sy, sz, color = FIGURE, ry = 0, rx = 0, rz = 0) => put(GEO.ico2, at(px, py, pz, sx, sy, sz, ry, rx, rz), color);
+  const ball = (px, py, pz, sx, sy = sx, sz = sx, color = FIGURE) => put(BALL, at(px, py, pz, sx, sy, sz), color);
   const limb = (a, b, r, color = FIGURE) => put(LIMB, along(a, b, r), color);
 
-  // the robed body: one lathe with the folds cut in, a little flattened front to back; her feet under the hem
-  put(ROBE, at(0, 0, 0, 1, 1, 0.84));
-  ball(-0.19, 0.09, 0.4, 0.13, 0.075, 0.23); ball(0.2, 0.09, 0.38, 0.13, 0.075, 0.22);
-  // the belt, the sash across the bodice and the folded neckline
-  put(RING, at(0, 1.87, 0, 0.3, 0.42, 0.255), FIGURE_SH);
-  put(tubeGeo([[0.27, 2.46, 0.22], [0.16, 2.3, 0.34], [-0.02, 2.14, 0.35], [-0.2, 1.99, 0.31], [-0.28, 1.9, 0.26]], [0.09, 0.085, 0.075, 0.07, 0.055]), new THREE.Matrix4(), FIGURE_SH);
-  put(RING, at(0, 2.54, 0.005, 0.22, 0.5, 0.185), FIGURE_SH);
-  // neck and head: a small nose and chin, the hair parted and gathered in a bun, a fillet round it
-  put(GEO.cyl8, at(0, 2.61, 0, 0.12, 0.26, 0.12));
-  ball(0, 2.89, 0.02, 0.198, 0.255, 0.215);
-  ball(0, 2.78, 0.09, 0.125, 0.115, 0.14);
-  put(GEO.cone6, at(0, 2.865, 0.19, 0.042, 0.12, 0.042, 0, Math.PI / 2));
-  ball(0, 2.94, -0.04, 0.225, 0.235, 0.23, FIGURE_SH); // the hair
-  ball(0, 3.02, 0.1, 0.17, 0.075, 0.13, FIGURE_SH); // the parted fringe
-  ball(0, 2.95, -0.235, 0.135, 0.145, 0.13, FIGURE_SH); // the bun
-  ball(-0.175, 2.82, -0.02, 0.085, 0.16, 0.11, FIGURE_SH); ball(0.175, 2.82, -0.02, 0.085, 0.16, 0.11, FIGURE_SH); // the side waves
-  put(RING, at(0, 2.985, -0.01, 0.238, 0.7, 0.228), FIGURE_DK); // the fillet
+  // the robed body, a little flattened front to back; the head, its hair a cap set back over it with a bun behind
+  for (const [g, c] of [[SKIRT, FIGURE], [BELT, FIGURE_DK], [BODICE, FIGURE]]) put(g, at(0, 0, 0, 1, 1, 0.84), c);
+  put(HEAD, at(0, 2.87, 0.03, 0.19, 0.25, 0.21));
+  put(HEAD, at(0, 2.99, -0.045, 0.23, 0.2, 0.25), FIGURE_DK);
+  ball(0, 2.93, -0.27, 0.13, 0.13, 0.13, FIGURE_DK);
 
   // the arms: the lowered one reaches her attribute, the other is bent with her hand on her hip
   const h = -s;
-  const Wl = kind === 'agriculture' ? [s * 0.64, 1.6, 0.19] : [s * 0.74, 1.58, 0.13];
   const Hd = kind === 'agriculture' ? [s * 0.67, 1.45, 0.25] : [s * 0.84, 1.43, 0.12];
-  const S = [s * 0.41, 2.42, 0.01], E = [s * 0.55, 1.99, 0];
-  limb(S, E, 0.158); ball(...E, 0.145, 0.145, 0.145); limb(E, Wl, 0.13); ball(...Hd, 0.085, 0.13, 0.105, FIGURE, 0, 0.35); ball(...S, 0.165, 0.16, 0.165);
-  const S2 = [h * 0.41, 2.42, 0.01], E2 = [h * 0.79, 2.02, -0.03], W2 = [h * 0.47, 1.87, 0.1];
-  limb(S2, E2, 0.158); ball(...E2, 0.145, 0.145, 0.145); limb(E2, W2, 0.13); ball(h * 0.36, 1.85, 0.155, 0.11, 0.13, 0.1); ball(...S2, 0.165, 0.16, 0.165);
+  const S = [s * 0.36, 2.44, 0.01], E = [s * 0.55, 1.99, 0];
+  limb(S, E, 0.16); limb(E, Hd, 0.14); ball(...E, 0.15); ball(...Hd, 0.12);
+  const S2 = [h * 0.36, 2.44, 0.01], E2 = [h * 0.79, 2.02, -0.03];
+  limb(S2, E2, 0.16); limb(E2, [h * 0.36, 1.85, 0.15], 0.14); ball(...E2, 0.15);
 
   if (kind === 'agriculture') {
-    // the cornucopia in her lowered hand: a horn curving up from a curled tip at her feet, its mouth full of fruit
-    put(tubeGeo([[-0.74, 0.34, 0.08], [-0.92, 0.58, 0.14], [-0.88, 0.95, 0.19], [-0.77, 1.28, 0.23], [-0.69, 1.56, 0.26], [-0.67, 1.82, 0.27]], [0.045, 0.09, 0.15, 0.22, 0.29, 0.355]), new THREE.Matrix4());
-    { // the rolled rim of the mouth, tilted up and a little outward
-      const m = new THREE.Matrix4().compose(new THREE.Vector3(-0.665, 1.83, 0.27), new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(0.1, 1, 0.06).normalize()), new THREE.Vector3(0.355, 0.355, 0.355));
-      put(RIM, m, FIGURE_SH);
-    }
-    for (const [px, py, pz, r, c] of [[-0.79, 1.93, 0.26, 0.14, FIGURE], [-0.56, 1.99, 0.29, 0.15, FIGURE], [-0.68, 2.1, 0.21, 0.13, FIGURE], [-0.49, 1.87, 0.36, 0.11, FIGURE_SH], [-0.86, 2.02, 0.32, 0.1, FIGURE_DK], [-0.67, 1.95, 0.4, 0.1, FIGURE_SH], [-0.44, 2.03, 0.33, 0.085, FIGURE_DK]]) ball(px, py, pz, r, r * 0.95, r, c);
-    // the wheat sheaf at her other side, bound at the waist and splaying above
-    wheat(put, limb, ball, 0.86, -0.04);
+    // the cornucopia in her lowered hand: a horn curving up from a curled tip at her feet, its mouth heaped with fruit
+    put(tubeGeo([[-0.74, 0.34, 0.08], [-0.92, 0.58, 0.14], [-0.88, 0.95, 0.19], [-0.77, 1.28, 0.23], [-0.67, 1.82, 0.27]], [0.04, 0.12, 0.2, 0.29, 0.37]), new THREE.Matrix4());
+    ball(-0.67, 1.8, 0.27, 0.33, 0.2, 0.33, FIGURE_DK);
+    ball(-0.8, 1.96, 0.27, 0.16); ball(-0.54, 1.98, 0.31, 0.17, 0.17, 0.17, FIGURE_SH);
+    for (const [g, c] of [[STALKS, FIGURE_SH], [BAND, FIGURE_DK], [EARS, FIGURE]]) put(g, at(0.86, 0, -0.04), c); // the wheat at her other side
   } else {
     // the cogwheel at her lowered side: a toothed gear for Industry, resting on the base under her hand
     const gy = 0.68, gx = s * 0.86, gz = 0.08, ry = s * 0.35, nx = Math.sin(ry), nz = Math.cos(ry);
     put(COG, at(gx, gy, gz, 1, 1, 1, ry));
-    put(GEO.cyl8, at(gx + nx * 0.085, gy, gz + nz * 0.085, 0.36, 0.02, 0.36, ry, Math.PI / 2), FIGURE_DK); // the recessed web
-    put(GEO.cyl8, at(gx + nx * 0.14, gy, gz + nz * 0.14, 0.13, 0.12, 0.13, ry, Math.PI / 2), FIGURE_SH); // the hub
-    for (let k = 0; k < 4; k++) { // its spokes
-      const a = (k / 4) * Math.PI * 2 + 0.4, px = Math.cos(a) * 0.3, py = Math.sin(a) * 0.3;
-      put(new THREE.BoxGeometry(1, 1, 1), at(gx + px * Math.cos(ry) + nx * 0.095, gy + py, gz - px * Math.sin(ry) + nz * 0.095, 0.09, 0.42, 0.03, ry, 0, a), FIGURE);
-    }
+    const disc = (r, d, color) => put(DISC, at(gx + nx * d, gy, gz + nz * d, r, r, 1, ry), color);
+    disc(0.38, 0.082, FIGURE_DK); disc(0.14, 0.094, FIGURE); // its web and hub, flat on the face
   }
 }
 

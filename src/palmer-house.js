@@ -3,13 +3,14 @@
 // the street, a tall floor of arched windows over them, pilasters, a cornice — then the brick wings of the hotel with their
 // light courts (the bake's own parts), their tops trimmed in pale terracotta. Gilded canopies over the State, Monroe and
 // Wabash doors. No name on them.
-import { Dress, archPts, band, carved, eggs, fan, fill, garland, moulding, rectPts, sashes } from './facade-kit.js';
+import { Dress, brackets, archPts, band, carved, eggs, fan, fill, garland, moulding, rectPts, sashes } from './facade-kit.js';
 import { ABC, GOLD, SOFT, doors, front, grid, lamp, pack, paneR, panes, shopFront } from './loop-kit.js';
 
 const ID = 147489619, BRICK = '#a86a57', LIME = '#d5cbb7', LIGHT = '#e9e1d0', DARK = '#a79c87', BRZ = '#5a452c', FRAME = '#38352f';
 const Y = { g: 5.4, two: 11.6, top: 27.6 }, OUT = 0.6;
-const REGION = pack(1024, 1024, { street: [5.6, 5.4, 34], two: [5.6, 6.2, 34], floor: [5.6, 4, 34], frieze: [5.6, 1.6, 34], arch: [3, 4.9, 38], door: [4.4, 4.4, 38], canopy: [4, 1, 60], soffit: [4, 2, 36], ...paneR('w', 1.5, 2.6, 34) });
+const REGION = pack(1024, 1024, { dent: [4, 0.45, 40], street: [5.6, 5.4, 34], two: [5.6, 6.2, 34], floor: [5.6, 4, 34], frieze: [5.6, 1.6, 34], arch: [3, 4.9, 38], door: [4.4, 4.4, 38], canopy: [4, 1, 60], soffit: [4, 2, 36], ...paneR('w', 1.5, 2.6, 34) });
 const PAINT = {
+  dent: brackets(5, 4, 0.45, LIGHT, '#c3b89f'),
   street(g, emit) { if (emit) return; fill(g, LIME, -1, -1, 8, 8); fill(g, '#4a4039', -1, -1, 8, 1.55); moulding(g, -1, 7, 4.75, 5.4, LIGHT); eggs(g, 0, 5.6, 4.9, 5.2, 0.32); },
   two(g, emit) { if (emit) return; fill(g, LIME, -1, -1, 8, 9); for (const x of [0.36, 5.24]) { fill(g, DARK, x - 0.3, 0.3, 0.6, 5.1); fill(g, LIGHT, x - 0.24, 0.36, 0.48, 4.98); } g.strokeStyle = LIGHT; g.lineWidth = 0.34; g.beginPath(); g.moveTo(1.14, 0.4); g.lineTo(1.14, 3.9); g.arc(2.8, 3.9, 1.66, Math.PI, 0, true); g.lineTo(4.46, 0.4); g.stroke(); for (const s of [1.05, 4.55]) carved(g, () => { g.beginPath(); g.arc(s, 5.25, 0.24, 0, Math.PI * 2); }, 0.04, LIGHT); moulding(g, -1, 7, 5.75, 6.2, LIGHT); },
   floor(g, emit) { if (emit) return; fill(g, LIME, -1, -1, 8, 7); for (const c of [1.75, 3.85]) { fill(g, SOFT, c - 0.92, 0.5, 1.84, 3.05); fill(g, LIGHT, c - 0.92, 0.5, 1.84, 0.22); fill(g, LIGHT, c - 0.92, 3.36, 1.84, 0.24); } for (const x of [0.36, 5.24]) fill(g, LIGHT, x - 0.24, 0, 0.48, 4); },
@@ -24,20 +25,20 @@ const PAINT = {
 function base(B, dress, p, q, inn, n, door, wide = 3) {
   const W = front(B, dress, p, q, inn), L = W.len, bp = L / n;
   for (let i = 0; i < n; i++) {
-    const x = i * bp, c = x + bp / 2, d = i === door, D = rectPts(c, 4.4, 0.001, 4.4), A = archPts(c, 3, Y.g + 0.45, Y.g + 3.9, 12);
+    const x = i * bp, c = x + bp / 2, d = i === door, D = rectPts(c, 4.4, 0.001, 4.4), A = archPts(c, 3, Y.g + 0.45, Y.g + 3.9, 8);
     W.panel('street', x, x + bp, 0, Y.g, OUT, [D], 0.05, LIME); if (d) W.pane('door', D, c, 4.4, 0, 4.4, 0.16); else shopFront(B, W, c, 4.4, 0, 4.4, 0.16, { frame: BRZ, door: [1, 0, -1][i % 3] });
-    W.panel('two', x, x + bp, Y.g, Y.two, OUT, [A], 0.05, LIME); W.pane('arch', A, c, 3, Y.g + 0.45, Y.g + 5.4, 0.16); W.archivolt(c, 3, Y.g + 3.9, 0.28, OUT, OUT + 0.18, LIGHT, 12); W.box(c - 1.7, c + 1.7, Y.g + 0.2, Y.g + 0.45, OUT, OUT + 0.3, LIGHT, { cast: false });
+    W.panel('two', x, x + bp, Y.g, Y.two, OUT, [A], 0.05, LIME); W.pane('arch', A, c, 3, Y.g + 0.45, Y.g + 5.4, 0.16); W.archivolt(c, 3, Y.g + 3.9, 0.28, OUT, OUT + 0.18, LIGHT, 8, true); W.sill(c - 1.7, c + 1.7, Y.g + 0.2, Y.g + 0.45, OUT, OUT + 0.3, LIGHT);
     W.panel('frieze', x, x + bp, Y.top - 2.4, Y.top - 0.8, OUT);
-    if (i) { W.box(x - 0.3, x + 0.3, Y.two + 0.2, Y.top - 2.5, OUT, OUT + 0.24, LIGHT); W.box(x - 0.4, x + 0.4, Y.top - 3.1, Y.top - 2.5, OUT, OUT + 0.36, LIGHT, { cast: false }); }
+    if (i) { W.rib(x - 0.3, x + 0.3, Y.two + 0.2, Y.top - 2.5, OUT, OUT + 0.24, LIGHT); W.rib(x - 0.4, x + 0.4, Y.top - 3.1, Y.top - 2.5, OUT, OUT + 0.36, LIGHT, { cast: false }); }
   }
   for (const s of [0, L - 0.4]) W.box(s, s + 0.4, 0, Y.top - 0.4, -0.2, OUT - 0.03, LIME); // (its ends)
-  const f = (Y.top - 2.4 - Y.two) / 3; grid(W, { t0: 0, t1: L, n, ys: [0, 1, 2, 3].map((k) => Y.two + k * f), region: 'floor', wins: [{ d: -1.05, w: 1.5, a: 0.72, b: 3.4 }, { d: 1.05, w: 1.5, a: 0.72, b: 3.4 }], panes: ABC('w'), wall: LIME, at: OUT, depth: 0.42, seed: n });
-  W.dentils(0.2, L - 0.2, Y.top - 0.8, Y.top - 0.35, OUT, OUT + 0.55, 0.8, LIGHT);
+  const f = (Y.top - 2.4 - Y.two) / 3; grid(W, { t0: 0, t1: L, n, ys: [0, 1, 2, 3].map((k) => Y.two + k * f), region: 'floor', wins: [{ d: -1.05, w: 1.5, a: 0.72, b: 3.4 }, { d: 1.05, w: 1.5, a: 0.72, b: 3.4 }], panes: ABC('w'), wall: LIME, at: OUT, depth: 0.42, seed: n, flat: Y.two });
+  W.cove('dent', 0, L, Y.top - 0.8, Y.top - 0.35, OUT + 0.03, OUT + 0.7, 4);
   if (door !== null) { // the canopy: a gilded bronze box out over the walk, lights under it
     const c = (door + 0.5) * bp, a = c - 4, z = c + 4, y = 4.5, o = OUT + wide; W.box(a, z, y, y + 1, OUT, o, '#2f2a24', { bottom: true }); W.panel('canopy', a, c, y, y + 1, o + 0.08); W.panel('canopy', c, z, y, y + 1, o + 0.08);
     for (const s of [0, 1]) { const e = front(B, dress, W.F.at(s ? z : a, OUT), W.F.at(s ? z : a, o), W.F.at(c, o / 2)); e.panel('canopy', 0, e.len, y, y + 1, 0.08); }
     const V = [[a + 0.2, OUT + 0.1], [z - 0.2, OUT + 0.1], [z - 0.2, o - 0.2], [a + 0.2, o - 0.2]].map(([t, m]) => { const w = W.F.at(t, m); return [w[0], y - 0.03, w[1]]; }), U = [[0, 0], [4, 0], [4, 2], [0, 2]]; for (const T of [[0, 1, 2], [0, 2, 3]]) { const [A, C, D] = T.map((k) => V[k]), up = (C[2] - A[2]) * (D[0] - A[0]) - (C[0] - A[0]) * (D[2] - A[2]) > 0, Q = up ? [T[0], T[2], T[1]] : T; dress.tri(Q.map((k) => V[k]), [0, -1, 0], 'soffit', Q.map((k) => U[k])); }
-    W.box(a - 0.1, z + 0.1, y + 1, y + 1.18, OUT, o + 0.12, GOLD); for (let k = 0; k <= 8; k++) W.slab([[a + k - 0.16, y + 1.18], [a + k + 0.16, y + 1.18], [a + k, y + 1.7]], [], o - 0.1, o + 0.1, GOLD, { cast: false }); for (const t of [a - 1.2, z + 1.2]) lamp(W, t, 3.5, OUT, 0.28);
+    W.box(a - 0.1, z + 0.1, y + 1, y + 1.18, OUT, o + 0.12, GOLD); for (let k = 0; k <= 8; k++) W.slab([[a + k - 0.16, y + 1.18], [a + k + 0.16, y + 1.18], [a + k, y + 1.7]], [], o - 0.1, o + 0.1, GOLD, { cast: false, edges: false }); for (const t of [a - 1.2, z + 1.2]) lamp(W, t, 3.5, OUT, 0.28);
     const M = [W.F.at(a, 0), W.F.at(z, 0), W.F.at(z, o), W.F.at(a, o)]; return { ring: M, y0: y, y1: y + 1.7, mid: W.F.at(c, o / 2) };
   }
   return null;
