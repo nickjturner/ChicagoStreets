@@ -4,7 +4,7 @@
 // Michigan (skyline-tops.js), Symphony Center (symphony.js), the Cultural Center (cultural-center.js), Holy Name Cathedral
 // (holy-name.js), the Auditorium, the Fine Arts Building and the Blackstone (michigan-south.js), the old pumping station
 // (pumping-station.js), City Hall (city-hall.js), the Reid, Murdoch building (reid-murdoch.js), the Rookery, Marquette,
-// Monadnock and Reliance (loop-fronts.js), the Palace theatre (palace.js), the Palmer House (palmer-house.js), Chase Tower (chase-tower.js), Block 37 (block-37.js), the Library 'L' stop's station house (drawn with its station: library-station.js).
+// Monadnock and Reliance (loop-fronts.js), the Palace theatre (palace.js), the Palmer House (palmer-house.js), Chase Tower (chase-tower.js), Block 37 (block-37.js), Water Tower Place and 900 N Michigan (mag-mile-malls.js), the Library 'L' stop's station house (drawn with its station: library-station.js).
 // An entry: { wall (its colour, for the stand-in too), fam (its palette family, for the roof trim), H (the height
 // the city takes for it, in place of the bake's: several were guesses), parts (its masses in place of the bake's), noShops (no shop fronts or construction
 // scaffolds on it), noCollider (its footprint's collider dropped: its builder adds its own), build(B, b, ctx) → { top,
@@ -24,9 +24,10 @@ import { PALACE } from './palace.js';
 import { PALMER } from './palmer-house.js';
 import { CHASE } from './chase-tower.js';
 import { BLOCK_37 } from './block-37.js';
+import { MAG_MALLS } from './mag-mile-malls.js';
 import { LIB_STATION_SIG } from './library-station.js';
 
-export const SIGNATURE = new Map([...CHURCHES, ...CASINO, ...SKYLINE, ...SYMPHONY, ...CULTURAL, ...HOLY_NAME, ...MICHIGAN_SOUTH, ...PUMPING, ...CITY_HALL, ...REID, ...LOOP_FRONTS, ...PALACE, ...PALMER, ...CHASE, ...BLOCK_37, LIB_STATION_SIG]);
+export const SIGNATURE = new Map([...CHURCHES, ...CASINO, ...SKYLINE, ...SYMPHONY, ...CULTURAL, ...HOLY_NAME, ...MICHIGAN_SOUTH, ...PUMPING, ...CITY_HALL, ...REID, ...LOOP_FRONTS, ...PALACE, ...PALMER, ...CHASE, ...BLOCK_37, ...MAG_MALLS, LIB_STATION_SIG]);
 
 /** Before anything is built: the heights the city takes for these buildings, and which keep their walls clear. */
 export function prepSignature(map) {
