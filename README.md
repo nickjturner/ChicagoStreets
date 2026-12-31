@@ -514,6 +514,11 @@ already unpacked it). To re-bake it from OpenStreetMap and USGS elevation data (
 npm run fetch-map
 ```
 
+## Building landmarks
+
+How landmark buildings are designed and built (what to model, what to paint, triangle budgets, the shared kits, a final
+checklist): [docs/landmarks.md](docs/landmarks.md). `node scripts/landmark-triangles.mjs` counts what each one costs.
+
 ## Data
 
 - Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the
