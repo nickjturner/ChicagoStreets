@@ -352,10 +352,10 @@ void RE_IndirectDiffuse_Toon(`,
       splash = document.createElement('div');
       splash.id = 'loading';
       const img = document.createElement('img');
-      img.src = '/splash.avif';
+      img.src = './splash.webp';
       img.alt = 'Chicago Streets';
-      img.width = 905;
-      img.height = 342;
+      img.width = 1440;
+      img.height = 393;
       splash.appendChild(img);
       document.body.appendChild(splash);
     } else {
