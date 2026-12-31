@@ -228,7 +228,7 @@ void RE_IndirectDiffuse_Toon(`,
   drawDistance.shadowNear = 140;
   city.meshes?.onMesh((m) => drawDistance.add(m)); // (and the meshes still to come, as they land)
   // what the buildings hide isn't drawn (occlusion.js; ?occlusion=0 or the phone's PERF TEST row turns it off)
-  if (city.occlusion && debug.get('occlusion') !== '0' && perfTest !== 'noocc') drawDistance.occlusion = new Occlusion(city.occlusion);
+  if (city.occlusion && debug.get('occlusion') !== '0' && perfTest !== 'noocc') drawDistance.occlusion = new Occlusion(city.occlusion, groundAt);
   // the heavy pop-ups that stand still come under it too (the Christkindlmarket is ~100k triangles)
   city.eggs.group.traverse((o) => { if (o.isMesh && (o.name === 'egg-christkindlmarket' || o.name === 'egg-macys-holiday')) drawDistance.track(o, { feat: Infinity, low: false }); });
 

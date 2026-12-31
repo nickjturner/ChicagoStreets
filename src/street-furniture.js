@@ -23,9 +23,10 @@ const tube = (pts, r, segs = 16, radial = 8) => new THREE.TubeGeometry(new THREE
 // under a pixel — the same outline, colours and lit parts as a handful of prisms and boxes, ~100 triangles where the
 // full model has 1–2k (on a phone that's past ~140 m, where an open view can hold hundreds of lamps and posts)
 const LOD_FEAT = 0.25;
-/** `geometry` with its far model attached. */
-const withFar = (geometry, far) => {
-  geometry.userData.lod = { geometry: far, feat: LOD_FEAT };
+/** `geometry` with its far model attached, and what it casts its shadow with near by (`shadow`: the far model unless its
+ *  outline is too thin for a shadow seen close up). */
+const withFar = (geometry, far, shadow = far) => {
+  geometry.userData.lod = { geometry: far, feat: LOD_FEAT, shadow };
   return geometry;
 };
 /** A plain box w × h × d centred on (x, y, z) in M's frame (M optional), for the far models. */
@@ -82,7 +83,7 @@ export function twinLamp() {
     put(pb, lathe([[0.001, 4.46], [0.05, 4.46], [0.03, 4.52], [0.001, 4.55]], 8).translate(sx * 0.62, 0, 0), IRON_BLACK, 0, 0.7);
   }
   put(pb, lathe([[0.001, 3.8], [0.06, 3.8], [0.05, 4.1], [0.08, 4.16], [0.04, 4.26], [0.001, 4.3]], 10), IRON_BLACK, 0, 0.7); // the centre finial
-  return withFar(pb.build().geometry, twinLampFar());
+  return withFar(pb.build().geometry, twinLampFar(), twinLampShadow());
 }
 /** Its far model (~120 triangles): the base and the post as prisms, the crossbar a bar, the two lit globes. */
 function twinLampFar() {
@@ -91,6 +92,22 @@ function twinLampFar() {
   put(pb, lathe([[0.13, 0.68], [0.085, 3.4], [0.11, 3.56], [0.001, 3.58]], 5), IRON_GREEN, 0, 0.7);
   farBox(pb, 1.36, 0.11, 0.11, 0, 3.76, 0, IRON_GREEN);
   for (const sx of [-1, 1]) put(pb, new THREE.SphereGeometry(0.27, 6, 3).scale(1, 1.12, 1).translate(sx * 0.62, 4.17, 0), GLOBE, LAMP.head, 0.9);
+  return pb.build().geometry;
+}
+
+/** What it casts its shadow with (~420 triangles): the full lamp's outline — its round parts a touch over size, as a prism
+ *  inside a circle throws a thinner shadow (the far model's globes all but vanished from the pavement at noon). */
+function twinLampShadow() {
+  const pb = new PartBuilder(), up = 1.08;
+  put(pb, lathe([[0.001, 0], [0.3, 0], [0.25, 0.4], [0.13, 0.7], [0.001, 0.7]].map(([r, y]) => [r * up, y]), 6), IRON_BLACK, 0, 0);
+  put(pb, lathe([[0.13, 0.68], [0.105, 0.9], [0.095, 3.4], [0.12, 3.6], [0.001, 3.62]].map(([r, y]) => [r * up, y]), 6), IRON_GREEN, 0, 0);
+  farBox(pb, 1.36, 0.09, 0.09, 0, 3.76, 0, IRON_GREEN);
+  put(pb, lathe([[0.001, 3.8], [0.065, 3.8], [0.08, 4.16], [0.001, 4.3]], 4), IRON_BLACK, 0, 0);
+  for (const sx of [-1, 1]) {
+    put(pb, tube([[sx * 0.1, 3.35, 0], [sx * 0.3, 3.42, 0], [sx * 0.5, 3.56, 0], [sx * 0.58, 3.7, 0]], 0.03, 3, 3), IRON_GREEN, 0, 0);
+    put(pb, new THREE.CylinderGeometry(0.14, 0.09, 0.16, 6, 1).translate(sx * 0.62, 3.82, 0), IRON_BLACK, 0, 0);
+    put(pb, new THREE.SphereGeometry(0.27 * 1.04, 10, 6).scale(1, 1.12, 1).translate(sx * 0.62, 4.17, 0), GLOBE, 0, 0);
+  }
   return pb.build().geometry;
 }
 
