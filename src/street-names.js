@@ -8,6 +8,7 @@
 // (`panel`); the instance colour's r / g is the cell each slot shows (PropSet's colours, so only instances in sight are
 // drawn). Cell 0 is a blank blade.
 import * as THREE from 'three';
+import { freeCanvasWhenUploaded } from './free-array.js';
 import { PALETTE, getGradientMap, THIN_TAG } from './materials.js';
 
 const CELL_W = 256, CELL_H = 48, COLS = 8, ROWS = 22; // 2048 × 1056 in all
@@ -42,7 +43,7 @@ function atlas() {
   canvas.height = CELL_H * ROWS;
   g = canvas.getContext('2d');
   if (g) { g.fillStyle = PALETTE.streetSign; g.fillRect(0, 0, canvas.width, canvas.height); }
-  tex = new THREE.CanvasTexture(canvas);
+  tex = freeCanvasWhenUploaded(new THREE.CanvasTexture(canvas)); // (every name is lettered while the city is built, before it's first drawn)
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4; // (a blade seen edge-on down the street)
   cells.set('', 0);

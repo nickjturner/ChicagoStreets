@@ -6,7 +6,7 @@ import { toonVC, toonFacade, toonSurface, toonLitVC, lightPoolVC, unlitVC, grate
 import { terrainGrid } from './terrain.js';
 import { WATER_Y } from './mapData.js';
 import { runPass } from './mesh-work.js';
-import { freeArray } from './free-array.js';
+import { TriStore, storeAttrs } from './tri-store.js';
 import { MeshStream, staticMesh, silhouetteMesh } from './mesh-stream.js';
 import { Polyline } from './path.js';
 
@@ -44,18 +44,14 @@ export class StaticBuilder {
 
   /** Tag the vertices just emitted into bucket `b` (from float index n0) with the current pole id. */
   _tag(b, n0) {
-    if (this.pid < 0) return;
-    b.pid ??= [];
-    while (b.pid.length < n0 / 3) b.pid.push(-1); // whatever else went into the bucket meanwhile
-    for (let i = n0; i < b.pos.length; i += 3) b.pid.push(this.pid);
+    if (this.pid >= 0) b.plain.tag(n0 / 9, this.pid); // (−1 for whatever else went into the bucket meanwhile)
   }
 
   /** Note the size (m) of the thing whose triangles were just emitted into `b` (from float index n0): build()
    *  files small things apart from big ones, so one too small to make out from afar is skipped whole. */
   _size(b, n0, size) {
-    b.size ??= [];
-    while (b.size.length < n0 / 9) b.size.push(Infinity);
-    for (let i = n0; i < b.pos.length; i += 9) b.size.push(size);
+    b.plain.size.fillTo(n0 / 9, Infinity);
+    b.plain.size.fillTo(b.pos.length / 9, size);
   }
 
   bucket(color, { cast = true, receive = true, offset = 0, facade = false, glow = false, grate = false, surface = null, sunk = false, lit = null, pool = false, mass = false, foliage = false, thin = false, treeShadow = false, tier1 = false } = {}) {
@@ -67,7 +63,11 @@ export class StaticBuilder {
       // foliage = tree canopies (flat shaded, and marked in the alpha for the comic filters); thin = thin street
       // furniture (lamp posts, signal arms, signposts: marked in the alpha too, so the comic filters keep the
       // outline off them); treeShadow = the soft dark patch on the ground under a tree
-      b = { color, cast: cast && !glow && !grate && !pool, receive: receive && !pool, offset, facade, glow, grate, surface, sunk, lit, pool, mass, foliage, thin, treeShadow, tier1, pos: [], nrm: [], geos: [] };
+      b = { color, cast: cast && !glow && !grate && !pool, receive: receive && !pool, offset, facade, glow, grate, surface, sunk, lit, pool, mass, foliage, thin, treeShadow, tier1 };
+      // its triangles: those emitted one by one (`pos` / `nrm`: that store's), and the whole geometries placed in it
+      const plain = (b.plain = new TriStore()), placed = (b.placed = new TriStore());
+      b.pos = plain.pos; b.nrm = plain.nrm;
+      b.geos = { push(g) { placed.addGeometry(g, g.userData.size ?? sizeOf(g)); g.dispose(); } }; // (copied in: the geometry itself isn't kept)
       this.buckets.set(key, b);
     }
     return b;
@@ -82,10 +82,9 @@ export class StaticBuilder {
       const F = FACES[f];
       const nx = N[f * 3], ny = N[f * 3 + 1], nz = N[f * 3 + 2];
       const a = F[3] * 3, bb = F[4] * 3, cc = F[5] * 3, d = F[6] * 3;
-      for (const i of [a, bb, cc, a, cc, d]) {
-        b.pos.push(c[i], c[i + 1], c[i + 2]);
-        b.nrm.push(nx, ny, nz);
-      }
+      for (const i of [a, bb, cc, a, cc, d]) b.pos.push3(c[i], c[i + 1], c[i + 2]);
+      b.nrm.push3(nx, ny, nz); // (one normal a triangle)
+      b.nrm.push3(nx, ny, nz);
     }
     this._tag(b, n0);
     // corners 1, 2 and 4 are corner 0 moved along the box's own x, y and z
@@ -179,8 +178,8 @@ export class StaticBuilder {
     const n0 = b.pos.length;
     const v = [x0, y, z1, x1, y, z1, x1, y, z0, x0, y, z1, x1, y, z0, x0, y, z0];
     for (let i = 0; i < 18; i += 3) {
-      b.pos.push(v[i], v[i + 1], v[i + 2]);
-      b.nrm.push(0, 1, 0);
+      b.pos.push3(v[i], v[i + 1], v[i + 2]);
+      if (i % 9 === 0) b.nrm.push3(0, 1, 0);
     }
     this._size(b, n0, Math.max(x1 - x0, z1 - z0));
   }
@@ -243,7 +242,7 @@ export class StaticBuilder {
   /** Snapshot of how much geometry every bucket holds (for shiftSince). */
   mark() {
     const m = new Map();
-    for (const [k, b] of this.buckets) m.set(k, { pos: b.pos.length, geos: b.geos.length });
+    for (const [k, b] of this.buckets) m.set(k, { pos: b.pos.length, geos: b.placed.pos.length });
     return m;
   }
 
@@ -251,12 +250,10 @@ export class StaticBuilder {
   shiftSince(mark, dy) {
     for (const [k, b] of this.buckets) {
       const m = mark.get(k) ?? { pos: 0, geos: 0 };
-      for (let i = m.pos + 1; i < b.pos.length; i += 3) b.pos[i] += dy;
-      for (let i = m.geos; i < b.geos.length; i++) {
-        b.geos[i].translate(0, dy, 0);
-        const f = b.geos[i].getAttribute('facade');
-        if (f) for (let j = 0; j < f.count; j++) { f.setY(j, f.getY(j) + dy); f.setZ(j, f.getZ(j) + dy); }
-      }
+      for (let i = m.pos + 1; i < b.pos.length; i += 3) b.pos.a[i] += dy;
+      const P = b.placed, f = P.extra?.get('facade')?.data;
+      for (let i = m.geos + 1; i < P.pos.length; i += 3) P.pos.a[i] += dy;
+      if (f) for (let i = (m.geos / 3) * 4; i < f.length; i += 4) { f.a[i + 1] += dy; f.a[i + 2] += dy; } // (topY, baseY)
     }
   }
 
@@ -265,7 +262,7 @@ export class StaticBuilder {
   warpSince(mark, fn) {
     for (const [k, b] of this.buckets) {
       const m = mark.get(k) ?? { pos: 0, geos: 0 };
-      for (let i = m.pos; i < b.pos.length; i += 3) b.pos[i + 1] += fn(b.pos[i], b.pos[i + 2]);
+      for (let i = m.pos; i < b.pos.length; i += 3) b.pos.a[i + 1] += fn(b.pos.a[i], b.pos.a[i + 2]);
     }
   }
 
@@ -283,10 +280,9 @@ export class StaticBuilder {
     const bx = p2[0] - p0[0], by = p2[1] - p0[1], bz = p2[2] - p0[2];
     const cx = ay * bz - az * by, cy = az * bx - ax * bz, cz = ax * by - ay * bx;
     const order = cx * nx + cy * ny + cz * nz >= 0 ? [p0, p1, p2, p0, p2, p3] : [p0, p2, p1, p0, p3, p2];
-    for (const p of order) {
-      b.pos.push(p[0], p[1], p[2]);
-      b.nrm.push(nx, ny, nz);
-    }
+    for (const p of order) b.pos.push3(p[0], p[1], p[2]);
+    b.nrm.push3(nx, ny, nz);
+    b.nrm.push3(nx, ny, nz);
   }
 
   /**
@@ -443,31 +439,24 @@ export class StaticBuilder {
     if ((q[0] - p[0]) * tx + (q[1] - p[1]) * tz > 0) [p, q] = [q, p];
     const uL = p[0] * tx + p[1] * tz, uR = q[0] * tx + q[1] * tz, W = Math.hypot(q[0] - p[0], q[1] - p[1]);
     let c = this.shopQuads.get(color);
-    if (!c) this.shopQuads.set(color, (c = { pos: [], nrm: [], fac: [], col: [], size: [] }));
+    if (!c) this.shopQuads.set(color, (c = new TriStore()));
     const du = (uR - uL) / panes;
     const P = [[p[0], y0, p[1]], [q[0], y0, q[1]], [q[0], y1, q[1]], [p[0], y1, p[1]]];
     const ax = P[1][0] - P[0][0], az = P[1][2] - P[0][2]; // (wound to face n: (p→q) × up points along (−az, ax))
     const order = -az * n[0] + ax * n[1] >= 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2];
+    const fac = c.extraOf('facade', 4), col = c.extraOf('facadeColor', 3);
     for (const k of order) {
-      c.pos.push(...P[k]);
-      c.nrm.push(n[0], 0, n[1]);
-      c.fac.push(style, y1, y0, 0);
-      c.col.push(uL, du, z);
-      c.size.push(Math.max(W, y1 - y0, size));
+      c.pos.push3(P[k][0], P[k][1], P[k][2]);
+      fac.push3(style, y1, y0);
+      fac.push(0);
+      col.push3(uL, du, z);
     }
+    for (let t = 0; t < 2; t++) { c.nrm.push3(n[0], 0, n[1]); c.size.push(Math.max(W, y1 - y0, size)); }
   }
 
-  /** The shop quads gathered so far, as one facade geometry per colour (before the buckets are merged). */
+  /** The shop quads gathered so far go into their colours' buckets (before the buckets are merged). */
   _flushShopQuads() {
-    for (const [color, c] of this.shopQuads) {
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(c.pos, 3));
-      g.setAttribute('normal', new THREE.Float32BufferAttribute(c.nrm, 3));
-      g.setAttribute('facade', new THREE.Float32BufferAttribute(c.fac, 4));
-      g.setAttribute('facadeColor', new THREE.Float32BufferAttribute(c.col, 3));
-      g.setAttribute('size', new THREE.Float32BufferAttribute(c.size, 1));
-      this.bucket(color, { facade: true }).geos.push(g);
-    }
+    for (const [color, c] of this.shopQuads) this.bucket(color, { facade: true }).quads = c;
     this.shopQuads.clear();
   }
 
@@ -528,54 +517,27 @@ export class StaticBuilder {
       const L = Math.hypot(nx, ny, nz) || 1;
       let tri = [p, q, apex];
       if (ny < 0) { nx = -nx; ny = -ny; nz = -nz; tri = [q, p, apex]; }
-      for (const v of tri) {
-        b.pos.push(v[0], v[1], v[2]);
-        b.nrm.push(nx / L, ny / L, nz / L);
-      }
+      for (const v of tri) b.pos.push3(v[0], v[1], v[2]);
+      b.nrm.push3(nx / L, ny / L, nz / L);
     }
     this._size(b, n0, span);
   }
 
   /**
    * The buckets as merging jobs for mesh-work.js (in bucket order), and the shader classes their meshes take:
-   * the part of the build that needs three.js — each bucket's pieces merged into one triangle list. The buckets go.
+   * each bucket's pieces in one triangle list. The buckets go.
    */
   _jobs() {
     this._flushShopQuads();
     const jobs = [], classes = new Map(); // class key → its shader and flags (classOf)
     for (const b of this.buckets.values()) {
-      const geos = [];
-      if (b.pos.length) {
-        const g = new THREE.BufferGeometry();
-        g.setAttribute('position', new THREE.Float32BufferAttribute(b.pos, 3));
-        g.setAttribute('normal', new THREE.Float32BufferAttribute(b.nrm, 3));
-        const n = b.pos.length / 3, sizes = new Float32Array(n), S = b.size ?? [];
-        for (let i = 0; i < n; i++) sizes[i] = S[(i / 3) | 0] ?? Infinity;
-        g.setAttribute('size', new THREE.BufferAttribute(sizes, 1));
-        geos.push(g);
-      }
-      for (const g of b.geos) {
-        if (!g.getAttribute('size')) g.setAttribute('size', new THREE.BufferAttribute(new Float32Array(g.getAttribute('position').count).fill(g.userData.size ?? sizeOf(g)), 1));
-        geos.push(g);
-      }
+      const stores = [b.plain, b.placed, b.quads].filter((t) => t?.count);
+      if (!stores.length) continue;
       // a bucket holding any smashable pole: every vertex in it carries a pole id (−1 = not a pole)
-      const hasPid = !!(b.pid || b.geos.some((g) => g.getAttribute('pid')));
-      if (hasPid) {
-        for (const g of geos) {
-          if (g.getAttribute('pid')) continue;
-          const ids = new Float32Array(g.getAttribute('position').count).fill(-1);
-          if (g === geos[0] && b.pos.length && b.pid) ids.set(b.pid.slice(0, ids.length));
-          g.setAttribute('pid', new THREE.BufferAttribute(ids, 1));
-        }
-      }
-      if (!geos.length) continue;
-      let merged = geos.length === 1 ? geos[0] : mergeGeometries(geos, false);
-      for (const g of geos) if (g !== merged) { g.dispose(); for (const a of Object.values(g.attributes)) freeArray(a.array); } // (copied into `merged`)
-      if (merged.index) merged = merged.toNonIndexed();
+      const hasPid = stores.some((t) => t.pid);
       const cls = classOf(b, hasPid, classes);
-      b.pos = b.nrm = b.size = b.pid = b.geos = null; // (the job has it all)
       jobs.push({
-        attrs: Object.entries(merged.attributes).map(([name, a]) => ({ name, array: a.array, itemSize: a.itemSize, normalized: a.normalized })),
+        attrs: storeAttrs(stores, hasPid), // (the bucket's own are emptied into it)
         sunk: b.sunk, // (sunk = trench / ramp pieces ride the ground fully; water stays flat)
         cls: { key: cls.key, keep: cls.keep, vc: cls.vc, glows: cls.glows, exactNormals: cls.exactNormals, silhouette: cls.silhouette, cast: cls.cast },
         rgb: cls.vc ? srgbBytes(b.color) : null,

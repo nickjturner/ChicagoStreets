@@ -17,6 +17,22 @@ const W = 2.74, H = 5.95, FOOT = 9.42; // m: the cloth, and its foot over the gr
 const OUT = 0.3; // m the cloth hangs off the wall
 const IRON = '#3b3a44';
 
+/** A picture, read and unpacked in the background: left to the graphics card's first use of it, a phone unpacks it in the
+ *  middle of a frame (the hitch as the Art Institute came into view). Its bitmap goes once it's uploaded. */
+function picture(url) {
+  const t = new THREE.Texture();
+  const show = (image, flipY) => { t.image = image; t.flipY = flipY; t.needsUpdate = true; };
+  const plain = () => new THREE.ImageLoader().load(url, (img) => show(img, true));
+  if (typeof createImageBitmap !== 'function') plain();
+  else {
+    fetch(url).then((r) => r.blob()).then((b) => createImageBitmap(b, { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' })).then((bmp) => {
+      t.onUpdate = () => { t.image = null; t.onUpdate = null; bmp.close(); };
+      show(bmp, false);
+    }).catch(plain);
+  }
+  return t;
+}
+
 /** The banners: [{ art, x, z, nx, nz }], each centred at (x, z) on the wall that faces n. */
 export function aicBanners(list) {
   const group = new THREE.Group();
@@ -32,7 +48,7 @@ export function aicBanners(list) {
     iron.castShadow = true;
     g.add(iron);
     if (globalThis.document?.createElementNS) { // (a headless build's stand-in document loads no pictures)
-      const map = new THREE.TextureLoader().load(ART[art]);
+      const map = picture(ART[art]);
       map.colorSpace = THREE.SRGBColorSpace;
       map.anisotropy = 8;
       // (a little of its own light by day too: the front faces west, in shade until the afternoon)

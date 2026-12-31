@@ -12,6 +12,7 @@
 //   • the marquee's face over the Ohio doors: the script word in gold between rows of bulbs.
 // Built at load from canvases (a headless build has none: then the domes only). Seven-odd draw calls, ~7k triangles.
 import * as THREE from 'three';
+import { freeCanvasWhenUploaded } from './free-array.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { getGradientMap, nightLevel } from './materials.js';
 import { groundAt } from './terrain.js';
@@ -35,7 +36,7 @@ const canvasTex = (cv) => {
   const t = new THREE.CanvasTexture(cv);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 8;
-  return t;
+  return freeCanvasWhenUploaded(t);
 };
 const canvas = (w, h) => { const cv = document.createElement('canvas'); cv.width = w; cv.height = h; return cv; };
 /** The same painting twice: its colours, and its glow (emit = true: only what lights up after dark, on black). */

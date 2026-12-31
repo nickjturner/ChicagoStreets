@@ -608,7 +608,7 @@ export function buildProps(ctx) {
  *     far model casts with that, or its `lod.shadow`: the shadow map's squares are ~20 cm, so the full model's rounding never shows in it.
  * The rest aren't drawn at all. In sight = its box is in the view frustum, not past the fog's end against the ground
  * (draw-distance.js groundBehind) and not hidden by the buildings. The picks are made afresh every frame (cull: ~5k
- * instances city-wide, a tenth of a ms or so a frame for them all on an M3) and uploaded only when they change;
+ * instances city-wide, by map square: a square out of sight is passed over whole) and uploaded only when they change;
  * setMatrixAt / setColorAt write the master copy and the drawn one. A collapsed (zero-size) instance — a smashed
  * prop, a bike knocked loose, a pole's lamp knocked off (poles.js) — isn't drawn.
  * Options: `cast` false — never in the shadow pass (no `caster`); `feat` — the size (m) that must be over a
@@ -616,6 +616,22 @@ export function buildProps(ctx) {
  */
 const SHOWN = 1, SHADOW_ONLY = 2; // layer masks (draw-distance.js): drawn / the sun's shadow camera only
 const _frustum = new THREE.Frustum(), _vp = new THREE.Matrix4(), _box = { x0: 0, x1: 0, z0: 0, z1: 0, y1: 0 };
+const SQUARE = 96; // m: PropSet files its instances by map square, and tests a square before the things in it
+class Square {
+  constructor() {
+    this.ids = [];
+    this.x0 = this.y0 = this.z0 = Infinity;
+    this.x1 = this.y1 = this.z1 = -Infinity;
+  }
+
+  /** Grow to take in the box at B[k …] (centre, half extents). */
+  take(B, k) {
+    this.x0 = Math.min(this.x0, B[k] - B[k + 3]); this.x1 = Math.max(this.x1, B[k] + B[k + 3]);
+    this.y0 = Math.min(this.y0, B[k + 1] - B[k + 4]); this.y1 = Math.max(this.y1, B[k + 1] + B[k + 4]);
+    this.z0 = Math.min(this.z0, B[k + 2] - B[k + 5]); this.z1 = Math.max(this.z1, B[k + 2] + B[k + 5]);
+  }
+}
+
 export class PropSet {
   constructor(geometry, material, homes, name, colors = false, { cast = true, feat = null } = {}) {
     const n = (this.n = homes.length);
@@ -667,6 +683,10 @@ export class PropSet {
 
   setMatrixAt(i, m) {
     m.toArray(this.m, i * 16);
+    if (this._squares) { // (its square's box grows to take in wherever it's gone)
+      this._boxOf(i);
+      if (this.b[i * 6 + 3] >= 0) this._squareAt[i].take(this.b, i * 6);
+    }
     for (const { mesh, at } of this._sets) {
       const a = mesh.instanceMatrix, s = at[i];
       if (s < 0) continue;
@@ -674,6 +694,34 @@ export class PropSet {
       a.addUpdateRange(s * 16, 16);
       a.needsUpdate = true;
     }
+  }
+
+  /** Instance i's world box: its centre and half extents (this.b), from the geometry's box turned through its matrix. */
+  _boxOf(i) {
+    const M = this.m, o = i * 16, B = this.b, k = i * 6, [lx, ly, lz] = this.lc, [hx, hy, hz] = this.le;
+    const m0 = M[o], m1 = M[o + 1], m2 = M[o + 2], m4 = M[o + 4], m5 = M[o + 5], m6 = M[o + 6], m8 = M[o + 8], m9 = M[o + 9], m10 = M[o + 10];
+    if (m0 === 0 && m1 === 0 && m2 === 0) { B[k + 3] = -1; return; } // (collapsed: smashed or knocked loose)
+    B[k] = m0 * lx + m4 * ly + m8 * lz + M[o + 12]; B[k + 1] = m1 * lx + m5 * ly + m9 * lz + M[o + 13]; B[k + 2] = m2 * lx + m6 * ly + m10 * lz + M[o + 14];
+    B[k + 3] = Math.abs(m0) * hx + Math.abs(m4) * hy + Math.abs(m8) * hz;
+    B[k + 4] = Math.abs(m1) * hx + Math.abs(m5) * hy + Math.abs(m9) * hz;
+    B[k + 5] = Math.abs(m2) * hx + Math.abs(m6) * hy + Math.abs(m10) * hz;
+  }
+
+  /** The instances filed by SQUARE m of the map, each square with the box round them: cull tests that first. */
+  _file() {
+    this.b = new Float32Array(this.n * 6);
+    this._squareAt = new Array(this.n);
+    const squares = new Map();
+    for (let i = 0; i < this.n; i++) {
+      this._boxOf(i);
+      const o = i * 16, key = Math.floor(this.m[o + 12] / SQUARE) * 65536 + Math.floor(this.m[o + 14] / SQUARE);
+      let q = squares.get(key);
+      if (!q) squares.set(key, (q = new Square()));
+      q.ids.push(i);
+      this._squareAt[i] = q;
+      if (this.b[i * 6 + 3] >= 0) q.take(this.b, i * 6);
+    }
+    this._squares = [...squares.values()];
   }
 
   setColorAt(i, color) {
@@ -700,32 +748,42 @@ export class PropSet {
     _frustum.setFromProjectionMatrix(_vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     const P = _frustum.planes, e = camera.matrixWorld.elements, cx = e[12], cy = e[13], cz = e[14];
     const fx = -e[8], fy = -e[9], fz = -e[10]; // (the way it looks: view depth, which the fog goes by)
-    const [lx, ly, lz] = this.lc, [hx, hy, hz] = this.le, M = this.m, shown = this._shown, farther = this._far, cast = this._cast;
+    const M = this.m, shown = this._shown, farther = this._far, cast = this._cast;
+    if (!this._squares) this._file();
+    const B = this.b;
     for (const set of this._sets) set.count = 0;
-    for (let i = 0; i < this.n; i++) {
-      const o = i * 16, m0 = M[o], m1 = M[o + 1], m2 = M[o + 2];
-      if (m0 === 0 && m1 === 0 && m2 === 0) continue; // (collapsed: smashed or knocked loose)
-      const m4 = M[o + 4], m5 = M[o + 5], m6 = M[o + 6], m8 = M[o + 8], m9 = M[o + 9], m10 = M[o + 10];
-      // its world box: the centre, and the half extents of the local box turned through the matrix
-      const x = m0 * lx + m4 * ly + m8 * lz + M[o + 12], y = m1 * lx + m5 * ly + m9 * lz + M[o + 13], z = m2 * lx + m6 * ly + m10 * lz + M[o + 14];
-      const ex = Math.abs(m0) * hx + Math.abs(m4) * hy + Math.abs(m8) * hz;
-      const ey = Math.abs(m1) * hx + Math.abs(m5) * hy + Math.abs(m9) * hz;
-      const ez = Math.abs(m2) * hx + Math.abs(m6) * hy + Math.abs(m10) * hz;
-      const d = Math.hypot(x - cx, y - cy, z - cz);
-      if (d > reach) continue; // (under a pixel)
-      let seen = true;
-      for (let k = 0; k < 6; k++) {
+    for (const q of this._squares) {
+      const qx = Math.max(q.x0 - cx, 0, cx - q.x1), qy = Math.max(q.y0 - cy, 0, cy - q.y1), qz = Math.max(q.z0 - cz, 0, cz - q.z1);
+      const qd = Math.hypot(qx, qy, qz) - this.size; // (the nearest any of them could be, by its centre or its edge)
+      if (qd > reach) continue;
+      const near = qd <= castReach;
+      let inView = true; // (any of the square in view)
+      for (let k = 0; inView && k < 6; k++) {
         const nv = P[k].normal;
-        if (nv.x * x + nv.y * y + nv.z * z + P[k].constant < -(Math.abs(nv.x) * ex + Math.abs(nv.y) * ey + Math.abs(nv.z) * ez)) { seen = false; break; }
+        if (nv.x * (nv.x > 0 ? q.x1 : q.x0) + nv.y * (nv.y > 0 ? q.y1 : q.y0) + nv.z * (nv.z > 0 ? q.z1 : q.z0) + P[k].constant < 0) inView = false;
       }
-      if (seen) {
-        _box.x0 = x - ex; _box.x1 = x + ex; _box.z0 = z - ez; _box.z1 = z + ez; _box.y1 = y + ey;
-        // wholly past the fog's end (nearest corner's depth) and seen against the ground there: fog colour on fog colour
-        if (fogFar < Infinity && fx * (x - cx) + fy * (y - cy) + fz * (z - cz) - (Math.abs(fx) * ex + Math.abs(fy) * ey + Math.abs(fz) * ez) > fogFar && view.groundBehind(_box, cx, cy, cz)) seen = false;
-        else if (occ && occ.hidden(_box)) seen = false;
+      if (inView && occ && occ.hidden(q)) inView = false;
+      if (!inView && !near) continue;
+      for (const i of q.ids) {
+        const o = i * 6, ex = B[o + 3];
+        if (ex < 0) continue; // (collapsed)
+        const x = B[o], y = B[o + 1], z = B[o + 2], ey = B[o + 4], ez = B[o + 5];
+        const d = Math.hypot(x - cx, y - cy, z - cz);
+        if (d > reach) continue; // (under a pixel)
+        let seen = inView;
+        for (let k = 0; seen && k < 6; k++) {
+          const nv = P[k].normal;
+          if (nv.x * x + nv.y * y + nv.z * z + P[k].constant < -(Math.abs(nv.x) * ex + Math.abs(nv.y) * ey + Math.abs(nv.z) * ez)) { seen = false; break; }
+        }
+        if (seen) {
+          _box.x0 = x - ex; _box.x1 = x + ex; _box.z0 = z - ez; _box.z1 = z + ez; _box.y1 = y + ey;
+          // wholly past the fog's end (nearest corner's depth) and seen against the ground there: fog colour on fog colour
+          if (fogFar < Infinity && fx * (x - cx) + fy * (y - cy) + fz * (z - cz) - (Math.abs(fx) * ex + Math.abs(fy) * ey + Math.abs(fz) * ez) > fogFar && view.groundBehind(_box, cx, cy, cz)) seen = false;
+          else if (occ && occ.hidden(_box)) seen = false;
+        }
+        if (seen) { const set = d > lodReach ? farther : shown; set.next[set.count++] = i; }
+        if (d <= castReach) cast.next[cast.count++] = i;
       }
-      if (seen) { const set = d > lodReach ? farther : shown; set.next[set.count++] = i; }
-      if (d <= castReach) cast.next[cast.count++] = i;
     }
     for (const set of this._sets) {
       const { mesh, picks: old, next: cur, at, count: n } = set;

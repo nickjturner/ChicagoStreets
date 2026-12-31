@@ -56,12 +56,12 @@ export function ringOf(cell, focus, radii) {
 /**
  * One pass over every job: the meshes of the map squares in ring `ring` round `focus` (and, in ring 0, the giant
  * triangles that aren't cut into squares). No ring: everything, in one go.
- * @param {object[]} jobs  { attrs: [{name, array, itemSize, normalized}], sunk, cls: {key, keep, vc, glows,
+ * @param {object[]} jobs  { attrs: [{name, array, itemSize, normalized, perTri}], sunk, cls: {key, keep, vc, glows,
  *   exactNormals, silhouette}, rgb, glowRgb } in bucket order
  * @param {{grid:object, waterY:number}} env  the ground lookup grid (terrain.js) and the water level
  *   `last`: nobody needs the jobs after this pass, so each one's arrays are freed as soon as it's draped.
  * @returns {{meshes: object[], silhouettes: object[], triangles: number}} meshes in the order they were first
- *   filed: { key, cls, part, cell, feat, attrs, box, sphere }; silhouettes: { cell, position, box, sphere }
+ *   filed: { key, cls, part, cell, feat, attrs, index, box, sphere }; silhouettes: { cell, attrs, index, box, sphere }
  */
 export function runPass(jobs, env, { ring = null, focus = null, radii = null, last = false } = {}) {
   const { grid, waterY } = env;
@@ -97,7 +97,9 @@ export function runPass(jobs, env, { ring = null, focus = null, radii = null, la
   const out = new Map(); // mesh key → the triangles bound for that mesh, from every job of its class
   let triangles = 0;
   for (const job of jobs) {
-    const draped = drapeArrays(grid, waterY, job.attrs, job.sunk, keep);
+    const corners = job.attrs.map(perCorner);
+    const draped = drapeArrays(grid, waterY, corners, job.sunk, keep);
+    corners.forEach((a, i) => { if (a !== job.attrs[i]) freeArray(a.array); });
     if (last) for (const a of job.attrs) freeArray(a.array);
     triangles += route(draped, job, out, ground, accept);
     for (const a of draped) freeArray(a.array);
@@ -111,18 +113,22 @@ export function runPass(jobs, env, { ring = null, focus = null, radii = null, la
     for (const c of p.chunks) { c.arrays.forEach(freeArray); freeArray(c.pieceSizes); }
     p.chunks = null; // (let the pieces go as each mesh is made)
     const position = attrs[0].array;
-    meshes.push({ key, cls: p.cls.key, part: p.part, cell: p.cell, feat: p.cls.keep ? Infinity : p.feat, attrs, ...extent(position) });
+    const mesh = { key, cls: p.cls.key, part: p.part, cell: p.cell, feat: p.cls.keep ? Infinity : p.feat, attrs, index: null, ...extent(position) };
+    meshes.push(mesh);
     if (p.part === 'high' && p.cls.silhouette && p.cls.cast !== false) {
       const walls = silhouetteTriangles(position, sizes);
       if (walls.length) (tall.get(p.cell) ?? tall.set(p.cell, []).get(p.cell)).push(walls);
     }
+    if (!attrs.some((a) => a.name === 'pid')) mesh.index = weld(attrs); // (a pole's vertices stay in runs: poles.js)
   }
   const silhouettes = [];
   for (const [cell, arrays] of tall) {
     const position = new Float32Array(arrays.reduce((s, a) => s + a.length, 0));
     let o = 0;
     for (const a of arrays) { position.set(a, o); o += a.length; freeArray(a); }
-    silhouettes.push({ cell, position, ...extent(position) });
+    const ext = extent(position), attrs = [{ name: 'position', array: position, itemSize: 3, normalized: false }];
+    const index = weld(attrs);
+    silhouettes.push({ cell, attrs, index, ...ext });
   }
   return { meshes, silhouettes, triangles };
 }
@@ -151,6 +157,49 @@ function silhouetteTriangles(pos, sizes) {
     keep.push(ax, ay, az, bx, by, bz, cx, cy, cz);
   }
   return new Float32Array(keep);
+}
+
+/** A job's attribute with a value for every corner (those kept once a triangle are spread over its three). */
+function perCorner(a) {
+  if (!a.perTri) return a;
+  const { array: src, itemSize: s } = a, out = new Float32Array(src.length * 3);
+  for (let t = 0, o = 0; t < src.length; t += s) for (let k = 0; k < 3; k++) for (let c = 0; c < s; c++) out[o++] = src[t + c];
+  return { ...a, array: out, perTri: false };
+}
+
+/**
+ * Share the corners that are the same in every attribute, bit for bit: `attrs` are cut down in place to the different
+ * ones, and the triangles come back as an index into them, in the same order. The picture is the same; there's about
+ * half as much to hold, and for the graphics chip to work through.
+ */
+function weld(attrs) {
+  const n = attrs[0].array.length / attrs[0].itemSize;
+  const W = attrs.map((a) => new Uint32Array(a.array.buffer, a.array.byteOffset, a.array.byteLength >> 2)), S = W.map((w) => w.length / n);
+  let bits = 4;
+  while (1 << bits < n * 1.5) bits++;
+  const mask = (1 << bits) - 1, table = new Int32Array(1 << bits).fill(-1), index = new Uint32Array(n);
+  let m = 0;
+  for (let v = 0; v < n; v++) {
+    let h = 0;
+    for (let k = 0; k < W.length; k++) { const w = W[k], s = S[k]; for (let c = v * s, e = c + s; c < e; c++) { h = Math.imul(h ^ w[c], 0x9e3779b1); h ^= h >>> 15; } }
+    let slot = h & mask, u;
+    for (; (u = table[slot]) >= 0; slot = (slot + 1) & mask) {
+      let same = true;
+      for (let k = 0; same && k < W.length; k++) { const w = W[k], s = S[k]; for (let c = 0; c < s; c++) if (w[u * s + c] !== w[v * s + c]) { same = false; break; } }
+      if (same) break;
+    }
+    if (u < 0) {
+      table[slot] = u = m++;
+      if (u !== v) for (let k = 0; k < W.length; k++) { const w = W[k], s = S[k]; for (let c = 0; c < s; c++) w[u * s + c] = w[v * s + c]; }
+    }
+    index[v] = u;
+  }
+  freeArray(table);
+  for (const a of attrs) { const all = a.array; a.array = all.slice(0, m * a.itemSize); freeArray(all); }
+  if (m > 65535) return index;
+  const small = Uint16Array.from(index);
+  freeArray(index);
+  return small;
 }
 
 /** File a job's draped triangles under out's mesh keys (only the keys `accept` takes, if given): returns how many. */

@@ -51,6 +51,8 @@ export class DrawDistance {
   constructor(root, model = null) {
     this.model = model;
     this.items = [];
+    this.squares = new Map(); // map square → its items and the box round them (null: the giant pieces): tested whole first
+    this.thinned = null; // the group whose children are only what this frame could draw (thin)
     this.extras = [];
     this.sil = new Map(); // map square → { mesh, box, active }
     this.tracked = new Set(); // every mesh above (the watch leaves them be)
@@ -84,8 +86,25 @@ export class DrawDistance {
       // a tall building chunk (facade or plain wall class, above TALL): the only mid-range shadow casters
       const key = o.userData.key ?? '';
       const canyon = o.userData.part === 'high' && BUILDING_CLASS.test(key);
-      this.items.push({ ...b, mesh: o, feat: o.userData.feat, part: o.userData.part ?? 'low', cell: o.userData.cell, cast: o.castShadow, canyon });
+      const it = { ...b, mesh: o, feat: o.userData.feat, part: o.userData.part ?? 'low', cell: o.userData.cell, cast: o.castShadow, canyon };
+      this.items.push(it);
+      const cell = it.part === 'global' ? null : it.cell ?? null, q = this.squares.get(cell);
+      if (!q) this.squares.set(cell, { cell, items: [it], x0: b.x0, y0: b.y0, z0: b.z0, x1: b.x1, y1: b.y1, z1: b.z1 });
+      else {
+        q.items.push(it);
+        q.x0 = Math.min(q.x0, b.x0); q.y0 = Math.min(q.y0, b.y0); q.z0 = Math.min(q.z0, b.z0);
+        q.x1 = Math.max(q.x1, b.x1); q.y1 = Math.max(q.y1, b.y1); q.z1 = Math.max(q.z1, b.z1);
+      }
     }
+  }
+
+  /**
+   * Keep only what this frame could draw among `group`'s children (the static city's thousands of meshes): the renderer
+   * goes through every object in the scene several times a frame (matrices, the shadow pass, the main pass), and most
+   * of these are off screen or behind the buildings. Children that aren't this class's own stay.
+   */
+  thin(group) {
+    this.thinned = group;
   }
 
   /** Put an instanced / batched set under the pixel and fog rules (see the top of the file). */
@@ -183,19 +202,47 @@ export class DrawDistance {
       }
       return d;
     };
-    for (const it of this.items) {
-      const dist = Math.hypot(it.x - cx, it.y - cy, it.z - cz) - it.r; // the nearest it could be
-      let mask = SHOWN;
-      if (dist > 1 && it.feat <= dist * minAngle) { mask = HIDDEN; hidden++; }
-      // (depth ≤ distance: only something farther than the fog's end can be past it)
-      else if (it.part !== 'global' && dist > far && past(it) && ((it.part === 'high' && this.sil.get(it.cell)?.active) || this.groundBehind(it, cx, cy, cz))) { mask = SHADOW_ONLY; fogged++; }
-      else if (occ && it.part !== 'global' && occ.hidden(it)) { mask = SHADOW_ONLY; occluded++; } // (behind the buildings)
-      if (it.cast) {
-        const cast = it.canyon || it.cell == null || nearOf(it.cell) <= this.shadowNear;
-        if (it.mesh.castShadow !== cast) it.mesh.castShadow = cast;
-        if (!cast && mask === SHADOW_ONLY) mask = HIDDEN; // (nothing to cast: out of the shadow pass too)
+    const kids = this.thinned?.children;
+    if (kids) { // (its other children — the stand-ins, the shader warmers — first; then what's picked below)
+      let n = 0;
+      for (const o of kids) if (!this.tracked.has(o)) kids[n++] = o;
+      kids.length = n;
+      for (const s of this.sil.values()) if (s.mesh.layers.mask) kids.push(s.mesh);
+    }
+    _frustum.setFromProjectionMatrix(_vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    for (const q of this.squares.values()) {
+      // the whole square off screen or behind the buildings: its pieces can only cast
+      let unseen = false;
+      if (q.cell !== null) {
+        _wb.min.set(q.x0, q.y0, q.z0); _wb.max.set(q.x1, q.y1, q.z1);
+        if (!_frustum.intersectsBox(_wb)) unseen = true;
+        else if (occ?.hidden(q)) { unseen = true; occluded += q.items.length; }
       }
-      it.mesh.layers.mask = mask;
+      const near = q.cell === null || nearOf(q.cell) <= this.shadowNear;
+      for (const it of q.items) {
+        if (unseen) {
+          const cast = it.cast && (it.canyon || near);
+          if (it.cast && it.mesh.castShadow !== cast) it.mesh.castShadow = cast;
+          let mask = cast ? SHADOW_ONLY : HIDDEN;
+          if (cast) { const dist = Math.hypot(it.x - cx, it.y - cy, it.z - cz) - it.r; if (dist > 1 && it.feat <= dist * minAngle) mask = HIDDEN; }
+          it.mesh.layers.mask = mask;
+          if (kids && mask) kids.push(it.mesh);
+          continue;
+        }
+        const dist = Math.hypot(it.x - cx, it.y - cy, it.z - cz) - it.r; // the nearest it could be
+        let mask = SHOWN;
+        if (dist > 1 && it.feat <= dist * minAngle) { mask = HIDDEN; hidden++; }
+        // (depth ≤ distance: only something farther than the fog's end can be past it)
+        else if (it.part !== 'global' && dist > far && past(it) && ((it.part === 'high' && this.sil.get(it.cell)?.active) || this.groundBehind(it, cx, cy, cz))) { mask = SHADOW_ONLY; fogged++; }
+        else if (occ && it.part !== 'global' && occ.hidden(it)) { mask = SHADOW_ONLY; occluded++; } // (behind the buildings)
+        if (it.cast) {
+          const cast = it.canyon || it.cell == null || near;
+          if (it.mesh.castShadow !== cast) it.mesh.castShadow = cast;
+          if (!cast && mask === SHADOW_ONLY) mask = HIDDEN; // (nothing to cast: out of the shadow pass too)
+        } else if (mask === SHADOW_ONLY) mask = HIDDEN;
+        it.mesh.layers.mask = mask;
+        if (kids && mask) kids.push(it.mesh);
+      }
     }
     for (const it of this.extras) {
       const dist = Math.hypot(it.x - cx, it.y - cy, it.z - cz) - it.r;

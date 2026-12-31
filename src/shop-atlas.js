@@ -26,6 +26,7 @@
 // glass (wainscot / café curtain), painted by the shader. Quads say which picture by their facade style
 // (builder.js shopQuad): 4 + 2 × tile + lit. Generic, unbranded: no names, no logos.
 import * as THREE from 'three';
+import { freeCanvasWhenUploaded } from './free-array.js';
 import { mulberry32 } from './mapData.js';
 
 export const ATLAS_W = 1024, ATLAS_H = 1792;
@@ -135,7 +136,7 @@ export function shopAtlas() {
   } catch {
     return (atlas = standIn()); // (a canvas stub that can't paint)
   }
-  atlas = new THREE.CanvasTexture(cv);
+  atlas = freeCanvasWhenUploaded(new THREE.CanvasTexture(cv));
   atlas.colorSpace = THREE.SRGBColorSpace;
   atlas.premultiplyAlpha = true; // (the cut-outs' edges filter cleanly into their mips)
   atlas.anisotropy = 4;

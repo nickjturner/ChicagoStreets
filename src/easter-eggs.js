@@ -1958,7 +1958,7 @@ export class EasterEggs {
     const parade = streetParade(L, w, onWalk, rng, floatAt);
     // the column marches south (the block's local +z) and stops short of the sawhorses at the south end
     const drift = { speed: 0.4, limit: Math.max(0, L / 2 - parade.front - 2), dir: [Math.sin(rot), Math.cos(rot)] };
-    const spot = { x: m.x, z: m.z, rot, y: 0, colliders: cols, edges: [e], extras: [{ name: 'column', build: () => parade.column, drift }] };
+    const spot = { x: m.x, z: m.z, rot, y: 0, colliders: cols, edges: [e], extras: [{ name: 'column', build: () => { const c = parade.column; parade.column = null; return c; }, drift }] };
     { // the spectators: crowd.js people, standing behind the barriers watching the column, some waving or cheering
       const y = groundAt(m.x, m.z) + SLAB_H;
       spot.crowd = new Crowd(parade.fans.map((p) => { const [x, z] = world(p.x, p.z); return { x, y, z, rot: rot + p.rot }; }), mulberry32(1987), { mode: 'stand', season: 'winter', wave: 0.35, cheer: 0.12, name: 'parade-spectators' });

@@ -42,6 +42,7 @@ import { ComicFilter } from './comic.js';
 import { PauseMenu } from './pause-menu.js';
 import { ACTIVE, PERF_LABELS, MONTH_LABELS, saveDebug, readSaved } from './debug-mode.js';
 import { FramePacer } from './frame-pacer.js';
+import { PaintedWhenSeen } from './facade-kit.js';
 import { CAMERA_MODES, loadSettings, saveSettings } from './settings.js';
 import { KidsControl } from './kids-control.js';
 import { cullCrowds } from './crowd.js';
@@ -115,12 +116,25 @@ async function start() {
   // a 0.8 render scale, 2026-12-20, looked like an old CRT and didn't shorten the iPhone's 50 ms frames.)
   const rawDPR = window.devicePixelRatio || 1;
   const DPR = Math.min(rawDPR, 1.5);
-  const renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true, powerPreference: 'default' });
+  const renderer = new THREE.WebGLRenderer({ antialias: !mobile, stencil: true, powerPreference: 'default' });
   renderer.setPixelRatio(DPR);
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.shadowMap.enabled = !noShadows;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   document.getElementById('app').appendChild(renderer.domElement);
+  // The page keeps no second copy of the city once it's on the graphics card (free-array.js), so if the card loses it
+  // (iOS can take it back while the game is in the background) the page starts afresh, with the car where it was.
+  const RESUME = 'cs-resume';
+  let resume = null;
+  try {
+    const r = JSON.parse(sessionStorage.getItem(RESUME));
+    sessionStorage.removeItem(RESUME);
+    if (r && Date.now() - r.at < 3600e3 && [r.x, r.z, r.heading].every(Number.isFinite)) resume = r;
+  } catch { /* no storage: from the usual start */ }
+  renderer.domElement.addEventListener('webglcontextrestored', () => {
+    try { sessionStorage.setItem(RESUME, JSON.stringify({ x: player.pos.x, z: player.pos.z, heading: player.heading, at: Date.now() })); } catch { /* likewise */ }
+    location.reload();
+  });
 
   const scene = new THREE.Scene();
   // hazy toy-diorama atmosphere: gradient sky, fog matched to the horizon so far blocks recede
@@ -220,13 +234,14 @@ void RE_IndirectDiffuse_Toon(`,
   // --- world ---------------------------------------------------------------------------------
   // (the city's meshes are merged nearest the start first, the rest coming in once you're playing: mesh-stream.js)
   const startKerb = theatreKerb(map);
-  const city = await buildCity(map, { focus: startKerb ?? { x: 0, z: 0 } });
+  const city = await buildCity(map, { focus: resume ?? startKerb ?? { x: 0, z: 0 } });
   scene.add(city.group);
   const drawDistance = new DrawDistance(city.group, city.model); // what's under a pixel, or lost in the fog, isn't drawn
   // shadow casters in tiers (draw-distance.js): everything near the car casts; past that only tall building chunks,
   // at any distance (a far tower up to ~1.1 km up-sun can still throw a long shadow into the box at low sun angles)
   drawDistance.shadowNear = 140;
   city.meshes?.onMesh((m) => drawDistance.add(m)); // (and the meshes still to come, as they land)
+  if (city.meshes) drawDistance.thin(city.meshes.group); // (the renderer only goes through the ones this frame could draw)
   // what the buildings hide isn't drawn (occlusion.js; ?occlusion=0 or the phone's PERF TEST row turns it off)
   if (city.occlusion && debug.get('occlusion') !== '0' && perfTest !== 'noocc') drawDistance.occlusion = new Occlusion(city.occlusion, groundAt);
   // the heavy pop-ups that stand still come under it too (the Christkindlmarket is ~100k triangles)
@@ -241,6 +256,7 @@ void RE_IndirectDiffuse_Toon(`,
   player.placeOnRoad(map, st.Dearborn?.x ?? 0, (st.Washington?.z ?? -140) + 25, Math.PI);
   // Start parked at the State St curb outside the Chicago Theatre's marquee, facing north.
   if (startKerb) player.reset(startKerb.x, startKerb.z, Math.PI);
+  if (resume) player.reset(resume.x, resume.z, resume.heading);
 
   const traffic = new TrafficSystem(scene, map, signals, undefined, { density: trafficDensity });
   // everything else the buildings hide — trains, boats, bridge leaves, crane sites, the easter eggs, the events'
@@ -700,6 +716,7 @@ void RE_IndirectDiffuse_Toon(`,
     city.alleyBins.cull(camera, drawDistance); // the alleys' sleeping dumpsters: likewise
     for (const set of city.propSets) set.cull(camera, drawDistance); // the twin lamps, their pools, the signal lenses: likewise (never cut for size)
     sight.update();
+    PaintedWhenSeen.step(renderer, camera); // the landmarks' painted fronts, a few ms a frame, ahead of the car
     updateSun();
     player.xray.visible = carHidden();
 
@@ -785,6 +802,7 @@ void RE_IndirectDiffuse_Toon(`,
   }
   // the map squares round the start: the splash stays up until they're in (the rest stream in while you play)
   await city.meshes?.near;
+  PaintedWhenSeen.step(renderer, camera, true); // (the fronts round the start, behind the splash)
   if (import.meta.env.DEV) city.meshes?.done.then((st) => console.info(`city meshes: start area in ${st.nearMs} ms, all in ${st.doneMs} ms`, st.rings));
   pacer.reset(performance.now()); // first frame starts from now: no catch-up for the loading time
   acc = 0;
@@ -899,7 +917,7 @@ void RE_IndirectDiffuse_Toon(`,
 
   // Dev handle for debugging / automated checks.
   if (import.meta.env.DEV) window.__chicago = {
-    THREE, map, city, player, traffic, train, boats, rig, renderer, input, scene, groundAt, tod, modes, comic, carSelect, storyScreen, freeStats, audio, touch, syncPause, pauseMenu, pedestrians, craneSites: city.craneSites, pipeSpill, bridgeLift, ambient, roadWorks: city.roadWorks, drawDistance, sight, tow: TOW, cycleCamera, setCameraMode, // (tow: police-only pursuit leash — edit it live)
+    THREE, map, city, player, traffic, train, boats, rig, renderer, input, scene, groundAt, tod, modes, comic, carSelect, storyScreen, freeStats, audio, touch, syncPause, pauseMenu, pedestrians, craneSites: city.craneSites, pipeSpill, bridgeLift, ambient, roadWorks: city.roadWorks, drawDistance, sight, fronts: PaintedWhenSeen, tow: TOW, cycleCamera, setCameraMode, // (tow: police-only pursuit leash — edit it live)
     // 400–500-iteration hazard-isolated dual-bake (legalGpsRoute + outlawDirectRoute) -> Approved Routes List
     bakeRoute: async (startId, turnaroundId, trials) => {
       const [{ bakeDualRoute, BAKER }] = await Promise.all([import('./route-baker.js'), loadApprovedRoutes()]); // (both load on demand)

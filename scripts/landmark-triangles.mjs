@@ -8,6 +8,7 @@ globalThis.location ??= { search: '' };
 Error.stackTraceLimit = 40;
 const ROOT = new URL('../', import.meta.url), src = (f) => import(new URL(`src/${f}`, ROOT));
 const { StaticBuilder } = await src('builder.js'), { Dress } = await src('facade-kit.js'), terrain = await src('terrain.js');
+const { TriStore } = await src('tri-store.js');
 const { SIGNATURE, prepSignature } = await src('signature.js'), { buildLandmarks } = await src('landmarks.js');
 const map = JSON.parse(fs.readFileSync(new URL('data/chicago-loop.json', ROOT)));
 prepSignature(map);
@@ -30,9 +31,9 @@ function held(B) {
   const seen = new Set(), walk = (v) => {
     if (!v || typeof v !== 'object' || seen.has(v) || v.isObject3D || v.isBufferGeometry) return;
     seen.add(v);
-    if (Array.isArray(v.pos)) n += v.pos.length / 9;
-    if (Array.isArray(v.geos)) for (const g of v.geos) n += geoTris(g);
+    if (v instanceof TriStore) { n += v.count; return; }
     if (v instanceof Map) v.forEach(walk);
+    if (v.plain) { walk(v.plain); walk(v.placed); }
   };
   Object.values(B).forEach(walk);
   return n;

@@ -22,6 +22,7 @@ const NEAR = 6; // m: squares this close to the camera never occlude (it can gra
 const SPAN = (85 * Math.PI) / 180; // the widest the fan opens either side of the view's centre
 const LIFT = 0.5; // m: a piece's top counts this much higher (a margin on the skyline)
 const EYE_MIN = 0.3; // m: an eye lower than this over the ground counts as below the street
+const SHIFT = 4, BLOCK = 1 << SHIFT; // squares to a side of a block of the coarse map
 const MAX_Y = 600; // m: nothing in the city stands taller (a ray whose skyline clears this can stop early)
 
 /**
@@ -60,7 +61,13 @@ export function buildOcclusionGrid(solids, bounds, groundAt) {
     const k = j * W + i, t = Math.min(pts[k], pts[k + 1], pts[k + W], pts[k + W + 1]);
     if (t > 0) { top[j * nx + i] = Math.min(65535, Math.floor(t * 10)); solid++; if (t > maxTop) maxTop = t; }
   }
-  return { x0, z0, nx, nz, cell: CELL, top, maxTop, solid };
+  // (and the tallest over each block of 16 × 16 squares: a ray goes straight past a block that can't raise its skyline)
+  const bx = Math.ceil(nx / BLOCK), high = new Uint16Array(bx * Math.ceil(nz / BLOCK));
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+    const b = (j >> SHIFT) * bx + (i >> SHIFT), t = top[j * nx + i];
+    if (t > high[b]) high[b] = t;
+  }
+  return { x0, z0, nx, nz, cell: CELL, top, high, bx, maxTop, solid };
 }
 
 export class Occlusion {
@@ -117,8 +124,26 @@ export class Occlusion {
     let tX = ux !== 0 ? (g.x0 + (i + (ux > 0 ? 1 : 0)) * C - this.cx) / ux : Infinity;
     let tZ = uz !== 0 ? (g.z0 + (j + (uz > 0 ? 1 : 0)) * C - this.cz) / uz : Infinity;
     const reach = Math.max(1, MAX_Y - cy);
-    let t0 = 0, run = -Infinity, k = 0;
+    let t0 = 0, run = -Infinity, k = 0, block = -1;
+    const high = g.high, bx = g.bx, last = BLOCK - 1;
     while (t0 < limit && i >= 0 && j >= 0 && i < nx && j < nz) {
+      const b = (j >> SHIFT) * bx + (i >> SHIFT);
+      if (b !== block) {
+        block = b;
+        const H = high[b] * 0.1;
+        if (H === 0 || (H > cy ? t0 > 0 && H - cy <= run * t0 : run >= 0)) { // nothing in this block rises above it: on to the next
+          const ni = si > 0 ? last - (i & last) : i & last, nj = sj > 0 ? last - (j & last) : j & last;
+          const eX = tX === Infinity ? Infinity : tX + ni * dX, eZ = tZ === Infinity ? Infinity : tZ + nj * dZ;
+          if (eX < eZ) {
+            i += si * (ni + 1); t0 = eX; tX = eX + dX;
+            if (tZ <= t0) { const m = Math.floor((t0 - tZ) / dZ) + 1; j += sj * m; tZ += m * dZ; }
+          } else {
+            j += sj * (nj + 1); t0 = eZ; tZ = eZ + dZ;
+            if (tX < t0) { const m = Math.ceil((t0 - tX) / dX); i += si * m; tX += m * dX; }
+          }
+          continue;
+        }
+      }
       const t1 = Math.min(tX, tZ);
       while (k < S && STOPS[k] < t1) hor[base + k++] = run; // (stops before this square leaves the ray: without it)
       const T = top[j * nx + i] * 0.1;

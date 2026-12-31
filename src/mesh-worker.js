@@ -14,7 +14,7 @@ self.onmessage = ({ data }) => {
       const res = runPass(jobs, env, { ring, focus, radii, last: ring === radii.length - 1 });
       const near = (m) => (m.cell == null ? -1 : cellDistance(m.cell, focus.x, focus.z));
       res.meshes.sort((a, b) => near(a) - near(b)); // (a stable sort: a square's meshes keep their order)
-      const transfer = [...res.meshes.flatMap((m) => m.attrs.map((a) => a.array.buffer)), ...res.silhouettes.map((s) => s.position.buffer)];
+      const transfer = [...res.meshes, ...res.silhouettes].flatMap((m) => [...m.attrs.map((a) => a.array.buffer), ...(m.index ? [m.index.buffer] : [])]);
       self.postMessage({ ring, ...res, ms: performance.now() - t0 }, transfer);
     }
     self.postMessage({ done: true });

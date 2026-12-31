@@ -9,6 +9,7 @@
 // Local frame (theatreSign's group): x out from the wall over the sidewalk, y up from the street, z along the wall
 // (the State St front's t, north); the blade's two faces look along ±z, up and down State St.
 import * as THREE from 'three';
+import { freeCanvasWhenUploaded } from './free-array.js';
 import { getGradientMap, nightLevel, toonLit } from './materials.js';
 import { groundAt } from './terrain.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -104,7 +105,7 @@ const canvasTex = (cv, repeat = 0) => {
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
   if (repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat, repeat); }
-  return t;
+  return freeCanvasWhenUploaded(t);
 };
 /** A tile of bulbs (one to a tile, on the letter's face colour), and its glow. */
 function bulbTiles(face, ring, glowFace = '#7a4512') {

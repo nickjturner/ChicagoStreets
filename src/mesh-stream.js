@@ -13,6 +13,7 @@
 // compile its shader mid-drive; those go once the last square is in.
 import * as THREE from 'three';
 import { runPass, ringOf, CHUNK } from './mesh-work.js';
+import { dropWhenUploaded } from './free-array.js';
 import { fogSilhouetteMaterial } from './materials.js';
 
 /** m: the rings of map squares round the start, by how close each square comes: ring 0 holds the splash (~20% of
@@ -40,7 +41,7 @@ export function staticMesh(m, classes) {
 
 /** A map square's fog silhouette: its tall pieces as one fog-coloured outline (draw-distance.js). */
 export function silhouetteMesh(s) {
-  const mesh = new THREE.Mesh(geometryOf({ attrs: [{ name: 'position', array: s.position, itemSize: 3, normalized: false }], box: s.box, sphere: s.sphere }), fogSilhouetteMaterial());
+  const mesh = new THREE.Mesh(geometryOf(s), fogSilhouetteMaterial());
   mesh.name = 'fog-silhouette';
   mesh.userData.silhouette = s.cell;
   mesh.castShadow = false; // (unlit flat outline: never in the shadow pass, never lit by shadows)
@@ -49,9 +50,13 @@ export function silhouetteMesh(s) {
   return mesh;
 }
 
-function geometryOf({ attrs, box, sphere }) {
-  const geo = new THREE.BufferGeometry();
+/** (The arrays go once they're uploaded, but for the meshes with poles in them, whose vertices are moved: poles.js. So
+ *  a lost graphics context can't be refilled: main.js starts the page afresh.) */
+function geometryOf({ attrs, index, box, sphere }) {
+  const geo = new THREE.BufferGeometry(), keep = attrs.some((a) => a.name === 'pid');
   for (const a of attrs) geo.setAttribute(a.name, new THREE.BufferAttribute(a.array, a.itemSize, a.normalized));
+  if (index) geo.setIndex(new THREE.BufferAttribute(index, 1));
+  if (!keep) for (const a of [...Object.values(geo.attributes), geo.index]) a?.onUpload(dropWhenUploaded);
   geo.boundingBox = new THREE.Box3(new THREE.Vector3(box[0], box[1], box[2]), new THREE.Vector3(box[3], box[4], box[5]));
   geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(sphere[0], sphere[1], sphere[2]), sphere[3]);
   return geo;

@@ -9,6 +9,7 @@
 // kit (~1.7–2.4k triangles against ~4.4–6k); only the cars inside parkedShadow (~50 m) cast a shadow (the soft patch
 // under each one stays), and past that the ones the buildings hide aren't drawn at all.
 import * as THREE from 'three';
+import { dropWhenUploaded } from './free-array.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildCarModel, buildParkedLod, PartBuilder, LAMP, beamGeometry } from './car.js';
 import { vehicleMaterial, parkedCarMaterial, parkedHazard, parkedHead, lampLevels, parkedBeamMaterial } from './materials.js';
@@ -40,6 +41,7 @@ const CELL = 400; // m: one BatchedMesh per square
 // m: back to the full model inside NEAR, the stand-in past FAR — the old low-poly cars' (?hq=0; the high-detail ones go
 // by carRanges(): their stand-in is a whole car in its own right)
 const LOD_NEAR = 115, LOD_FAR = 135;
+const _bb = new THREE.Box3(), _bs = new THREE.Sphere();
 const _shadowPass = THREE.BatchedMesh.prototype.onBeforeShadow;
 const SEEN = 1.5; // m, about a car's height: once that's under a pixel the car isn't drawn (update)
 
@@ -413,6 +415,10 @@ export class ParkedCars {
       };
       bm.receiveShadow = true;
       bm.name = 'parked-cars';
+      // each square holds its own copy of its models (nearly 1 MB): the page's goes once the graphics card has it. (The
+      // models' own bounds are worked out first: nothing reads their vertices after that.)
+      for (const { full, lod } of Object.values(ids)) for (const id of [full, lod]) { bm.getBoundingBoxAt(id, _bb); bm.getBoundingSphereAt(id, _bs); }
+      for (const a of [...Object.values(bm.geometry.attributes), bm.geometry.index]) a?.onUpload(dropWhenUploaded);
       bm.computeBoundingBox();
       bm.computeBoundingSphere();
       bm.boundingSphere.radius += 20;
