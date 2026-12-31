@@ -18,7 +18,8 @@ There are two views to design for:
   small depth disappears.
 
 Nobody sees the back of a column, the top of a high ledge, the inside of a deep recess, or a wall that faces an alley.
-Put the work into the street fronts first. Skyline tops matter less.
+Put the work into the street fronts first. Skyline tops matter less:
+get a tower's outline right, then keep its top plain, since it is only ever seen from a distance.
 
 ## What to model and what to paint
 

@@ -30,6 +30,7 @@ import { LIB, libraryBays, libraryDress } from './library-dress.js';
 import * as gothic from './churches.js';
 import { waterTower } from './water-tower.js';
 import { operaHouse } from './opera-house.js';
+import { tribuneTower } from './tribune-tower.js';
 import { WINTER } from './calendar.js';
 
 const UP = [0, 1, 0];
@@ -1516,75 +1517,9 @@ const BUILDERS = {
     occlude(occluders, lm.outlines, 26);
   },
 
-  // Tribune Tower (1925): the Gothic limestone tower stands on its own block at the north-west corner of the site, its
-  // west face on Michigan Ave (OSM's footprint: the tower block x 197–223, the court notch south of it, the WGN wing
-  // and the annex behind). Buttress ribs up every face from the street, pinnacled corner towers over the shaft, the
-  // octagonal lantern held by flying buttresses, a crown of pinnacles. At street level the carved entrance screen on
-  // Michigan: buttresses with pinnacles either side of a three-storey pointed arch (its tracery painted: style 0.66)
-  // over the doors, a string course over the ground floor. The rest of the site is the six-storey base behind.
-  tribune({ B, occluders }, lm) {
-    const lime = '#ddd6c6', limeDark = '#c4bcaa', roofC = '#cbc3b2';
-    const H = 141 * HEIGHT_SCALE;
-    for (const o of lm.outlines) B.building({ outer: o, holes: [] }, 0, 22, lime, stone('#66718a'), roofC);
-    // the tower's block (its street faces 0.3 m proud of the base's walls), turned square to the outline
-    const TB = { x0: 196.7, x1: 223.3, z0: -529.8, z1: -499.2 }, rot = 0.03;
-    const cx = (TB.x0 + TB.x1) / 2, cz = (TB.z0 + TB.z1) / 2, TW = TB.x1 - TB.x0, TD = TB.z1 - TB.z0;
-    const shaftTop = H * 0.74, lanternTop = H * 0.9;
-    const fr = frame({ cx, cz, rot, hw: TW / 2, hd: TD / 2 });
-    const ring = fr.corners();
-    B.building({ outer: ring, holes: [] }, 0, shaftTop, lime, stone('#56607a'), roofC);
-    // buttress ribs up every face (Gothic piers), the setback band
-    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const q = fr.face(dx, dz), [fx, fz] = fr.at(q.a, q.b), Lq = q.half * 2;
-      const F = { x: fx, z: fz, nx: q.nx, nz: q.nz, tx: q.tx, tz: q.tz };
-      for (let t = -Lq / 2 + 1.0; t <= Lq / 2 - 0.9; t += (Lq - 2.0) / 7) faceBox(B, F, t, (8 + shaftTop) / 2, 0.35, 0.8, shaftTop - 8, 0.7, limeDark);
-      faceBox(B, F, 0, shaftTop - 0.6, 0.6, Lq + 1.2, 1.2, 1.2, limeDark);
-      faceBox(B, F, 0, 7.6, 0.4, Lq + 0.6, 0.8, 0.8, limeDark); // (the string course over the ground floor)
-    }
-    // the entrance screen on Michigan: buttresses and pinnacles either side of the great pointed arch over the doors
-    {
-      const q = fr.face(-1, 0), [fx, fz] = fr.at(q.a, q.b), F = { x: fx, z: fz, nx: q.nx, nz: q.nz, tx: q.tx, tz: q.tz };
-      for (const t of [-5.2, 5.2]) {
-        faceBox(B, F, t, 9, 0.9, 1.5, 18, 1.8, lime);
-        const px = fx + q.tx * t + q.nx * 0.9, pz = fz + q.tz * t + q.nz * 0.9;
-        B.geometry(GEO.cone6, place(px, 21, pz, 0.9, 6, 0.9), limeDark);
-      }
-      faceBox(B, F, 0, 16.4, 0.35, 9, 1.0, 0.7, limeDark); // (the hood over the arch)
-      const P = (t, y0, y1, w, d, kind) => {
-        const ax = fx + q.tx * (t - w / 2) + q.nx * d, az = fz + q.tz * (t - w / 2) + q.nz * d, bx = fx + q.tx * (t + w / 2) + q.nx * d, bz = fz + q.tz * (t + w / 2) + q.nz * d;
-        B.facadeQuad([ax, az], [bx, bz], y0, y1, [q.nx, q.nz], 0.66, lime, { z: kind });
-      };
-      P(0, 7.0, 16.2, 7.2, 0.05, 0); // the great window in the arch
-      for (const t of [-2.4, 0, 2.4]) P(t, SLAB_H, 5.2, 1.9, 0.05, 2); // the doors under it
-      for (const t of [-9.5, 9.5]) P(t, 9, 15, 1.6, 0.05, 0); // (lancets either side)
-    }
-    // corner piers continue up as pinnacled buttress towers
-    const corners = ring;
-    for (const [px, pz] of corners) {
-      B.box(px - 1.4, shaftTop, pz - 1.4, px + 1.4, shaftTop + 14, pz + 1.4, lime);
-      B.geometry(GEO.cone6, place(px, shaftTop + 17, pz, 1.2, 6, 1.2), limeDark);
-    }
-    // octagonal lantern + crown, with flying buttresses springing from the corner towers
-    const R = Math.min(TW, TD) * 0.3;
-    B.geometry(new THREE.CylinderGeometry(R, R, lanternTop - shaftTop, 8), place(cx, (shaftTop + lanternTop) / 2, cz, 1, 1, 1, rot + Math.PI / 8), lime);
-    for (let i = 0; i < 8; i++) {
-      const a = rot + Math.PI / 8 + (i * Math.PI) / 4;
-      const ox = cx + Math.sin(a) * R, oz = cz + Math.cos(a) * R;
-      B.beam(ox, shaftTop + 2, oz, ox, lanternTop + 3, oz, 0.7, limeDark); // lantern ribs
-      B.geometry(GEO.cone6, place(ox, lanternTop + 5, oz, 0.6, 4, 0.6), limeDark); // crown pinnacles
-    }
-    for (const [px, pz] of corners) {
-      const dx = cx - px, dz = cz - pz, L = Math.hypot(dx, dz) || 1;
-      const ex = cx - (dx / L) * R, ez = cz - (dz / L) * R;
-      let ax = px, ay = shaftTop + 12, az = pz;
-      for (let k = 1; k <= 5; k++) {
-        const t = k / 5, x = px + (ex - px) * t, z = pz + (ez - pz) * t, y = shaftTop + 12 + (lanternTop - 4 - shaftTop - 12) * t + Math.sin(t * Math.PI) * 2.5;
-        B.beam(ax, ay, az, x, y, z, 0.8, lime);
-        ax = x; ay = y; az = z;
-      }
-    }
-    B.geometry(new THREE.CylinderGeometry(R * 0.82, R, 3, 8), place(cx, lanternTop + 1.5, cz, 1, 1, 1, rot + Math.PI / 8), limeDark);
-    occlude(occluders, [ring], lanternTop + 8);
+  // Tribune Tower (435 N Michigan): tribune-tower.js.
+  tribune(ctx, lm) {
+    tribuneTower(ctx, lm);
   },
 
   // 875 N Michigan (the John Hancock Center): a 100-storey tapered black tower, its walls leaning in
