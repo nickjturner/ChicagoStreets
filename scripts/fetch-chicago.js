@@ -3837,6 +3837,11 @@ const flats = [];
   flats.push({ name: 'Reid-Murdoch', outer, y: 0.4, blend: 6, soft });
 }
 
+// The Civic Opera's river side (opera-house.js): between the Washington and Madison bridges' approach rises the quay sagged
+// 1.8 m, and the long blank wall with it. Levelled at the height the bridges' ends meet it; the side streets' walls keep
+// their streets' grade, and the rise from Wacker is spread over the building's depth.
+flats.push({name: 'Civic Opera', outer: [[-972, 287], [-907, 287], [-907, 421], [-972, 421]], y: 1.2, blend: 6, soft: [{pts: [[-896.7, 281.1], [-926.1, 281.6], [-955.3, 282], [-1011.4, 283.5]], half: 13.3}, {pts: [[-894.1, 425.8], [-962.5, 426.7], [-1024.4, 428.1]], half: 12.6}, {pts: [[-907, 287], [-907, 421]], half: 0, blend: 45}]});
+
 // --- dividing walls (DIVIDERS) ----------------------------------------------------------------------------
 const dividers = [];
 for (const dv of DIVIDERS) {

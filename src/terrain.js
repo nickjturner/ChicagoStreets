@@ -57,12 +57,12 @@ export function initTerrain(map) {
     for (const [px, pz] of f.outer) { fx0 = Math.min(fx0, px); fx1 = Math.max(fx1, px); fz0 = Math.min(fz0, pz); fz1 = Math.max(fz1, pz); }
     return { ...f, fx0, fx1, fz0, fz1 };
   });
-  const kerbDist = (x, z, soft) => {
+  const kerbShare = (x, z, soft, blend) => { // (how far into the zone, 0 at a kerb … 1; a line may have a blend of its own)
     let best = Infinity;
-    for (const { pts, half } of soft) for (let k = 1; k < pts.length; k++) {
+    for (const { pts, half, blend: own = blend } of soft) for (let k = 1; k < pts.length; k++) {
       const [ax, az] = pts[k - 1], dx = pts[k][0] - ax, dz = pts[k][1] - az;
       const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
-      best = Math.min(best, Math.hypot(x - ax - dx * t, z - az - dz * t) - half);
+      best = Math.min(best, (Math.hypot(x - ax - dx * t, z - az - dz * t) - half) / own);
     }
     return best;
   };
@@ -81,7 +81,7 @@ export function initTerrain(map) {
       let v = dem(x, z) + rise;
       for (const f of flats) {
         if (x < f.fx0 || x > f.fx1 || z < f.fz0 || z > f.fz1 || !inRing(x, z, f.outer)) continue;
-        const w = f.soft?.length ? smoother(Math.max(0, Math.min(1, kerbDist(x, z, f.soft) / f.blend))) : 1;
+        const w = f.soft?.length ? smoother(Math.max(0, Math.min(1, kerbShare(x, z, f.soft, f.blend)))) : 1;
         v += (f.y - v) * w;
       }
       h[j * nx + i] = v;

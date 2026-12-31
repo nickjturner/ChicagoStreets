@@ -30,14 +30,14 @@ export function wall(B, F, dress) {
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     B.geometry(g, new THREE.Matrix4(), color, opts);
   };
-  /** A flat shape facing out at n1 with its edges run back to n0: outline `pts`, `holes` cut through (their reveals drawn). */
-  const slab = (pts, holes, n0, n1, color, { edges = true, front = true, ...opts } = {}) => {
+  /** A flat shape facing out at n1 with its edges run back to n0 (`ends` false: only the upright ones): outline `pts`, `holes` cut through (their reveals drawn). */
+  const slab = (pts, holes, n0, n1, color, { edges = true, front = true, ends = true, ...opts } = {}) => {
     const V = (p) => p.map(([x, y]) => new THREE.Vector2(x, y)), all = [pts, ...holes].flat(), T = [];
     if (front) for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(V(pts), holes.map(V))) T.push([[...all[a], n1], [...all[b], n1], [...all[c], n1], [0, 0, 1]]);
     [pts, ...holes].forEach((loop, k) => {
       if (!k && !edges) return;
       const s = (THREE.ShapeUtils.area(V(loop)) > 0 ? 1 : -1) * (k ? -1 : 1);
-      loop.forEach((p, i) => { const q = loop[(i + 1) % loop.length], m = [(q[1] - p[1]) * s, -(q[0] - p[0]) * s, 0]; if (Math.hypot(m[0], m[1]) > 1e-6) T.push([[...p, n0], [...q, n0], [...q, n1], m], [[...p, n0], [...q, n1], [...p, n1], m]); });
+      loop.forEach((p, i) => { const q = loop[(i + 1) % loop.length], m = [(q[1] - p[1]) * s, -(q[0] - p[0]) * s, 0]; if (Math.hypot(m[0], m[1]) > 1e-6 && (ends || Math.abs(m[0]) > 1e-6)) T.push([[...p, n0], [...q, n0], [...q, n1], m], [[...p, n0], [...q, n1], [...p, n1], m]); });
     });
     soup(T, color, opts);
   };
