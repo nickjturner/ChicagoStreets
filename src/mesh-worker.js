@@ -11,7 +11,7 @@ self.onmessage = ({ data }) => {
     setChunkSize(chunk); // (the page's map squares: mesh-stream.js)
     for (let ring = 0; ring < radii.length; ring++) {
       const t0 = performance.now();
-      const res = runPass(jobs, env, { ring, focus, radii });
+      const res = runPass(jobs, env, { ring, focus, radii, last: ring === radii.length - 1 });
       const near = (m) => (m.cell == null ? -1 : cellDistance(m.cell, focus.x, focus.z));
       res.meshes.sort((a, b) => near(a) - near(b)); // (a stable sort: a square's meshes keep their order)
       const transfer = [...res.meshes.flatMap((m) => m.attrs.map((a) => a.array.buffer)), ...res.silhouettes.map((s) => s.position.buffer)];

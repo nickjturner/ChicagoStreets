@@ -7,6 +7,7 @@
 // The work can be done a ring of map squares at a time, nearest the player first (runPass's `ring`): a square's
 // meshes come out of its ring's pass exactly as they come out of one pass over everything.
 import { drapeArrays, groundOn } from './drape.js';
+import { freeArray } from './free-array.js';
 
 // Map squares CHUNK on a side, so frustum culling skips what's off-screen. 400 m, not smaller: the low chase
 // views (and the open-road tilt) can see to the horizon, where every mesh × square is a draw call.
@@ -58,10 +59,11 @@ export function ringOf(cell, focus, radii) {
  * @param {object[]} jobs  { attrs: [{name, array, itemSize, normalized}], sunk, cls: {key, keep, vc, glows,
  *   exactNormals, silhouette}, rgb, glowRgb } in bucket order
  * @param {{grid:object, waterY:number}} env  the ground lookup grid (terrain.js) and the water level
+ *   `last`: nobody needs the jobs after this pass, so each one's arrays are freed as soon as it's draped.
  * @returns {{meshes: object[], silhouettes: object[], triangles: number}} meshes in the order they were first
  *   filed: { key, cls, part, cell, feat, attrs, box, sphere }; silhouettes: { cell, position, box, sphere }
  */
-export function runPass(jobs, env, { ring = null, focus = null, radii = null } = {}) {
+export function runPass(jobs, env, { ring = null, focus = null, radii = null, last = false } = {}) {
   const { grid, waterY } = env;
   const ground = (x, z) => groundOn(grid, x, z);
   let accept = null, keep = null;
@@ -96,7 +98,9 @@ export function runPass(jobs, env, { ring = null, focus = null, radii = null } =
   let triangles = 0;
   for (const job of jobs) {
     const draped = drapeArrays(grid, waterY, job.attrs, job.sunk, keep);
+    if (last) for (const a of job.attrs) freeArray(a.array);
     triangles += route(draped, job, out, ground, accept);
+    for (const a of draped) freeArray(a.array);
   }
   const meshes = [], tall = new Map(); // map square → its tall pieces' simplified wall triangles (its fog silhouette)
   for (const [key, p] of out) {
@@ -104,6 +108,7 @@ export function runPass(jobs, env, { ring = null, focus = null, radii = null } =
     // each triangle's piece size (m), in the same order as the joined triangles (used by the silhouette filter)
     const sizes = new Float32Array(p.n);
     for (let o = 0, i = 0; i < p.chunks.length; i++) { const c = p.chunks[i]; sizes.set(c.pieceSizes, o); o += c.n; }
+    for (const c of p.chunks) { c.arrays.forEach(freeArray); freeArray(c.pieceSizes); }
     p.chunks = null; // (let the pieces go as each mesh is made)
     const position = attrs[0].array;
     meshes.push({ key, cls: p.cls.key, part: p.part, cell: p.cell, feat: p.cls.keep ? Infinity : p.feat, attrs, ...extent(position) });
@@ -116,7 +121,7 @@ export function runPass(jobs, env, { ring = null, focus = null, radii = null } =
   for (const [cell, arrays] of tall) {
     const position = new Float32Array(arrays.reduce((s, a) => s + a.length, 0));
     let o = 0;
-    for (const a of arrays) { position.set(a, o); o += a.length; }
+    for (const a of arrays) { position.set(a, o); o += a.length; freeArray(a); }
     silhouettes.push({ cell, position, ...extent(position) });
   }
   return { meshes, silhouettes, triangles };

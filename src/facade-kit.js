@@ -166,6 +166,36 @@ export function garland(g, x0, x1, y, d, r = 0.12, body = LIGHT) {
   for (let k = 0; k <= n; k++) { const t = k / n, s = r * (0.7 + 1.2 * t * (1 - t) * 1.6); carved(g, () => { g.beginPath(); g.arc(x0 + (x1 - x0) * t, y - 4 * d * t * (1 - t), s, 0, Math.PI * 2); }, 0.03, body); }
 }
 
+/** A landmark's painted atlas and its glow, held only while it's in use. There are dozens of them, and every one painted
+ *  at load and kept (a canvas, WebKit's own copies of it, and a mipmapped texture) ran iPhones out of memory: Safari
+ *  killed the page seconds in. So a pair is painted the first time its mesh is drawn, the canvas is let go once it's on
+ *  the graphics card, and the texture is too when it hasn't been drawn for IDLE and another one is wanted. It is painted
+ *  again whenever the card doesn't have it (that, or a lost WebGL context). */
+export class PaintedWhenSeen {
+  static IDLE = 20000; // ms
+  static held = new Set(); // the pairs on the graphics card
+  /** paint(emit) → a fresh canvas: the colours, or (emit) what glows after dark. */
+  constructor(paint) {
+    this.paint = paint; this.drawn = 0;
+    [this.map, this.emap] = [false, true].map(() => {
+      const t = new THREE.Texture();
+      t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+      t.onUpdate = () => { const cv = t.image; t.image = null; if (cv) cv.width = cv.height = 0; }; // (uploaded: free the canvas now, not at some later collection)
+      return t;
+    });
+  }
+  attach(mesh) {
+    mesh.onBeforeRender = (renderer) => { // (three.js calls it before it binds the mesh's textures; not in the shadow pass, which needs none)
+      this.drawn = performance.now();
+      const missing = (t) => !renderer.properties.get(t).__webglTexture;
+      if (!missing(this.map) && !missing(this.emap)) return;
+      for (const p of PaintedWhenSeen.held) if (p !== this && this.drawn - p.drawn > PaintedWhenSeen.IDLE) { p.map.dispose(); p.emap.dispose(); PaintedWhenSeen.held.delete(p); }
+      PaintedWhenSeen.held.add(this);
+      for (const t of [this.map, this.emap]) if (missing(t)) { t.image = this.paint(t === this.emap); t.needsUpdate = true; }
+    };
+  }
+}
+
 /** Collects the painted faces (world positions, heights over the ground) and makes them one mesh. */
 export class Dress {
   /** name; atlas size W × H; regions { name: { x, y, w, h (px), mw, mh (its metres across, up), y0 (its foot's height) } };
@@ -177,24 +207,21 @@ export class Dress {
   }
   /** The atlas's uv for (u, y) metres in a region. */
   uvIn(r, u, y) { return [(r.x + (u / r.mw) * r.w) / this.W, 1 - (r.y + r.h - ((y - r.y0) / r.mh) * r.h) / this.H]; }
-  atlas() {
-    return [false, true].map((emit) => {
-      const k = emit ? this.glow : 1, cv = document.createElement('canvas');
-      cv.width = this.W * k; cv.height = this.H * k;
-      const g = cv.getContext('2d');
-      g.fillStyle = emit ? '#000' : this.bg; g.fillRect(0, 0, cv.width, cv.height);
-      for (const [name, r] of Object.entries(this.regions)) {
-        g.save();
-        g.beginPath(); g.rect((r.x - 3) * k, (r.y - 3) * k, (r.w + 6) * k, (r.h + 6) * k); g.clip(); // (a gutter of the region's own edge)
-        const sx = (r.w / r.mw) * k, sy = (r.h / r.mh) * k;
-        g.setTransform(sx, 0, 0, -sy, r.x * k, (r.y + r.h) * k + r.y0 * sy);
-        this.paint[name](g, emit);
-        g.restore();
-      }
-      const t = new THREE.CanvasTexture(cv);
-      t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
-      return t;
-    });
+  /** The atlas (emit: its glow) as a fresh canvas. */
+  paintAtlas(emit) {
+    const k = emit ? this.glow : 1, cv = document.createElement('canvas');
+    cv.width = this.W * k; cv.height = this.H * k;
+    const g = cv.getContext('2d');
+    g.fillStyle = emit ? '#000' : this.bg; g.fillRect(0, 0, cv.width, cv.height);
+    for (const [name, r] of Object.entries(this.regions)) {
+      g.save();
+      g.beginPath(); g.rect((r.x - 3) * k, (r.y - 3) * k, (r.w + 6) * k, (r.h + 6) * k); g.clip(); // (a gutter of the region's own edge)
+      const sx = (r.w / r.mw) * k, sy = (r.h / r.mh) * k;
+      g.setTransform(sx, 0, 0, -sy, r.x * k, (r.y + r.h) * k + r.y0 * sy);
+      this.paint[name](g, emit);
+      g.restore();
+    }
+    return cv;
   }
   build() {
     const group = new THREE.Group();
@@ -206,7 +233,7 @@ export class Dress {
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nrm, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
-    const [map, emap] = this.atlas(), mat = new THREE.MeshToonMaterial({ map, emissiveMap: emap, emissive: 0xffffff, gradientMap: getGradientMap() });
+    const seen = new PaintedWhenSeen((emit) => this.paintAtlas(emit)), { map, emap } = seen, mat = new THREE.MeshToonMaterial({ map, emissiveMap: emap, emissive: 0xffffff, gradientMap: getGradientMap() });
     mat.onBeforeCompile = (sh) => {
       sh.uniforms.uNight = nightLevel;
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uNight;')
@@ -215,6 +242,7 @@ export class Dress {
     mat.customProgramCacheKey = () => 'stone-dress';
     const mesh = new THREE.Mesh(g, mat);
     mesh.castShadow = true; mesh.receiveShadow = true; mesh.matrixAutoUpdate = false;
+    seen.attach(mesh);
     group.add(mesh);
     group.updateMatrixWorld(true);
     return group;

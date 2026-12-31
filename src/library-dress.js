@@ -13,6 +13,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { getGradientMap, nightLevel } from './materials.js';
+import { PaintedWhenSeen } from './facade-kit.js';
 import { groundAt } from './terrain.js';
 
 /**
@@ -197,25 +198,19 @@ const PAINT = {
 /** A region's uv for (u, y) metres in it. */
 const uvIn = (r, u, y) => [(r.x + (u / r.mw) * r.w) / AW, 1 - (r.y + r.h - (y / r.mh) * r.h) / AH];
 
-function atlas() {
-  const out = [];
-  for (const emit of [false, true]) {
-    const k = emit ? 0.5 : 1, cv = document.createElement('canvas');
-    cv.width = AW * k; cv.height = AH * k;
-    const g = cv.getContext('2d');
-    for (const [name, r] of Object.entries(REGIONS)) {
-      g.save();
-      g.beginPath(); g.rect((r.x - 3) * k, (r.y - 3) * k, (r.w + 6) * k, (r.h + 6) * k); g.clip(); // (a 3 px gutter of the region's own edge)
-      const sx = (r.w / r.mw) * k, sy = (r.h / r.mh) * k;
-      g.setTransform(sx, 0, 0, -sy, r.x * k, (r.y + r.h) * k);
-      PAINT[name](g, emit);
-      g.restore();
-    }
-    const t = new THREE.CanvasTexture(cv);
-    t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
-    out.push(t);
+function atlas(emit) {
+  const k = emit ? 0.5 : 1, cv = document.createElement('canvas');
+  cv.width = AW * k; cv.height = AH * k;
+  const g = cv.getContext('2d');
+  for (const [name, r] of Object.entries(REGIONS)) {
+    g.save();
+    g.beginPath(); g.rect((r.x - 3) * k, (r.y - 3) * k, (r.w + 6) * k, (r.h + 6) * k); g.clip(); // (a 3 px gutter of the region's own edge)
+    const sx = (r.w / r.mw) * k, sy = (r.h / r.mh) * k;
+    g.setTransform(sx, 0, 0, -sy, r.x * k, (r.y + r.h) * k);
+    PAINT[name](g, emit);
+    g.restore();
   }
-  return out;
+  return cv;
 }
 
 // --- the panels -----------------------------------------------------------------------------------------------------
@@ -309,7 +304,7 @@ export function libraryDress(faces) {
     const M = new THREE.Matrix4().makeBasis(new THREE.Vector3(f.nz, 0, -f.nx), new THREE.Vector3(0, 1, 0), new THREE.Vector3(f.nx, 0, f.nz)).setPosition(f.x, groundAt(f.x, f.z), f.z);
     geos.push(P.geometry(M));
   }
-  const [map, emap] = atlas();
+  const seen = new PaintedWhenSeen(atlas), { map, emap } = seen;
   const mat = new THREE.MeshToonMaterial({ map, emissiveMap: emap, emissive: 0xffffff, gradientMap: getGradientMap() });
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uNight = nightLevel;
@@ -319,6 +314,7 @@ export function libraryDress(faces) {
   mat.customProgramCacheKey = () => 'library-dress';
   const mesh = new THREE.Mesh(mergeGeometries(geos), mat);
   mesh.castShadow = true; mesh.receiveShadow = true; mesh.matrixAutoUpdate = false;
+  seen.attach(mesh);
   group.add(mesh);
   group.updateMatrixWorld(true);
   if (import.meta.env?.DEV) console.info(`library dress: ${mesh.geometry.getAttribute('position').count / 3} tris, 1 draw call`);

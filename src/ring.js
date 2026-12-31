@@ -9,10 +9,12 @@ const INDEX = new WeakMap(); // ring → its edge bands (rebuilt if the ring is 
 const BIG = 24; // more points than this: index it (on a smaller ring the plain loop is as quick)
 const EPS = 1e-6; // m: outside the box by more than this can't be inside (a crossing never lands past the ring's box)
 
+// (No `const [x, z] = ring[i]` in the two loops below: destructuring makes an iterator each time, and over a load's
+// probes that was 4 GB of garbage, enough to help an iPhone run out of memory.)
 function plain(x, z, ring) {
   let inside = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [xi, zi] = ring[i], [xj, zj] = ring[j];
+    const a = ring[i], c = ring[j], xi = a[0], zi = a[1], xj = c[0], zj = c[1];
     if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
   }
   return inside;
@@ -57,7 +59,7 @@ export function inRing(x, z, ring) {
   let inside = false;
   for (let k = ix.start[b], k1 = ix.start[b + 1]; k < k1; k++) {
     const i = edges[k], j = i === 0 ? n - 1 : i - 1;
-    const [xi, zi] = ring[i], [xj, zj] = ring[j];
+    const a = ring[i], c = ring[j], xi = a[0], zi = a[1], xj = c[0], zj = c[1];
     if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
   }
   return inside;

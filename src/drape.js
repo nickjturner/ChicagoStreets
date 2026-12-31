@@ -2,6 +2,8 @@
 // without three.js, so the mesh worker (mesh-worker.js) runs the very same arithmetic as the main thread
 // (terrain.js keeps the grid and answers groundAt from it with groundOn below).
 
+import { freeArray } from './free-array.js';
+
 /** Ground height on a lookup grid {x0, z0, nx, nz, cell, h} at (x, z): bilinear between its posts. */
 export function groundOn(grid, x, z) {
   const { x0, z0, nx, nz, cell, h } = grid;
@@ -69,7 +71,7 @@ export function drapeArrays(grid, waterY, list, full = false, keep = null) {
   const room = (k) => {
     if (n + k <= cap) return;
     while (cap < n + k) cap *= 2;
-    outs = outs.map((o, i) => { const a = new Float32Array(cap * sizes[i]); a.set(o); return a; });
+    outs = outs.map((o, i) => { const a = new Float32Array(cap * sizes[i]); a.set(o); freeArray(o); return a; });
   };
 
   // a run of source vertices [v0, v1) from triangles that need no split, copied as they are, then lifted
@@ -158,5 +160,9 @@ export function drapeArrays(grid, waterY, list, full = false, keep = null) {
     if (run < 0) run = i;
   }
   if (run >= 0) copy(run, count);
-  return names.map((name, k) => ({ name, array: outs[k].slice(0, n * sizes[k]), itemSize: sizes[k], normalized: attrs[k].normalized }));
+  return names.map((name, k) => {
+    const array = outs[k].slice(0, n * sizes[k]);
+    freeArray(outs[k]);
+    return { name, array, itemSize: sizes[k], normalized: attrs[k].normalized };
+  });
 }

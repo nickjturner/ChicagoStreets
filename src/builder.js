@@ -6,6 +6,7 @@ import { toonVC, toonFacade, toonSurface, toonLitVC, lightPoolVC, unlitVC, grate
 import { terrainGrid } from './terrain.js';
 import { WATER_Y } from './mapData.js';
 import { runPass } from './mesh-work.js';
+import { freeArray } from './free-array.js';
 import { MeshStream, staticMesh, silhouetteMesh } from './mesh-stream.js';
 import { Polyline } from './path.js';
 
@@ -569,9 +570,10 @@ export class StaticBuilder {
       }
       if (!geos.length) continue;
       let merged = geos.length === 1 ? geos[0] : mergeGeometries(geos, false);
-      for (const g of geos) if (g !== merged) g.dispose();
+      for (const g of geos) if (g !== merged) { g.dispose(); for (const a of Object.values(g.attributes)) freeArray(a.array); } // (copied into `merged`)
       if (merged.index) merged = merged.toNonIndexed();
       const cls = classOf(b, hasPid, classes);
+      b.pos = b.nrm = b.size = b.pid = b.geos = null; // (the job has it all)
       jobs.push({
         attrs: Object.entries(merged.attributes).map(([name, a]) => ({ name, array: a.array, itemSize: a.itemSize, normalized: a.normalized })),
         sunk: b.sunk, // (sunk = trench / ramp pieces ride the ground fully; water stays flat)
