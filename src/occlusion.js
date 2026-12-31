@@ -21,6 +21,7 @@ const S = STOPS.length;
 const NEAR = 6; // m: squares this close to the camera never occlude (it can graze a wall)
 const SPAN = (85 * Math.PI) / 180; // the widest the fan opens either side of the view's centre
 const LIFT = 0.5; // m: a piece's top counts this much higher (a margin on the skyline)
+const EYE_MIN = 0.3; // m: an eye lower than this over the ground counts as below the street
 const MAX_Y = 600; // m: nothing in the city stands taller (a ray whose skyline clears this can stop early)
 
 /**
@@ -63,8 +64,10 @@ export function buildOcclusionGrid(solids, bounds, groundAt) {
 }
 
 export class Occlusion {
-  constructor(grid) {
+  /** grid: buildOcclusionGrid's; groundAt(x, z): the ground's height (it isn't at 0 everywhere: terrain.js). */
+  constructor(grid, groundAt) {
     this.g = grid;
+    this.groundAt = groundAt;
     this.enabled = true;
     this.ready = false;
     this.hor = new Float32Array(0); // per ray × stop: the steepest building top (rise / run) passed by that stop
@@ -77,8 +80,11 @@ export class Occlusion {
   /** Sweep the skyline from the camera (world matrix and projection current), out to `far` m. */
   update(camera, far = 2700) {
     this.ready = false;
+    if (!this.enabled || !this.g) return;
     const e = camera.matrixWorld.elements, cy = e[13];
-    if (!this.enabled || !this.g || cy < 1) return; // (below the street, under the decks, the blocks don't stand on it)
+    // below the street (a tunnel, a ramp down) the blocks don't stand on what it sees. By the ground under the camera,
+    // not a fixed height: the streets dip below 0, and a low camera there drew the whole city (3M triangles for 0.8M)
+    if (cy < this.groundAt(e[12], e[14]) + EYE_MIN) return;
     this.cx = e[12]; this.cy = cy; this.cz = e[14];
     const yaw = Math.atan2(-e[8], -e[10]);
     // the fan covers the view: the four corners of the far plane, as bearings either side of where it looks

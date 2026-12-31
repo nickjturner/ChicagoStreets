@@ -599,19 +599,19 @@ export function buildProps(ctx) {
 }
 
 /**
- * One type of street prop across the whole city, drawn as three InstancedMeshes holding only the instances that
- * count from where the camera is this frame:
- *   • `near`: in sight and inside the shadow reach (draw-distance.js shadowNear) — drawn, casting;
- *   • `far`: in sight past that, out to where the prop is under a pixel — drawn, not casting;
- *   • `shade`: out of sight (off screen, or behind the buildings: occlusion.js) but inside the shadow reach — the
- *     sun's shadow pass only (layer 1, as draw-distance.js does), so a prop just out of frame still throws its
- *     shadow into it.
+ * One type of street prop across the whole city, drawn as InstancedMeshes holding only the instances that count from
+ * where the camera is this frame:
+ *   • `shown`: in sight, out to where the prop is under a pixel — drawn, never casting itself;
+ *   • `farLod`: in sight and far off, for a type with a far model (below) — drawn as that instead;
+ *   • `caster`: inside the shadow reach (draw-distance.js shadowNear), in sight or not — the sun's shadow pass only
+ *     (layer 1, as draw-distance.js does), so a prop just out of frame still throws its shadow into it. A type with a
+ *     far model casts with that, or its `lod.shadow`: the shadow map's squares are ~20 cm, so the full model's rounding never shows in it.
  * The rest aren't drawn at all. In sight = its box is in the view frustum, not past the fog's end against the ground
  * (draw-distance.js groundBehind) and not hidden by the buildings. The picks are made afresh every frame (cull: ~5k
  * instances city-wide, a tenth of a ms or so a frame for them all on an M3) and uploaded only when they change;
  * setMatrixAt / setColorAt write the master copy and the drawn one. A collapsed (zero-size) instance — a smashed
  * prop, a bike knocked loose, a pole's lamp knocked off (poles.js) — isn't drawn.
- * Options: `cast` false — never in the shadow pass (only `far` is used); `feat` — the size (m) that must be over a
+ * Options: `cast` false — never in the shadow pass (no `caster`); `feat` — the size (m) that must be over a
  * pixel for it to be drawn (default: the model's; Infinity: never cut for size, as a lit lamp still shows as a speck).
  */
 const SHOWN = 1, SHADOW_ONLY = 2; // layer masks (draw-distance.js): drawn / the sun's shadow camera only
@@ -631,32 +631,34 @@ export class PropSet {
     const bb = geometry.boundingBox; // (an instance's world box: this box through its matrix)
     this.lc = bb.getCenter(new THREE.Vector3()).toArray();
     this.le = bb.getSize(new THREE.Vector3()).multiplyScalar(0.5).toArray();
-    // a far model (geometry.userData.lod = { geometry, feat }): the copies in sight that cast no shadow, once `feat` (m,
+    // a far model (geometry.userData.lod = { geometry, feat }): the copies in sight past the shadow reach, once `feat` (m,
     // the full model's finest rounding) spans under a pixel, are drawn with it — a few prisms and boxes in the same
     // colours and lamp tags, where hundreds of lathed and bevelled models a frame were a phone's triangles for nothing
     const lod = geometry.userData.lod ?? null;
     this.lodFeat = lod ? lod.feat : 0;
-    const make = (shadow, mask, geo = geometry) => {
+    const make = (geo, casts) => {
       const m = new THREE.InstancedMesh(geo, material, n);
       m.count = 0;
       m.frustumCulled = false; // (only the picked ones are in it)
-      m.castShadow = shadow && cast;
+      m.castShadow = casts;
       m.receiveShadow = true;
-      m.layers.mask = mask;
+      m.layers.mask = casts ? SHADOW_ONLY : SHOWN;
       m.userData.ownLayers = true; // (its layers are its own: draw-distance.js leaves them be)
       m.name = name;
       if (colors) m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3).fill(1), 3);
       return m;
     };
-    this.near = make(true, SHOWN);
-    this.far = make(false, SHOWN);
-    this.shade = make(true, SHADOW_ONLY);
-    this.meshes = [this.near, this.far, this.shade];
-    if (lod) this.meshes.push((this.farLod = make(false, SHOWN, lod.geometry)));
-    this.where = new Int8Array(n); // the mesh drawing it: 1 + its index in `meshes`, 0 none
-    this.at = new Int32Array(n); // its slot in that mesh
-    this.picks = this.meshes.map(() => new Int32Array(n)); // what each mesh draws, slot by slot
-    this._next = this.meshes.map(() => new Int32Array(n)); // (this frame's picks, until they're compared)
+    this.shown = make(geometry, false);
+    this.farLod = lod ? make(lod.geometry, false) : null;
+    this.caster = cast ? make(lod?.shadow ?? lod?.geometry ?? geometry, true) : null;
+    this.meshes = [this.shown, this.farLod, this.caster].filter(Boolean);
+    // what each mesh draws: `picks` slot by slot, `at` each instance's slot in it (−1: not in it), `next` this
+    // frame's picks until they're compared. (An instance can be in two: drawn, and casting.)
+    const sets = this.meshes.map((mesh) => ({ mesh, picks: new Int32Array(n), next: new Int32Array(n), at: new Int32Array(n).fill(-1), count: 0 }));
+    this._sets = sets;
+    this._shown = sets[0];
+    this._far = lod ? sets[1] : null;
+    this._cast = cast ? sets[sets.length - 1] : null;
   }
 
   getMatrixAt(i, m) {
@@ -665,22 +667,24 @@ export class PropSet {
 
   setMatrixAt(i, m) {
     m.toArray(this.m, i * 16);
-    const w = this.where[i];
-    if (!w) return;
-    const a = this.meshes[w - 1].instanceMatrix, s = this.at[i];
-    a.array.set(this.m.subarray(i * 16, i * 16 + 16), s * 16);
-    a.addUpdateRange(s * 16, 16);
-    a.needsUpdate = true;
+    for (const { mesh, at } of this._sets) {
+      const a = mesh.instanceMatrix, s = at[i];
+      if (s < 0) continue;
+      a.array.set(this.m.subarray(i * 16, i * 16 + 16), s * 16);
+      a.addUpdateRange(s * 16, 16);
+      a.needsUpdate = true;
+    }
   }
 
   setColorAt(i, color) {
     color.toArray(this.c, i * 3);
-    const w = this.where[i];
-    if (!w) return;
-    const a = this.meshes[w - 1].instanceColor, s = this.at[i];
-    a.array.set(this.c.subarray(i * 3, i * 3 + 3), s * 3);
-    a.addUpdateRange(s * 3, 3);
-    a.needsUpdate = true;
+    for (const { mesh, at } of this._sets) {
+      const a = mesh.instanceColor, s = at[i];
+      if (s < 0) continue;
+      a.array.set(this.c.subarray(i * 3, i * 3 + 3), s * 3);
+      a.addUpdateRange(s * 3, 3);
+      a.needsUpdate = true;
+    }
   }
 
   /**
@@ -691,13 +695,13 @@ export class PropSet {
   cull(camera, view) {
     const minAngle = view?.minAngle ?? 0, occ = view?.occlusion?.ready ? view.occlusion : null;
     const reach = minAngle > 0 ? this.feat / minAngle : Infinity, castReach = this.cast ? view?.shadowNear ?? 140 : -1;
-    const lodReach = this.lodFeat > 0 && minAngle > 0 ? this.lodFeat / minAngle : Infinity; // (the far model past this)
+    const lodReach = this.lodFeat > 0 && minAngle > 0 ? Math.max(castReach, this.lodFeat / minAngle) : Infinity; // (the far model past this)
     const fogFar = view?.groundBehind ? view.fogFar ?? Infinity : Infinity;
     _frustum.setFromProjectionMatrix(_vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     const P = _frustum.planes, e = camera.matrixWorld.elements, cx = e[12], cy = e[13], cz = e[14];
     const fx = -e[8], fy = -e[9], fz = -e[10]; // (the way it looks: view depth, which the fog goes by)
-    const [lx, ly, lz] = this.lc, [hx, hy, hz] = this.le, M = this.m, next = this._next;
-    let nn = 0, nf = 0, ns = 0, nl = 0;
+    const [lx, ly, lz] = this.lc, [hx, hy, hz] = this.le, M = this.m, shown = this._shown, farther = this._far, cast = this._cast;
+    for (const set of this._sets) set.count = 0;
     for (let i = 0; i < this.n; i++) {
       const o = i * 16, m0 = M[o], m1 = M[o + 1], m2 = M[o + 2];
       if (m0 === 0 && m1 === 0 && m2 === 0) continue; // (collapsed: smashed or knocked loose)
@@ -720,19 +724,17 @@ export class PropSet {
         if (fogFar < Infinity && fx * (x - cx) + fy * (y - cy) + fz * (z - cz) - (Math.abs(fx) * ex + Math.abs(fy) * ey + Math.abs(fz) * ez) > fogFar && view.groundBehind(_box, cx, cy, cz)) seen = false;
         else if (occ && occ.hidden(_box)) seen = false;
       }
-      const casts = d <= castReach;
-      if (seen) { if (casts) next[0][nn++] = i; else if (d > lodReach) next[3][nl++] = i; else next[1][nf++] = i; }
-      else if (casts) next[2][ns++] = i;
+      if (seen) { const set = d > lodReach ? farther : shown; set.next[set.count++] = i; }
+      if (d <= castReach) cast.next[cast.count++] = i;
     }
-    const counts = [nn, nf, ns, nl];
-    for (let k = 0; k < this.meshes.length; k++) {
-      const mesh = this.meshes[k], old = this.picks[k], cur = next[k], n = counts[k];
-      for (let s = 0; s < mesh.count; s++) if (this.where[old[s]] === k + 1) this.where[old[s]] = 0;
-      for (let s = 0; s < n; s++) { this.where[cur[s]] = k + 1; this.at[cur[s]] = s; }
+    for (const set of this._sets) {
+      const { mesh, picks: old, next: cur, at, count: n } = set;
+      for (let s = 0; s < mesh.count; s++) at[old[s]] = -1;
+      for (let s = 0; s < n; s++) at[cur[s]] = s;
       let same = n === mesh.count;
       for (let s = 0; same && s < n; s++) same = cur[s] === old[s];
-      this.picks[k] = cur;
-      next[k] = old;
+      set.picks = cur;
+      set.next = old;
       if (same) continue; // (setMatrixAt / setColorAt keep the drawn copies of unchanged picks current)
       mesh.count = n;
       const A = mesh.instanceMatrix, C = mesh.instanceColor;
