@@ -148,6 +148,14 @@ export class StoryScreen {
     if (el && this.panel?.contains?.(el) && el.tagName === 'BUTTON' && !el.disabled) el.click();
   }
 
+  /** Game controller: L1 / R1 change the week, the focus going to its first open day. */
+  gamepadWeek(delta) {
+    if (!this.open) return;
+    const was = this.weekIndex;
+    this.switchWeek(delta);
+    if (this.weekIndex !== was) (this.cards.find((c) => !c.disabled) ?? this.focusables()[0])?.focus({ preventScroll: true });
+  }
+
   /** Game controller: B closes the story screen. */
   gamepadBack() {
     if (this.open) this.hide();

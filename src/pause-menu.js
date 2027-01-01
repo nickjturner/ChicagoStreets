@@ -49,6 +49,7 @@ const PAD_CONTROLS = [
   ['A / B / X / Y', 'Story phone: close (stick scrolls)'],
   ['D-PAD / STICK + A', 'Menus: move and pick'],
   ['B', 'Menus: back'],
+  ['L1 / R1', 'Story screen: change week'],
 ];
 const CONTROL_SETS = {
   pad: { label: 'GAME CONTROLLER', rows: PAD_CONTROLS },

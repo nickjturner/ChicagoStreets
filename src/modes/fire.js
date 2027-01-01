@@ -636,7 +636,10 @@ export class FireDispatch {
           this.stream.intensity -= k;
           if (this.stream.intensity <= 1e-4) { this.stream.intensity = 0; this.stream.out = 0; this.steamBurst(this.stream); }
         }
-        if (this.tank <= 0 && !this.emptyWarned) this.emptyWarned = true; // (the HUD already says FIND A HYDRANT)
+        if (this.tank <= 0 && !this.emptyWarned && (f.latent.length || f.hot.some((q) => q.intensity > 0))) { // (not if that put the last of it out)
+          this.emptyWarned = true;
+          this.hud.toast('OUT OF WATER — FIND A HYDRANT', 6000, 'water');
+        }
       }
       if (this.state === 'fire') { // (a release on an empty tank does not end the call)
         this.spreadFire(dt, f);
@@ -801,6 +804,7 @@ export class FireDispatch {
     this.refilling = true;
     this.tank = Math.min(1, this.tank + REFILL_RATE * dt);
     if (this.tank >= 0.999) this.refilling = false;
+    if (this.emptyWarned) this.hud.toast(null); // found one: the banner goes
     this.emptyWarned = false;
   }
 

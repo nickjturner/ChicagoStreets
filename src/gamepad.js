@@ -11,7 +11,7 @@
 //   Y (3)                             handbrake
 //   R1 (5)                            NOS (race; held like the N key, so each boost is a fresh press)
 //   X (2)                             change camera
-//   L1 (4)                            next radio station
+//   L1 (4)                            next radio station (on the story screen: previous week, and R1 next week)
 //   R3 (11, press the right stick)    kids control on / off (hard to hit by accident mid-drive)
 //   Select / Back (8)                 open / close the big map
 //   Start (9)                         open / close the pause menu

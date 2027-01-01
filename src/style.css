@@ -773,6 +773,12 @@ body:has(#story-screen.show) #hud {
   font-size: 30px;
   border: 3px solid var(--yellow);
 }
+/* the fire engine's tank is dry: under the HUD's water meter and any story notification */
+.hud-toast.water {
+  top: 172px;
+  background: rgba(150, 28, 30, 0.93);
+  border: 3px solid #fff;
+}
 /* the taxi's trip rating card */
 .hud-card {
   position: absolute;
@@ -1262,6 +1268,9 @@ body:has(#story-screen.show) #hud {
   }
   .hud-toast.caught {
     font-size: 19px;
+  }
+  .hud-toast.water {
+    top: 104px;
   }
   .hud-card {
     top: 92px;
@@ -2425,25 +2434,24 @@ body:has(#pause-menu.show) #hud {
   line-height: 1.3;
   color: #fff;
 }
-/* on a computer's screen the story notifications are read from further off: bigger */
+/* on a computer's screen the story notifications are read from further off: a little bigger */
 @media (min-width: 900px) and (min-height: 600px) {
   html:not(.touch-device) .cp-banner {
-    gap: 18px;
-    max-width: min(80vw, 860px);
-    padding: 14px 30px 14px 16px;
-    border-width: 4px;
-    border-radius: 26px;
+    gap: 13px;
+    max-width: min(80vw, 660px);
+    padding: 10px 22px 10px 12px;
+    border-radius: 20px;
   }
   html:not(.touch-device) .cp-banner-avatar .cp-avatar {
-    width: 76px;
-    height: 76px;
+    width: 54px;
+    height: 54px;
   }
   html:not(.touch-device) .cp-banner-name {
-    margin-bottom: 4px;
-    font-size: 17px;
+    margin-bottom: 3px;
+    font-size: 13px;
   }
   html:not(.touch-device) .cp-banner-text {
-    font-size: 24px;
+    font-size: 18px;
   }
 }
 @media (max-height: 520px) {

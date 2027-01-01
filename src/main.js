@@ -21,7 +21,7 @@ import { DrawDistance } from './draw-distance.js';
 import { Sight } from './sight.js';
 import { HUD } from './hud.js';
 import { Input } from './input.js';
-import { GamepadControls } from './gamepad.js';
+import { GamepadControls, PAD_BUTTON } from './gamepad.js';
 import { openPhone } from './story/open-phone.js';
 import { TouchControls, isTouchDevice } from './touch-controls.js';
 import { Winter } from './winter.js';
@@ -904,7 +904,7 @@ void RE_IndirectDiffuse_Toon(`,
   gamepad = new GamepadControls(input, {
     onCamera: () => { if (!input.menu) cycleCamera(); }, // (other menus keep their own buttons)
     onPause: () => togglePause(),
-    onRadio: () => { if (!input.menu) audio.nextStation(); },
+    onRadio: () => { if (storyScreen.open) storyScreen.gamepadWeek(-1); else if (!input.menu) audio.nextStation(); }, // (L1)
     onMap: () => { if (!carSelect.open && !pauseMenu.open && !storyScreen.open) hud.toggleBigMap(); },
     onKids: () => { if (!input.menu) setKidsControl(!kidsOn); }, // (R3, pressing the right stick: like K)
     isMenuOpen: () => pauseMenu.open || carSelect.open || storyScreen.open,
@@ -926,6 +926,8 @@ void RE_IndirectDiffuse_Toon(`,
       else if (storyScreen.open) storyScreen.gamepadBack();
     },
   });
+
+  gamepad.onButton(PAD_BUTTON.R1, () => { if (storyScreen.open) storyScreen.gamepadWeek(1); }); // (driving, R1 is the NOS)
 
   // Dev handle for debugging / automated checks.
   if (import.meta.env.DEV) window.__chicago = {
