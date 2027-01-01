@@ -1131,7 +1131,19 @@ function buildDockFurniture({ B, world }) {
 // ===========================================================================================================================
 // The pier's ground works, its props and its people (executed after the landmarks, before the crowd is built).
 // ===========================================================================================================================
+/** How busy the pier is at a spot, against a busy shopping street (1): that on the south side from the city to the grand
+ *  stair, some people up on the terrace and at the gateway, few along the north side and further out. */
+function pierBusy(x, z) {
+  const FEW = 0.2, BUSY = 1.4; // (Dock Street's one boardwalk carries about what a street's two sidewalks do)
+  if (x < 1346) return 0.5; // the gateway plaza
+  if (z > zAt(DOCK_C, x) - 14) return BUSY - (BUSY - FEW) * Math.min(1, Math.max(0, (x - SX1) / 60)); // Dock Street, thinning out past the stair
+  if (x > T_X0 && x < T_X1 && z > -692) return 0.4; // the terrace
+  return FEW;
+}
+
 export function buildNavyPier(ctx) {
+  ctx.pierBusy = pierBusy;
+  ctx.onTerrace = (x, z, r = 0.45) => x > T_X0 && x < T_X1 && z > -692 && z < -612 && ctx.surface.heightAt(x, z) > TERRACE_TOP - 0.01 && !ctx.world.hits(x, z, r);
   buildDecks(ctx);
   buildCarousel(ctx);
   buildTerrace(ctx);
@@ -1139,18 +1151,17 @@ export function buildNavyPier(ctx) {
   buildGateway(ctx);
   buildDockFurniture(ctx);
   const { map } = ctx, g = map.navyPier?.gateway ?? { fx: 1300.5, fz: -657.5 };
-  // --- designed walk lines for the sidewalk crowd ([retail, office, night, quiet, transit, pier]) ---
-  const walkBoard = [0.35, 0, 0.5, 0, 0, 1], walkWheel = [0.3, 0, 0.55, 0, 0, 1], walkGate = [0.5, 0, 0.35, 0, 0, 1], walkSpur = [0.4, 0, 0.4, 0, 0, 1];
+  // --- designed walk lines for the sidewalk crowd (how busy each is: pierBusy) ---
   ctx.crowdWalks = [
-    { pts: sampleX(1372, 2096, 6, (x) => [x, southDeckMid(x)]), closed: false, w: walkBoard }, // South Dock boardwalk
-    { pts: sampleX(1374, 2096, 14, (x) => [x, northDeckMid(x)]), closed: false, w: walkBoard }, // North Dock boardwalk
-    { pts: circleRing(1558.7, -662, 22.0, 44), closed: true, w: walkWheel }, // the wheel plaza
-    { pts: [[2134, -718.8], [2150, -719.4], [2185, -720.4], [2215, -721.0], [2245, -720.0], [2265, -716.0], [2280, -705.0], [2286.5, -690.0], [2286.5, -670.0], [2281.0, -652.0], [2270.0, -642.0], [2252.0, -635.8], [2200.0, -632.9], [2142.0, -632.3]], closed: false, w: walkWheel }, // the east crescent
-    { pts: circleRing(g.fx, g.fz, 13.8, 36), closed: true, w: walkGate }, // the gateway fountain ring
-    { pts: [[g.fx + 13.6, g.fz], [1318, g.fz], [1341.5, g.fz]], closed: false, w: walkSpur }, // east spur to N Streeter Dr
-    { pts: [[g.fx - 13.6, g.fz], [1270, g.fz]], closed: false, w: walkSpur }, // west spur
-    { pts: [[g.fx, g.fz - 13.6], [g.fx, -688], [1310, -690], [1338, -690]], closed: false, w: walkSpur }, // north spur to the info tower
-    { pts: [[g.fx, g.fz + 13.6], [g.fx + 0.5, -636], [g.fx + 3, -626]], closed: false, w: walkSpur }, // south spur into the gardens
+    { pts: sampleX(1372, 2096, 6, (x) => [x, southDeckMid(x)]), closed: false }, // South Dock boardwalk
+    { pts: sampleX(1374, 2096, 14, (x) => [x, northDeckMid(x)]), closed: false }, // North Dock boardwalk
+    { pts: circleRing(1558.7, -662, 22.0, 44), closed: true }, // the wheel plaza
+    { pts: [[2134, -718.8], [2150, -719.4], [2185, -720.4], [2215, -721.0], [2245, -720.0], [2265, -716.0], [2280, -705.0], [2286.5, -690.0], [2286.5, -670.0], [2281.0, -652.0], [2270.0, -642.0], [2252.0, -635.8], [2200.0, -632.9], [2142.0, -632.3]], closed: false }, // the east crescent
+    { pts: circleRing(g.fx, g.fz, 13.8, 36), closed: true }, // the gateway fountain ring
+    { pts: [[g.fx + 13.6, g.fz], [1318, g.fz], [1341.5, g.fz]], closed: false }, // east spur to N Streeter Dr
+    { pts: [[g.fx - 13.6, g.fz], [1270, g.fz]], closed: false }, // west spur
+    { pts: [[g.fx, g.fz - 13.6], [g.fx, -688], [1310, -690], [1338, -690]], closed: false }, // north spur to the info tower
+    { pts: [[g.fx, g.fz + 13.6], [g.fx + 0.5, -636], [g.fx + 3, -626]], closed: false }, // south spur into the gardens
   ];
   // --- linger spots ([x, z, radius, facing yaw, people at full flow, hour curve, season]) ---
   const DAY = [[0, 0.03], [6, 0.04], [8, 0.18], [10, 0.5], [12.5, 0.85], [15, 0.8], [17.5, 0.7], [19, 0.55], [20.5, 0.4], [22, 0.18], [23.5, 0.05], [24, 0.03]];
@@ -1159,7 +1170,8 @@ export function buildNavyPier(ctx) {
   const SHOW = [[0, 0.03], [10, 0.04], [16.5, 0.1], [18.25, 0.55], [19.25, 0.95], [20.25, 1], [21.25, 0.7], [22.25, 0.35], [23.25, 0.08], [24, 0.03]];
   const BAR = [[0, 0.1], [1.5, 0.05], [6, 0.03], [11, 0.15], [12.5, 0.5], [15, 0.75], [17.5, 0.9], [19.5, 1], [21, 0.85], [22.5, 0.6], [23.5, 0.3], [24, 0.1]];
   const fx = g.fx, fz = g.fz, P2 = Math.PI / 2;
-  const sp = (x, z, r, yaw, cap, curve, season = null) => ({ x, z, r, yaw, cap, curve, season, w: [0.3, 0, 0.55, 0, 0, 1] });
+  // (past the terrace, half as many at each)
+  const sp = (x, z, r, yaw, cap, curve, season = null) => ({ x, z, r, yaw, cap: x > T_X1 ? Math.ceil(cap / 2) : cap, curve, season, w: [0.3, 0, 0.55, 0, 0, 1] });
   ctx.crowdSpots = [
     // the wheel: queue at the ticket window, photographs and the funnel-cake cart
     sp(1567.6, -662.2, 1.15, P2, 8, EVE, 'summer'), sp(1567.6, -664.0, 1.0, P2, 5, DAY, 'summer'),
