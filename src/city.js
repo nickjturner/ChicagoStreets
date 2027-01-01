@@ -55,6 +55,7 @@ import { buildGasStations } from './gas-stations.js';
 import { prepKerbs, buildStreetParking, ParkedCars } from './street-parking.js';
 import { AlleyDumpsters } from './alley-dumpsters.js';
 import { prepBuckingham, buildBuckingham } from './buckingham.js';
+import { prepNavyPier, buildNavyPier } from './navy-pier.js';
 import { buildStreetDining } from './street-dining.js';
 import { planRoadWorks, buildRoadWorks } from './road-works.js';
 import { planCraneSites, planScaffoldLocations, buildCraneSites, updateCraneSites } from './crane-sites.js';
@@ -191,6 +192,7 @@ export async function buildCity(map, { focus = null } = {}) {
   await breathe();
   prepKerbs(map); // the street-parking bays the bake stepped back into the sidewalks (map.curbAt for curb furniture)
   prepSignature(map); // the churches, the casino, two skyline tops: their real heights, no shop fronts on the churches (signature.js)
+  prepNavyPier(map); // clear the generic park, garden and plaza shapes on Navy Pier: navy-pier.js rebuilds them
   const terrain = initTerrain(map); // must exist before anything is draped
   await breathe();
   const B = new StaticBuilder();
@@ -274,6 +276,7 @@ export async function buildCity(map, { focus = null } = {}) {
   buildRailings(ctx);
   ctx.dividers = buildDividers(ctx); // the concrete wall down the median between the local N Lake Shore Dr and the Drive
   buildLandmarks(ctx);
+  buildNavyPier(ctx);
   await breathe();
   buildGrantParkSouth(ctx, [...(map.landmarks?.some((l) => l.kind === 'field') ? GRANT_PARK_SOUTH : []), ...COURTS]); // ballfields down by Roosevelt; tennis / pickleball where they really are
   buildLakeShorePark(ctx); // the running track and the tennis courts behind the Museum of Contemporary Art

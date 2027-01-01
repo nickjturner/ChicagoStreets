@@ -31,6 +31,7 @@ import * as gothic from './churches.js';
 import { waterTower } from './water-tower.js';
 import { operaHouse } from './opera-house.js';
 import { tribuneTower } from './tribune-tower.js';
+import { buildPierWheel } from './navy-pier.js';
 import { WINTER } from './calendar.js';
 
 const UP = [0, 1, 0];
@@ -283,9 +284,9 @@ insetRing.flip = (ring, d) => insetRing(ring.slice().reverse(), d);
 /** Footprint grown outward by d: insetRing's mitred corners mirrored through the originals. */
 const outsetRing = (ring, d) => insetRing(ring, d).map(([x, z], i) => [2 * ring[i][0] - x, 2 * ring[i][1] - z]);
 
-let petalGeo = null, petalOpenGeo = null;
 // one of Marina City's parking decks, seen from below: its edge and underside
 const DECK = mergeGeometries([new THREE.CylinderGeometry(1, 1, 1, 16, 1, true), new THREE.CircleGeometry(1, 16).rotateX(Math.PI / 2).translate(0, -0.5, 0)]);
+let petalGeo = null, petalOpenGeo = null;
 /**
  * Marina City's scalloped "corncob" balcony slab (outer radius 10.4, inner cusp 8.3): 16 scallops of 3 points,
  * two of them out near the scallop's shoulders so it still reads round (188 triangles; spaced evenly they'd zig-zag).
@@ -1659,66 +1660,9 @@ const BUILDERS = {
     occlude(occluders, [ring], H);
   },
 
-  // Navy Pier's Centennial Wheel: two white A-frame legs carry the axle; the rim, spokes and 42
-  // gondolas turn slowly (animated), gondolas hanging level.
+  // Navy Pier's Centennial Wheel: built and driven by navy-pier.js (buildPierWheel).
   wheel(ctx, lm) {
-    const { B, world } = ctx;
-    const white = '#f3f5f9';
-    const R = 27, HUB = 31, gy = groundAt(lm.x, lm.z);
-    // boarding platform + A-frame legs either side of the wheel plane (axle runs east–west)
-    B.box(lm.x - 6, SLAB_H, lm.z - 9, lm.x + 6, SLAB_H + 1.2, lm.z + 9, '#d9dde6');
-    for (const sx of [-3.2, 3.2]) {
-      for (const sz of [-15, 15]) B.beam(lm.x + sx * 2.2, SLAB_H, lm.z + sz, lm.x + sx, HUB, lm.z, 1.3, white);
-      B.beam(lm.x + sx * 1.7, 12, lm.z - 9.6, lm.x + sx * 1.7, 12, lm.z + 9.6, 0.8, white); // cross brace
-      for (const sz of [-15, 15]) world.addCircle(lm.x + sx * 2.2, lm.z + sz, 1.0);
-    }
-    world.addBox(lm.x - 6, lm.z - 9, lm.x + 6, lm.z + 9);
-    const group = new THREE.Group();
-    group.position.set(lm.x, gy + HUB, lm.z);
-    const mat = toon(white);
-    const rotor = new THREE.Group();
-    for (const sx of [-1.6, 1.6]) {
-      const rim = new THREE.Mesh(new THREE.TorusGeometry(R, 0.45, 6, 72).rotateY(Math.PI / 2).translate(sx, 0, 0), mat);
-      rotor.add(rim);
-    }
-    const spokes = [];
-    for (let i = 0; i < 21; i++) {
-      const a = (i / 21) * Math.PI * 2;
-      for (const sx of [-1.6, 1.6]) {
-        const g = new THREE.CylinderGeometry(0.12, 0.12, R, 4).translate(0, R / 2, 0).rotateX(a).translate(sx * 0.4, 0, 0);
-        spokes.push(g);
-      }
-    }
-    const hub = new THREE.CylinderGeometry(1.4, 1.4, 4.2, 12).rotateZ(Math.PI / 2);
-    const merged = mergeGeos([...spokes, hub]);
-    rotor.add(new THREE.Mesh(merged, mat));
-    group.add(rotor);
-    // gondolas: instanced, re-placed each frame so they hang level as the wheel turns
-    const N = 42;
-    const cabin = mergeGeos([
-      new THREE.BoxGeometry(2.2, 2.0, 2.6).translate(0, -1.4, 0),
-      new THREE.BoxGeometry(2.4, 0.3, 2.8).translate(0, -0.25, 0),
-      new THREE.BoxGeometry(0.2, 0.6, 0.2).translate(0, 0.1, 0),
-    ]);
-    const gond = new THREE.InstancedMesh(cabin, toon('#8cc3e3'), N);
-    gond.frustumCulled = false;
-    group.add(gond);
-    for (const m of group.children) { m.castShadow = true; }
-    const M = new THREE.Matrix4();
-    let angle = 0;
-    const update = (dt) => {
-      angle += dt * 0.07; // one turn every ~90 s
-      rotor.rotation.x = angle;
-      for (let i = 0; i < N; i++) {
-        const a = angle + (i / N) * Math.PI * 2;
-        M.makeTranslation(0, Math.cos(a) * (R + 0.4), Math.sin(a) * (R + 0.4));
-        gond.setMatrixAt(i, M);
-      }
-      gond.instanceMatrix.needsUpdate = true;
-    };
-    update(0);
-    (ctx.dynamic ??= []).push(group);
-    (ctx.animated ??= []).push({ update });
+    return buildPierWheel(ctx, lm);
   },
 };
 
@@ -1739,24 +1683,6 @@ function fireEngine(B, x, y, z, nx, nz) {
     const [px, py, pz] = at(a, l, 0.55);
     B.geometry(GEO.cyl8, place(px, py, pz, 0.55, 0.4, 0.55, rot + Math.PI / 2, 0, Math.PI / 2), '#2a2c36');
   }
-}
-
-function mergeGeos(list) {
-  const geos = list.map((g) => (g.index ? g.toNonIndexed() : g));
-  let n = 0;
-  for (const g of geos) n += g.attributes.position.count;
-  const pos = new Float32Array(n * 3), nrm = new Float32Array(n * 3);
-  let o = 0;
-  for (const g of geos) {
-    if (!g.attributes.normal) g.computeVertexNormals();
-    pos.set(g.attributes.position.array, o * 3);
-    nrm.set(g.attributes.normal.array, o * 3);
-    o += g.attributes.position.count;
-  }
-  const out = new THREE.BufferGeometry();
-  out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  out.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
-  return out;
 }
 
 export function buildLandmarks(ctx) {

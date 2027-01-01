@@ -36,7 +36,7 @@ import { crowdCut, CROWD_FEAT, CLOSE_FEAT } from './people.js';
 import { crowdMaterial } from './materials.js';
 import { WARDROBE, gaitStep, gaitAttr, strideScale, GAIT_APART, STRIDE_MAX } from './crowd.js';
 import { groundAt } from './terrain.js';
-import { MONTH } from './calendar.js';
+import { MONTH, WINTER, SUMMER } from './calendar.js';
 import { mulberry32, SLAB_H } from './mapData.js';
 import { buildLStairs } from './l-stairs.js';
 import { Crosswalks } from './crosswalks.js';
@@ -46,11 +46,12 @@ import { Crosswalks } from './crosswalks.js';
 // kept (m); spawn: new ones a bookkeeping tick at most; shadowR: within this a walker casts (m from the camera); animR:
 // past this one stands still in the shader; group: the most waiting at one kerb to cross.
 const BUDGET = {
-  desktop: { active: 320, radius: 130, spawn: 10, shadowR: 38, animR: 50, buildMs: 3, group: 10, close: 28 },
-  phone: { active: 160, radius: 95, spawn: 6, shadowR: 34, animR: 45, buildMs: 2, group: 6, close: 12 },
+  desktop: { active: 400, radius: 130, spawn: 12, shadowR: 38, animR: 50, buildMs: 3, group: 10, close: 28 },
+  phone: { active: 200, radius: 95, spawn: 8, shadowR: 34, animR: 45, buildMs: 2, group: 6, close: 12 },
 };
 const CROSS_P = 0.6; // the chance a walker going by a crossing's kerb turns off to cross
 const isPhone = () => typeof document !== 'undefined' && !!document.documentElement?.classList.contains('touch-device');
+const PIER_WINTER = WINTER || MONTH === 11 || MONTH === 3; // (the pier's winter wardrobe runs November–March)
 
 // --- the day ------------------------------------------------------------------------------------------------------------
 // Each zone's density through the day (Chicago hour → 0…1): the office core fills for the morning and evening rushes and
@@ -62,10 +63,11 @@ const CURVES = {
   night: [[0, 0.3], [2, 0.18], [3, 0.04], [5, 0.02], [8, 0.18], [12, 0.35], [17, 0.45], [18.75, 0.95], [19.5, 1], [20.25, 0.55], [22.25, 0.95], [23, 0.65], [24, 0.3]],
   quiet: [[0, 0.03], [5, 0.01], [7, 0.18], [8, 0.32], [12, 0.28], [17.5, 0.38], [20, 0.18], [22, 0.07], [24, 0.03]],
   transit: [[0, 0.05], [5, 0.05], [7, 0.55], [8, 1], [9.5, 0.35], [16.5, 0.5], [17.5, 1], [19, 0.35], [22.5, 0.45], [24, 0.05]],
+  pier: [[0, 0.05], [5, 0.04], [7, 0.12], [9, 0.4], [11, 0.75], [13, 1], [16, 0.95], [18.5, 0.85], [20.5, 0.7], [22, 0.4], [23.5, 0.14], [24, 0.05]],
 };
 const ZONES = ['retail', 'office', 'night', 'quiet'];
-// walkers a metre of walk line at a zone's full flow (curve 1); the transit boost near a station or stop
-const BASE = { retail: 0.26, office: 0.22, night: 0.28, quiet: 0.055, transit: 0.16 };
+// walkers a metre of walk line at a zone's full flow (curve 1); the transit boost near a station or stop; the pier's own crowd
+const BASE = { retail: 0.26, office: 0.22, night: 0.28, quiet: 0.055, transit: 0.16, pier: 0.42 };
 const curve = (K, h) => {
   h = ((h % 24) + 24) % 24;
   for (let i = 1; i < K.length; i++) if (h <= K[i][0]) { const [h0, v0] = K[i - 1], [h1, v1] = K[i]; return v0 + ((v1 - v0) * (h - h0)) / (h1 - h0); }
@@ -83,14 +85,16 @@ const ARCHS = Object.keys(ARCH);
 /** The hour's mix of who's out on a spot with zone weights w (retail, office, night, quiet): shares of ARCHS. */
 function mixAt(h, w) {
   const rush = Math.max(curve(CURVES.office, h) - 0.3, 0) * 1.4, late = h >= 0.5 && h < 5.5 ? 1 : 0;
-  const m = [(w[1] + 0.3 * w[3]) * (0.15 + rush) + 0.05, w[0] * curve(CURVES.retail, h) + 0.05 * w[3],
-    w[2] * curve(CURVES.night, h) * (h > 16 || h < 3 ? 1 : 0.3), late * 1.5 + 0.02];
+  const P = w[5] ?? 0, cp = P * curve(CURVES.pier, h); // (the pier: strollers in the evening, a few shoppers by day)
+  const m = [(w[1] + 0.3 * w[3]) * (0.15 + rush) + 0.05, w[0] * curve(CURVES.retail, h) + 0.05 * w[3] + cp * 0.35,
+    w[2] * curve(CURVES.night, h) * (h > 16 || h < 3 ? 1 : 0.3) + cp * 0.85, late * 1.5 + 0.02];
   const s = m[0] + m[1] + m[2] + m[3];
   return m.map((v) => v / s);
 }
 
 // --- the walk lines -----------------------------------------------------------------------------------------------------
 const STEP = 1.5; // m between samples along a walk line
+const WCH = 6; // weights a sample carries: retail, office, night, quiet, transit, pier
 const SLICE = 32; // samples a block's build lays out between checks of the time budget (Walkways.ensure)
 const OFF = 2.1; // m in from the kerb (the block's edge) to the middle lane
 const LANES = [-1.2, -0.6, 0, 0.6, 1.2]; // m across the line (− towards the kerb)
@@ -157,9 +161,48 @@ class Walkways {
       }
     }
     this.runs = [];
-    this.cells = new Map(); // CELL squares → { refs: [run, i]…, w: Σ zone weights (+ transit) }
+    this.cells = new Map(); // CELL squares → { refs: [run, i]…, w: Σ zone weights (+ transit, + pier) }
     this.queue = [];
     this.cross = new Crosswalks(ctx);
+    this.buildCustom(); // (the Navy Pier's designed walk lines: ctx.crowdWalks)
+  }
+  /** The walk lines given ready-made (ctx.crowdWalks: { pts, closed, w } — the pier's boardwalks, plazas and loops), filed as runs. */
+  buildCustom() {
+    const { onSidewalk, surface } = this.ctx;
+    for (const cw of this.ctx.crowdWalks ?? []) {
+      const P = cw.pts;
+      if (!P || P.length < 2) continue;
+      const closed = !!cw.closed, nP = P.length, segs = closed ? nP : nP - 1, Ls = [];
+      let total = 0;
+      for (let e = 0; e < segs; e++) { const p = P[e], q = P[(e + 1) % nP], l = Math.hypot(q[0] - p[0], q[1] - p[1]); Ls.push(l); total += l; }
+      if (total < 12) continue;
+      const n = Math.round(total / STEP), wv = cw.w && cw.w.length >= WCH ? cw.w : [0, 0, 0, 0, 0, 1];
+      if (n < 8) continue;
+      const run = { n, closed, x: new Float32Array(n), z: new Float32Array(n), y: new Float32Array(n), tx: new Float32Array(n), tz: new Float32Array(n),
+        nx: new Float32Array(n), nz: new Float32Array(n), mask: new Uint8Array(n), w: new Float32Array(n * WCH) };
+      let any = false;
+      for (let k = 0; k < n; k++) {
+        let s = (k * total) / n, e = 0;
+        while (e < segs - 1 && s > Ls[e]) { s -= Ls[e]; e++; }
+        const p = P[e], q = P[(e + 1) % nP], l = Ls[e] || 1, f = Math.min(1, Math.max(0, s / l));
+        const x = p[0] + (q[0] - p[0]) * f, z = p[1] + (q[1] - p[1]) * f, tx = (q[0] - p[0]) / l, tz = (q[1] - p[1]) / l, nx = -tz, nz = tx;
+        run.x[k] = x; run.z[k] = z; run.tx[k] = tx; run.tz[k] = tz; run.nx[k] = nx; run.nz[k] = nz;
+        run.y[k] = groundAt(x, z) + (surface?.heightAt?.(x, z) ?? 0);
+        let mask = 0;
+        for (let j = 0; j < LANES.length; j++) if (!onSidewalk || onSidewalk(x + nx * LANES[j], z + nz * LANES[j], 0.3)) mask |= 1 << j;
+        run.mask[k] = mask; if (mask) any = true;
+        run.w.set(wv, k * WCH);
+      }
+      if (!any) continue;
+      for (let k = 0; k < n; k++) {
+        const ck = KEY(Math.floor(run.x[k] / CELL), Math.floor(run.z[k] / CELL));
+        let c = this.cells.get(ck);
+        if (!c) this.cells.set(ck, (c = { refs: [], w: new Float32Array(WCH), cx: (Math.floor(run.x[k] / CELL) + 0.5) * CELL, cz: (Math.floor(run.z[k] / CELL) + 0.5) * CELL }));
+        c.refs.push(run, k);
+        for (let q = 0; q < WCH; q++) c.w[q] += wv[q];
+      }
+      this.runs.push(run);
+    }
   }
   /** Build the blocks round (x, z) out to r, nearest first, for at most `ms` (all of them if ms is Infinity). A block is
    *  laid out a slice at a time (build yields): a big one (Grant Park's, Millennium Park's) took 10–40 ms in one go, a
@@ -218,22 +261,22 @@ class Walkways {
     for (const sp of spans) {
       if (sp.n < 8) continue; // (under 12 m: a nook, not a walk)
       const n = sp.n, run = { n, closed: sp.closed, x: new Float32Array(n), z: new Float32Array(n), y: new Float32Array(n), tx: new Float32Array(n), tz: new Float32Array(n),
-        nx: new Float32Array(n), nz: new Float32Array(n), mask: new Uint8Array(n), w: new Float32Array(n * 5) };
+        nx: new Float32Array(n), nz: new Float32Array(n), mask: new Uint8Array(n), w: new Float32Array(n * WCH) };
       const ws = new Array(n);
       for (let k = 0; k < n; k++) {
         const s = S[(sp.from + k) % S.length];
         run.x[k] = s.x; run.z[k] = s.z; run.tx[k] = s.tx; run.tz[k] = s.tz; run.nx[k] = s.nx; run.nz[k] = s.nz; run.mask[k] = s.mask;
         run.y[k] = groundAt(s.x, s.z) + (surface?.heightAt?.(s.x, s.z) ?? 0);
-        run.w.set((ws[k] = this.zoneOf(s.x, s.z)), k * 5);
+        run.w.set((ws[k] = this.zoneOf(s.x, s.z)), k * WCH);
         if (k % (SLICE * 4) === SLICE * 4 - 1) yield; // (the ground and zone lookups: cheaper than the five lane tests)
       }
       // (filed for spawning only once it's whole: no one is put on a run that's half laid out)
       for (let k = 0; k < n; k++) {
         const w = ws[k], s = S[(sp.from + k) % S.length], ck = KEY(Math.floor(s.x / CELL), Math.floor(s.z / CELL));
         let c = this.cells.get(ck);
-        if (!c) this.cells.set(ck, (c = { refs: [], w: new Float32Array(5), cx: (Math.floor(s.x / CELL) + 0.5) * CELL, cz: (Math.floor(s.z / CELL) + 0.5) * CELL }));
+        if (!c) this.cells.set(ck, (c = { refs: [], w: new Float32Array(WCH), cx: (Math.floor(s.x / CELL) + 0.5) * CELL, cz: (Math.floor(s.z / CELL) + 0.5) * CELL }));
         c.refs.push(run, k);
-        for (let q = 0; q < 5; q++) c.w[q] += w[q];
+        for (let q = 0; q < WCH; q++) c.w[q] += w[q];
       }
       this.runs.push(run);
       made.push(run);
@@ -249,13 +292,13 @@ class Walkways {
         run.hooks ??= new Map();
         (run.hooks.get(bk) ?? run.hooks.set(bk, []).get(bk)).push(E);
         E.runs.push(run);
-        E.w ??= run.w.subarray(bk * 5, bk * 5 + 5); // (how busy a corner it is, and with whom)
+        E.w ??= run.w.subarray(bk * WCH, bk * WCH + WCH); // (how busy a corner it is, and with whom)
       }
     }
   }
 }
 
-/** The zone weights of a spot: [retail, office, night, quiet, transit], each 0…1 (the first four summing to 1). */
+/** The zone weights of a spot: [retail, office, night, quiet, transit, pier], each 0…1 (the first four summing to 1·(1 − pier)). */
 function zoneWeights(ctx) {
   const map = ctx.map, R = 30, G = 30, grid = new Map();
   const put = (x, z, kind) => { const k = KEY(Math.floor(x / G), Math.floor(z / G)); (grid.get(k) ?? grid.set(k, []).get(k)).push([x, z, kind]); };
@@ -291,7 +334,9 @@ function zoneWeights(ctx) {
     const retail = Math.min(1, (shop + 0.5 * food) / 4), office = Math.min(1, tower / 4), night = Math.min(1, bar / 3 + Math.max(0, theatre) * 1.6);
     let quiet = Math.max(0, 1 - retail - office - night);
     const s = retail + office + night + quiet;
-    return [retail / s, office / s, night / s, quiet / s, Math.max(0, tr)];
+    // (Navy Pier: the pier slab and the gateway block are a crowd of their own all day, whatever the shops say)
+    const p = (x > 1335 && x < 2303 && z > -736 && z < -583) || (x > 1258 && x < 1346 && z > -701 && z < -584) ? 1 : 0, k = 1 - p;
+    return [(k * retail) / s, (k * office) / s, (k * night) / s, (k * quiet) / s, Math.max(0, tr), p];
   };
 }
 
@@ -309,7 +354,7 @@ export class SidewalkCrowd {
     this.B = isPhone() ? BUDGET.phone : BUDGET.desktop;
     this.rng = mulberry32(7342);
     this.walkways = new Walkways(ctx, zoneWeights(ctx));
-    this.season = MONTH >= 11 || MONTH <= 3 ? 'winter' : 'summer';
+    this.season = PIER_WINTER ? 'winter' : 'summer';
     this.cuts = WARDROBE.CUTS[this.season];
     const mat = crowdMaterial(), cap = this.B.active;
     this.group = new THREE.Group();
@@ -347,6 +392,8 @@ export class SidewalkCrowd {
     this.time = 0;
     this.crossActive = new Set(); // kerb ends with someone waiting
     this.inRoad = []; // walkers out on a crosswalk (or stepping off for one): the traffic waits for them
+    // the linger spots (ctx.crowdSpots: the wheel queue, the fountain ring, the beer garden …) and who stands at each
+    this.lingers = (ctx.crowdSpots ?? []).map((s) => ({ ...s, people: [], w: s.w ?? [0, 0, 0, 0, 0, 1], t: 0 }));
   }
 
   /** The game's pieces (main.js): the player's car, the traffic (its knocked cars; its sight test), the clock. */
@@ -387,7 +434,9 @@ export class SidewalkCrowd {
   density(c, h) { // walkers a sample in cell c at hour h (its samples' zone weights, summed)
     let d = 0;
     for (let z = 0; z < 4; z++) d += c.w[z] * BASE[ZONES[z]] * curve(CURVES[ZONES[z]], h);
-    return (d + c.w[4] * BASE.transit * curve(CURVES.transit, h)) * STEP;
+    // (the pier: a summer crowd, a thinner winter one)
+    const sp = SUMMER ? 1.3 : WINTER ? 0.55 : 1; // (the calendar's summer and winter months; the shoulder months in between)
+    return (d + c.w[4] * BASE.transit * curve(CURVES.transit, h) + c.w[5] * BASE.pier * curve(CURVES.pier, h) * sp) * STEP;
   }
   spawn(px, pz, R, inSight) {
     const W = this.walkways, h = this.hour, cells = [];
@@ -411,7 +460,7 @@ export class SidewalkCrowd {
       if (!lanes.length) continue;
       const lane = LANES[lanes[Math.floor(r() * lanes.length)]], x = run.x[i] + run.nx[i] * lane, z = run.z[i] + run.nz[i] * lane, y = run.y[i];
       if (!inSight && this.noticed(x, y, z)) continue; // (never popping up in view: user, 2026-12-29)
-      this.add(run, i, lane, run.w.subarray(i * 5, i * 5 + 5));
+      this.add(run, i, lane, run.w.subarray(i * WCH, i * WCH + WCH));
       return true;
     }
     return false;
@@ -439,7 +488,7 @@ export class SidewalkCrowd {
     const cut = Math.floor(r() * this.cuts.length) % this.cuts.length, [cn, look] = this.cuts[cut].split(':');
     const darks = ['#24242c', '#2f3d5c', '#3a3b44', '#2a2d38', '#1f4f7a', '#5a5f6e'];
     Object.assign(p, {
-      arch, archName: ARCHS[a], cut, transit: null, path: null, then: null, resume: null, faceYaw: null, gone: false,
+      arch, archName: ARCHS[a], cut, transit: null, linger: null, path: null, then: null, resume: null, faceYaw: null, gone: false,
       cross: null, hk: -1, lastCross: null, crossedAt: -1e9, lean: 0, hop: 0, laneQuick: false,
       speed: arch.speed[0] + r() * (arch.speed[1] - arch.speed[0]), v: 0, state: 'walk', t: 0, flee: null,
       phase: r() * 6.283, amp: 0, off: r() * 6.283, yaw: 0, gv: 0, sl: 1.44,
@@ -450,7 +499,11 @@ export class SidewalkCrowd {
     p.gk = strideScale(p.off, look === 'f' && cn === 'tee'); // (their own stride; a skirt's shorter)
     return p;
   }
-  remove(k) { const p = this.walkers[k]; this.walkers[k] = this.walkers[this.walkers.length - 1]; this.walkers.pop(); p.run = null; this.free.push(p); }
+  remove(k) {
+    const p = this.walkers[k]; this.walkers[k] = this.walkers[this.walkers.length - 1]; this.walkers.pop(); p.run = null;
+    if (p.linger) { const L = p.linger.people, i = L.indexOf(p); if (i >= 0) L.splice(i, 1); p.linger = null; }
+    this.free.push(p);
+  }
 
   /** Where a walker on its run stands: the line at its (fractional) sample, out by its lane. */
   place(p) {
@@ -478,7 +531,7 @@ export class SidewalkCrowd {
     this.stats.blocksQueued = this.walkways.ensure(C.x, C.z, B.radius + 40, Math.max(0, budget));
     this.buildSpent = (this.buildSpent ?? 0) + performance.now() - t;
     this.time += dt;
-    if ((this.clock -= dt) <= 0 || !this.filled) { this.clock = TICK; this.census(C); }
+    if ((this.clock -= dt) <= 0 || !this.filled) { const first = !this.filled; this.clock = TICK; this.census(C); this.linger(first); }
     this.transit(Math.min(dt, 0.1), C);
     this.crossings(Math.min(dt, 0.1));
     // (the player's car this step: walkers see it standing in their way, and step round it)
@@ -501,13 +554,13 @@ export class SidewalkCrowd {
     // gone: past the edge, and the surplus when the street empties out — only where nobody would see them go
     for (let k = this.walkers.length - 1; k >= 0; k--) {
       const p = this.walkers[k], d = Math.hypot(p.x - pl.x, p.z - pl.z);
-      if (p.state === 'flee' || p.transit || p.cross) continue; // (a stop's, a station's or a crossing's: theirs to send off)
+      if (p.state === 'flee' || p.transit || p.cross || p.linger) continue; // (a stop's, a station's, a crossing's or a spot's: theirs to send off)
       if (d > R + 15 && !this.noticed(p.x, p.y, p.z)) this.remove(k);
     }
     let over = this.walkers.length - target - 6;
     if (over > 0) for (let k = this.walkers.length - 1; k >= 0 && over > 0; k--) {
       const p = this.walkers[k];
-      if (p.state !== 'flee' && !p.transit && !p.cross && !this.noticed(p.x, p.y, p.z)) { this.remove(k); over--; }
+      if (p.state !== 'flee' && !p.transit && !p.cross && !p.linger && !this.noticed(p.x, p.y, p.z)) { this.remove(k); over--; }
     }
     // new: out of sight (at the start everywhere: the first frame shows them already out)
     const first = !this.filled;
@@ -589,7 +642,7 @@ export class SidewalkCrowd {
       const hk = ((Math.round(p.i) % R.n) + R.n) % R.n;
       if (hk !== p.hk) { p.hk = hk; const H = R.hooks?.get(hk); if (H && this.crossWant(p, H)) continue; }
       // a moment's stop: a shop window (facing in), a friend, a phone
-      const w = R.w[k * 5];
+      const w = R.w[k * WCH];
       if (r() < p.arch.stop * dt * (p.archName === 'shopper' ? 0.3 + w * 1.4 : 1)) {
         p.state = 'idle';
         p.t = p.arch.idle[0] + r() * (p.arch.idle[1] - p.arch.idle[0]);
@@ -1202,7 +1255,7 @@ export class SidewalkCrowd {
   transit(dt, C) {
     if (!this.stops) this.transitSetup();
     const R = this.B.radius + 10, h = this.hour, tr = curve(CURVES.transit, h), late = h >= 1 && h < 5 ? 0.15 : 1;
-    const phone = this.B === BUDGET.phone, maxWait = phone ? 3 : 5, W5 = [0.25, 0.25, 0.25, 0.25, 1];
+    const phone = this.B === BUDGET.phone, maxWait = phone ? 3 : 5, W5 = [0.25, 0.25, 0.25, 0.25, 1, 0];
     for (const st of this.stops) {
       const near = Math.hypot(st.x - C.x, st.z - C.z) < R;
       if (st.ev) { this.busEvent(st, dt); continue; }
@@ -1335,12 +1388,61 @@ export class SidewalkCrowd {
     // off: out of the middle door, a step away from the bus, into the sidewalk and on their way
     if (E.alighted < E.nAlight && E.t > 0.35 + 0.7 * E.alighted) {
       const door = at(-hw - 0.05, -0.25), out = at(-hw - 1.2, -0.25 + (this.rng() - 0.5)), on = at(-hw - 3.2, -0.25 + (this.rng() - 0.5) * 3);
-      const p = this.addFree(door.x, groundAt(door.x, door.z) + (this.walkways.ctx.surface?.heightAt?.(door.x, door.z) ?? 0), door.z, yaw - Math.PI / 2, [0.25, 0.25, 0.25, 0.25, 1], 'path');
+      const p = this.addFree(door.x, groundAt(door.x, door.z) + (this.walkways.ctx.surface?.heightAt?.(door.x, door.z) ?? 0), door.z, yaw - Math.PI / 2, [0.25, 0.25, 0.25, 0.25, 1, 0], 'path');
       p.transit = st;
       this.sendOff(p, [out, on], (q) => { q.transit = null; this.join(q); });
       E.alighted++;
       bus.passengers = Math.max(0, (bus.passengers ?? 0) - 1);
     }
+  }
+
+  /**
+   * The linger spots (ctx.crowdSpots: the wheel queue, the fountain ring, the beer garden …): who stands there by the hour and
+   * the season. A few walk over from the nearest walk line, the rest turn up out of sight where they stand; when the hour
+   * turns, they walk off back to the walk lines. Called each bookkeeping tick (first: the opening fill, whole at once).
+   */
+  linger(first) {
+    const L = this.lingers, r = this.rng, h = this.hour, late = h >= 0.5 && h < 5.5 ? 0.15 : 1, pl = this.refs?.player?.pos, R = this.B.radius + 15;
+    if (!L.length) return;
+    for (const sp of L) {
+      for (let k = sp.people.length - 1; k >= 0; k--) { const p = sp.people[k]; if (p.gone || p.linger !== sp) sp.people.splice(k, 1); }
+      const want = Math.round(sp.cap * curve(sp.curve, h) * (sp.season == null ? 1 : sp.season === this.season ? 1 : 0.12) * late);
+      // (far out of the way: they drift off, once nobody sees them go)
+      if (pl && Math.hypot(sp.x - pl.x, sp.z - pl.z) > R) {
+        for (let k = sp.people.length - 1; k >= 0; k--) { const p = sp.people[k]; if (!this.noticed(p.x, p.y, p.z)) { p.linger = null; p.gone = true; sp.people.splice(k, 1); } }
+        continue;
+      }
+      for (let k = sp.people.length - 1, over = sp.people.length - want; k >= 0 && over > 0; k--) {
+        const p = sp.people[k];
+        if (p.state === 'flee') continue;
+        sp.people.splice(k, 1); p.linger = null; this.sendOff(p, [{ x: p.x, z: p.z }], 'join'); over--; // (back on the walk lines)
+      }
+      if (sp.people.length >= want) continue;
+      if (first) { for (let n = 0; n < 20 && sp.people.length < want; n++) if (!this.lingerOne(sp)) break; }
+      else if ((sp.t -= TICK) <= 0) { sp.t = 0.9 + r() * 1.8; this.lingerOne(sp); if (sp.people.length < want && r() < 0.5) this.lingerOne(sp); }
+    }
+  }
+  /** One more at a spot: someone walking near is sent over, or one turns up out of sight at a free place in its ring. */
+  lingerOne(sp) {
+    const r = this.rng, ctx = this.walkways.ctx;
+    for (let tries = 0; tries < 4; tries++) {
+      const a = r() * Math.PI * 2, d = Math.sqrt(r()) * sp.r, x = sp.x + Math.cos(a) * d, z = sp.z + Math.sin(a) * d;
+      if (ctx.onSidewalk && !ctx.onSidewalk(x, z, 0.25)) continue;
+      let p = this.nearbyWalker(sp.x, sp.z, 28);
+      if (p && !this.clearLine(p.x, p.z, x, z)) p = null;
+      if (p) { p.run = null; p.transit = null; this.sendOff(p, [{ x, z }], 'wait'); }
+      else { // (one turning up out of sight: never in view)
+        const y = groundAt(x, z) + (ctx.surface?.heightAt?.(x, z) ?? 0);
+        if (this.noticed(x, y, z)) continue;
+        p = this.addFree(x, y, z, sp.yaw ?? 0, sp.w, 'wait');
+      }
+      p.linger = sp; p.spot = { x, z };
+      p.faceYaw = sp.yaw == null ? null : sp.yaw + (r() - 0.5) * 0.6;
+      if (p.faceYaw != null && !p.run) p.yaw = p.faceYaw;
+      sp.people.push(p);
+      return true;
+    }
+    return false;
   }
 
   // --- drawn ------------------------------------------------------------------------------------------------------------
