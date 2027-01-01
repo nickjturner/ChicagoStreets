@@ -13,6 +13,7 @@
 // Static geometry through the shared builder; the burger is the one moving part. After dark the arches, the signs and
 // the windows light up. No brand names anywhere (user rule): the motel's signs say MOTEL and COFFEE SHOP; the café and
 // the drive-in have no words at all (the frog and the burger say it).
+import { buildContemporaryArt } from './contemporary-art.js';
 import * as THREE from 'three';
 import { GEO, place } from './builder.js';
 import { SLAB_H, inRing, mulberry32 } from './mapData.js';
@@ -271,6 +272,7 @@ function frog(B, x, y, z, fx, fz) {
 
 // =====================================================================================================================
 export const RIVER_NORTH_BUILDERS = {
+  contemporaryart: buildContemporaryArt, // the Museum of Contemporary Art, its steps and its garden (contemporary-art.js)
   // The jungle café: the OSM footprint (two storeys) in deep green over a faux-rock base, the door on the corner's
   // first street front in a ring of boulders, leaves pouring over both street parapets and fanning up at their far ends,
   // three giant mushrooms on the sidewalk, and the frog on a rock perch on the roof right over the corner.

@@ -20,6 +20,8 @@ import { buildBeaches } from './beaches.js';
 import { prepWashingtonSquare, buildWashingtonSquare } from './washington-square.js';
 import { prepPrintersRowPark, buildPrintersRowPark } from './printers-row-park.js';
 import { prepIntlSchool } from './intl-school.js';
+import { prepContemporaryArt } from './contemporary-art.js';
+import { buildLakeShorePark } from './lake-shore-park.js';
 import { prepChasePlaza } from './chase-plaza.js';
 import { MCC_ID, MCC_WALL, buildMCC } from './mcc.js';
 import { buildOcclusionGrid } from './occlusion.js';
@@ -255,6 +257,7 @@ export async function buildCity(map, { focus = null } = {}) {
   prepWashingtonSquare(map); // the bed round its fountain makes way for the walks and the plaza
   prepPrintersRowPark(map); // OSM's round grass bed makes way for the ring walk
   prepIntlSchool(map); // the school on 9th and its pitch over the bake's two lawns there (phantoms now: see buildTrees)
+  prepContemporaryArt(map); // the Museum of Contemporary Art, missing from the bake: the park's lawn cut back for it
   prepChasePlaza(map); // the sunken plaza in front of Chase Tower: a hole in its block's slab and the land under it
   buildTerrain(ctx);
   buildFreight(ctx); // its embankment, tracks, bridges, portals, street ends, the plinth lip and the train
@@ -273,6 +276,7 @@ export async function buildCity(map, { focus = null } = {}) {
   buildLandmarks(ctx);
   await breathe();
   buildGrantParkSouth(ctx, [...(map.landmarks?.some((l) => l.kind === 'field') ? GRANT_PARK_SOUTH : []), ...COURTS]); // ballfields down by Roosevelt; tennis / pickleball where they really are
+  buildLakeShorePark(ctx); // the running track and the tennis courts behind the Museum of Contemporary Art
   ctx.railStats = buildRails(ctx); // the yards, the Rock Island embankment out of LaSalle Street Station and its diesel train
   ctx.metraStats = buildMetraElectric(ctx); // the Metra Electric in its sunk channel, bridges over it, its electric trains
   ctx.unionStats = buildUnionCut(ctx); // Union Station's four tracks sunk from Polk to Roosevelt, a Metra diesel and an Amtrak train
@@ -1837,8 +1841,10 @@ function buildFurniture(ctx) {
   for (const lawn of map.parks) {
     const xs = lawn.outer.map((p) => p[0]), zs = lawn.outer.map((p) => p[1]);
     const x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
+    if (lawn.bare) continue; // (what is left of a phantom: its trees are dealt with the whole of it)
     if ((x1 - x0) * (z1 - z0) < 250) continue; // slivers / tiny verges stay bare
-    const free = lawn.phantom ? ghostFree : freeHere, tree = lawn.phantom ? ghost : plant;
+    const free = lawn.phantom ? ghostFree : freeHere, standing = lawn.standing && { outer: lawn.standing, holes: [] }; // (standing: the part of a phantom still there)
+    const tree = !lawn.phantom ? plant : standing ? (x, z) => (freeHere(x, z, standing) ? plant : ghost)(x, z) : ghost;
     for (let gx = x0 + CELL / 2; gx < x1; gx += CELL) {
       for (let gz = z0 + CELL / 2; gz < z1; gz += CELL) {
         if (rng() < 0.6) continue; // open lawn between clusters
@@ -1891,9 +1897,11 @@ function buildGardens(ctx) {
     }
     return best;
   };
+  const NOWHERE = { extrude() {}, sweep() {}, geometry() {}, box() {} };
   for (const g of map.gardens ?? []) {
+    const B = g.phantom ? NOWHERE : ctx.B; // (built over: it only takes its draws, so the beds after it stay as they were)
     const [cx, cz] = centre(g.outer);
-    if (cleared(cx, cz) || ringArea(g.outer) < 20) continue;
+    if ((!g.phantom && cleared(cx, cz)) || ringArea(g.outer) < 20) continue;
     const y0 = SLAB_H, y1 = SLAB_H + 0.42;
     B.extrude(g, y0, y1, WINTER ? '#e6e9f1' : '#5f8c3a', '#c9bfa8'); // raised bed: planting on top (snow in winter), stone planter walls
     const big = ringArea(g.outer) > 120;

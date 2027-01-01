@@ -827,11 +827,11 @@ function diamond(B, world, keepClear, x, z, rot, y0) {
   keepClear.push({ x: mx, z: mz, r: 30 });
 }
 
-/** A court (tennis, pickleball or basketball), long axis along heading `rot`. */
-function court(B, world, keepClear, x, z, rot, kind, y0) {
+/** A court (tennis, pickleball or basketball), long axis along heading `rot`; `pad` false: its surround is drawn already. */
+export function court(B, world, keepClear, x, z, rot, kind, y0, pad = true) {
   const L = { tennis: 23.8, pickleball: 13.4, basket: 28 }[kind], W = { tennis: 11, pickleball: 6.1, basket: 15 }[kind];
   const rim = kind === 'pickleball' ? 2 : 3; // the run-off round the lines
-  B.obox(x, y0 + 0.02, z, W + rim * 2, 0.04, L + rim * 2 + (kind === 'pickleball' ? 0 : 2), rot, COURT_RIM, { cast: false });
+  if (pad) B.obox(x, y0 + 0.02, z, W + rim * 2, 0.04, L + rim * 2 + (kind === 'pickleball' ? 0 : 2), rot, COURT_RIM, { cast: false });
   B.obox(x, y0 + 0.05, z, W, 0.04, L, rot, kind === 'basket' ? HARD : kind === 'pickleball' ? PICKLE : COURT, { cast: false });
   const fx = Math.sin(rot), fz = Math.cos(rot), rx = fz, rz = -fx;
   const line = (f0, r0, f1, r1) => B.beam(x + fx * f0 + rx * r0, y0 + 0.08, z + fz * f0 + rz * r0, x + fx * f1 + rx * r1, y0 + 0.08, z + fz * f1 + rz * r1, 0.1, LINE, { cast: false });
@@ -859,7 +859,7 @@ function court(B, world, keepClear, x, z, rot, kind, y0) {
 
 /** A chain-link fence (posts and rails: the mesh reads as see-through) round a rotated rectangle — centre,
  *  half-sizes, heading — with a gate gap on its +x side. */
-function courtFence(B, world, x, z, hw, hd, rot, y0) {
+export function courtFence(B, world, x, z, hw, hd, rot, y0) {
   const fx = Math.sin(rot), fz = Math.cos(rot), rx = fz, rz = -fx, P = (a, f) => [x + rx * a + fx * f, z + rz * a + fz * f];
   const sides = [[[-hw, -hd], [hw, -hd]], [[hw, -hd], [hw, -2.2]], [[hw, 2.2], [hw, hd]], [[hw, hd], [-hw, hd]], [[-hw, hd], [-hw, -hd]]];
   for (const [[a0, f0], [a1, f1]] of sides) {

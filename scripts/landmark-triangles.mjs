@@ -12,6 +12,7 @@ const { TriStore } = await src('tri-store.js');
 const { SIGNATURE, prepSignature } = await src('signature.js'), { buildLandmarks } = await src('landmarks.js');
 const map = JSON.parse(fs.readFileSync(new URL('data/chicago-loop.json', ROOT)));
 prepSignature(map);
+(await src('contemporary-art.js')).prepContemporaryArt(map); // (not in the bake)
 terrain.initTerrain(map);
 
 let total = 0, lines = new Map();
