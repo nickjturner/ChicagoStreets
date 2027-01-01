@@ -20,6 +20,7 @@ import { angleDiff } from './path.js';
 import { segmentHitsBox } from './collision.js';
 import { inRing } from './ring.js';
 import { PHYS } from './car.js';
+import { groundAt } from './terrain.js';
 
 const DEG = Math.PI / 180;
 const LIFT_TILT = 28 * DEG; // looking down on a building we're driving through (plan view of its roof)
@@ -74,12 +75,15 @@ export const CHASE_MOBILE = { ...CHASE, base: 30, trail: 4, closeAt: 0.16, fovMi
 // the storefronts and awnings still sit in frame.
 // bigRise / bigBack: extra camera height / distance for bigger vehicles (EMT, fire engine, tour bus, city
 // bus), scaled by their length beyond a sedan's; lookExtra keeps the aim point ahead of the longer nose.
+// lClear: under the 'L' it sinks to this far (m) below the cross beams, but never lower than lMin above the road;
+// it starts down lSoon s of travel before the tracks, easing in at lIn and back up at lOut (1/s).
 export const LOW_CHASE = {
   dist: 9.2, height: 6.2, pivot: 1.6, lookUp: 0.05, lookAhead: 9.4, lookSpeed: 7.0,
   bigRise: 1.6, bigBack: 3.2, bigSpan: 3.6,
   speedPull: 3.4, accelPull: 1.4, accelFull: 14, brakePull: 1.8, brakeOn: 3, brakeFull: 10,
   fovMin: 56, fovMax: 71, fovRate: 2.4, yawRate: 5.2, posRate: 7.5, aimRate: 6.0,
   reverseLift: 0.8, reverseRate: 3.2, clear: 0.8, slideRate: 14,
+  lClear: 1, lMin: 2.8, lSoon: 0.45, lIn: 5, lOut: 2.2,
 };
 // Camera framing follows the viewport itself, not the touch / mobile flag: a tablet shares the touch flag
 // with a phone but its big screen needs the desktop camera distance. The short edge picks the framing
@@ -209,6 +213,7 @@ export class CameraRig {
     this.chaseAim = new THREE.Vector3(); // the low chase's damped look-at point
     this.chaseDist = this.lowCfg.dist; // its current follow distance (m)
     this.chaseFov = this.lowCfg.fovMin; // its current lens (degrees)
+    this.chaseDrop = 0; // m: how far it has sunk to pass under the 'L'
     this.chaseRev = 0; // 0…1: how far it has swung round to look back while reversing
     this._chasePivot = new THREE.Vector3();
     this._chaseGoal = new THREE.Vector3();
@@ -833,8 +838,9 @@ export class CameraRig {
     for (let pass = 0; pass < 2; pass++) {
       const list = pass === 0 ? this.occluders : this.ceilings;
       if (!list) continue;
-      for (const o of list) {
-        if (o.maxX + pad < minX || o.minX - pad > maxX || o.maxY + pad < minY || o.minY - pad > maxY || o.maxZ + pad < minZ || o.minZ - pad > maxZ) continue;
+      for (const c of list) {
+        if (c.maxX + pad < minX || c.minX - pad > maxX || c.maxY + pad < minY || c.minY - pad > maxY || c.maxZ + pad < minZ || c.minZ - pad > maxZ) continue;
+        const o = c.underL === undefined ? c : this._lBox(c, a.x, a.z);
         // a deck, a ramp or a tunnel's lid we're on top of is our road, not a ceiling (its box takes in its slope,
         // so it stands a little over the road): only what clears the car's roof can be overhead
         if (pass === 1 && o.minY < floor + OVERHEAD_MIN) continue;
@@ -863,6 +869,35 @@ export class CameraRig {
     return t;
   }
 
+  /** An 'L' box as it stands here: one runs a whole street, its foot at the lowest ground along it, while the steel
+   *  follows the street's rise and fall. So its underside is measured from the ground at (x, z). */
+  _lBox(o, x, z) {
+    const b = this._lb ?? (this._lb = {});
+    b.minX = o.minX; b.maxX = o.maxX; b.minZ = o.minZ; b.maxZ = o.maxZ; b.maxY = o.maxY;
+    b.minY = groundAt(x, z) + o.underL;
+    return b;
+  }
+
+  /** How far (m) the low chase must sink from height `h` above the car to run below the 'L': its tracks over
+   *  the stretch from the camera's spot to just ahead of the car. 0 when they're clear of it. */
+  _underL(car, sy, cy, h) {
+    const L = this.lowCfg, x = car.pos.x, z = car.pos.z, y = car.pos.y;
+    const bx = -sy * this.chaseDist, bz = -cy * this.chaseDist; // (car → camera)
+    const ax = x + car.vel.x * L.lSoon, az = z + car.vel.y * L.lSoon; // (where the car will be)
+    const dx = x + bx - ax, dz = z + bz - az;
+    let drop = 0;
+    for (const c of this.ceilings) {
+      if (c.underL === undefined) continue;
+      const o = this._lBox(c, x, z);
+      if (o.minY < y + OVERHEAD_MIN) continue;
+      const d = Math.min(h - L.lMin, y + h - (o.minY - L.lClear));
+      if (d <= drop) continue;
+      const mid = (o.minY + o.maxY) / 2;
+      if (this._enterPadded(ax, mid, az, dx, 0, dz, o, L.clear) <= 1) drop = d;
+    }
+    return drop;
+  }
+
   /** Per frame for the low chase camera: speed / braking dynamics, smoothing and collision pull-in. */
   _updateChase(dt, car, instant, k) {
     const L = this.lowCfg;
@@ -889,7 +924,11 @@ export class CameraRig {
     this.chaseDist = instant ? distGoal : this.chaseDist + (distGoal - this.chaseDist) * k(3.2);
     // and sits a little higher so the low view clears its roof and shows its hood
     const tall = big;
-    const hGoal = L.height + L.bigRise * big + 0.22 * sf + L.reverseLift * revW - 0.18 * brakeW;
+    const open = L.height + L.bigRise * big + 0.22 * sf + L.reverseLift * revW - 0.18 * brakeW;
+    // under the 'L' it sinks below the cross beams
+    const drop = this._underL(car, sy, cy, open);
+    this.chaseDrop = instant ? drop : this.chaseDrop + (drop - this.chaseDrop) * k(drop > this.chaseDrop ? L.lIn : L.lOut);
+    const hGoal = open - this.chaseDrop;
     // the look-at point: a little ahead of the car down the road (behind it while reversing), past a longer nose
     const la = L.lookAhead + extra * big + L.lookSpeed * sf;
     this._chaseLook.set(

@@ -299,7 +299,7 @@ function buildBridge(ctx, br, kind, { high = false, lift = false } = {}) {
   if (kind === 'l') {
     ctx.overheads.push({ // (the camera's x-ray volume under the upper deck: a lifting one's leaves carry it)
       minX: Math.min(x0, x1) - outer, maxX: Math.max(x0, x1) + outer, minY: L_DECK.beamBottom, maxY: 8,
-      minZ: Math.min(z0, z1) - outer, maxZ: Math.max(z0, z1) + outer,
+      minZ: Math.min(z0, z1) - outer, maxZ: Math.max(z0, z1) + outer, underL: L_DECK.beamBottom,
     });
   }
 

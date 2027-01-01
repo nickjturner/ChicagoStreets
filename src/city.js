@@ -1075,7 +1075,7 @@ function buildElevated(ctx) {
       while (j < pts.length - 1 && len < 40) { len += Math.hypot(pts[j][0] - pts[j - 1][0], pts[j][1] - pts[j - 1][1]); j++; }
       const xs = pts.slice(i, j + 1).map((p) => p[0]), zs = pts.slice(i, j + 1).map((p) => p[1]);
       const ls = pts.slice(i, j + 1).map((p) => lift(p[0], p[1]));
-      overheads.push({ minX: Math.min(...xs) - 4, maxX: Math.max(...xs) + 4, minY: Y_BEAM - 0.1 + Math.min(...ls), maxY: 7.9 + Math.max(...ls), minZ: Math.min(...zs) - 4, maxZ: Math.max(...zs) + 4 });
+      overheads.push({ minX: Math.min(...xs) - 4, maxX: Math.max(...xs) + 4, minY: Y_BEAM - 0.1 + Math.min(...ls), maxY: 7.9 + Math.max(...ls), minZ: Math.min(...zs) - 4, maxZ: Math.max(...zs) + 4, underL: Y_COL + Math.min(...ls) }); // (underL: the cross beams' underside above the street, for the low chase)
       i = j;
     }
   }
