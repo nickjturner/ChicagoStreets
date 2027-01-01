@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { getGradientMap, nightLevel } from './materials.js';
 import { groundAt } from './terrain.js';
+import { freeArray } from './free-array.js';
 
 // --- shapes ----------------------------------------------------------------------------------------------------------------
 /** An arched opening's outline (y up), from its foot y0 to the springing ys, w wide, round-headed: anticlockwise. */
@@ -179,23 +180,36 @@ function flat(color) {
 
 /** A landmark's painted atlas and its glow, held only while it's in use. There are dozens of them: every one painted at
  *  load and kept ran iPhones out of memory, and one painted whole as it comes into sight holds up that frame. So they're
- *  painted ahead (step, once a frame): the nearest front within NEAR of the camera, or in sight, that isn't painted yet
- *  gets a few ms a frame — a region at a time on a canvas, then up to the graphics card a strip at a time — and stands
- *  in its plain wall colour till it's done. The glow is only painted once it's getting dark. A front that hasn't been
- *  drawn for IDLE, and isn't near, is let go. */
+ *  painted ahead (step, once a frame), the nearest first, a few ms a frame — a region at a time on a canvas, then up to
+ *  the graphics card a strip at a time — and a front stands in its plain wall colour till then.
+ *    • Each comes in two sizes: in full within FULL of the camera, and at SMALL of that, a sixteenth of the memory, for
+ *      one farther off that's in sight or within NEAR. (From FULL on, a screen pixel covers several of the full one's
+ *      texels: the graphics card was drawing from its small mipmaps anyway.)
+ *    • All of them together stay within LIMIT: to paint another, the one least recently seen is let go (makeRoom). When
+ *      everything held is of more use than the new one, that waits, a near front in its small size.
+ *    • The glow is only painted once it's getting dark. What hasn't been drawn for IDLE, and isn't near, goes anyway. */
 export class PaintedWhenSeen {
+  static LIMIT = 192e6; // bytes on the graphics card (main.js: less on phones)
+  static FULL = 160; // m, on a screen up to TALL pixels high (farther on a taller one)
+  static TALL = 1200;
+  static SMALL = 1 / 4;
   static NEAR = 260; // m
   static IDLE = 20000; // ms
   static BUDGET = 2.5; // ms a frame (URGENT: for a front that's right there, bare)
   static URGENT = 7;
   static ROWS = 64; // rows of the atlas in a strip
   static all = [];
-  static job = null; // the one being painted: { front, emit, steps }
-  /** paint(emit): a generator painting the colours, or (emit) what glows after dark, a piece at a time; it returns the
-   *  canvas. `bg`: the plain colour till then. */
-  constructor(paint, bg) {
-    this.paint = paint; this.bg = bg; this.drawn = -Infinity; this.map = this.emap = null;
+  static held = 0; // bytes, the one being painted included
+  static painted = 0; // (a count, for the dev console)
+  static job = null; // the one being painted: { front, size, emit, bytes, steps }
+  /** paint(emit, scale): a generator painting the colours, or (emit) what glows after dark, a piece at a time; it returns
+   *  the canvas. `bg`: the plain colour till then; the full atlas is W × H, its glow `glow` of that each way. */
+  constructor(paint, bg, { W, H, glow }) {
+    Object.assign(this, { paint, bg, W, H, glow });
+    this.drawn = -Infinity;
+    this.full = { map: null, emap: null, scale: 1 }; this.small = { map: null, emap: null, scale: PaintedWhenSeen.SMALL };
   }
+  get map() { return this.full.map ?? this.small.map; }
   attach(mesh) {
     this.mesh = mesh;
     mesh.geometry.computeBoundingSphere();
@@ -207,40 +221,85 @@ export class PaintedWhenSeen {
   dress(opts) {
     return (this.material = new THREE.MeshToonMaterial({ map: flat(this.bg), emissiveMap: flat('#000000'), emissive: 0xffffff, gradientMap: getGradientMap(), ...opts }));
   }
-  drop() {
-    this.map?.dispose(); this.emap?.dispose();
-    this.map = this.emap = null;
-    this.material.map = flat(this.bg); this.material.emissiveMap = flat('#000000');
+  /** The best it has, on the wall. */
+  show() {
+    this.material.map = this.map ?? flat(this.bg);
+    this.material.emissiveMap = this.full.emap ?? this.small.emap ?? flat('#000000');
+  }
+  bytes(scale, emit) { const k = scale * (emit ? this.glow : 1); return Math.round(this.W * k) * Math.round(this.H * k) * 4 * (4 / 3); } // (with its mipmaps)
+  weight(size) { return (size.map ? this.bytes(size.scale, false) : 0) + (size.emap ? this.bytes(size.scale, true) : 0); }
+  drop(size) {
+    PaintedWhenSeen.held -= this.weight(size);
+    size.map?.dispose(); size.emap?.dispose();
+    size.map = size.emap = null;
+    this.show();
+  }
+
+  /** Let go of enough to hold `bytes` more for `front`, of less use than it: what's out of sight first, the longest
+   *  unseen; then, in sight, the full sizes of those farther off that have a small one; small ones last. False (and all kept): no room. */
+  static makeRoom(bytes, front) {
+    let over = PaintedWhenSeen.held + bytes - PaintedWhenSeen.LIMIT;
+    if (over <= 0) return true;
+    const out = [];
+    for (const f of PaintedWhenSeen.all) {
+      if (f === front) continue;
+      for (const size of [f.full, f.small]) {
+        const w = f.weight(size);
+        if (!w) continue;
+        // (a small one is little gain, and soon missed on a turn: only for a front in sight, after all else)
+        if (f.seen ? size === f.full && f.small.map && f.d > front.d : front.seen || (size === f.full && f.d > front.d)) out.push({ f, size, w, rank: size === f.small ? 2 : f.seen ? 1 : 0 });
+      }
+    }
+    out.sort((a, b) => a.rank - b.rank || (a.rank === 1 ? b.f.d - a.f.d : a.f.drawn - b.f.drawn || b.f.d - a.f.d));
+    const go = [];
+    for (const o of out) { if (over <= 0) break; go.push(o); over -= o.w; }
+    if (over > 0) return false;
+    for (const { f, size } of go) f.drop(size);
+    return true;
   }
 
   /** Once a frame, before it's drawn. `all`: whatever is wanted, in one go (behind the splash). */
   static step(renderer, camera, all = false) {
-    const t0 = performance.now(), e = camera.matrixWorld.elements, dark = nightLevel.value > 0;
-    let next = null, best = Infinity;
-    for (const f of PaintedWhenSeen.all) {
+    const P = PaintedWhenSeen, t0 = performance.now(), e = camera.matrixWorld.elements, dark = nightLevel.value > 0;
+    const reach = P.FULL * Math.max(1, renderer.domElement.height / P.TALL), near = Math.max(P.NEAR, reach + 100), wants = [];
+    for (const f of P.all) {
       f.d = Math.hypot(f.at.center.x - e[12], f.at.center.y - e[13], f.at.center.z - e[14]) - f.at.radius;
-      const near = f.d < PaintedWhenSeen.NEAR;
-      if (f.map && !near && t0 - f.drawn > PaintedWhenSeen.IDLE) f.drop();
-      if ((!f.map || (dark && !f.emap)) && (near || t0 - f.drawn < 500) && f.d < best) { best = f.d; next = f; }
+      f.seen = t0 - f.drawn < 500;
+      if (!f.seen && f.d > near && t0 - f.drawn > P.IDLE) for (const size of [f.full, f.small]) if (size.map) f.drop(size);
+      if (!f.seen && f.d >= near) continue;
+      const lacks = (size) => !size.map || (dark && !size.emap);
+      if (f.d < reach) { if (lacks(f.full)) wants.push({ f, size: f.full, order: f.map ? 1e5 + f.d : f.d }); } // (bare walls before sharper ones)
+      else if (f.d > reach * 1.3 || !f.full.map) { // (between the two it keeps what it has)
+        if (lacks(f.small)) wants.push({ f, size: f.small, order: f.map ? 1e5 + f.d : f.d });
+        else if (f.full.map) f.drop(f.full);
+      }
     }
-    if (!PaintedWhenSeen.job) {
-      if (!next) return;
-      const emit = !!next.map;
-      PaintedWhenSeen.job = { front: next, emit, steps: next.make(renderer, emit) };
+    if (!P.job) {
+      wants.sort((a, b) => a.order - b.order);
+      for (const { f, size } of wants) if (P.begin(renderer, f, size) || (size === f.full && !f.small.map && P.begin(renderer, f, f.small))) break;
+      if (!P.job) return;
     }
-    const until = t0 + (all ? Infinity : best < 70 ? PaintedWhenSeen.URGENT : PaintedWhenSeen.BUDGET);
+    const until = t0 + (all ? Infinity : !P.job.front.map && P.job.front.d < 70 ? P.URGENT : P.BUDGET);
     do {
-      if (PaintedWhenSeen.job.steps.next().done) {
-        PaintedWhenSeen.job = null;
-        if (all) PaintedWhenSeen.step(renderer, camera, true);
+      if (P.job.steps.next().done) {
+        P.job = null;
+        if (all) P.step(renderer, camera, true);
         return;
       }
     } while (performance.now() < until);
   }
+  static begin(renderer, front, size) {
+    const emit = !!size.map, bytes = front.bytes(size.scale, emit);
+    if (!PaintedWhenSeen.makeRoom(bytes, front)) return false;
+    PaintedWhenSeen.held += bytes;
+    PaintedWhenSeen.painted++;
+    PaintedWhenSeen.job = { front, size, emit, bytes, steps: front.make(renderer, size, emit) };
+    return true;
+  }
 
   /** The work on one atlas, in steps. */
-  *make(renderer, emit) {
-    const cv = yield* this.paint(emit), { width: W, height: H } = cv, g = cv.getContext('2d'), gl = renderer.getContext(), { state } = renderer;
+  *make(renderer, size, emit) {
+    const cv = yield* this.paint(emit, size.scale), { width: W, height: H } = cv, g = cv.getContext('2d'), gl = renderer.getContext(), { state } = renderer;
     // (an empty texture of three.js's own, with room for its mipmaps; then filled strip by strip)
     const t = new THREE.DataTexture(null, W, H);
     t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
@@ -257,13 +316,15 @@ export class PaintedWhenSeen {
       state.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, H - y - h, W, h, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(data.buffer));
       state.unbindTexture();
+      freeArray(data);
       yield;
     }
     cv.width = cv.height = 0; // (free the canvas now, not at some later collection)
     bind();
     gl.generateMipmap(gl.TEXTURE_2D);
     state.unbindTexture();
-    if (emit) { this.emap = this.material.emissiveMap = t; } else { this.map = this.material.map = t; }
+    size[emit ? 'emap' : 'map'] = t;
+    this.show();
   }
 }
 /** A canvas to paint an atlas on that will be read back (kept in the page's memory, not the graphics card's). */
@@ -284,9 +345,9 @@ export class Dress {
   }
   /** The atlas's uv for (u, y) metres in a region. */
   uvIn(r, u, y) { return [(r.x + (u / r.mw) * r.w) / this.W, 1 - (r.y + r.h - ((y - r.y0) / r.mh) * r.h) / this.H]; }
-  /** Paints the atlas (emit: its glow) on a fresh canvas, a region a step. */
-  *paintAtlas(emit) {
-    const k = emit ? this.glow : 1, [cv, g] = atlasCanvas(this.W * k, this.H * k);
+  /** Paints the atlas (emit: its glow) at `scale` on a fresh canvas, a region a step. */
+  *paintAtlas(emit, scale = 1) {
+    const k = scale * (emit ? this.glow : 1), [cv, g] = atlasCanvas(Math.round(this.W * k), Math.round(this.H * k));
     g.fillStyle = emit ? '#000' : this.bg; g.fillRect(0, 0, cv.width, cv.height);
     for (const [name, r] of Object.entries(this.regions)) {
       g.save();
@@ -309,7 +370,7 @@ export class Dress {
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nrm, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
-    const seen = new PaintedWhenSeen((emit) => this.paintAtlas(emit), this.bg), mat = seen.dress();
+    const seen = new PaintedWhenSeen((emit, scale) => this.paintAtlas(emit, scale), this.bg, this), mat = seen.dress();
     mat.onBeforeCompile = (sh) => {
       sh.uniforms.uNight = nightLevel;
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uNight;')

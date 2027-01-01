@@ -198,8 +198,9 @@ const PAINT = {
 /** A region's uv for (u, y) metres in it. */
 const uvIn = (r, u, y) => [(r.x + (u / r.mw) * r.w) / AW, 1 - (r.y + r.h - (y / r.mh) * r.h) / AH];
 
-function* atlas(emit) {
-  const k = emit ? 0.5 : 1, [cv, g] = atlasCanvas(AW * k, AH * k);
+const GLOW = 0.5; // the glow atlas's scale
+function* atlas(emit, scale) {
+  const k = scale * (emit ? GLOW : 1), [cv, g] = atlasCanvas(AW * k, AH * k);
   for (const [name, r] of Object.entries(REGIONS)) {
     g.save();
     g.beginPath(); g.rect((r.x - 3) * k, (r.y - 3) * k, (r.w + 6) * k, (r.h + 6) * k); g.clip(); // (a 3 px gutter of the region's own edge)
@@ -303,7 +304,7 @@ export function libraryDress(faces) {
     const M = new THREE.Matrix4().makeBasis(new THREE.Vector3(f.nz, 0, -f.nx), new THREE.Vector3(0, 1, 0), new THREE.Vector3(f.nx, 0, f.nz)).setPosition(f.x, groundAt(f.x, f.z), f.z);
     geos.push(P.geometry(M));
   }
-  const seen = new PaintedWhenSeen(atlas, '#a04d39'), mat = seen.dress();
+  const seen = new PaintedWhenSeen(atlas, '#a04d39', { W: AW, H: AH, glow: GLOW }), mat = seen.dress();
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uNight = nightLevel;
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uNight;')

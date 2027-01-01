@@ -106,6 +106,7 @@ async function start() {
   // the home-screen app has no address bar.
   const debug = new URLSearchParams(location.search), perfTest = ACTIVE.perf;
   const noShadows = debug.get('shadows') === '0' || perfTest === 'shadows';
+  if (mobile) PaintedWhenSeen.LIMIT = 64e6; // (the landmarks' painted fronts: facade-kit.js)
   // ?traffic=0.5 runs that share of the traffic pool (traffic.js ZONE_CARS); phones run 70 % of it
   const trafficDensity = debug.has('traffic') ? Number(debug.get('traffic')) || 0 : mobile ? 0.7 : 1;
   // Phones build the static city in 200 m squares, not 400: twice the draw calls, but each square's pieces are

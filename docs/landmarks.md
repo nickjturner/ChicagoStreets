@@ -115,7 +115,9 @@ lamps, column capitals and repeated blocks, not walls.
 
 A `Dress` holds the painted faces and draws them as one mesh. Each region has a paint function, called once for daytime
 and once with `emit` set for what glows at night. Each atlas costs memory on phones, so use the smallest size that still
-looks sharp and share regions between bays.
+looks sharp and share regions between bays. Beyond 160 m the game paints it at a quarter of the size, so size line widths
+and shadows in metres, never pixels. All the atlases together share one limit (64 MB on phones): when a street needs more
+than that close up, its farther fronts stay in the small size.
 
 ### Sculptures
 
