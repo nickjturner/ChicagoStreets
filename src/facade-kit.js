@@ -236,18 +236,20 @@ export class PaintedWhenSeen {
   }
 
   /** Let go of enough to hold `bytes` more for `front`, of less use than it: what's out of sight first, the longest
-   *  unseen; then, in sight, the full sizes of those farther off that have a small one; small ones last. False (and all kept): no room. */
-  static makeRoom(bytes, front) {
+   *  unseen; then, in sight, the full sizes of those farther off that have a small one; small ones last, and only for
+   *  another small one. False (and all kept): no room. */
+  static makeRoom(bytes, front, size) {
     let over = PaintedWhenSeen.held + bytes - PaintedWhenSeen.LIMIT;
     if (over <= 0) return true;
     const out = [];
     for (const f of PaintedWhenSeen.all) {
       if (f === front) continue;
-      for (const size of [f.full, f.small]) {
-        const w = f.weight(size);
+      for (const s of [f.full, f.small]) {
+        const w = f.weight(s);
         if (!w) continue;
-        // (a small one is little gain, and soon missed on a turn: only for a front in sight, after all else)
-        if (f.seen ? size === f.full && f.small.map && f.d > front.d : front.seen || (size === f.full && f.d > front.d)) out.push({ f, size, w, rank: size === f.small ? 2 : f.seen ? 1 : 0 });
+        // (a small one is little gain, and a bare wall on the next turn: only for another small one in sight, after all else)
+        const go = s === f.small ? !f.seen && front.seen && size === front.small : f.seen ? f.small.map && f.d > front.d : front.seen || f.d > front.d;
+        if (go) out.push({ f, size: s, w, rank: s === f.small ? 2 : f.seen ? 1 : 0 });
       }
     }
     out.sort((a, b) => a.rank - b.rank || (a.rank === 1 ? b.f.d - a.f.d : a.f.drawn - b.f.drawn || b.f.d - a.f.d));
@@ -290,7 +292,7 @@ export class PaintedWhenSeen {
   }
   static begin(renderer, front, size) {
     const emit = !!size.map, bytes = front.bytes(size.scale, emit);
-    if (!PaintedWhenSeen.makeRoom(bytes, front)) return false;
+    if (!PaintedWhenSeen.makeRoom(bytes, front, size)) return false;
     PaintedWhenSeen.held += bytes;
     PaintedWhenSeen.painted++;
     PaintedWhenSeen.job = { front, size, emit, bytes, steps: front.make(renderer, size, emit) };
