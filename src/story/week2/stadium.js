@@ -1,6 +1,6 @@
 // stadium.js — shared Week 2 stadium landmarks and clean entrance props: the south tailgate lot, the fan
-// drop-off curb stop on S Special Olympics Dr, the players' / VIP side gate on the stadium's west wall, the
-// stadium medical bay on the south wall, the 520 S Michigan pick-up stop, and the Day 3 highway escape point.
+// drop-off curb stop on S Special Olympics Dr, the players' / VIP side gate on the stadium's west wall
+// (Day 4's drop-off, Day 5's stretcher pickup), the Hilton (Day 1) and 520 S Michigan (Day 4) pick-up stops, and the Day 3 highway escape point.
 import * as THREE from 'three';
 import { PartBuilder } from '../../car.js';
 import { vehicleMaterial } from '../../materials.js';
@@ -13,9 +13,6 @@ export const STADIUM = Object.freeze({
   fanDropoff: Object.freeze({ x: 699.4, z: 2038.5 }), // fan drop-off on S Special Olympics Dr, beside the stadium
   vipEntrance: Object.freeze({ x: 697, z: 1806 }), // Players' / VIP side gate stop on the stadium's west path
   vipGate: Object.freeze({ x: 702, z: 1806 }), // flush players' / VIP gate on the west stadium wall
-  medicalStop: Object.freeze({ x: 792, z: 1916 }), // ambulance pickup zone on the south stadium path
-  medicalBay: Object.freeze({ x: 792, z: 1898 }), // flush Stadium Medical Bay on the south wall
-  patient: Object.freeze({ x: 792, z: 1908 }), // Dwayne's stretcher spot at the medical bay doorway (hidden until loading)
   tailgateFire: Object.freeze({ x: 792, z: 2040 }), // centre of the south tailgate lot
   rivalIdle: Object.freeze({ x: 771.5, z: 2043 }), // rival fan's muscle car idling near the west lot exit (Days 2 & 3)
   rivalCrashCar: Object.freeze({ x: 764.5, z: 2036.8, yaw: 0.45 }), // parked car the rival clips on the way out
@@ -24,11 +21,12 @@ export const STADIUM = Object.freeze({
   playerPursuitStart: Object.freeze({ x: 1435, z: 1489 }), // Officer Lawson starts on Solidarity Dr, midway between the Adler Planetarium and the Shedd Aquarium
   escapePoint: Object.freeze({ x: -1125, z: 1133 }), // Eisenhower Expressway westbound escape trigger
   hydrantSpot: Object.freeze({ x: 735, z: 2047 }), // hydrant moved near the tailgate lot entrance (Day 2)
-  pickup520: Object.freeze({ x: 154.45, z: 1170.05 }), // 520 S Michigan Ave kerb stop (Days 1 & 4)
+  pickup520: Object.freeze({ x: 154.45, z: 1170.05 }), // 520 S Michigan Ave kerb stop (Day 4)
   lobby520: Object.freeze({ x: 143.4, z: 1174.6 }), // 520 S Michigan Ave building entrance
   alley520: Object.freeze({ x: 88.7, z: 1174.6 }), // back service alley behind 520 S Michigan (Day 4 pickup reroute)
   backDoor520: Object.freeze({ x: 90.92, z: 1174.6 }), // west (alley) doorway of 520 S Michigan, flush on the wall
-  busStart: Object.freeze({ x: 153.5, z: 1080.1 }), // S Michigan Ave north of the 520 stop, facing south
+  hiltonDoor: Object.freeze({ x: 150, z: 1471 }), // the Hilton's doors on S Michigan Ave, under its canopy (hilton.js; Day 1)
+  busStart: Object.freeze({ x: 156.9, z: 1080.1 }), // S Michigan Ave, middle southbound lane, north of 520 (the press there is out into the kerb lane)
   taxiStart: Object.freeze({ x: 153.9, z: 1101.3 }), // S Michigan Ave north of the 520 stop, facing south
 });
 
@@ -54,7 +52,7 @@ function finishGate(group, mesh) {
   };
 }
 
-/** A modest flush lobby doorway at 520 S Michigan Ave (fans exit here on Day 1, Dwayne waits here on Day 4). */
+/** A modest flush lobby doorway at 520 S Michigan Ave (the press crowds it on Days 1 & 4). */
 export function buildLobbyEntrance(city) {
   const x = STADIUM.lobby520.x, z = STADIUM.lobby520.z;
   const pb = new PartBuilder();
@@ -120,32 +118,6 @@ export function buildPlayersGate(city) {
   group.add(mesh);
   group.position.set(x, surfaceY(city, x - 1, z), z);
   group.rotation.y = -Math.PI / 2; // faces west, onto the stadium loop path
-  return finishGate(group, mesh);
-}
-
-/** Flush Stadium Medical Bay on the stadium's south wall (where the EMTs bring Dwayne out on the stretcher). */
-export function buildMedicalBay(city) {
-  const x = STADIUM.medicalBay.x, z = STADIUM.medicalBay.z;
-  const pb = new PartBuilder();
-  const DARK = '#161c28', FRAME = '#d7d2c4', RED = '#c8323c', WHITE = '#f4efe2', NAVY = '#14264a';
-  for (const sx of [-2.5, 2.5]) pb.box(sx, 1.65, 0.1, 0.28, 3.3, 0.2, FRAME);
-  pb.box(0, 3.38, 0.1, 5.3, 0.3, 0.22, FRAME);
-  pb.box(0, 1.55, 0.06, 4.7, 3.0, 0.08, DARK); // dark medical bay opening
-  pb.box(0, 1.55, 0.1, 0.08, 2.95, 0.1, FRAME);
-  pb.box(0, 3.72, 0.55, 5.8, 0.22, 1.0, RED); // red ambulance bay canopy
-  pb.box(0, 3.68, 1.05, 5.8, 0.14, 0.06, WHITE);
-  pb.box(0, 4.1, 0.15, 5.0, 0.48, 0.12, NAVY); // sign band
-  // white sign panel with a red medical cross
-  pb.box(0, 4.1, 0.22, 3.0, 0.34, 0.06, WHITE);
-  pb.box(0, 4.1, 0.27, 0.44, 0.12, 0.04, RED);
-  pb.box(0, 4.1, 0.27, 0.12, 0.3, 0.04, RED);
-  const group = new THREE.Group();
-  group.name = 'week2-stadium-medical-bay';
-  const mesh = new THREE.Mesh(pb.build().geometry, vehicleMaterial());
-  mesh.castShadow = true;
-  group.add(mesh);
-  group.position.set(x, surfaceY(city, x, z + 2), z);
-  // faces south (+z), onto the stadium loop path
   return finishGate(group, mesh);
 }
 

@@ -5,6 +5,7 @@
 //              without blocking driving or pointer input.
 // The component keeps the chat thread so later messages show in the same conversation.
 import { chicagoTimeLabel } from '../time-of-day.js';
+import { openPhone } from './open-phone.js';
 
 const SIGNAL_ICON = `<svg viewBox="0 0 26 18" aria-hidden="true"><g fill="currentColor"><rect x="1" y="12" width="4" height="5" rx="1"/><rect x="7.5" y="9" width="4" height="8" rx="1"/><rect x="14" y="5" width="4" height="12" rx="1"/><rect x="20.5" y="1" width="4" height="16" rx="1"/></g></svg>`;
 const BATTERY_ICON = `<svg viewBox="0 0 32 16" aria-hidden="true"><rect x="1" y="1" width="26" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><rect x="4" y="4" width="17" height="8" rx="1" fill="currentColor"/><rect x="28.5" y="5" width="2.5" height="6" rx="1" fill="currentColor"/></svg>`;
@@ -145,6 +146,7 @@ export class CellPhone {
     this.banner.classList.remove('show');
     this._onContinue = onContinue;
     this.fullOpen = true;
+    openPhone.current = this; // (the game controller's buttons and sticks: gamepad.js)
     this.setClock();
     const head = this.threadHeads.get(this.activeThread) ?? entry.sender;
     this.headAvatar.replaceChildren(this.avatarEl(head));
@@ -199,11 +201,20 @@ export class CellPhone {
   continue() {
     if (!this.fullOpen || this.btn.disabled) return;
     this.fullOpen = false;
+    if (openPhone.current === this) openPhone.current = null;
     this.fullEl.classList.remove('show');
     this.root.classList.remove('cp-full-open');
     const cb = this._onContinue;
     this._onContinue = null;
     cb?.();
+  }
+
+  /** Scroll the messages by px (+ = down), from the game controller's stick. */
+  scroll(px) {
+    this._scroll = (this._scroll ?? 0) + px; // (whole pixels only: some browsers round scrollTop)
+    const d = Math.trunc(this._scroll);
+    this._scroll -= d;
+    if (d) this.threadEl.scrollTop += d;
   }
 
   key(e) {
@@ -223,6 +234,7 @@ export class CellPhone {
     this._bannerQ.length = 0;
     this.btn.disabled = false;
     this.fullOpen = false;
+    if (openPhone.current === this) openPhone.current = null;
     this._onContinue = null;
     this.messages.length = 0;
     for (const list of this.threads.values()) list.length = 0;

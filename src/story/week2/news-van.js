@@ -1,4 +1,4 @@
-// news-van.js — Week 2 Day 4 media blockade at the front of 520 S Michigan Ave.
+// news-van.js — the media blockade at the front of 520 S Michigan Ave (Week 2: driven past on Day 1, in Dwayne's way on Day 4).
 // Three stationary news vans (each a different livery) block the kerb lane, and a fenced pen on
 // the sidewalk in front of the hotel entrance holds seven photographers. They face the hotel
 // entrance and their press cameras flash like the Photo Op in the Tour Bus mode.
@@ -79,7 +79,7 @@ function buildFencePen(city, group) {
 }
 
 /**
- * Build the Day 4 media blockade at the front of 520 S Michigan Ave.
+ * Build the media blockade at the front of 520 S Michigan Ave.
  * Returns { group, colliders, dispose() }. Colliders start switched off until the day starts.
  */
 export function buildNewsBlockade(city) {

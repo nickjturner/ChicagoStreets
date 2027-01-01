@@ -2,7 +2,7 @@
 // Taxi Dispatch VIP fare: Dwayne Nelson (casual hoodie) waits outside 520 S Michigan Ave. Pull up under
 // 5 mph and he climbs in; his banner fires as he boards. A tight timer starts for the run to the
 // separate Players' / VIP side gate on the stadium's west wall (away from the fan entrance). A second
-// Dwayne banner fires on the stadium approach; his full-screen drop-off message completes Day 4.
+// Dwayne banner fires on the stadium approach; his full-screen drop-off message completes Day 4: he gets out and walks in through the gate's doors under the card.
 import { groundAt } from '../../terrain.js';
 import { createDwayne } from '../characters/index.js';
 import { CellPhone } from '../cell-phone.js';
@@ -18,6 +18,7 @@ const PICKUP_R = 9; // m: stop in the pickup marker at 520 S Michigan (front, th
 const DROP_R = 12; // m: stop inside the Players' / VIP side gate ring
 const SLOW = mph(5); // 5 mph in m/s
 const WALK_SPEED = 2.8; // m/s: Dwayne walking to the cab
+const GATE_SPEED = 2.4; // m/s: Dwayne from the cab to the gate's doors
 const MIDWAY_DIST = 470; // m from the players' gate when Dwayne's mid-drive banner fires
 const TIME_LIMIT = 72; // s: tight pre-game arrival timer once Dwayne is in the cab
 
@@ -97,7 +98,7 @@ export class StoryWeek2Day4 {
     this.active = true;
     this.clock = 0;
     this.midwayDone = false;
-    this.walk = null;
+    this.walk = this.gateWalk = null;
     this.arcade = null;
     this.rerouted = false;
     this.pickup = this.frontPickup;
@@ -168,7 +169,7 @@ export class StoryWeek2Day4 {
     this.restoreLayby();
     this.city.tailgate?.setSmoke?.(true);
     this.city.tailgate?.setForce?.(null);
-    this.walk = null;
+    this.walk = this.gateWalk = null;
     this.hud.toast(null);
     this.hud.card(null);
     this.hud.setMission(null);
@@ -306,9 +307,9 @@ export class StoryWeek2Day4 {
 
   finishDay() {
     this.state = 'done';
-    this.input.cutscene = false;
+    this.input.cutscene = true; // the cab waits while Dwayne walks in
     this.player.vel.set(0, 0);
-    if (this.dwayne) this.dwayne.group.visible = false;
+    const walkT = this.startGateWalk();
     if (this.arcade) this.arcade.finished = true;
     storeWeekDayProgress(WEEK_ID, completeWeekDay(loadWeekDayProgress(WEEK_ID), WEEK_ID, DAY_ID));
     this.onStoryProgress?.();
@@ -319,7 +320,44 @@ export class StoryWeek2Day4 {
     this.returnTimer = setTimeout(() => {
       this.returnTimer = null;
       if (this.active && this.state === 'done') this.onReturnFreeDrive?.();
-    }, 4200);
+    }, Math.max(4200, (walkT + 0.9) * 1000));
+  }
+
+  /** Out of the cab on the stadium side, and across to the players' gate. Returns how long it takes (s). */
+  startGateWalk() {
+    const d = this.dwayne, P = this.player, g = STADIUM.vipGate;
+    if (!d) return 0;
+    const fx = Math.sin(P.heading), fz = Math.cos(P.heading);
+    const side = (g.x - P.pos.x) * fz - (g.z - P.pos.z) * fx >= 0 ? 1 : -1;
+    const door = this.doorAt(side), half = P.half ?? 2.3;
+    const pts = [door];
+    // the gate off past the nose or the tail: clear of the cab's corner first
+    const along = (g.x - door[0]) * fx + (g.z - door[1]) * fz, out = (g.x - door[0]) * fz * side - (g.z - door[1]) * fx * side;
+    if (Math.abs(along) > half && out < 1.2) pts.push([door[0] + fx * Math.sign(along) * (half + 0.8), door[1] + fz * Math.sign(along) * (half + 0.8)]);
+    pts.push([g.x - 1.6, g.z], [g.x + 0.3, g.z]); // square to the doors, and in
+    const cum = [0];
+    for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+    this.gateWalk = { pts, cum, s: 0 };
+    d.setState('idleWalk');
+    d.group.visible = true;
+    this.updateGateWalk(0);
+    return cum[cum.length - 1] / GATE_SPEED;
+  }
+
+  updateGateWalk(dt) {
+    const w = this.gateWalk, d = this.dwayne;
+    if (!w || !d) return;
+    const len = w.cum[w.cum.length - 1];
+    w.s = Math.min(len, w.s + GATE_SPEED * dt);
+    let i = 1;
+    while (i < w.pts.length - 1 && w.cum[i] < w.s) i++;
+    const a = w.pts[i - 1], b = w.pts[i], k = (w.s - w.cum[i - 1]) / (w.cum[i] - w.cum[i - 1] || 1);
+    const x = a[0] + (b[0] - a[0]) * k, z = a[1] + (b[1] - a[1]) * k, yaw = Math.atan2(b[0] - a[0], b[1] - a[1]);
+    d.group.position.set(x, surfaceY(this.city, x, z), z);
+    const r = d.group.rotation;
+    r.y = dt ? r.y + Math.atan2(Math.sin(yaw - r.y), Math.cos(yaw - r.y)) * Math.min(1, dt * 8) : yaw; // (round the turns)
+    d.update(dt, GATE_SPEED);
+    if (w.s >= len) { d.group.visible = false; this.gateWalk = null; } // in through the doors
   }
 
   failDay() {
@@ -366,6 +404,8 @@ export class StoryWeek2Day4 {
         this.phoneTrigger('midway');
       }
       if (Math.hypot(P.pos.x - this.dest.x, P.pos.z - this.dest.z) < DROP_R && speed < SLOW) this.beginDropoff();
+    } else if (this.state === 'done') {
+      this.updateGateWalk(dt);
     } else if (this.state === 'failed') {
       this.player.vel.set(0, 0);
     }

@@ -22,6 +22,7 @@ import { Sight } from './sight.js';
 import { HUD } from './hud.js';
 import { Input } from './input.js';
 import { GamepadControls } from './gamepad.js';
+import { openPhone } from './story/open-phone.js';
 import { TouchControls, isTouchDevice } from './touch-controls.js';
 import { Winter } from './winter.js';
 import { PipeSpill } from './pipe-spill.js';
@@ -907,6 +908,7 @@ void RE_IndirectDiffuse_Toon(`,
     onMap: () => { if (!carSelect.open && !pauseMenu.open && !storyScreen.open) hud.toggleBigMap(); },
     onKids: () => { if (!input.menu) setKidsControl(!kidsOn); }, // (R3, pressing the right stick: like K)
     isMenuOpen: () => pauseMenu.open || carSelect.open || storyScreen.open,
+    phone: () => (input.menu || input.paused ? null : openPhone.current), // (a story message: face buttons close it, the sticks scroll it)
     onPadsChange: () => pauseMenu.padsChanged(), // (a controller came or went: the open pause menu's controls follow)
     onMenuNav: (dx, dy) => {
       if (pauseMenu.open) pauseMenu.gamepadNav(dx, dy);

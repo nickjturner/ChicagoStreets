@@ -1,8 +1,8 @@
-// day1.js — Week 2, Day 1 (Tour Coach: Game-Day Fan Shuttle from 520 S Michigan).
+// day1.js — Week 2, Day 1 (Tour Coach: Game-Day Fan Shuttle from the Hilton).
 // Uses the Dave Matthews Band easter-egg tour coach from Orleans St (shared src/tour-coach.js) and the
 // standard heavy-bus handling (no custom bus controller).
-// Pull into the cleared 520 S Michigan hotel layby pickup zone: a group of fans comes out of the building
-// lobby and walks aboard, filling the coach. Then drive them to the S Special Olympics Dr drop-off beside
+// Down S Michigan, past the press camped outside the hotel at 520 (the same news vans and photographers as Day 4:
+// news-van.js), to the Hilton's doors: a group of fans comes out under the canopy and walks aboard, filling the coach. Then drive them to the S Special Olympics Dr drop-off beside
 // the stadium tailgate at a relaxed pre-game pace. The HUD is the standard driving HUD only (no comfort
 // gauge, no kickoff countdown).
 import { SLAB_H, mulberry32 } from '../../mapData.js';
@@ -14,15 +14,16 @@ import { CellPhone } from '../cell-phone.js';
 import { WEEK2_DAY1_PHONE_SCRIPT } from './day1-phone-script.js';
 import { loadWeekDayProgress, storeWeekDayProgress, completeWeekDay } from '../story-progress.js';
 import { STADIUM, surfaceY, buildLobbyEntrance } from './stadium.js';
+import { buildNewsBlockade } from './news-van.js';
 import { makeRing, curbStopNear, mph, previewCard, hideHotelLayby, restoreHotelLayby } from './common.js';
 
 const DAY_ID = 'w2-d1';
 const WEEK_ID = 'week-2';
-const PICKUP_R = 13; // m: pull up near the fan group at 520 S Michigan
+const PICKUP_R = 13; // m: pull up in front of the Hilton
 const DROP_R = 14; // m: stop inside the S Special Olympics Dr drop-off ring beside the stadium tailgate
 const SLOW = mph(5); // 5 mph in m/s
 const MIDWAY_DIST = 470; // m from the stadium tailgate when the mid-drive banner fires
-const FAN_COUNT = 16; // fans boarding at 520 S Michigan
+const FAN_COUNT = 16; // fans boarding at the Hilton
 // Waypoints in the tailgate lot where groups of fans head after leaving the coach.
 const DROP_GROUPS = [
   { x: 766, z: 2035 }, // west of the lot, near the ramp
@@ -74,11 +75,10 @@ export class StoryWeek2Day1 {
     this.laybyCars = [];
 
     const decks = traffic.decks;
-    this.pickup = curbStopNear(map, decks, 157.5, STADIUM.pickup520.z, (e) => /S Michigan Ave/i.test(e.name ?? ''))
-      ?? { x: STADIUM.pickup520.x, z: STADIUM.pickup520.z, ux: 0.015, uz: 1, rx: -1, rz: 0.015 };
-    // start a block north on S Michigan Ave, facing south toward 520 S Michigan
-    this.origin = curbStopNear(map, decks, this.pickup.x, this.pickup.z - 90, (e) => /S Michigan Ave/i.test(e.name ?? ''))
-      ?? { x: STADIUM.busStart.x, z: STADIUM.busStart.z, ux: this.pickup.ux, uz: this.pickup.uz };
+    this.pickup = curbStopNear(map, decks, STADIUM.hiltonDoor.x, STADIUM.hiltonDoor.z, (e) => /S Michigan Ave/i.test(e.name ?? ''))
+      ?? { x: 159.8, z: STADIUM.hiltonDoor.z, ux: 0.016, uz: 1, rx: -1, rz: 0.016 };
+    // start north of 520 S Michigan, facing south: the press outside is on the way to the Hilton
+    this.origin = { x: STADIUM.busStart.x, z: STADIUM.busStart.z, ux: 0.02, uz: 1 };
     // drop-off is a curb stop on S Special Olympics Dr, beside the stadium and tailgate lot entrance
     this.dest = curbStopNear(map, decks, STADIUM.fanDropoff.x, STADIUM.fanDropoff.z, (e) => /Special Olympics/i.test(e.name ?? ''))
       ?? { x: STADIUM.fanDropoff.x, z: STADIUM.fanDropoff.z };
@@ -86,10 +86,18 @@ export class StoryWeek2Day1 {
     this.pickupRing = makeRing(scene, PICKUP_R, '#ffd23f', 'week2-day1-pickup');
     this.dropRing = makeRing(scene, DROP_R, '#3ddc84', 'week2-day1-dropoff');
 
-    // the real 520 S Michigan lobby doorway the fans walk out of
+    // the press outside 520 S Michigan, and the lobby doorway they're watching (as on Day 4)
+    this.blockade = buildNewsBlockade(city);
+    this.blockade.group.visible = false;
+    scene.add(this.blockade.group);
     this.lobby = buildLobbyEntrance(city);
     this.lobby.group.visible = false;
     scene.add(this.lobby.group);
+  }
+
+  setPress(on) {
+    this.lobby.group.visible = this.blockade.group.visible = on;
+    for (const c of this.blockade.colliders) c.off = !on;
   }
 
   clearLayby() {
@@ -111,11 +119,11 @@ export class StoryWeek2Day1 {
     this.walk = null;
   }
 
-  /** Spawn the fan group hidden inside the 520 S Michigan building; they come out only once the bus stops. */
+  /** Spawn the fan group hidden inside the Hilton; they come out only once the bus stops. */
   spawnFans() {
     this.clearFans();
     this.rng = mulberry32(0x51a7f00d);
-    const lx = STADIUM.lobby520.x, lz = STADIUM.lobby520.z;
+    const lx = STADIUM.hiltonDoor.x, lz = STADIUM.hiltonDoor.z;
     for (let i = 0; i < FAN_COUNT; i++) {
       const rig = walkingPerson({ ...FAN_OUTFITS[i % FAN_OUTFITS.length], arms: 'down' }, vehicleMaterial());
       // loose crowd inside the lobby: no grid, no fixed lanes
@@ -200,10 +208,10 @@ export class StoryWeek2Day1 {
     // the existing stadium tailgate props/scene stay ON for every Week 2 day; smoke only on Day 2
     this.city.tailgate?.setForce?.(true);
     this.city.tailgate?.setSmoke?.(false);
-    // keep the Congress Plaza Hotel layby in front of 520 S Michigan empty for the coach pickup
+    // the press vans take the hotel layby in front of 520 S Michigan: no guests' cars in it
     this.clearLayby();
 
-    this.lobby.group.visible = true;
+    this.setPress(true);
     this.spawnFans();
 
     const o = this.origin;
@@ -237,7 +245,7 @@ export class StoryWeek2Day1 {
     this.input.cutscene = false;
     this.phone?.reset();
     this.clearFans();
-    this.lobby.group.visible = false;
+    this.setPress(false);
     if (this.pickupRing) this.pickupRing.visible = false;
     if (this.dropRing) this.dropRing.visible = false;
     this.restoreLayby();
@@ -254,7 +262,7 @@ export class StoryWeek2Day1 {
     const sender = WEEK2_DAY1_PHONE_SCRIPT.contacts[trig.sender] ?? { name: trig.sender };
     let card = null;
     if (key === 'start' && trig.card) {
-      // GPS preview centred on 520 S Michigan
+      // GPS preview centred on the Hilton
       card = previewCard(this.hud, trig.card, { x: this.pickup.x, z: this.pickup.z }, trig.card.mapRadius ?? 450, [
         { x: this.pickup.x, z: this.pickup.z, color: '#e2574c' },
       ]);
@@ -284,7 +292,7 @@ export class StoryWeek2Day1 {
     P.vel.set(0, 0);
     if (this.pickupRing) this.pickupRing.visible = false;
     const door = this.frontDoorAt();
-    const lx = STADIUM.lobby520.x, lz = STADIUM.lobby520.z;
+    const lx = STADIUM.hiltonDoor.x, lz = STADIUM.hiltonDoor.z;
     const walkOutX = Math.min(door.x - 2.2, this.pickup.x - 4.5);
     const rng = this.rng;
     this.startWalk(
@@ -383,6 +391,7 @@ export class StoryWeek2Day1 {
   update(dt) {
     this.clock += dt;
     if (!this.active) return;
+    if (this.state === 'waiting' || this.state === 'intro') this.blockade.update(dt); // the press cameras flash as the coach goes by
     const P = this.player, speed = Math.abs(P.speed);
     if (this.pickupRing?.visible) this.pickupRing.children[1].material.opacity = 0.2 + 0.1 * Math.sin(this.clock * 5);
     if (this.dropRing?.visible) this.dropRing.children[1].material.opacity = 0.2 + 0.1 * Math.sin(this.clock * 5);

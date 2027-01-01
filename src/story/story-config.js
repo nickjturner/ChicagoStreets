@@ -105,7 +105,7 @@ const WEEK_TWO_DAYS = [
   { id: 'w2-d2', index: 2, title: 'Day 2', beat: 'Tailgate Parking Lot Fire', vehicle: 'Fire Engine', mission: 'w2d2', mode: 'storyWeek2Day2', cast: ['dwayne'], placeholder: false },
   { id: 'w2-d3', index: 3, title: 'Day 3', beat: 'Rival Fan Suspect Pursuit', vehicle: 'Police Squad Car', mission: 'w2d3', mode: 'storyWeek2Day3', cast: ['lawson', 'dwayne'], placeholder: false },
   { id: 'w2-d4', index: 4, title: 'Day 4', beat: "VIP Run to the Players' Entrance", vehicle: 'Taxi', mission: 'w2d4', mode: 'storyWeek2Day4', cast: ['dwayne'], placeholder: false },
-  { id: 'w2-d5', index: 5, title: 'Day 5', beat: 'Medical Bay Stretcher Transport', vehicle: 'Ambulance', mission: 'w2d5', mode: 'storyWeek2Day5', cast: ['dwayne'], placeholder: false },
+  { id: 'w2-d5', index: 5, title: 'Day 5', beat: "Players' Entrance Stretcher Transport", vehicle: 'Ambulance', mission: 'w2d5', mode: 'storyWeek2Day5', cast: ['dwayne'], placeholder: false },
 ];
 
 /** @type {StoryWeek} */

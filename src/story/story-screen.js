@@ -3,6 +3,7 @@
 // Each week keeps its own sequential unlock progression through story-progress.js. A day with a playable
 // mission starts through onStartDay; completed days replay. In Dev Mode the debug row offers RESET
 // PROGRESS and UNLOCK ALL. Esc or the backdrop closes the screen; Left / Right switch weeks.
+import { nextFocus } from '../menu-focus.js';
 import { carPortrait } from '../car-select.js';
 import { MODES } from '../modes/mode-manager.js';
 import { WEEKS } from './story-config.js';
@@ -128,15 +129,16 @@ export class StoryScreen {
     return [...(this.panel?.querySelectorAll('button') ?? [])].filter((el) => !el.disabled && el.offsetParent !== null);
   }
 
-  /** Game controller: any direction moves the focus to the next / previous control (wrapping). */
+  /** Game controller: the focus moves the way it's pushed (sideways along a row, wrapping on). */
   gamepadNav(dx, dy) {
     if (!this.open) return;
     const list = this.focusables();
     if (!list.length) return;
-    const dir = dx || dy;
-    const i = list.indexOf(document.activeElement);
-    const next = i < 0 ? (dir < 0 ? list.length - 1 : 0) : (i + (dir < 0 ? -1 : 1) + list.length) % list.length;
-    list[next].focus({ preventScroll: true });
+    const at = document.activeElement;
+    // (nothing focused — a week arrow just ran out: back to the cards)
+    const next = list.includes(at) ? nextFocus(list, at, dx, dy) : this.cards.find((c) => !c.disabled) ?? list[0];
+    next?.focus({ preventScroll: true });
+    next?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   }
 
   /** Game controller: A presses the focused button. */

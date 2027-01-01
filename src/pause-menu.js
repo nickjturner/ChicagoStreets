@@ -45,6 +45,8 @@ const PAD_CONTROLS = [
   ['PRESS RIGHT STICK', 'Kids control on / off'],
   ['SELECT', 'View map'],
   ['START', 'Pause'],
+  ['EITHER STICK', 'Aim the fire hose'],
+  ['A / B / X / Y', 'Story phone: close (stick scrolls)'],
   ['D-PAD / STICK + A', 'Menus: move and pick'],
   ['B', 'Menus: back'],
 ];

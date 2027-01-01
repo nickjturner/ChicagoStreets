@@ -580,6 +580,7 @@ export class HUD {
     g.fillRect(0, 0, size, size);
     g.setTransform(scale, 0, 0, scale, size / 2 - (x - minX) * scale, size / 2 - (z - minZ) * scale);
     this.drawWorldMap(g, minX, minZ);
+    g.setTransform(1, 0, 0, 1, 0, 0); // (back to pixels: the story phones draw their markers on it)
     return c;
   }
 

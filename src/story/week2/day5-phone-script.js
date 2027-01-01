@@ -1,5 +1,5 @@
 // day5-phone-script.js — editable cell phone script for Week 2, Day 5 (Ambulance / Dwayne Nelson).
-// Triggers: start (full screen, EMS Dispatch thread with medical bay → hospital ER GPS preview),
+// Triggers: start (full screen, EMS Dispatch thread with players' entrance → hospital ER GPS preview),
 // pickup (top banner, EMS Dispatch once the stretcher is loaded), dropoff (full screen, EMS Dispatch
 // after the hospital handover).
 import { EMS_DISPATCH_PROFILE } from '../characters/index.js';
@@ -18,11 +18,11 @@ export const WEEK2_DAY5_PHONE_SCRIPT = Object.freeze({
       mode: 'full',
       thread: 'ems',
       sender: 'ems',
-      message: 'Respond to the stadium medical bay—player Dwayne Nelson took a hard hit on the field and needs hospital transport.',
+      message: "Respond to the stadium players' entrance—player Dwayne Nelson took a hard hit on the field and needs hospital transport.",
       button: 'ACCEPT',
       card: Object.freeze({
-        title: 'Stadium Medical Bay → Hospital ER',
-        address: 'Stadium Medical Bay → Hospital ER',
+        title: "Stadium Players' Entrance → Hospital ER",
+        address: "Stadium Players' Entrance → Hospital ER",
         mapRadius: 1200,
       }),
     }),

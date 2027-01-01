@@ -578,7 +578,7 @@ export class TrafficSystem {
     car.dir = dir;
     car.lane = lane;
     car.mode = 'edge';
-    car.path = car.base = path ?? this.lanePath(edge, dir, lane); // (base: its lane before any mergeOut)
+    car.path = car.basePath = path ?? this.lanePath(edge, dir, lane); // (basePath: its lane before any mergeOut)
     car.mergeAt = Infinity;
     car.s = Math.min(s, car.path.length);
     car.back1 = car.back2 = null; // the paths it came along (wayAt): unknown here, unless it drove on in (update)
@@ -613,12 +613,12 @@ export class TrafficSystem {
 
   /** Already partway through easing over to the next street's lanes (mergeOut), front axle and all? */
   merging(car) {
-    return car.mode === 'edge' && car.path !== car.base && car.s + this.axleOf(car) + 0.5 > car.mergeAt;
+    return car.mode === 'edge' && car.path !== car.basePath && car.s + this.axleOf(car) + 0.5 > car.mergeAt;
   }
 
   /** The path to choose the way on from: its own lane, unless it's already easing over (mergeOut). */
   wayFrom(car) {
-    return car.mode !== 'edge' || !car.base || this.merging(car) ? car.path : car.base;
+    return car.mode !== 'edge' || !car.basePath || this.merging(car) ? car.path : car.basePath;
   }
 
   /**
@@ -628,8 +628,8 @@ export class TrafficSystem {
    * instantly to 45°"). Call with car.next just chosen, before its turn is built from car.path.
    */
   mergeOut(car) {
-    if (car.mode !== 'edge' || !car.base || this.merging(car)) return; // (already easing over: it carries on)
-    const base = car.base, nx = car.next, hop = nx?.hop ?? 0;
+    if (car.mode !== 'edge' || !car.basePath || this.merging(car)) return; // (already easing over: it carries on)
+    const base = car.basePath, nx = car.next, hop = nx?.hop ?? 0;
     car.path = base;
     car.mergeAt = Infinity;
     if (Math.abs(hop) < 0.5 || this.nodes[car.dir > 0 ? car.edge.b : car.edge.a].clear) return; // (a junction's turn is long enough to take it)

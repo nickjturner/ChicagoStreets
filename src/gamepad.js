@@ -4,7 +4,8 @@
 // the browser reports one. Values feed Input.pad, which merges with the keyboard and touch controls.
 //
 // This controller reports its face buttons in Nintendo label order: A = 0, B = 1, X = 2, Y = 3.
-//   left stick X                      steer (+1 = left, the car's convention)
+//   left stick X                      steer (+1 = left, the car's convention); aims the fire hose
+//   right stick X                     aims the fire hose too (Fire Dispatch's turret mode)
 //   A (0) / R2 (7)                    accelerate
 //   B (1) / L2 (6)                    brake / reverse
 //   Y (3)                             handbrake
@@ -16,8 +17,11 @@
 //   Start (9)                         open / close the pause menu
 // While the pause menu is open: D-pad / left stick up-down moves the focus, left-right changes a
 // slider or select, A presses the focused button, B goes back a page (from the list: closes the menu).
+// While a story phone message fills the screen: any face button closes it, either stick or the D-pad scrolls it.
 // The pause menu's Controls page lists these buttons while a controller is connected (`connected`).
 // More buttons can be added with `onButton(index, fn)`.
+import { padNav } from './menu-focus.js';
+
 const STICK_DEAD = 0.18; // left stick deadzone
 const STICK_EXPO = 1.8; // >1 = gentler near the centre, so small pushes make small turns
 const TRIGGER_DEAD = 0.05; // analog trigger threshold
@@ -30,6 +34,20 @@ export const PAD_BUTTON = { A: 0, B: 1, X: 2, Y: 3, L1: 4, R1: 5, L2: 6, R2: 7, 
 // Nintendo face labels: the controller reports them in label order (A = 0, B = 1, X = 2, Y = 3)
 export const NINTENDO_BUTTON = { A: PAD_BUTTON.A, B: PAD_BUTTON.B, X: PAD_BUTTON.X, Y: PAD_BUTTON.Y };
 
+const FACE = [PAD_BUTTON.A, PAD_BUTTON.B, PAD_BUTTON.X, PAD_BUTTON.Y];
+const SCROLL_SPEED = 1100; // px/s: the phone's messages at full stick
+
+/** A pad without the standard mapping may report its D-pad as one "hat" axis (the tenth): −1 up, then clockwise in
+ *  steps of 2/7; at rest it sits outside −1 … 1 (or at 0 before it's first used). Returns [x, y]. */
+const hat = (gp) => {
+  const v = gp.mapping === 'standard' ? undefined : gp.axes?.[9];
+  if (v === undefined || Math.abs(v) > 1.05) return [0, 0];
+  const k = (v + 1) * 3.5, n = Math.round(k);
+  if (Math.abs(k - n) > 0.2) return [0, 0];
+  return [[0, 1, 1, 1, 0, -1, -1, -1][n], [-1, -1, 0, 1, 1, 1, 0, -1][n]];
+};
+const stickCurve = (a) => (Math.abs(a) > STICK_DEAD ? Math.sign(a) * ((Math.min(1, Math.abs(a)) - STICK_DEAD) / (1 - STICK_DEAD)) ** STICK_EXPO : 0);
+
 const btnValue = (buttons, i) => {
   const b = buttons?.[i];
   if (!b) return 0;
@@ -41,10 +59,11 @@ export class GamepadControls {
    * @param {import('./input.js').Input} input
    * @param {{ onCamera?: () => void, onPause?: () => void, onRadio?: () => void, onMap?: () => void, onKids?: () => void,
    *   isMenuOpen?: () => boolean, onMenuNav?: (dx: number, dy: number) => void,
-   *   onMenuConfirm?: () => void, onMenuBack?: () => void, onPadsChange?: (count: number) => void }} [actions]
-   *   (onPadsChange: the number of connected controllers changed)
+   *   onMenuConfirm?: () => void, onMenuBack?: () => void, onPadsChange?: (count: number) => void,
+   *   phone?: () => ({ continue: () => void, scroll: (px: number) => void } | null) }} [actions]
+   *   (onPadsChange: the number of connected controllers changed; phone: the story phone filling the screen, if any)
    */
-  constructor(input, { onCamera, onPause, onRadio, onMap, onKids, isMenuOpen, onMenuNav, onMenuConfirm, onMenuBack, onPadsChange } = {}) {
+  constructor(input, { onCamera, onPause, onRadio, onMap, onKids, isMenuOpen, onMenuNav, onMenuConfirm, onMenuBack, onPadsChange, phone } = {}) {
     this.input = input;
     this.actions = new Map(); // button index → one-shot action (on press edge)
     if (onCamera) this.actions.set(NINTENDO_BUTTON.X, onCamera);
@@ -57,6 +76,9 @@ export class GamepadControls {
     this.onMenuConfirm = onMenuConfirm;
     this.onMenuBack = onMenuBack;
     this.onPadsChange = onPadsChange;
+    this.phone = phone;
+    this.held = new Set(); // face buttons that closed the phone: no gas or brake from them until they're let go
+    this.last = performance.now();
     this.count = 0; // controllers connected (as the browser reports them: Safari may wait for a first button press)
     this.menu = { x: 0, y: 0, t: 0, confirm: false, back: false }; // menu navigation state
     this.pressed = new Map(); // gamepad index → Uint8Array of the buttons held last frame
@@ -86,7 +108,12 @@ export class GamepadControls {
     const pads = navigator.getGamepads?.() ?? [];
     const out = this.input.pad;
     const menuOpen = !!this.isMenuOpen?.();
+    const phone = menuOpen ? null : this.phone?.() ?? null; // (a menu over the phone has the controller)
+    const now = performance.now(), dt = Math.min(0.1, (now - this.last) / 1000);
+    this.last = now;
     let steer = 0, throttle = 0, brake = 0, handbrake = false, nos = false;
+    let aim = 0, scroll = 0, closePhone = false;
+    const faceDown = new Set();
     let menuX = 0, menuY = 0, menuConfirm = false, menuBack = false;
     const seen = new Set();
     for (const gp of pads) {
@@ -95,16 +122,20 @@ export class GamepadControls {
       const b = gp.buttons ?? [];
       // left stick: +1 = left (the car's convention), with a deadzone and an expo curve
       const ax = gp.axes?.[0] ?? 0;
-      if (Math.abs(ax) > STICK_DEAD) {
-        const n = (Math.abs(ax) - STICK_DEAD) / (1 - STICK_DEAD);
-        const s = -Math.sign(ax) * n ** STICK_EXPO;
-        if (Math.abs(s) > Math.abs(steer)) steer = s;
-      }
-      const up = Math.max(btnValue(b, NINTENDO_BUTTON.A), btnValue(b, PAD_BUTTON.R2) > TRIGGER_DEAD ? btnValue(b, PAD_BUTTON.R2) : 0);
-      const down = Math.max(btnValue(b, NINTENDO_BUTTON.B), btnValue(b, PAD_BUTTON.L2) > TRIGGER_DEAD ? btnValue(b, PAD_BUTTON.L2) : 0);
+      const ls = -stickCurve(ax), rs = -stickCurve(gp.axes?.[2] ?? 0);
+      if (Math.abs(ls) > Math.abs(steer)) steer = ls;
+      if (Math.abs(rs) > Math.abs(aim)) aim = rs; // right stick: the fire hose, the same way round
+      for (const i of FACE) if (btnValue(b, i) > 0.5) faceDown.add(i);
+      const face = (i) => (this.held.has(i) ? 0 : btnValue(b, i));
+      const [hx, hy] = hat(gp);
+      const dpadX = hx || (btnValue(b, PAD_BUTTON.RIGHT) > 0.5 ? 1 : 0) - (btnValue(b, PAD_BUTTON.LEFT) > 0.5 ? 1 : 0);
+      const dpadY = hy || (btnValue(b, PAD_BUTTON.DOWN) > 0.5 ? 1 : 0) - (btnValue(b, PAD_BUTTON.UP) > 0.5 ? 1 : 0);
+      if (phone) for (const s of [stickCurve(gp.axes?.[1] ?? 0), stickCurve(gp.axes?.[3] ?? 0), dpadY * 0.6]) if (Math.abs(s) > Math.abs(scroll)) scroll = s;
+      const up = Math.max(face(NINTENDO_BUTTON.A), btnValue(b, PAD_BUTTON.R2) > TRIGGER_DEAD ? btnValue(b, PAD_BUTTON.R2) : 0);
+      const down = Math.max(face(NINTENDO_BUTTON.B), btnValue(b, PAD_BUTTON.L2) > TRIGGER_DEAD ? btnValue(b, PAD_BUTTON.L2) : 0);
       throttle = Math.max(throttle, Math.min(1, up));
       brake = Math.max(brake, Math.min(1, down));
-      if (btnValue(b, NINTENDO_BUTTON.Y) > 0.5) handbrake = true;
+      if (face(NINTENDO_BUTTON.Y) > 0.5) handbrake = true;
       if (btnValue(b, PAD_BUTTON.R1) > 0.5) nos = true;
 
       // pause menu navigation (D-pad or left stick; A = confirm, B = back)
@@ -112,10 +143,8 @@ export class GamepadControls {
         const ay = gp.axes?.[1] ?? 0;
         if (Math.abs(ax) > MENU_STICK_DEAD) menuX = Math.sign(ax);
         if (Math.abs(ay) > MENU_STICK_DEAD) menuY = Math.sign(ay);
-        if (btnValue(b, PAD_BUTTON.UP) > 0.5) menuY = -1;
-        if (btnValue(b, PAD_BUTTON.DOWN) > 0.5) menuY = 1;
-        if (btnValue(b, PAD_BUTTON.LEFT) > 0.5) menuX = -1;
-        if (btnValue(b, PAD_BUTTON.RIGHT) > 0.5) menuX = 1;
+        if (dpadX) menuX = dpadX;
+        if (dpadY) menuY = dpadY;
         if (btnValue(b, NINTENDO_BUTTON.A) > 0.5) menuConfirm = true;
         if (btnValue(b, NINTENDO_BUTTON.B) > 0.5) menuBack = true;
       }
@@ -125,7 +154,9 @@ export class GamepadControls {
       const cur = new Uint8Array(b.length);
       for (let i = 0; i < b.length; i++) cur[i] = btnValue(b, i) > 0.5 ? 1 : 0;
       if (prev) {
-        for (const [i, fn] of this.actions) if (cur[i] && !prev[i]) fn();
+        if (cur.some((c, i) => c && !prev[i])) padNav();
+        for (const i of FACE) if (phone && cur[i] && !prev[i]) closePhone = true;
+        for (const [i, fn] of this.actions) if (cur[i] && !prev[i] && !(phone && FACE.includes(i))) fn();
       }
       this.pressed.set(gp.index, cur);
     }
@@ -133,10 +164,16 @@ export class GamepadControls {
     for (const i of [...this.pressed.keys()]) if (!seen.has(i)) this.pressed.delete(i);
     if (seen.size !== this.count) { this.count = seen.size; this.onPadsChange?.(this.count); }
 
+    for (const i of [...this.held]) if (!faceDown.has(i)) this.held.delete(i);
+    if (phone) {
+      if (scroll) phone.scroll(scroll * SCROLL_SPEED * dt);
+      if (closePhone) { for (const i of faceDown) this.held.add(i); phone.continue(); }
+    }
+
     // apply menu navigation with press + hold repeat
     const m = this.menu;
     if (menuOpen) {
-      const now = performance.now();
+      if (menuX || menuY || menuConfirm || menuBack) padNav();
       const dx = menuY !== 0 ? 0 : menuX;
       const dy = menuY !== 0 ? menuY : 0;
       if (dx || dy) {
@@ -154,6 +191,9 @@ export class GamepadControls {
       m.back = menuBack;
     } else { m.x = 0; m.y = 0; m.t = 0; m.confirm = false; m.back = false; }
 
+    if (seen.size && phone) throttle = brake = 0; // (the press that closes the phone is not the gas)
+    out.connected = seen.size > 0;
+    out.aim = Math.abs(aim) > 1e-3 ? aim : 0;
     out.steer = Math.abs(steer) > 1e-3 ? steer : 0;
     out.throttle = throttle;
     out.brake = brake;

@@ -674,7 +674,9 @@ export class FireDispatch {
       return;
     }
     // keyboard: A / left turns left, D / right turns right — a little acceleration, a crisp stop
-    const dir = (input.has('KeyA', 'ArrowLeft') ? 1 : 0) - (input.has('KeyD', 'ArrowRight') ? 1 : 0);
+    // a game controller: either stick, turning faster the further it's pushed
+    const pad = input.padAim;
+    const dir = (input.has('KeyA', 'ArrowLeft') ? 1 : 0) - (input.has('KeyD', 'ArrowRight') ? 1 : 0) || pad;
     this.turretVel += (dir * TURRET_TURN - this.turretVel) * Math.min(1, dt * TURRET_ACCEL);
     if (!dir) this.turretVel *= Math.exp(-dt * TURRET_BRAKE);
     this.turretYaw += this.turretVel * dt;
@@ -682,7 +684,9 @@ export class FireDispatch {
     // that angle and plays the stream; letting go stops the spray.
     if (input.touchDevice) {
       const t = input.touch;
-      this.sprayOn = !!t.turretFire;
+      if (t.turretFire) this.padHose = false;
+      else if (pad) this.padHose = true; // (played with a controller: the water runs on, as it does on a computer)
+      this.sprayOn = !!t.turretFire || this.padHose;
       if (t.turretFire) {
         this.turretVel = 0;
         this.turretYaw += angleDiff(this.turretYaw, t.turretAim) * Math.min(1, dt * TOUCH_AIM_RATE);
@@ -695,6 +699,7 @@ export class FireDispatch {
     if (this.deployed) return;
     this.deployed = true;
     this.sprayOn = false;
+    this.padHose = !!this.input.pad.connected; // on a touch device: a controller has the hose, until a thumb takes it
     this.turretVel = 0;
     this.turretYaw = this.player.model.turret?.rotation.y ?? 0;
     this.player.locked = true; // the truck holds where it stopped

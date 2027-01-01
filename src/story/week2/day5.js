@@ -1,9 +1,9 @@
 // day5.js — Week 2, Day 5 (Ambulance: Dwayne Nelson Stretcher Transport), built on Medevac.
 //
 // Reuses Medevac's EMT loading/unloading sequences, Star of Life beacon, doors, patient stability HUD
-// and hospital bays, with a Day 5 pickup. Pickup: the Stadium Medical Bay on the stadium's south
-// wall. Dwayne (navy blue jersey with orange trim) stays hidden inside the bay until the ambulance
-// stops in the medical pickup zone; the stadium medical team carries him out through the bay doors
+// and hospital bays, with a Day 5 pickup: the players' gate on the stadium's west side, where Day 4 dropped him
+// off. Dwayne (navy blue jersey with orange trim) stays hidden inside until the ambulance stops at the
+// gate; the stadium medical team carries him out through the players' doors
 // on a stretcher and loads him into the back of the ambulance. Once he is aboard, EMS Dispatch sends
 // the transport banner. The hospital handover uses Dwayne (jersey) and opens the EMS Dispatch
 // drop-off message, which completes Week 2.
@@ -14,12 +14,13 @@ import { lampLevels } from '../../materials.js';
 import { CellPhone } from '../cell-phone.js';
 import { WEEK2_DAY5_PHONE_SCRIPT } from './day5-phone-script.js';
 import { loadWeekDayProgress, storeWeekDayProgress, completeWeekDay } from '../story-progress.js';
-import { STADIUM, surfaceY, buildMedicalBay } from './stadium.js';
+import { STADIUM, surfaceY, buildPlayersGate } from './stadium.js';
 import { previewCard } from './common.js';
 
 const DAY_ID = 'w2-d5';
 const WEEK_ID = 'week-2';
-const SPAWN = { x: 710, z: 2036, heading: Math.PI / 2 }; // on S Special Olympics Dr, facing the lot / medical bay
+const SPAWN = { x: 699.4, z: 2034.5, heading: Math.PI }; // off S Special Olympics Dr, facing north up the stadium's west side to the gate
+const OUT = 1.6; // m: the stretcher's first stop, out in front of the gate's doors
 const LIE_HALF = 1.16; // m from a lying figure's feet to mid-body (centres Dwayne on the stretcher)
 const ease = (t) => t * t * (3 - 2 * t);
 const clamp01 = (t) => Math.max(0, Math.min(1, t));
@@ -33,9 +34,9 @@ export class StoryWeek2Day5 extends Medevac {
     this.returnTimer = null;
     this.lowStabSeen = false;
     this.phone = typeof document === 'undefined' ? null : new CellPhone();
-    this.medicalBay = buildMedicalBay(deps.city);
-    this.medicalBay.group.visible = false;
-    deps.scene.add(this.medicalBay.group);
+    this.gate = buildPlayersGate(deps.city);
+    this.gate.group.visible = false;
+    deps.scene.add(this.gate.group);
     this.loadedBanner = false;
     this.jerseyPatient = null;
   }
@@ -75,10 +76,10 @@ export class StoryWeek2Day5 extends Medevac {
     this.setDoors(0);
     for (const h of this.hospitals) h.glow.material.opacity = 0;
 
-    this.medicalBay.group.visible = true;
+    this.gate.group.visible = true;
 
-    // ambulance on the perimeter road by the lot ramp, facing the stadium medical bay
-    this.player.placeOnRoad(this.map, SPAWN.x, SPAWN.z, SPAWN.heading);
+    // ambulance by the perimeter road, facing up the stadium's west side to the players' gate
+    this.player.reset(SPAWN.x, SPAWN.z, SPAWN.heading); // (not placeOnRoad: that turns it along the road)
     this.player.vel.set(0, 0);
     this.rig?.snap?.(this.player);
 
@@ -101,11 +102,17 @@ export class StoryWeek2Day5 extends Medevac {
     super.stop();
     this.input.cutscene = false;
     this.phone?.reset();
-    this.medicalBay.group.visible = false;
+    this.gate.group.visible = false;
     this.city.tailgate?.setSmoke?.(true);
     this.city.tailgate?.setForce?.(null);
     this.loadedBanner = false;
     this.jerseyPatient = null;
+  }
+
+  /** No route line to the gate: it's straight ahead up the path, and the streets would lead round by the Drive. The
+   *  maps still mark it; the way to the hospital is guided as in Medevac. */
+  gps() {
+    return this.state === 'enroute' ? null : super.gps();
   }
 
   phoneTrigger(key, { onContinue = null } = {}) {
@@ -114,7 +121,7 @@ export class StoryWeek2Day5 extends Medevac {
     const sender = WEEK2_DAY5_PHONE_SCRIPT.contacts[trig.sender] ?? { name: trig.sender };
     let card = null;
     if (key === 'start' && trig.card) {
-      const pick = { x: STADIUM.patient.x, z: STADIUM.patient.z };
+      const pick = { x: STADIUM.vipEntrance.x, z: STADIUM.vipEntrance.z };
       const h = this.nearestHospitalAt(pick.x, pick.z).h;
       const center = h ? { x: (pick.x + h.x) / 2, z: (pick.z + h.z) / 2 } : { x: pick.x, z: pick.z };
       const marks = [{ x: pick.x, z: pick.z, color: '#e2574c' }];
@@ -133,22 +140,21 @@ export class StoryWeek2Day5 extends Medevac {
     });
   }
 
-  /** Dwayne in his navy & orange jersey: hidden inside the medical bay until the EMTs bring him out on the stretcher. */
+  /** Dwayne in his navy & orange jersey: hidden inside the players' gate until the EMTs bring him out on the stretcher. */
   medicalIncident() {
-    const px = STADIUM.patient.x, pz = STADIUM.patient.z;
+    const px = STADIUM.vipEntrance.x, pz = STADIUM.vipEntrance.z;
     const d = createDwayne({ variant: 'jersey' });
     d.group.rotation.order = 'YXZ';
-    d.group.rotation.y = Math.PI; // feet toward the medical bay, head toward the arriving ambulance
     d.group.position.set(px, surfaceY(this.city, px, pz), pz);
     d.setState('knockedDown');
     d.update(0, 0); // lying flat on his back
     d.group.name = 'week2-dwayne-jersey';
-    d.group.visible = false; // stays hidden inside until the ambulance stops in the medical pickup zone
+    d.group.visible = false; // stays hidden inside until the ambulance stops at the gate
     this.scene.add(d.group);
     this.scene3.push(d.group);
     this.jerseyPatient = d;
     this.smokeAt = null;
-    return { x: px, z: pz, patient: d.group, kind: 'sidewalk', label: 'Stadium Medical Bay' };
+    return { x: px, z: pz, patient: d.group, kind: 'sidewalk', label: "Stadium Players' Entrance" };
   }
 
   clearIncident() {
@@ -158,7 +164,7 @@ export class StoryWeek2Day5 extends Medevac {
   }
 
   /**
-   * Day 5 pickup: the stadium medical team carries Dwayne out through the Stadium Medical Bay doors
+   * Day 5 pickup: the stadium medical team carries Dwayne out through the players' entrance doors
    * on the stretcher, across the path and into the back of the ambulance.
    */
   beginLoading() {
@@ -170,12 +176,11 @@ export class StoryWeek2Day5 extends Medevac {
     const P = this.player, fx = Math.sin(P.heading), fz = Math.cos(P.heading), rx = fz, rz = -fx;
     const half = P.half, clear = (P.model.width ?? 2.45) / 2 + 1.1;
     const at = (a, l) => [P.pos.x + fx * a + rx * l, P.pos.z + fz * a + rz * l];
-    const [qx, qz] = [this.inc.x, this.inc.z]; // the medical bay pickup spot on the path
-    const bay = STADIUM.medicalBay;
-    // route: from inside the bay, out through the doors, across to the ambulance, round to the rear doors
+    const [qx, qz] = [STADIUM.vipGate.x - OUT, STADIUM.vipGate.z]; // just outside the doors
+    const gate = STADIUM.vipGate;
+    // route: from inside the gate, out through the doors, across to the ambulance, round to the rear doors
     const pts = [
-      [bay.x, bay.z - 2.0], // inside the Stadium Medical Bay
-      [bay.x, bay.z + 2.2], // out through the bay doors
+      [gate.x + 2.4, gate.z], // inside the stadium
       [qx, qz],
     ];
     const qa = (qx - P.pos.x) * fx + (qz - P.pos.z) * fz, ql = (qx - P.pos.x) * rx + (qz - P.pos.z) * rz;
@@ -183,10 +188,11 @@ export class StoryWeek2Day5 extends Medevac {
     const behind = qa < -half - 0.8 && Math.abs(ql) < clear; // straight out behind: no need to go round
     if (!behind) {
       const along = Math.max(-half - 1.0, Math.min(half + 1.0, qa));
-      pts.push(at(along, side * clear)); // up the flank on the bay side
+      pts.push(at(along, side * clear)); // up the flank on the gate's side
       pts.push(at(-half - 1.0, side * clear)); // the rear corner
     }
     pts.push(at(-half - 1.0, 0), at(-half + 0.9, 0)); // round the back, into the rear doors
+    for (const p of pts.slice(1)) if (Math.abs(p[1] - gate.z) < 60) p[0] = Math.min(p[0], gate.x - 0.7); // (parked tight to the stadium: along its wall, not through it)
     const cum = [0];
     for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
     this.route = { pts, cum, len: cum[cum.length - 1] };
@@ -195,10 +201,10 @@ export class StoryWeek2Day5 extends Medevac {
     this.loadTotal = this.tl.open + this.tl.carry + this.tl.shut;
     this.pin = { x: P.pos.x, z: P.pos.z, h: P.heading }; // the ambulance holds still while the team works
     this.crew.visible = true;
-    if (this.inc.patient) this.inc.patient.visible = true; // Dwayne starts on the stretcher inside the bay
+    if (this.inc.patient) this.inc.patient.visible = true; // Dwayne starts on the stretcher inside the gate
   }
 
-  /** The bay team carries Dwayne out on the stretcher; the rear doors shut once he is aboard. */
+  /** The stadium team carries Dwayne out on the stretcher; the rear doors shut once he is aboard. */
   updateLoading(dt) {
     const P = this.player;
     P.vel.set(0, 0);
@@ -311,7 +317,7 @@ export class StoryWeek2Day5 extends Medevac {
     this.crew.visible = false;
     this.hcrew.visible = false;
     this.setDoors(0);
-    this.medicalBay.group.visible = false;
+    this.gate.group.visible = false;
     storeWeekDayProgress(WEEK_ID, completeWeekDay(loadWeekDayProgress(WEEK_ID), WEEK_ID, DAY_ID));
     this.onStoryProgress?.();
     this.hud.card('WEEK 2 COMPLETE', ['DAY 5 COMPLETE'], 4200);

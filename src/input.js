@@ -12,7 +12,8 @@ export class Input {
     // `turretFire` is true while the thumb is displaced past its deadzone (Fire Dispatch turret mode)
     this.touch = { steer: 0, throttle: 0, brake: 0, handbrake: false, turretAim: 0, turretFire: false };
     // analog, written by GamepadControls (game controller): steer +1 = left, pedals 0 … 1
-    this.pad = { steer: 0, throttle: 0, brake: 0, handbrake: false, nos: false };
+    // (`aim`: the right stick, Fire Dispatch's hose)
+    this.pad = { steer: 0, aim: 0, throttle: 0, brake: 0, handbrake: false, nos: false, connected: false };
     this.touchDevice = false; // set by TouchControls on a phone / tablet
     this.assist = null; // { steer, throttle } from kids-control.js: the auto driver, used under the player's own controls
     this.vehicleSpeed = 0; // the player's forward speed (car.js writes it): touch braking turns into the handbrake at speed
@@ -50,7 +51,12 @@ export class Input {
     if (Math.abs(player) > 0.04) return player;
     return this.assist?.steer ?? 0;
   }
-  /** 0 … 1 */
+  /** −1 … 1, +1 = left: the fire hose on a game controller, whichever stick is pushed further. */
+  get padAim() {
+    if (this.blocked) return 0;
+    const { steer, aim } = this.pad;
+    return Math.abs(aim) > Math.abs(steer) ? aim : steer;
+  }
   /** Race NOS: N, the touch NOS button, or the controller's R1. */
   get nos() {
     return !this.blocked && (this.has('KeyN') || !!this.touch.nos || !!this.pad.nos);

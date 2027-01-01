@@ -1,5 +1,5 @@
 // day1-phone-script.js — editable cell phone script for Week 2, Day 1 (Tour Coach).
-// Triggers: start (full screen, fan-group thread with GPS preview of 520 S Michigan),
+// Triggers: start (full screen, fan-group thread with GPS preview of the Hilton),
 // midway (top banner, fan group), end (full screen, fan group). All messages come from the fan group.
 export const WEEK2_DAY1_PHONE_SCRIPT = Object.freeze({
   dayId: 'w2-d1',
@@ -14,11 +14,11 @@ export const WEEK2_DAY1_PHONE_SCRIPT = Object.freeze({
       mode: 'full',
       thread: 'fans',
       sender: 'fans',
-      message: "Morning charter: Pick up the football fans at 520 S Michigan and take them to the stadium tailgate ahead of today's game.",
+      message: "Morning charter: Pick up the football fans at the Hilton on S Michigan and take them to the stadium tailgate ahead of today's game.",
       button: 'ACCEPT',
       card: Object.freeze({
-        title: '520 S Michigan → Stadium Tailgate',
-        address: '520 S Michigan Ave → S Special Olympics Dr Drop-Off',
+        title: 'The Hilton → Stadium Tailgate',
+        address: 'The Hilton, 720 S Michigan Ave → S Special Olympics Dr Drop-Off',
         mapRadius: 450,
       }),
     }),
