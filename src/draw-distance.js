@@ -6,7 +6,9 @@
 //   • what the fog hides: past the fog's far end (by view depth, which is how the fog is worked out) everything is
 //     drawn flat fog colour. A piece there whose top is below the eye is seen against the ground behind it, also
 //     fog colour — so it isn't drawn, as long as the sight line over it comes down on the model (or the table the
-//     model stands on) rather than on the empty space past it. A map square wholly past the fog draws its tall
+//     model stands on) rather than on the empty space past it. Nor is a low piece there whose top is within a pixel of
+//     eye level (across the lake from Navy Pier that was all of downtown's street level, a million triangles); low
+//     pieces count as lost from LOST of the way into the fog. A map square wholly past the fog draws its tall
 //     pieces as one fog-coloured silhouette: the same outline against the sky, in one draw call;
 //   • what the buildings hide (occlusion.js, when `occlusion` is set): a piece whose top stays under the skyline of
 //     the blocks in front of it, swept from the camera — the Loop behind the streetwall, a plaza three blocks over.
@@ -38,6 +40,7 @@ const SHADOW_NEAR = 140;
 const BUILDING_CLASS = /^(facade|toon)\|/;
 // layer masks: drawn / shadow pass only (layer 1, which only the sun's shadow camera has) / not at all
 const SHOWN = 1, SHADOW_ONLY = 2, HIDDEN = 0;
+const LOST = 0.7; // share of the way from the fog's near end to its far end: past it a low piece (a few pixels high there) is all but fog
 const WATCH_PAD = 1; // m round a watched mesh's box (a shader may sway it a little)
 const REGATHER = 15; // frames between looks at what's under the watched root (trains, boats, events come and go)
 const _frustum = new THREE.Frustum(), _vp = new THREE.Matrix4(), _wb = new THREE.Box3(), _wbox = { x0: 0, x1: 0, y0: 0, y1: 0, z0: 0, z1: 0 };
@@ -62,6 +65,7 @@ export class DrawDistance {
     this.watched = [];
     this.watchHidden = 0;
     this.fogFar = Infinity; // m: the fog's far end this frame (props.js PropSet goes by it too)
+    this.lost = Infinity; // m: where the fog has as good as hidden a low piece (LOST; PropSet too)
     root.updateMatrixWorld(true);
     root.traverse((o) => this.add(o));
     this.hidden = 0; // (counts, for the dev console)
@@ -184,8 +188,9 @@ export class DrawDistance {
     if (fog) fogSilhouetteMaterial().color.copy(fog.color);
     const occ = this.occlusion;
     occ?.update(camera, far);
-    const past = (b) => // nearest view depth over the box (depth is linear, so the nearest corner is picked per axis)
-      (fx > 0 ? fx * (b.x0 - cx) : fx * (b.x1 - cx)) + (fy > 0 ? fy * (b.y0 - cy) : fy * (b.y1 - cy)) + (fz > 0 ? fz * (b.z0 - cz) : fz * (b.z1 - cz)) > far;
+    const lost = (this.lost = fog ? fog.near + (far - fog.near) * LOST : far);
+    const past = (b, end = far) => // nearest view depth over the box (depth is linear, so the nearest corner is picked per axis)
+      (fx > 0 ? fx * (b.x0 - cx) : fx * (b.x1 - cx)) + (fy > 0 ? fy * (b.y0 - cy) : fy * (b.y1 - cy)) + (fz > 0 ? fz * (b.z0 - cz) : fz * (b.z1 - cz)) > end;
     let hidden = 0, fogged = 0, occluded = 0;
     // shadow casting per map square (nearest point of the square to the camera): a tall building chunk always
     // casts (the shadow camera frustum culls what cannot land in the shadow box); anything else casts only while
@@ -238,6 +243,7 @@ export class DrawDistance {
         if (dist > 1 && it.feat <= dist * minAngle) { mask = HIDDEN; hidden++; }
         // (depth ≤ distance: only something farther than the fog's end can be past it)
         else if (it.part !== 'global' && dist > far && past(it) && ((it.part === 'high' && this.sil.get(it.cell)?.active) || this.groundBehind(it, cx, cy, cz))) { mask = SHADOW_ONLY; fogged++; }
+        else if (it.part === 'low' && lost < far && dist > lost && it.y1 - cy < dist * minAngle && past(it, lost)) { mask = SHADOW_ONLY; fogged++; }
         else if (occ && it.part !== 'global' && occ.hidden(it)) { mask = SHADOW_ONLY; occluded++; } // (behind the buildings)
         if (it.cast) {
           const cast = (it.canyon && tall) || it.cell == null || near;

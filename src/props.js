@@ -737,13 +737,14 @@ export class PropSet {
 
   /**
    * Re-pick the drawn instances for this frame's camera (world matrix, its inverse and the projection current).
-   * `view`: the draw distance (draw-distance.js, updated this frame) — its minAngle (radians a pixel spans), fogFar,
+   * `view`: the draw distance (draw-distance.js, updated this frame) — its minAngle (radians a pixel spans), fogFar, lost,
    * groundBehind, occlusion and shadowNear.
    */
   cull(camera, view) {
     const minAngle = view?.minAngle ?? 0, occ = view?.occlusion?.ready ? view.occlusion : null;
     const reach = minAngle > 0 ? this.feat / minAngle : Infinity, castReach = this.cast ? view?.shadowNear ?? 140 : -1;
     const lodReach = this.lodFeat > 0 && minAngle > 0 ? Math.max(castReach, this.lodFeat / minAngle) : Infinity; // (the far model past this)
+    const lost = view?.lost ?? Infinity; // (past it, one whose top is within a pixel of eye level: draw-distance.js)
     const fogFar = view?.groundBehind ? view.fogFar ?? Infinity : Infinity;
     _frustum.setFromProjectionMatrix(_vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     const P = _frustum.planes, e = camera.matrixWorld.elements, cx = e[12], cy = e[13], cz = e[14];
@@ -762,6 +763,7 @@ export class PropSet {
         const nv = P[k].normal;
         if (nv.x * (nv.x > 0 ? q.x1 : q.x0) + nv.y * (nv.y > 0 ? q.y1 : q.y0) + nv.z * (nv.z > 0 ? q.z1 : q.z0) + P[k].constant < 0) inView = false;
       }
+      if (inView && qd > lost && q.y1 - cy < qd * minAngle && (fx > 0 ? fx * (q.x0 - cx) : fx * (q.x1 - cx)) + (fy > 0 ? fy * (q.y0 - cy) : fy * (q.y1 - cy)) + (fz > 0 ? fz * (q.z0 - cz) : fz * (q.z1 - cz)) > lost) inView = false;
       if (inView && occ && occ.hidden(q)) inView = false;
       if (!inView && !near) continue;
       for (const i of q.ids) {
@@ -777,8 +779,10 @@ export class PropSet {
         }
         if (seen) {
           _box.x0 = x - ex; _box.x1 = x + ex; _box.z0 = z - ez; _box.z1 = z + ez; _box.y1 = y + ey;
+          const depth = d > lost ? fx * (x - cx) + fy * (y - cy) + fz * (z - cz) - (Math.abs(fx) * ex + Math.abs(fy) * ey + Math.abs(fz) * ez) : 0;
+          if (depth > lost && y + ey - cy < d * minAngle) seen = false;
           // wholly past the fog's end (nearest corner's depth) and seen against the ground there: fog colour on fog colour
-          if (fogFar < Infinity && fx * (x - cx) + fy * (y - cy) + fz * (z - cz) - (Math.abs(fx) * ex + Math.abs(fy) * ey + Math.abs(fz) * ez) > fogFar && view.groundBehind(_box, cx, cy, cz)) seen = false;
+          else if (depth > fogFar && view.groundBehind(_box, cx, cy, cz)) seen = false;
           else if (occ && occ.hidden(_box)) seen = false;
         }
         if (seen) { const set = d > lodReach ? farther : shown; set.next[set.count++] = i; }
