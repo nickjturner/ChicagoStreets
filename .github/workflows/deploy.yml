@@ -26,6 +26,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check:routes
+      # every mode and story day starts, in the real game (the runner has Chrome)
+      - run: npm run check:modes
       # Advisory for now: validate-routes currently reports known failures (line deviation, static
       # world hits, roadblock hits). It still shows in the job log; make it blocking once they are fixed.
       - run: npm run validate:routes

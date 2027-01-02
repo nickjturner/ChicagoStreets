@@ -10,6 +10,7 @@
     "fetch-map": "node scripts/fetch-chicago.js",
     "bake-route": "node scripts/bake-route.js",
     "check:routes": "node scripts/audit-routes.js",
+    "check:modes": "node scripts/check-modes.mjs",
     "validate:routes": "node scripts/validate-routes.js --sessions=1",
     "sync:race-edges": "node scripts/race-route-edges.js"
   },
@@ -18,6 +19,7 @@
   },
   "devDependencies": {
     "clipper-lib": "^6.4.2",
+    "playwright-core": "^1.66.1",
     "vite": "^8.4.1"
   }
 }
