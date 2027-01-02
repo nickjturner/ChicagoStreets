@@ -4,6 +4,7 @@
 // the lakefront ends. Streets stop short of it — kerbed off and barricaded, the big ones vanishing into dark
 // viaduct openings under steel girders — and a low-poly freight train trundles along it. Beyond, a clean
 // plinth lip frames the model. All static geometry goes through the shared builder; only the train moves.
+import { WALK_WAYS } from './walk-ways.js';
 import * as THREE from 'three';
 import { PALETTE, vehicleMaterial } from './materials.js';
 import { SLAB_H, WATER_Y, inRing, FRINGE } from './mapData.js';
@@ -130,6 +131,7 @@ export function prepFreight(map) {
   const nodes = map.nodes, edges = [], remap = new Map(), shift = new Map();
   const deadEnd = ([x, z]) => { const id = nodes.length; nodes.push({ id, x, z, signal: false, boundary: true, degree: 1, clear: 0, major: 0, osm: null, h: 0 }); return id; };
   for (const e of map.edges) {
+    if (WALK_WAYS.has(e.way)) continue; // (Navy Pier's South Dock: a walkway, south-dock.js)
     const flags = e.pts.map(([x, z]) => keep(x, z));
     if (flags.every(Boolean)) { remap.set(e.id, edges.length); shift.set(e.id, 0); edges.push(e); continue; }
     if (!flags.some(Boolean)) continue;

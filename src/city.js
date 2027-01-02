@@ -1978,7 +1978,16 @@ function buildStreetDetails(ctx) {
       const a = ring[k], b = ring[(k + 1) % ring.length];
       const ux = (b[0] - a[0]) / best, uz = (b[1] - a[1]) / best;
       const right = inPoly((a[0] + b[0]) / 2 - uz * 0.5, (a[1] + b[1]) / 2 + ux * 0.5, p);
-      B.sweep(ring.flat(), true, right ? 0.02 : -0.34, right ? 0.34 : -0.02, SLAB_H + 0.012, SLAB_H + 0.012, PALETTE.curb, { cast: false, sides: false, offset: -1 });
+      const cap = (pts, closed) => B.sweep(pts.flat(), closed, right ? 0.02 : -0.34, right ? 0.34 : -0.02, SLAB_H + 0.012, SLAB_H + 0.012, PALETTE.curb, { cast: false, sides: false, offset: -1 });
+      const paved = map.promenade ? ring.map(([x, z]) => inRing(x, z, map.promenade.outer)) : [], first = paved.indexOf(true);
+      if (first < 0) { cap(ring, true); continue; }
+      let run = []; // (no kerb under Navy Pier's promenade: the runs of the ring outside it)
+      for (let i = 1; i <= ring.length; i++) {
+        const j = (first + i) % ring.length;
+        if (!paved[j]) { run.push(ring[j]); continue; }
+        if (run.length > 1) cap(run, false);
+        run = [];
+      }
     }
   }
 

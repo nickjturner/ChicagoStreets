@@ -1,6 +1,6 @@
 // navy-pier-east.js — the east end of Navy Pier rebuilt from reference photos: Festival Hall under its three copper
 // barrel vaults, the lake-side hotel, West Terminal, Lakeview Terrace (its roof garden under white tent peaks and its
-// twin brick towers), the domed Grand Ballroom, and the little lake pavilions under wavy steel canopies.
+// twin brick towers), the domed Grand Ballroom, and the lake pavilions on the South Dock.
 // Walls are smooth; openings, glazing and lettering are painted on Dress skins (facade-kit.js). No brand names.
 import * as THREE from 'three';
 import {
@@ -183,7 +183,7 @@ function paintHotelEnd(g, emit, L) {
 
 function hotel(B, b, ctx) {
   const { x0, x1, z0, z1 } = bboxOf(b.o), L = x1 - x0, D = z1 - z0, H = HOT.H;
-  const dress = mkDress('hotel-dress', 2048, 1024, [['south', HOT.W, H, 0, 12], ['end', 16, H, 0, 12]], {
+  const dress = mkDress('hotel-dress', 2048, 1024, [['south', HOT.W, H, 0, 24], ['end', 16, H, 0, 20]], {
     south: (g, e) => paintHotel(g, e, HOT.W), end: (g, e) => paintHotelEnd(g, e, 16),
   }, C.cream);
   B.extrude({ outer: rectRing(x0, z0, x1, z1), holes: [] }, S, H, C.roof, C.cream);
@@ -573,45 +573,18 @@ function grandBallroom(B, b, ctx) {
   return { top: E, solid: E, boxes: [{ ring: rectRing(x0, z0, cx + R + 0.4, z1), top }] };
 }
 
-// --- Lake pavilions (three small glazed kiosks under wavy steel canopies) -------------------------------------------------
-const PAV_IDS = [741948225, 741948230, 741948232];
-
-/** The glazed lake front of a pavilion: four bays of glass in dark steel frames, glowing after dark. */
-function paintKiosk(g, emit, L) {
-  const n = 4, bw = L / n;
-  for (let i = 0; i < n; i++) {
-    const x = i * bw + 0.35, w = bw - 0.62, r = HASH(i + 19);
-    if (emit) { glow(g, x, 0.75, w, 2.72, 0.45 + 0.4 * r); continue; }
-    fill(g, '#23262c', x - 0.1, 0.66, w + 0.2, 3.06);
-    glassGrad(g, x, 0.75, w, 2.72, '#26323e', '#6f8998');
-    fill(g, '#23262c', x + w / 2 - 0.05, 0.75, 0.1, 2.72);
-    fill(g, 'rgba(255,255,255,0.15)', x, 2.92, w, 0.5);
-    fill(g, '#23262c', x, 3.47, w, 0.25);
-  }
-}
+// --- Lake pavilions: a dark ticket office and a pale glass one under a flat dark roof, the walk open between them ------
+const PAV_IDS = [427537798, 741948225, 741948230, 741948232];
 
 function lakePavilion(B, b, ctx) {
-  const bb = bboxOf(b.o); if ((b.id ?? b.ID) === 741948225) { bb.z0 += 1.8; bb.z1 += 1.8; } // (the east kiosk set back from Dock Street)
-  const x0 = bb.x0 + 0.9, x1 = bb.x1 - 0.9, z0 = bb.z0 + 0.9, z1 = bb.z1 - 0.9, L = x1 - x0, D = z1 - z0;
-  const dress = mkDress('lake-pavilion-dress', 512, 128, [['front', 12, 3.8, 0, 24]], { front: (g, e) => paintKiosk(g, e, 12) }, '#2b3a47');
-  // plinth, glazed kiosk, flat roof slab
-  B.box(bb.x0 + 0.5, S, bb.z0 + 0.5, bb.x1 - 0.5, 0.66, bb.z1 - 0.5, C.stone);
-  B.box(x0, 0.66, z0, x1, 3.8, z1, '#2b3a47');
-  const F = south(x0, x1, z1, z1 - 4), W = wall(B, F, dress);
-  W.skin('front', (t, y) => [t * (12 / L), y], rectPts(L / 2, L, 0.66, 3.8), [], -0.25, 0.08, '#2b3a47');
-  B.box(bb.x0 + 0.55, 3.8, bb.z0 + 0.55, bb.x1 - 0.55, 4.1, bb.z1 - 0.55, C.steel);
-  // wavy stainless canopy: tilted plates, alternating up and down
-  const n = 11, cx0 = bb.x0 + 0.4, span = bb.x1 - bb.x0 - 0.8, seg = span / n, mz = (bb.z0 + bb.z1) / 2;
-  for (let i = 0; i < n; i++) {
-    const cx = cx0 + (i + 0.5) * seg, up = i % 2 ? 1 : -1, a = up * 0.44, y = 4.78 + up * 0.36;
-    B.mbox(new THREE.Matrix4().makeRotationZ(a).setPosition(cx, y, mz), seg * 1.16, 0.1, D * 0.72, '#dfe5ec');
-    B.mbox(new THREE.Matrix4().makeRotationZ(a).setPosition(cx, y - 0.12, mz), seg * 1.04, 0.07, D * 0.56, '#b8c2cc', { cast: false });
-  }
-  for (const u of [0.27, 0.73]) B.box(cx0 + span * u - 0.07, 4.1, mz - 0.07, cx0 + span * u + 0.07, 4.94, mz + 0.07, '#c3ccd4');
-  ctx.world?.addPolygon?.(rectRing(bb.x0 + 0.6, bb.z0 + 0.6, bb.x1 - 0.6, bb.z1 - 0.6), 'tall');
-  ctx.keepClear?.push({ x0: bb.x0, x1: bb.x1, z0: bb.z0, z1: bb.z1 }); // its own footprint only: the boardwalk round it stays open to the crowd
-  ctx.dynamic?.push(dress.build());
-  return { top: 5.6, solid: 4.1 };
+  const { x0, x1, z0, z1 } = bboxOf(b.o), w = x1 - x0, xa = x0 + w * 0.34, xb = x1 - w * 0.26, R = 3.7, dark = '#343b45';
+  B.box(x0 + 0.5, 0, z0 + 0.8, xa, R, z1 - 0.8, dark);
+  B.box(xb, 0, z0 + 0.8, x1 - 1.4, R, z1 - 0.8, '#cfe2e4', { lit: '#a99ae0' });
+  B.box(x0, R, z0, x1, R + 0.55, z1, dark);
+  B.face([x0 + 0.1, R - 0.02, z0 + 0.1], [x1 - 0.1, R - 0.02, z0 + 0.1], [x1 - 0.1, R - 0.02, z1 - 0.1], [x0 + 0.1, R - 0.02, z1 - 0.1], [0, -1, 0], '#8fc3cb', { cast: false, lit: '#8d86d6' }); // the bright soffit
+  for (const [a, c] of [[x0 + 1.3, xa - 0.8], [xb + 0.5, x1 - 1.9]]) B.box(a, 1.2, z0 + 0.72, c, 2.6, z0 + 0.84, '#4a5a66', { cast: false, lit: '#ffd38c' }); // the ticket windows
+  for (const [a, c] of [[x0 + 0.5, xa], [xb, x1 - 1.4]]) { ctx.world?.addPolygon?.(rectRing(a, z0 + 0.8, c, z1 - 0.8), 'tall'); ctx.keepClear?.push({ x0: a, x1: c, z0: z0 + 0.8, z1: z1 - 0.8 }); }
+  return { top: R + 0.55 };
 }
 
 export const NAVY_PIER_EAST = new Map([

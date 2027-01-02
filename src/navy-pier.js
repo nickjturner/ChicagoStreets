@@ -1,13 +1,16 @@
-// navy-pier.js — Navy Pier rebuilt from reference photos: its ground works (the timber boardwalks along the South and
-// North Docks, the new lake crescent round the east end, railings, lamps and benches), the Centennial Wheel and its
+// navy-pier.js — Navy Pier rebuilt from reference photos: its ground works (the North Dock's boardwalk; the South
+// Dock's promenade is south-dock.js), the Centennial Wheel and its
 // plaza, the carousel, the terrace on the plinth roof (the louvered wave wall and the grand stair), the east plaza with its anchor and flags, the gateway fountain plaza on
 // the city side, and the people who fill them: designed walk lines and linger spots for the sidewalk crowd
 // (sidewalk-crowd.js). The buildings are navy-pier-buildings.js and navy-pier-east.js (signature.js). No brand names.
 import * as THREE from 'three';
 import { C, S, TERRACE, GEO, place, atlas, fill, label, glassGrad, archWindow, south, north, west, east, rectPts, circleRing, rectRing, Dress, wall } from './navy-pier-kit.js';
-import { PALETTE, toon, getGradientMap } from './materials.js';
+import { PALETTE, toon, toonLit, getGradientMap } from './materials.js';
 import { treeAt, treeRng } from './trees.js';
 import { groundAt } from './terrain.js';
+import { STEEL_R, WAVE, WAVE_BEDS, BED_GREEN, waveEdge, waveFoot, buildWaveWall } from './wave-wall.js';
+import { PROM_Y, DOCK_SPOTS, zAt, sampleX, shoreAt, edgeAt, walkMid, promenadeRing, buildSouthDock } from './south-dock.js';
+import { WALK_WAYS } from './walk-ways.js';
 import { buildFountainWater } from './fountain-water.js';
 import { NAVY_PIER_WEST } from './navy-pier-buildings.js';
 import { NAVY_PIER_EAST } from './navy-pier-east.js';
@@ -15,77 +18,19 @@ import { NAVY_PIER_EAST } from './navy-pier-east.js';
 export const NAVY_PIER = new Map([...NAVY_PIER_WEST, ...NAVY_PIER_EAST]);
 
 // --- the pier's shore lines and street centre lines (from the bake's block 475 and the lake shore) ------------------------
-const SHORE_S = [[1360, -585.2], [1384.8, -585.5], [1429.1, -586.5], [1444.8, -586.8], [1463.4, -587.2], [1501, -588.0], [1513.1, -588.2], [1606.5, -590.2], [1812.9, -594.6], [1895.5, -596.4], [1977.6, -598.1], [2090.8, -599.8], [2104.1, -599.9]];
 const SHORE_N = [[1366, -719.4], [1369.5, -719.5], [1665.9, -725.7], [1743.8, -727.2], [1779.5, -728.1], [2101.6, -734.9]];
-const DOCK_C = [[1360, -596], [1497, -599], [1559, -600], [1779, -604], [2075, -610]];
 const GRAND_C = [[1361, -710], [1483, -712], [1512, -713], [1557, -714], [1756, -719], [1776, -719], [2038, -725], [2073, -725], [2114, -726]];
-const LOOP_C = [[2145, -637.7], [2200, -638.4], [2240, -639], [2251, -643], [2259, -649], [2266, -657], [2271, -668], [2272, -679], [2270, -691], [2266, -700], [2258, -708], [2248, -713], [2237, -716], [2190, -715.4], [2123, -714]];
-const CRESCENT_OUT = [[2129.0, -719.7], [2200, -722.4], [2296.5, -723.8], [2298.2, -702], [2298.2, -652], [2295.6, -635.7], [2280, -634.1], [2240, -632.5], [2200, -631.2], [2145, -630.9]];
-// the pier block as a raised platform: the whole block inside its perimeter roads (N Streeter, E Grand, the loop road
-// and Dock Street), levelled at 0 m by terrain.js; the perimeter roads keep their own grade, easing up from each kerb
-// over 3 m (the wavy stair on the Dock Street side climbs that bank)
+// the whole pier as one level platform, out to the water on the south and east: N Streeter and E Grand keep their own
+// grade, and the ground eases up from each kerb over 3 m (from the gateway gardens over 7 m)
 const PIER_ZONE = [
-  [1355.2, -595.5], [1366.6, -595.8], [1497, -598.6], [1559.4, -600.4], [1778.7, -604], [2075.3, -609.6],
-  [2102.5, -632.6], [2115.9, -633], [2127.1, -636.8], [2240.1, -639], [2251, -643.2], [2258.9, -648.9], [2266.3, -657], [2270.7, -667.6], [2271.8, -678.8], [2270.1, -690.5], [2265.7, -700.2], [2257.6, -707.9], [2247.8, -713.1], [2236.9, -715.6], [2122.7, -713.6], [2113.9, -725.9],
-  [2084.3, -725.4], [2073.3, -725.2], [2067.1, -725.1], [2037.5, -724.6], [1776.4, -718.6], [1755.7, -718.5], [1557.4, -714.1], [1549.1, -713.8], [1511.6, -712.8], [1482.6, -712.3], [1375.3, -710], [1361.2, -709.6], [1344.2, -708.4], [1355.2, -709.0],
+  [1351, -583], [2303, -583], [2303, -729], [2118, -729], [2113.9, -725.9],
+  [2084.3, -725.4], [2073.3, -725.2], [2067.1, -725.1], [2037.5, -724.6], [1776.4, -718.6], [1755.7, -718.5], [1557.4, -714.1], [1549.1, -713.8], [1511.6, -712.8], [1482.6, -712.3], [1375.3, -710], [1361.2, -709.6], [1344.2, -708.4], [1350.5, -660],
 ];
 const PIER_Y = 0; // the raised platform's ground level (m)
-const DOCK_KERB = [[1366.6, -595.8], [1497, -598.6], [1559.4, -600.4], [1778.7, -604]]; // Dock Street's north kerb line
-/** z of a west→east polyline at x. */
-function zAt(pts, x) {
-  if (x <= pts[0][0]) return pts[0][1];
-  for (let i = 1; i < pts.length; i++) if (x <= pts[i][0]) { const [x0, z0] = pts[i - 1], [x1, z1] = pts[i]; return z0 + ((z1 - z0) * (x - x0)) / (x1 - x0); }
-  return pts[pts.length - 1][1];
-}
-const sampleX = (x0, x1, step, f) => { const out = []; for (let x = x0; x < x1; x += step) out.push(f(x)); out.push(f(x1)); return out; };
-function offsetLine(pts, d) { // left of travel (−dz, dx) by d
-  const L = [], n = pts.length;
-  for (let i = 0; i < n; i++) {
-    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)];
-    let nx = -(b[1] - a[1]), nz = b[0] - a[0]; const l = Math.hypot(nx, nz) || 1;
-    L.push([pts[i][0] + (nx / l) * d, pts[i][1] + (nz / l) * d]);
-  }
-  return L;
-}
-const area2 = (r) => r.reduce((a, p, i) => { const q = r[(i + 1) % r.length]; return a + p[0] * q[1] - q[0] * p[1]; }, 0);
-/** The South Dock boardwalk: between Dock Street's south kerb and the lake, bulging south round the shore café and the
- *  three lake pavilions that stand across it. */
-// The deck's road edge follows the base city slab's kerb along Dock Street (the bake's block ring, read in prepNavyPier
-// before the pier is built), held DECK_BEHIND_KERB behind its edge so the slab's kerb face and pale concrete cap (the
-// city's 0.02–0.34 m ribbon on the slab, city.js buildStreetDetails) show the whole way; past the road's east end
-// (x ≈ 2075) it eases back to the old centre-line offset where the deck meets the loop road and the crescent.
-const DECK_BEHIND_KERB = 0.38; // kerb cap 0.34 m + 0.04 m of slab
-let dockKerbS = null; // [[x, z]…] west→east, the slab's south kerb along Dock Street (set by prepNavyPier)
-const southIn = (x) => {
-  const edge = (dockKerbS ? zAt(dockKerbS, x) : zAt(DOCK_C, x) + 3.5) + DECK_BEHIND_KERB;
-  const old = zAt(DOCK_C, x) + 3.65;
-  if (x <= 2076) return edge;
-  return edge + (old - edge) * Math.min(1, (x - 2076) / 18);
-};
-const southBase = (x) => zAt(SHORE_S, x) + 1.75;
-const SOUTH_BULGES = [
-  { x0: 1421, x1: 1453, z: -583.7 }, // the shore café (kiosk 427537798)
-  { x0: 1810, x1: 1831, z: -591.4 }, // lake pavilion 741948232
-  { x0: 1892, x1: 1913, z: -593.2 }, // lake pavilion 741948230
-  { x0: 1974, x1: 1996, z: -594.95 }, // lake pavilion 741948225
-];
-function southBulge(x) {
-  let d = 0;
-  for (const b of SOUTH_BULGES) {
-    if (x <= b.x0 || x >= b.x1) continue;
-    const t = Math.min(1, Math.min(x - b.x0, b.x1 - x) / 4), w = t * t * (3 - 2 * t);
-    const need = b.z - southBase(x);
-    if (need > 0) d = Math.max(d, need * w);
-  }
-  return d;
-}
-const southOut = (x) => southBase(x) + southBulge(x);
-const southDeckMid = (x) => { const o = southOut(x); return southBulge(x) > 0.05 ? o - 0.9 : (southIn(x) + o) / 2; };
 /** The North Dock boardwalk: between Grand Avenue's north kerb and the lake. */
 const northIn = (x) => zAt(GRAND_C, x) - 5.15, northOut = (x) => zAt(SHORE_N, x) - 1.55, northDeckMid = (x) => (northIn(x) + northOut(x)) / 2;
-/** The lake crescent off the loop road at the east end: inside edge = the loop's outer kerb, outside = the shore. */
-const crescentRing = () => [...offsetLine(LOOP_C, 3.72), [2126.0, -718.9], ...CRESCENT_OUT, [2145, -630.9]].map((p) => [p[0], p[1]]);
 
+const area2 = (r) => r.reduce((a, p, i) => { const q = r[(i + 1) % r.length]; return a + p[0] * q[1] - q[0] * p[1]; }, 0);
 // --- before anything is built: clear the generic OSM parks, gardens, basins and plazas where the pier is designed ----
 export function prepNavyPier(map) {
   const cx = (o) => o.reduce((s, p) => s + p[0], 0) / o.length, cz = (o) => o.reduce((s, p) => s + p[1], 0) / o.length;
@@ -114,6 +59,7 @@ export function prepNavyPier(map) {
     keepParks.push(p);
   }
   map.parks = keepParks;
+  map.buildings = map.buildings.filter((b) => b.id !== 741288456); // (the small shop east of the wheel: left out, open terrace)
   map.gardens = (map.gardens ?? []).filter((p) => { const x = cx(p.outer), z = cz(p.outer); return !(inBox(x, z, 1345, 2310, -752, -580) || inBox(x, z, 1262, 1342, -698, -640)); });
   map.plazas = (map.plazas ?? []).filter((p) => { const x = cx(p.outer), z = cz(p.outer); return !inBox(x, z, 1345, 2310, -752, -580) && !inBox(x, z, 1262, 1342, -698, -640); });
   map.basins = (map.basins ?? []).filter((p) => { const x = cx(p.outer), z = cz(p.outer); return !inBox(x, z, 1280, 1322, -675, -640); });
@@ -129,25 +75,13 @@ export function prepNavyPier(map) {
   // stays and the ground eases up to the platform over 3 m from its kerb
   const soft = [];
   for (const e of map.edges ?? []) {
-    if (!e?.pts || e.pts.length < 2 || (e.w ?? 0) < 7 || e.cls === 'service') continue;
+    if (!e?.pts || e.pts.length < 2 || (e.w ?? 0) < 7 || e.cls === 'service' || WALK_WAYS.has(e.way)) continue;
     if (!e.pts.some(([x, z]) => x > 1340 && x < 2305 && z > -740 && z < -585)) continue;
     soft.push({ pts: e.pts.map(([x, z]) => [x, z]), half: e.w / 2 });
   }
+  soft.push({ pts: [[1349, -583], [1387, -583]], half: 0, blend: 7 });
   map.flats = [...(map.flats ?? []).filter((f) => f.name !== 'Navy Pier'), { name: 'Navy Pier', outer: PIER_ZONE, y: PIER_Y, blend: 3, soft }];
-  // the slab's south kerb along Dock Street: the block ring's points beside the road's south edge (block 475 is north of
-  // the road; the mainland block's ring runs along the south kerb and turns north at the loop road's west corner)
-  dockKerbS = null;
-  let best = [];
-  for (const blk of map.blocks ?? []) for (const ring of [blk.outer, ...(blk.holes ?? [])]) {
-    const pts = (ring ?? []).filter(([x, z]) => x > 1358 && x < 2078 && Math.abs(z - (zAt(DOCK_C, x) + 3.5)) < 0.9);
-    if (pts.length > best.length) best = pts;
-  }
-  if (best.length > 3) {
-    best.sort((a, b) => a[0] - b[0]);
-    const line = [];
-    for (const [x, z] of best) if (!line.length || x - line[line.length - 1][0] > 0.2) line.push([x, z]);
-    if (line[line.length - 1][0] - line[0][0] > 600) dockKerbS = line; // (a full-frontage line; else the road line is used)
-  }
+  map.promenade = { outer: promenadeRing(), holes: [], name: 'South Dock' };
   map.navyPier = {
     gateway: { x0: 1264, x1: 1338, z0: -696, z1: -641, fx: 1300.5, fz: -657.5, r: 10.4, ring: 13.8 },
     pier: { x0: 1352, x1: 2299.6, z0: -735, z1: -585 },
@@ -169,13 +103,34 @@ function lamp(B, x, z, y = S, h = 4.4) {
   B.geometry(GEO.ico, place(x, y + h + 0.26, z, 0.34, 0.38, 0.34), PALETTE.lampHead ?? '#ffe6b0', { lit: true, cast: false });
   B.box(x - 0.24, y + h + 0.56, z - 0.24, x + 0.24, y + h + 0.64, z + 0.24, iron, { cast: false });
 }
-function railing(B, world, pts, y = S, h = 1.12, col = '#e8e2d4') {
-  for (let i = 0; i + 1 < pts.length; i++) {
-    const [ax, az] = pts[i], [bx, bz] = pts[i + 1], L = Math.hypot(bx - ax, bz - az); if (L < 0.5) continue;
-    const n = Math.max(1, Math.round(L / 3.2));
-    for (let k = 0; k <= n; k++) { const t = k / n, x = ax + (bx - ax) * t, z = az + (bz - az) * t; if (k === n && i + 2 < pts.length) continue; B.box(x - 0.06, y, z - 0.06, x + 0.06, y + h, z + 0.06, col, { cast: false }); }
-    B.beam(ax, y + h, az, bx, y + h, bz, 0.11, col, { cast: false });
-    B.beam(ax, y + h * 0.55, az, bx, y + h * 0.55, bz, 0.06, col, { cast: false });
+/** A run of points thinned to the ones it bends at, in plan or over the ground (to within `eps` m). */
+function bends(pts, eps = 0.05) {
+  const P = pts.map(([x, z]) => [x, groundAt(x, z), z]), keep = new Set([0, P.length - 1]);
+  const split = (i, j) => {
+    const a = P[i], b = P[j], d = b.map((v, k) => v - a[k]), l2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2] || 1;
+    let far = eps, at = -1;
+    for (let k = i + 1; k < j; k++) { const q = P[k].map((v, m) => v - a[m]), t = (q[0] * d[0] + q[1] * d[1] + q[2] * d[2]) / l2, e = Math.hypot(q[0] - d[0] * t, q[1] - d[1] * t, q[2] - d[2] * t); if (e > far) { far = e; at = k; } }
+    if (at > 0) { keep.add(at); split(i, at); split(at, j); }
+  };
+  split(0, P.length - 1);
+  return pts.filter((_, i) => keep.has(i));
+}
+/** A handrail: a top and a middle rail running straight from bend to bend, on three-sided posts (no hidden faces). */
+function railing(B, pts, y = S, h = 1.12, col = '#e8e2d4', step = 4.5, cap = col) { // (cap: the top rail's colour)
+  const run = bends(pts), T = 0.055, M = 0.035, P = (x, yy, z) => [x, yy, z];
+  for (let i = 0; i + 1 < run.length; i++) {
+    const [ax, az] = run[i], [bx, bz] = run[i + 1], L = Math.hypot(bx - ax, bz - az); if (L < 0.05) continue;
+    const tx = (bx - ax) / L, tz = (bz - az) / L, nx = -tz, nz = tx;
+    for (const [s, w, y0, y1] of [[1, T, h - T, h + T], [-1, T, h - T, h + T], [1, M, h * 0.55 - M, h * 0.55 + M], [-1, M, h * 0.55 - M, h * 0.55 + M]]) {
+      const ox = nx * w * s, oz = nz * w * s;
+      B.face(P(ax + ox, y + y0, az + oz), P(bx + ox, y + y0, bz + oz), P(bx + ox, y + y1, bz + oz), P(ax + ox, y + y1, az + oz), [nx * s, 0, nz * s], w === T ? cap : col);
+    }
+    B.face(P(ax - nx * T, y + h + T, az - nz * T), P(bx - nx * T, y + h + T, bz - nz * T), P(bx + nx * T, y + h + T, bz + nz * T), P(ax + nx * T, y + h + T, az + nz * T), [0, 1, 0], cap);
+    const n = Math.max(1, Math.round(L / step));
+    for (let k = 0; k < n + (i + 2 === run.length ? 1 : 0); k++) {
+      const x = ax + (bx - ax) * (k / n), z = az + (bz - az) * (k / n), c = [0, 1, 2].map((q) => { const a = (q / 3) * Math.PI * 2 + 0.5; return [x + Math.cos(a) * 0.08, z + Math.sin(a) * 0.08]; });
+      c.forEach((p, q) => { const r = c[(q + 1) % 3], mx = (p[0] + r[0]) / 2 - x, mz = (p[1] + r[1]) / 2 - z, l = Math.hypot(mx, mz); B.face(P(p[0], y, p[1]), P(r[0], y, r[1]), P(r[0], y + h, r[1]), P(p[0], y + h, p[1]), [mx / l, 0, mz / l], col); });
+    }
   }
 }
 // A flag on a straight flagpole: the Stars and Stripes or the Chicago flag, drawn the way the Art Institute's flags are
@@ -228,6 +183,7 @@ function mergeGeos(list) {
 // The Centennial Wheel (landmarks.js BUILDERS.wheel → buildPierWheel): a white steel wheel of 42 navy gondolas on six
 // white legs, its boarding platform under a white canopy, ticket kiosk, queue rails, turf panels and a funnel-cake cart.
 // ===========================================================================================================================
+const WHEEL_FAR = 260; // from here on a cabin is under about 10 px wide
 export function buildPierWheel(ctx, lm) {
   const { B, world } = ctx, x = lm.x, z = lm.z, y0 = S, white = '#f3f5f9', R = 28.2, HUB = y0 + 0.4 + 31.2;
   const mark = B.mark(); // (everything below is lifted onto the terrace)
@@ -265,27 +221,34 @@ export function buildPierWheel(ctx, lm) {
   }
   // --- the turning wheel: twin rims, inner rings, 21 pairs of spokes, hub, and 42 navy gondolas hanging level ---
   const group = new THREE.Group(); group.name = 'pier-wheel'; group.position.set(x, HUB + groundAt(x, z) + TERRACE, z); // (the static steel is draped by groundAt; the turning parts must sit at the same height)
-  const matW = toon(white), rotor = new THREE.Group();
-  const parts = [];
+  const rotor = new THREE.Group(), parts = [], lights = []; // (lights: the inner rings and spokes, which glow after dark)
   for (const sx of [-1, 1]) {
     parts.push(new THREE.TorusGeometry(R, 0.44, 6, 80).rotateY(Math.PI / 2).translate(sx * 2.0, 0, 0));
-    parts.push(new THREE.TorusGeometry(R - 1.1, 0.16, 5, 70).rotateY(Math.PI / 2).translate(sx * 2.0, 0, 0));
+    lights.push(new THREE.TorusGeometry(R - 1.1, 0.16, 5, 70).rotateY(Math.PI / 2).translate(sx * 2.0, 0, 0));
   }
-  for (let i = 0; i < 21; i++) { const a = (i / 21) * Math.PI * 2; for (const sx of [-1, 1]) parts.push(new THREE.CylinderGeometry(0.11, 0.11, R - 1.0, 4).translate(0, (R - 1.0) / 2 + 0.7, 0).rotateX(a).translate(sx * 1.2, 0, 0)); }
+  for (let i = 0; i < 21; i++) { const a = (i / 21) * Math.PI * 2; for (const sx of [-1, 1]) lights.push(new THREE.CylinderGeometry(0.11, 0.11, R - 1.0, 4).translate(0, (R - 1.0) / 2 + 0.7, 0).rotateX(a).translate(sx * 1.2, 0, 0)); }
   parts.push(new THREE.CylinderGeometry(1.45, 1.45, 4.8, 14).rotateZ(Math.PI / 2));
-  rotor.add(new THREE.Mesh(mergeGeos(parts), matW));
+  rotor.add(new THREE.Mesh(mergeGeos(parts), toon(white)), new THREE.Mesh(mergeGeos(lights), toonLit(white, '#b9ccff')));
   for (const m of rotor.children) m.castShadow = true;
-  group.add(rotor);
+  // (two levels: from WHEEL_FAR metres off, plain rims and single spokes, and each cabin a box with its lit band)
+  const near = new THREE.Group(), far = new THREE.Group(), lod = new THREE.LOD(), rotorF = new THREE.Group();
+  near.add(rotor); far.add(rotorF);
+  rotorF.add(new THREE.Mesh(mergeGeos([-2, 2].map((sx) => new THREE.TorusGeometry(R - 0.1, 0.5, 3, 42).rotateY(Math.PI / 2).translate(sx, 0, 0))), toon(white)),
+    new THREE.Mesh(mergeGeos([...Array.from({ length: 21 }, (_, i) => new THREE.CylinderGeometry(0.14, 0.14, R - 1, 3, 1, true).translate(0, (R - 1) / 2 + 0.7, 0).rotateX((i / 21) * Math.PI * 2)), new THREE.CylinderGeometry(1.45, 1.45, 4.8, 6).rotateZ(Math.PI / 2)]), toonLit(white, '#b9ccff')));
+  lod.addLevel(near, 0); lod.addLevel(far, WHEEL_FAR, 0.05); group.add(lod);
   const N = 42, hull = mergeGeos([new THREE.BoxGeometry(2.2, 1.9, 2.7).translate(0, -1.65, 0)]);
   const band = mergeGeos([new THREE.BoxGeometry(2.27, 0.72, 2.77).translate(0, -1.28, 0)]);
   const top = mergeGeos([new THREE.BoxGeometry(2.42, 0.2, 2.92).translate(0, -0.62, 0), new THREE.BoxGeometry(0.16, 0.86, 0.16).translate(0, -0.12, 0)]);
-  const gHull = new THREE.InstancedMesh(hull, toon('#243d63'), N), gBand = new THREE.InstancedMesh(band, toon('#9cc6dd'), N), gTop = new THREE.InstancedMesh(top, toon(white), N);
-  for (const m of [gHull, gBand, gTop]) { m.frustumCulled = false; m.castShadow = true; group.add(m); }
+  const gHull = new THREE.InstancedMesh(hull, toon('#243d63'), N), gBand = new THREE.InstancedMesh(band, toonLit('#9cc6dd', '#ffcf8a'), N), gTop = new THREE.InstancedMesh(top, toon(white), N);
+  for (const m of [gHull, gBand, gTop]) { m.castShadow = true; near.add(m); } // (turning doesn't change the ring's bounds: culled as one)
+  const openBox = new THREE.BoxGeometry(2.27, 0.8, 2.77).translate(0, -1.24, 0); openBox.setIndex([...openBox.index.array].filter((_, i) => i < 12 || i >= 24)); // (no top or bottom)
+  const fHull = new THREE.InstancedMesh(hull, gHull.material, N), fBand = new THREE.InstancedMesh(mergeGeos([openBox]), gBand.material, N);
+  for (const m of [fHull, fBand]) { m.instanceMatrix = gHull.instanceMatrix; far.add(m); } // (the same places)
   const M = new THREE.Matrix4();
   let angle = 0.35;
   const update = (dt) => {
     angle += dt * 0.052;
-    rotor.rotation.x = angle;
+    rotor.rotation.x = rotorF.rotation.x = angle;
     for (let i = 0; i < N; i++) { const a = angle + (i / N) * Math.PI * 2; M.makeTranslation(0, Math.cos(a) * (R + 0.5), Math.sin(a) * (R + 0.5)); gHull.setMatrixAt(i, M); gBand.setMatrixAt(i, M); gTop.setMatrixAt(i, M); }
     gHull.instanceMatrix.needsUpdate = gBand.instanceMatrix.needsUpdate = gTop.instanceMatrix.needsUpdate = true;
   };
@@ -316,8 +279,7 @@ export function buildPierWheel(ctx, lm) {
   }
   // --- low white fence round the wheel, open east and west; two turf panels inside it ---
   for (const [a0, a1] of [[0.32, Math.PI - 0.32], [Math.PI + 0.32, Math.PI * 2 - 0.32]]) {
-    const n = Math.round(((a1 - a0) * 19.6) / 2.4);
-    for (let k = 0; k <= n; k++) { const a = a0 + ((a1 - a0) * k) / n, fx = x + Math.cos(a) * 19.6, fz = z + Math.sin(a) * 19.6; B.box(fx - 0.06, y0, fz - 0.06, fx + 0.06, y0 + 1.0, fz + 0.06, white, { cast: false }); if (k < n) { const b = a + (a1 - a0) / n; B.beam(fx, y0 + 0.92, fz, x + Math.cos(b) * 19.6, y0 + 0.92, z + Math.sin(b) * 19.6, 0.09, white, { cast: false }); B.beam(fx, y0 + 0.5, fz, x + Math.cos(b) * 19.6, y0 + 0.5, z + Math.sin(b) * 19.6, 0.05, white, { cast: false }); } }
+    railing(B, Array.from({ length: 19 }, (_, k) => { const a = a0 + ((a1 - a0) * k) / 18; return [x + Math.cos(a) * 19.6, z + Math.sin(a) * 19.6]; }), y0, 0.95, white, 3);
   }
   for (const [tz0, tz1] of [[z - 16.6, z - 11.2], [z + 11.2, z + 16.6]]) {
     B.box(x - 8.2, y0, tz0, x + 6.2, y0 + 0.09, tz1, PALETTE.grass ?? '#6d9a55', { cast: false, surface: 'lawn' });
@@ -337,23 +299,16 @@ export function buildPierWheel(ctx, lm) {
 }
 
 // ===========================================================================================================================
-// The timber boardwalks (South Dock, North Dock) and the lake crescent off the loop road at the east end.
+// The North Dock's timber boardwalk (the South Dock and the walk round the end: south-dock.js).
 // ===========================================================================================================================
 function buildDecks({ B, surface, world, keepClear }) {
-  const top = S + 0.06, deckCol = '#b38f66', deckSide = '#876746', paveCol = '#d3c8b4', paveSide = '#b3a892';
+  const top = S + 0.06;
   const mk = (outer, col, side) => { B.extrude({ outer, holes: [] }, 0, top, col, side, { cast: false, surface: 'paving' }, { cast: false }); surface.addPolygon({ outer, holes: [] }, top); };
-  // South Dock: between Dock Street's south kerb and the lake shore
-  mk([...sampleX(1362, 2100, 3, (x) => [x, southIn(x)]), ...sampleX(1362, 2100, 3, (x) => [x, southOut(x)]).reverse()], deckCol, deckSide);
   // North Dock: between Grand Avenue's north kerb and the lake shore
   mk([...sampleX(1368, 2100, 12, (x) => [x, northIn(x)]), ...sampleX(1368, 2100, 12, (x) => [x, northOut(x)]).reverse()], '#b08c64', '#856544');
-  // the east crescent: the new lake plaza round the loop road's east end
-  const cres = crescentRing(); mk(cres, paveCol, paveSide);
   // edge boards and hand rails along the water
-  const southEdge = sampleX(1362, 2100, 3, (x) => [x, southOut(x) - 0.28]);
-  railing(B, world, southEdge, top, 1.08, '#ece6d8');
   const northEdge = sampleX(1368, 2100, 12, (x) => [x, northOut(x) + 0.28]);
-  railing(B, world, northEdge, top, 1.08, '#ece6d8');
-  railing(B, world, CRESCENT_OUT.map(([x, z]) => [x + (x > 2290 ? -0.4 : 0), z + (z > -700 ? 0.4 : -0.4)]), top, 1.05, '#ece6d8');
+  railing(B, northEdge, top, 1.08, '#ece6d8');
 }
 
 // ===========================================================================================================================
@@ -694,44 +649,16 @@ function buildCarousel(ctx) {
 }
 
 // ===========================================================================================================================
-// The upper terrace (Pier Park) on the roof of the plinth building: the wheel, carousel, stage, grill and arcade stand on
-// the second storey, 4.6 m over Dock Street, reached by the grand stair (42 broad timber steps, 76 m wide, its edges bowed
-// in plan and its west side wrapped by the louvered wave wall that curves round the prow); the plinth's ground storey is
-// the retail below, the lower promenade in front of it, and a broad flight of twelve stone steps from Dock Street up to that promenade.
+// The upper terrace (Pier Park) on the roof of the plinth building: the wheel, carousel, stage and arcade stand on
+// the second storey, 4.6 m over Dock Street. Its south edge is the Wave Wall with the grand stair cut into it (wave-wall.js);
+// in front of that runs the South Dock's promenade (south-dock.js).
 // ===========================================================================================================================
 const TERRACE_TOP = TERRACE + S; // absolute height of the terrace floor (m)
 const T_X0 = 1498.5, T_X1 = 1669.2; // west and east edges of the plinth
-const SX0 = 1540, SX1 = 1616, STEPS = 42, FOOT_Y = S + 0.05; // the grand stair: its x span, risers, the lower promenade level (just over the pier platform paving)
-const kerbNorth = (x) => zAt(DOCK_KERB, x) - 3.5; // Dock Street's north kerb
-const FLIGHT_N = 12, FLIGHT_X1 = 1621.4; // the promenade's stone steps down to Dock Street: risers, and the plinth frontage's east end
-let _promEdge = null;
-/** The promenade's road edge: just north of the southernmost line across the frontage where the ground is already at the pier platform level (read from the terrain, so a rebake moves it with the bank). */
-function promEdgeZ() {
-  if (_promEdge != null) return _promEdge;
-  let z = -612;
-  for (; z < -596; z += 0.05) {
-    let level = true;
-    for (let x = T_X0; x <= FLIGHT_X1 + 0.01; x += 4) if (Math.abs(groundAt(x, z)) > 0.005) { level = false; break; }
-    if (!level) break;
-  }
-  return (_promEdge = z - 0.1);
-}
-const stairRun = (x) => 20.5 + 0.9 * Math.sin(((x - SX0) / (SX1 - SX0)) * Math.PI * 2); // run in plan (m)
-const stairTop = (x) => kerbNorth(x) - 0.85 - stairRun(x); // z of the stair's top edge = the terrace's south edge
-const stairFoot = (x) => { const t = Math.min(1, Math.max(0, (x - SX0) / (SX1 - SX0))); return promEdgeZ() - 1.15 + 0.4 * Math.sin(Math.PI * t); }; // its bowed foot, on the level promenade above the stone steps
-const WAVE_PROW = -613.4; // z of the wave wall's rounded west prow
-// the wave wall's bowed plan: from the prow, hugging the stair's west corner
-const waveZ = (x) => { const s = Math.min(1, Math.max(0, (x - T_X0) / (SX0 - T_X0))); return WAVE_PROW + (stairTop(SX0) - WAVE_PROW) * (0.35 * s + 0.65 * Math.pow(s, 2.2)); };
 // the plinth's footprint (clockwise from the north-west): its south-east face is the arcade's bent front set 0.7 m proud
 const AC_FRONT = [[1616.2, -628.3], [1620.7, -631.4], [1628.0, -634.1], [1633.8, -635.0], [1640.6, -634.4], [1646.9, -632.5], [1654.4, -629.0], [1667.0, -621.9], [T_X1, -622.9]];
-const TERRACE_ZONE = (() => {
-  const z = [[T_X0, -691.8], [1648.0, -691.8], [1648.0, -676.0], [T_X1, -676.0], ...AC_FRONT.slice(0, -1).reverse()];
-  for (let x = SX1; x > SX0; x -= 2) z.push([x, stairTop(x)]);
-  z.push([SX0, stairTop(SX0)]);
-  for (let i = 1; i < 25; i++) { const x = SX0 - ((SX0 - T_X0) * i) / 25; z.push([x, waveZ(x)]); }
-  z.push([T_X0, waveZ(T_X0)]);
-  return z;
-})();
+const plinthRing = (edge) => [[T_X0, -691.8], [1648.0, -691.8], [1648.0, -676.0], [T_X1, -676.0], ...AC_FRONT.slice(1, -1).reverse(), ...edge];
+const TERRACE_ZONE = plinthRing(waveEdge()), PLINTH_ZONE = plinthRing(waveEdge(true)); // the floor, and the building under it (back behind the leaning wall)
 const _ID4 = new THREE.Matrix4();
 // boxes at absolute heights: their vertices are lowered by the local ground lift, so the drape puts them back at y
 function absBox(B, x0, y0, z0, x1, y1, z1, col, opts) {
@@ -748,97 +675,21 @@ function absObox(B, cx, cy, cz, sx, sy, sz, rot, col, opts) {
   for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) - groundAt(p.getX(i), p.getZ(i)));
   B.geometry(g, _ID4, col, opts); g.dispose();
 }
-// a quad at absolute heights (each corner lowered by the local ground lift, so the drape puts it back at y)
-function absFace(B, p0, p1, p2, p3, n, col, opts) {
-  const fix = (p) => [p[0], p[1] - groundAt(p[0], p[2]), p[2]];
-  B.face(fix(p0), fix(p1), fix(p2), fix(p3), n, col, opts);
-}
-// an extruded deck at absolute heights: a flat top cap (triangulated, upward) over boxes on every edge
-function absExtrude(B, outer, y0, y1, capCol, sideCol, capOpts, sideOpts) {
-  const tris = THREE.ShapeUtils.triangulateShape(outer.map(([x, z]) => new THREE.Vector2(x, z)), []);
-  const pos = [];
-  for (const [a, b, c] of tris) {
-    const A = outer[a], Bq = outer[b], Cq = outer[c];
-    const i0 = (Bq[1] - A[1]) * (Cq[0] - A[0]) - (Bq[0] - A[0]) * (Cq[1] - A[1]) < 0 ? [a, c, b] : [a, b, c];
-    for (const i of i0) { const [x, z] = outer[i]; pos.push(x, y1 - groundAt(x, z), z); }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  B.geometry(g, _ID4, capCol, capOpts); g.dispose();
-  for (let i = 0; i < outer.length; i++) {
-    const [ax, az] = outer[i], [bx, bz] = outer[(i + 1) % outer.length], dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz);
-    if (L > 0.04) absObox(B, (ax + bx) / 2, (y0 + y1 - 0.02) / 2, (az + bz) / 2, L + 0.05, y1 - 0.02 - y0, 0.3, Math.atan2(-dz, dx), sideCol, sideOpts); // (its top just under the cap: no coplanar faces)
-  }
-}
 
 function buildTerrace({ B, world, surface, keepClear }) {
-  const top = TERRACE_TOP, rise = (top - FOOT_Y) / STEPS, FZ = promEdgeZ();
-  keepClear?.push({ x0: T_X0 - 2, x1: T_X1 + 3, z0: -693, z1: -600 }); // (no street furniture or trees on the plinth, the wall or the stair)
-  // --- the lower promenade at the foot of the wall and the stair: a stone deck from the top of the bank up to the plinth
-  const promFront = []; for (let x = T_X0; x < FLIGHT_X1 - 0.01; x += 6) promFront.push([x, FZ]); promFront.push([FLIGHT_X1, FZ]);
-  const lowPts = [...promFront, [FLIGHT_X1, -631.2], [1620.7, -631.45], [1616.2, -628.35]];
-  for (let x = SX1; x > SX0; x -= 2) lowPts.push([x, stairFoot(x)]);
-  lowPts.push([SX0, stairFoot(SX0)]);
-  for (let i = 1; i < 25; i++) { const x = SX0 - ((SX0 - T_X0) * i) / 25; lowPts.push([x, waveZ(x) + 0.32]); }
-  lowPts.push([T_X0, waveZ(T_X0) + 0.32]);
-  absExtrude(B, lowPts, -2.4, FOOT_Y, '#d4cbb8', '#bdb39f', { cast: false, surface: 'paving' }, { cast: false });
-  surface.addPolygon({ outer: lowPts, holes: [] }, FOOT_Y);
+  const top = TERRACE_TOP;
+  keepClear?.push({ x0: T_X0 - 2, x1: T_X1 + 3, z0: -693, z1: -611 }); // (no street furniture or trees on the plinth, the wall or the stair)
   // --- the plinth: the building under the terrace (retail on the ground storey, the park on its roof)
-  B.extrude({ outer: TERRACE_ZONE, holes: [] }, -2.4, top - 0.22, '#e8e0ce', '#e2d8c2');
-  B.extrude({ outer: TERRACE_ZONE, holes: [] }, top - 0.22, top, '#d8cfbd', '#c9c0ad', { cast: false, surface: 'paving' });
+  B.extrude({ outer: PLINTH_ZONE, holes: [] }, -2.4, top - 0.22, '#e8e0ce', '#e2d8c2');
+  B.extrude({ outer: TERRACE_ZONE, holes: [] }, top - 0.22, top, '#d8cfbd', STEEL_R, { cast: false, surface: 'paving' });
   surface.addPolygon({ outer: TERRACE_ZONE, holes: [] }, top);
-  // every edge of the plinth, the stair mouth and the promenade edge are closed to cars (the terrace floor stays open for the crowd)
+  // every edge of the plinth, and the stair mouth are closed to cars (the terrace floor stays open for the crowd)
   for (let i = 0; i < TERRACE_ZONE.length; i++) {
     const a = TERRACE_ZONE[i], b = TERRACE_ZONE[(i + 1) % TERRACE_ZONE.length], dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz) || 1;
     const nx = (-dz / L) * 0.22, nz = (dx / L) * 0.22;
     world.addPolygon([[a[0] + nx, a[1] + nz], [b[0] + nx, b[1] + nz], [b[0] - nx, b[1] - nz], [a[0] - nx, a[1] - nz]], 'tall');
   }
-  const foot = [];
-  for (let x = SX0; x <= SX1 + 0.01; x += 4) foot.push([x, stairFoot(Math.min(x, SX1)) - 0.2]);
-  world.addPolygon([...foot, ...foot.slice().reverse().map(([x, z]) => [x, z - 0.65])], 'tall'); // the stair mouth, at the first step
-  world.addPolygon([[1621.4, kerbNorth(1621.4)], [1621.9, kerbNorth(1621.4)], [1621.9, -631.2], [1621.4, -631.2]], 'tall'); // the promenade's east edge
-  world.addPolygon([[T_X0 - 0.5, kerbNorth(T_X0)], [T_X0, kerbNorth(T_X0)], [T_X0, waveZ(T_X0) + 0.3], [T_X0 - 0.5, waveZ(T_X0) + 0.3]], 'tall'); // its west edge
-  const toeLine = (off) => { const p = []; for (let x = T_X0; x < FLIGHT_X1 - 0.01; x += 6) p.push([x, kerbNorth(x) + off]); p.push([FLIGHT_X1, kerbNorth(FLIGHT_X1) + off]); return p; };
-  world.addPolygon([...toeLine(0.30), ...toeLine(-0.55).reverse()], 'tall'); // the foot of the stone steps (with their kerb), closed to cars
-  // --- the stone steps from Dock Street up to the promenade: twelve broad stone risers along the whole road frontage,
-  // each column sized to the bank under it (the road lies about 2 m below the pier platform, and the ground rises from
-  // the kerb to the promenade edge), so the steps cover the bank and the bottom step meets the pavement at the kerb
-  {
-    const NF = 60, fw = (FLIGHT_X1 - T_X0) / NF, treadA = '#e7e0d1', treadB = '#dfd7c6', riserC = '#c8bfac', noseC = '#f5f1e6', sideC = '#d0c8b5';
-    const colAt = (x) => { // step boundaries (z) and tread tops (y) of one column: the top strip is flush with the promenade, each step just over the pavement at its back edge, the last riser drops to the kerb
-      const zK = kerbNorth(x) + 0.04, yB = groundAt(x, zK) + S, go = (zK - FZ) / FLIGHT_N;
-      const z = [], y = [FOOT_Y];
-      for (let j = 0; j <= FLIGHT_N; j++) z.push(FZ + j * go);
-      for (let j = 1; j <= FLIGHT_N; j++) y.push(j === 1 ? FOOT_Y : groundAt(x, z[j - 1]) + S + 0.05);
-      return { yB, go, z, y };
-    };
-    const prof = []; for (let i = 0; i <= NF; i++) prof.push(colAt(T_X0 + i * fw));
-    for (let i = 0; i < NF; i++) {
-      const A = prof[i], D = prof[i + 1], xa = T_X0 + i * fw, xb = xa + fw;
-      for (let j = 1; j <= FLIGHT_N; j++) {
-        const ya = A.y[j], yd = D.y[j], yla = j < FLIGHT_N ? A.y[j + 1] - 0.02 : A.yB - 0.1, yld = j < FLIGHT_N ? D.y[j + 1] - 0.02 : D.yB - 0.1;
-        absFace(B, [xa, ya, A.z[j - 1]], [xb, yd, D.z[j - 1]], [xb, yd, D.z[j]], [xa, ya, A.z[j]], [0, 1, 0], j === 1 ? '#dcd4c3' : (j % 2 ? treadA : treadB), { cast: false }); // tread
-        absFace(B, [xa, yla, A.z[j]], [xb, yld, D.z[j]], [xb, yd, D.z[j]], [xa, ya, A.z[j]], [0, 0, 1], riserC, { cast: false }); // riser
-        const ea = Math.min(0.1, A.go * 0.3), eb = Math.min(0.1, D.go * 0.3); // lighter nosing along the front edge
-        absFace(B, [xa, ya + 0.014, A.z[j] - ea], [xb, yd + 0.014, D.z[j] - eb], [xb, yd + 0.014, D.z[j]], [xa, ya + 0.014, A.z[j]], [0, 1, 0], noseC, { cast: false });
-      }
-    }
-    for (const [x, P, nx] of [[T_X0, prof[0], -1], [FLIGHT_X1, prof[NF], 1]]) {
-      for (let j = 1; j <= FLIGHT_N; j++) absFace(B, [x, P.yB - 0.1, P.z[j - 1]], [x, P.yB - 0.1, P.z[j]], [x, P.y[j], P.z[j]], [x, P.y[j], P.z[j - 1]], [nx, 0, 0], sideC, { cast: false }); // the closed end
-    }
-    // the low stone kerb along the road edge in front of the steps, carrying the city's kerb line across the whole frontage
-    {
-      const kTop = '#ece7dc', kFace = '#d8d2c3';
-      const zA = (x) => kerbNorth(x), zB = (x) => kerbNorth(x) + 0.24;
-      for (let i = 0; i < NF; i++) {
-        const xa = T_X0 + i * fw, xb = xa + fw;
-        const ta = groundAt(xa, zB(xa)) + S + 0.03, tb = groundAt(xb, zB(xb)) + S + 0.03, fa = groundAt(xa, zB(xa)) - 0.15, fb = groundAt(xb, zB(xb)) - 0.15;
-        absFace(B, [xa, ta, zA(xa)], [xb, tb, zA(xb)], [xb, tb, zB(xb)], [xa, ta, zB(xa)], [0, 1, 0], kTop, { cast: false }); // the kerb top
-        absFace(B, [xa, fa, zB(xa)], [xb, fb, zB(xb)], [xb, tb, zB(xb)], [xa, ta, zB(xa)], [0, 0, 1], kFace, { cast: false }); // its face to the road
-      }
-      for (const [x, nx] of [[T_X0, -1], [FLIGHT_X1, 1]]) { const z0 = kerbNorth(x) + 0.04, z1 = zB(x), t = groundAt(x, z1) + S + 0.03, f = groundAt(x, z1) - 0.15; absFace(B, [x, f, z0], [x, f, z1], [x, t, z1], [x, t, z0], [nx, 0, 0], kFace, { cast: false }); } // (starts at the bottom riser: no overlap with the steps' own end face)
-    }
-  }
+  world.addBox(WAVE.x0, WAVE.foot - 0.65, WAVE.x1, WAVE.foot, 'tall'); // the stair mouth, at the first step
   // a ribbon (wall, coping, railing) along a run of plan points at absolute heights
   const ribbon = (pts, y0, y1, thick, col, opts) => {
     for (let i = 0; i + 1 < pts.length; i++) {
@@ -848,7 +699,7 @@ function buildTerrace({ B, world, surface, keepClear }) {
   };
   // a retail front: dark glazing between cream piers, a fascia and a coping (the shopfronts of the plinth)
   const shopFront = (pts, bay = 4.4) => {
-    ribbon(pts, 0.42, 3.25, 0.3, '#33526c', { cast: false });
+    ribbon(pts, 0.42, 3.25, 0.3, '#33526c', { cast: false, lit: '#c08a48' });
     ribbon(pts, 0, 0.46, 0.46, C.stone);
     for (let i = 0; i + 1 < pts.length; i++) {
       const [ax, az] = pts[i], [bx, bz] = pts[i + 1], dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz);
@@ -863,139 +714,25 @@ function buildTerrace({ B, world, surface, keepClear }) {
     ribbon(pts, 3.36, 3.94, 0.58, '#f2ecdd');
     ribbon(pts, top - 0.14, top + 0.04, 0.74, '#f5f1e7');
   };
-  shopFront([[T_X0, waveZ(T_X0)], [T_X0, -691.8]]);
+  shopFront([WAVE.west, [T_X0, -691.8]]);
   shopFront([[T_X0, -691.8], [1648.0, -691.8]]);
   shopFront([[T_X1, -676.0], [T_X1, -622.9]]);
   shopFront(AC_FRONT);
-  // --- the wave wall: the curved louvered prow west of the stair, with a glass balustrade and grasses above
-  const wsp = []; for (let i = 0; i <= 32; i++) { const x = T_X0 + ((SX0 - T_X0) * i) / 32; wsp.push([x, waveZ(x)]); }
-  const wOut = wsp.map((p, i) => { // the outward (promenade-side) normal of the open curve, to the right of travel
-    const a = wsp[Math.max(0, i - 1)], b = wsp[Math.min(wsp.length - 1, i + 1)], dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz) || 1;
-    return [-dz / L, dx / L];
-  });
-  const wRot = wsp.map((p, i) => { const a = wsp[Math.max(0, i - 1)], b = wsp[Math.min(wsp.length - 1, i + 1)]; return Math.atan2(-(b[1] - a[1]), b[0] - a[0]); });
-  // the dark louver bed, set just proud of the plinth wall, and sixteen pale wavy slats in front of it
-  for (let i = 0; i + 1 < wsp.length; i++) {
-    const a = wsp[i], b = wsp[i + 1], dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz);
-    const nx = (wOut[i][0] + wOut[i + 1][0]) / 2, nz = (wOut[i][1] + wOut[i + 1][1]) / 2;
-    absObox(B, (a[0] + b[0]) / 2 + nx * 0.26, (0.25 + top) / 2, (a[1] + b[1]) / 2 + nz * 0.26, L + 0.08, top - 0.25, 0.2, Math.atan2(-dz, dx), '#2c4054', { cast: false });
-  }
-  for (let k = 0; k < 16; k++) {
-    const y = 0.6 + k * 0.27;
-    for (let i = 0; i + 1 < wsp.length; i++) {
-      const off = 0.44 + 0.09 * Math.sin(i * 0.62 + k * 1.9), a = wsp[i], b = wsp[i + 1], dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz);
-      const nx = (wOut[i][0] + wOut[i + 1][0]) / 2, nz = (wOut[i][1] + wOut[i + 1][1]) / 2;
-      absObox(B, (a[0] + b[0]) / 2 + nx * off, y, (a[1] + b[1]) / 2 + nz * off, L + 0.07, 0.12, 0.4, Math.atan2(-dz, dx), k % 2 ? '#eef1f3' : '#b6c2cc', { cast: false });
-    }
-  }
-  // pale posts standing proud of the slats, on the boundary line
-  for (let i = 0; i <= 32; i += 4) {
-    const [x, z] = wsp[i];
-    absObox(B, x + wOut[i][0] * 0.34, (0.1 + top) / 2, z + wOut[i][1] * 0.34, 0.3, top - 0.1, 0.46, wRot[i], '#e9edf0');
-  }
-  // parapet, coping, glass balustrade with steel posts and rails on top of the wall
-  ribbon(wsp, top - 0.04, top + 0.56, 0.52, '#ebedf0');
-  ribbon(wsp, top + 0.56, top + 0.64, 0.68, '#f7f8f9', { cast: false });
-  const wp2 = []; for (let i = 0; i <= 32; i += 2) wp2.push(wsp[i]);
-  ribbon(wsp, top + 0.66, top + 1.55, 0.05, '#c9e3e9', { cast: false }); // (on the wall's own segments, so the glass and rails follow the curved coping exactly)
-  for (const [x, z] of wp2) absBox(B, x - 0.045, top + 0.6, z - 0.045, x + 0.045, top + 1.67, z + 0.045, '#dfe5ea', { cast: false });
-  for (let i = 0; i + 1 < wsp.length; i++) { const a = wsp[i], b = wsp[i + 1]; for (const [h, w, col] of [[1.69, 0.075, '#eef1f4'], [1.03, 0.05, '#dfe5ea']]) B.beam(a[0], top + h, a[1], b[0], top + h, b[1], w, col, { cast: false }); }
-  // planter troughs of grasses along the inside of the balustrade
-  for (const [px, w] of [[1505.5, 3.6], [1521.5, 3.4], [1535.0, 2.8]]) {
-    const pz = waveZ(px) - 1.95;
-    absBox(B, px - w / 2, top, pz - 0.55, px + w / 2, top + 0.62, pz + 0.55, C.stone);
-    absBox(B, px - w / 2 + 0.12, top + 0.62, pz - 0.43, px + w / 2 - 0.12, top + 0.7, pz + 0.43, '#5a4634', { cast: false });
-    for (let k = 0; k < Math.round(w / 0.55); k++) {
-      const gx = px - w / 2 + 0.42 + k * 0.55, gz = pz + ((k % 2) - 0.5) * 0.3;
-      B.geometry(GEO.ico, place(gx, top + 0.96 + (k % 3) * 0.12, gz, 0.36, 0.34, 0.36), k % 2 ? '#6f9a55' : '#5f8a4a', { cast: false, mass: true });
-      B.beam(gx, top + 0.7, gz, gx + Math.sin(k * 1.7) * 0.4, top + 1.5 + (k % 3) * 0.14, gz + Math.cos(k * 1.3) * 0.3, 0.05, '#7aa35e', { cast: false });
-    }
-    world.addBox(px - w / 2, pz - 0.55, px + w / 2, pz + 0.55);
+  buildWaveWall(B, { top, low: PROM_Y });
+  // the planted beds either side of the stair
+  for (const ring of WAVE_BEDS) {
+    B.extrude({ outer: ring, holes: [] }, top - 0.02, top + 0.4, C.stone, C.stone, { cast: false });
+    const cx = ring.reduce((a, p) => a + p[0], 0) / ring.length, cz = ring.reduce((a, p) => a + p[1], 0) / ring.length;
+    B.extrude({ outer: ring.map(([x, z]) => [x + (cx - x) * 0.06, z + (cz - z) * 0.12]), holes: [] }, top + 0.4, top + 0.48, BED_GREEN, BED_GREEN, { cast: false, surface: 'lawn' });
+    [[0.5, 0.5], [0.15, 0.4], [-0.35, -0.3]].forEach(([u, v], i) => B.geometry(GEO.ico, place(cx + (ring[0][0] - cx) * u, top + 0.8, cz + (ring[0][1] - cz) * v, 1.1, 0.6, 0.8), i % 2 ? '#6f9a55' : '#5f8a4a', { mass: true }));
+    world.addPolygon(ring);
   }
   // parapets round the west, north and east edges and along the arcade's front
-  absBox(B, T_X0 - 0.22, top - 0.02, -691.8, T_X0 + 0.28, top + 0.66, waveZ(T_X0), '#eae6da');
+  absBox(B, T_X0 - 0.22, top - 0.02, -691.8, T_X0 + 0.28, top + 0.66, WAVE.west[1], '#eae6da');
   absBox(B, T_X0 - 0.22, top - 0.02, -692.06, 1648.22, top + 0.66, -691.56, '#eae6da');
   absBox(B, 1647.76, top - 0.02, -691.8, 1648.26, top + 0.66, -676.0, '#eae6da');
   absBox(B, T_X1 - 0.26, top - 0.02, -676.0, T_X1 + 0.24, top + 0.66, -622.9, '#eae6da');
   ribbon(AC_FRONT, top - 0.02, top + 0.5, 0.46, '#eae6da');
-  // --- the grand stair: 42 timber treads whose edges bow in plan, pale risers, lighter nosings, two wide bench treads
-  const uAt = (k) => (k + (k >= 12 ? 0.95 : 0) + (k >= 28 ? 0.95 : 0)) / (STEPS + 1.9);
-  const edgeZ = (k, x) => { const u = k >= STEPS ? 1 : uAt(k); return stairTop(x) + (stairFoot(x) - stairTop(x)) * u; };
-  const stepY = (k) => top - (k + 1) * rise; // top of the tread between edge k and edge k + 1
-  const surfY = (hx, z) => { // the tread a point on the stair stands on
-    const u = (z - stairTop(hx)) / (stairFoot(hx) - stairTop(hx));
-    let k = 0; while (k < STEPS - 1 && u > uAt(k + 1)) k++;
-    return stepY(k);
-  };
-  const COL = 38, seg = (SX1 - SX0) / COL;
-  for (let k = 0; k < STEPS; k++) {
-    const y = stepY(k), yR = top - k * rise, wood = k % 2 ? '#b2875d' : '#a97e55', nose = k % 2 ? '#c69b6c' : '#bd9163';
-    for (let i = 0; i < COL; i++) {
-      const xa = SX0 + i * seg, xb = xa + seg;
-      const zNa = edgeZ(k, xa), zNb = edgeZ(k, xb), zSa = edgeZ(k + 1, xa), zSb = edgeZ(k + 1, xb);
-      B.face([xa, y, zNa], [xb, y, zNb], [xb, yR, zNb], [xa, yR, zNa], [0, 0, 1], k % 2 ? '#d7dce0' : '#cfd6db'); // the pale riser
-      B.face([xa, y, zNa], [xb, y, zNb], [xb, y, zSb], [xa, y, zSa], [0, 1, 0], wood); // the timber tread
-      const e = Math.min(0.16, (zSa - zNa) * 0.3); // the lighter nosing along its front edge
-      B.face([xa, y + 0.018, zSa - e], [xb, y + 0.018, zSb - e], [xb, y + 0.018, zSb], [xa, y + 0.018, zSa], [0, 1, 0], nose);
-    }
-  }
-  // --- the stair's west flank: the louvered wall wrapping round from the wave wall, its top running down with the stair
-  const zN = stairTop(SX0), zF = stairFoot(SX0);
-  const flankTop = (z) => top - (top - 1.0) * Math.min(1, Math.max(0, (z - zN) / (zF - zN)));
-  const NFS = 20;
-  for (let i = 0; i < NFS; i++) {
-    const za = zN + ((zF - zN) * i) / NFS, zb = zN + ((zF - zN) * (i + 1)) / NFS, ta = flankTop(za), tb = flankTop(zb);
-    B.face([SX0 - 0.3, 0.05, za], [SX0 - 0.3, ta - 0.06, za], [SX0 - 0.3, tb - 0.06, zb], [SX0 - 0.3, 0.05, zb], [-1, 0, 0], '#2c4054'); // dark louver bed
-    B.face([SX0, 0.05, za], [SX0, ta, za], [SX0, tb, zb], [SX0, 0.05, zb], [1, 0, 0], '#e6e2d8'); // inner face
-    B.face([SX0 - 0.42, ta, za], [SX0 + 0.04, ta, za], [SX0 + 0.04, tb, zb], [SX0 - 0.42, tb, zb], [0, 1, 0], '#f4f1e8'); // coping
-    B.face([SX0 - 0.42, ta - 0.12, za], [SX0 - 0.42, ta, za], [SX0 - 0.42, tb, zb], [SX0 - 0.42, tb - 0.12, zb], [-1, 0, 0], '#eae6dc'); // its lip
-  }
-  B.face([SX0 - 0.42, 0.05, zF], [SX0, 0.05, zF], [SX0, flankTop(zF), zF], [SX0 - 0.42, flankTop(zF), zF], [0, 0, 1], '#e9e6dc'); // the south end
-  const slSlope = (FOOT_Y + 0.62 - (top - 0.52)) / (zF - zN); // the bands run parallel to the stair pitch
-  for (let b = 0; b < 13; b++) {
-    const yb = top - 0.52 - b * 0.3, zEnd = Math.min(zF, zN + (yb - 0.45) / -slSlope), nSeg = 4;
-    for (let j = 0; j < nSeg; j++) {
-      const z1 = zN + ((zEnd - zN) * j) / nSeg, z2 = zN + ((zEnd - zN) * (j + 1)) / nSeg;
-      B.beam(SX0 - 0.42, yb + slSlope * (z1 - zN), z1, SX0 - 0.42, yb + slSlope * (z2 - zN), z2, 0.36, b % 2 ? '#eef1f3' : '#b6c2cc', { cast: false, depth: 0.13 });
-    }
-  }
-  const wallZ = (t) => zN + (zF - zN) * t; // (a point along the flank wall, 0 at the stair's top corner and 1 at its foot, so no post ever leaves the wall)
-  for (const z of [0.03, 0.27, 0.53, 0.79, 0.98].map(wallZ)) {
-    const ty = flankTop(z);
-    absBox(B, SX0 - 0.67, 0.08, z - 0.16, SX0 - 0.27, ty + 0.02, z + 0.16, '#e9edf0'); // pale posts
-  }
-  // the steel handrail along the flank top: slim posts, top rail and mid rail following the pitch
-  for (const z of [0.03, 0.33, 0.64, 0.95, 0.97].map(wallZ)) B.box(SX0 - 0.32, flankTop(z) - 0.1, z - 0.035, SX0 - 0.25, flankTop(z) + 1.02, z + 0.035, '#dfe5ea', { cast: false });
-  for (const [h, w, col] of [[1.02, 0.07, '#eef1f4'], [0.56, 0.05, '#dfe5ea']]) B.beam(SX0 - 0.285, flankTop(zN) + h, zN, SX0 - 0.285, flankTop(zF) + h, zF, w, col, { cast: false });
-  world.addPolygon([[SX0 - 0.55, zN], [SX0 + 0.05, zN], [SX0 + 0.05, zF], [SX0 - 0.55, zF]], 'tall'); // the flank wall
-  // --- the east cheek: a slim curved pale wall whose top follows the stair, with a broad pale coping
-  const zcN = stairTop(SX1), zcF = stairFoot(SX1);
-  const cheekTop = (z) => { const t = Math.min(1, Math.max(0, (z - zcN) / (zcF - zcN))); return top + 0.95 - (top - FOOT_Y) * t; };
-  const cx0 = SX1, cx1 = SX1 + 0.4, NCS = 12;
-  for (let i = 0; i < NCS; i++) {
-    const za = zcN + ((zcF - zcN) * i) / NCS, zb = zcN + ((zcF - zcN) * (i + 1)) / NCS, ta = cheekTop(za), tb = cheekTop(zb);
-    B.face([cx0, 0.02, za], [cx0, ta - 0.12, za], [cx0, tb - 0.12, zb], [cx0, 0.02, zb], [-1, 0, 0], '#e9e3d5');
-    B.face([cx1, 0.02, za], [cx1, ta - 0.12, za], [cx1, tb - 0.12, zb], [cx1, 0.02, zb], [1, 0, 0], '#efe9dc');
-    B.face([cx0 - 0.06, ta, za], [cx1 + 0.06, ta, za], [cx1 + 0.06, tb, zb], [cx0 - 0.06, tb, zb], [0, 1, 0], '#f8f5ec');
-    B.face([cx0 - 0.06, ta - 0.12, za], [cx0 - 0.06, ta, za], [cx0 - 0.06, tb, zb], [cx0 - 0.06, tb - 0.12, zb], [-1, 0, 0], '#f1ede2');
-    B.face([cx1 + 0.06, ta - 0.12, za], [cx1 + 0.06, ta, za], [cx1 + 0.06, tb, zb], [cx1 + 0.06, tb - 0.12, zb], [1, 0, 0], '#f1ede2');
-  }
-  B.face([cx0, 0.02, zcN], [cx1, 0.02, zcN], [cx1, cheekTop(zcN), zcN], [cx0, cheekTop(zcN), zcN], [0, 0, -1], '#e9e3d5');
-  B.face([cx0, 0.02, zcF], [cx1, 0.02, zcF], [cx1, cheekTop(zcF), zcF], [cx0, cheekTop(zcF), zcF], [0, 0, 1], '#e9e3d5');
-  world.addPolygon([[cx0, zcN], [cx1 + 0.1, zcN], [cx1 + 0.1, zcF], [cx0, zcF]], 'tall'); // the cheek wall
-  // --- four slim steel handrails down the stair: posts on the treads, top rail and mid rail following the pitch
-  for (const hx of [1552, 1571, 1590, 1610]) {
-    const zt = stairTop(hx), zb = stairFoot(hx), n = 12;
-    const lineY = (z) => top + (FOOT_Y - top) * ((z - zt) / (zb - zt));
-    let prev = null;
-    for (let i = 0; i <= n; i++) {
-      const t = (i + 0.4) / (n + 0.8), z = zt + (zb - zt) * t, yb = surfY(hx, z), yr = lineY(z);
-      B.box(hx - 0.04, yb, z - 0.04, hx + 0.04, yr + 1.02, z + 0.04, '#dde3e8', { cast: false });
-      const cur = [hx, z, yr];
-      if (prev) for (const [h, w, col] of [[1.02, 0.075, '#eef1f4'], [0.56, 0.05, '#dfe5ea']]) B.beam(prev[0], prev[2] + h, prev[1], cur[0], cur[2] + h, cur[1], w, col, { cast: false });
-      prev = cur;
-    }
-  }
 }
 
 // ===========================================================================================================================
@@ -1120,8 +857,6 @@ function buildGateway(ctx) {
 // ================================================================================================---------------------------
 function buildDockFurniture({ B, world }) {
   const y = S + 0.06;
-  for (const x of [1400, 1495, 1590, 1690, 1790, 1860, 1945, 2060]) { const z = southOut(x) - 0.82; lamp(B, x, z, y, 4.1); world.addCircle(x, z, 0.2); }
-  for (const x of [1462, 1640, 1760, 1875, 2040]) { const z = southOut(x) - 1.05; bench(B, x, z, 0, y); world.addCircle(x, z, 0.6); }
   for (const x of [1425, 1525, 1625, 1725, 1825, 1925, 2025, 2082]) { const z = northOut(x) + 0.82; lamp(B, x, z, y, 4.1); world.addCircle(x, z, 0.2); }
   for (const x of [1470, 1670, 1860, 1975]) { const z = northOut(x) + 1.05; bench(B, x, z, Math.PI, y); world.addCircle(x, z, 0.6); }
   // a line of low planters along the north walk between the theatre and the garage
@@ -1134,29 +869,30 @@ function buildDockFurniture({ B, world }) {
 /** How busy the pier is at a spot, against a busy shopping street (1): that on the south side from the city to the grand
  *  stair, some people up on the terrace and at the gateway, few along the north side and further out. */
 function pierBusy(x, z) {
-  const FEW = 0.2, BUSY = 1.4; // (Dock Street's one boardwalk carries about what a street's two sidewalks do)
+  const FEW = 0.2, BUSY = 0.75, OUT = 0.14; // (the South Dock has two walk lines: BUSY up to the stair, OUT past it)
   if (x < 1346) return 0.5; // the gateway plaza
-  if (z > zAt(DOCK_C, x) - 14) return BUSY - (BUSY - FEW) * Math.min(1, Math.max(0, (x - SX1) / 60)); // Dock Street, thinning out past the stair
+  if (x < 2100 && z > shoreAt(x) - 24) return BUSY - (BUSY - OUT) * Math.min(1, Math.max(0, (x - 1616) / 60)); // the South Dock, thinning out past the stair
   if (x > T_X0 && x < T_X1 && z > -692) return 0.4; // the terrace
   return FEW;
 }
 
 export function buildNavyPier(ctx) {
   ctx.pierBusy = pierBusy;
-  ctx.onTerrace = (x, z, r = 0.45) => x > T_X0 && x < T_X1 && z > -692 && z < -612 && ctx.surface.heightAt(x, z) > TERRACE_TOP - 0.01 && !ctx.world.hits(x, z, r);
+  ctx.onTerrace = (x, z, r = 0.45) => x > T_X0 && x < T_X1 && z > -692 && z < -611 && ctx.surface.heightAt(x, z) > TERRACE_TOP - 0.01 && !ctx.world.hits(x, z, r);
   buildDecks(ctx);
   buildCarousel(ctx);
   buildTerrace(ctx);
   buildEastPlaza(ctx);
   buildGateway(ctx);
+  buildSouthDock(ctx, { lamp, bench, railing });
   buildDockFurniture(ctx);
   const { map } = ctx, g = map.navyPier?.gateway ?? { fx: 1300.5, fz: -657.5 };
   // --- designed walk lines for the sidewalk crowd (how busy each is: pierBusy) ---
   ctx.crowdWalks = [
-    { pts: sampleX(1372, 2096, 6, (x) => [x, southDeckMid(x)]), closed: false }, // South Dock boardwalk
+    ...[-1.9, 1.9].map((d) => ({ pts: [...sampleX(1360, 2096, 6, (x) => [x, walkMid(x) + d]), [2112, -616 + d], [2122 + d, -628], [2140, -637 + d * 0.4]], closed: false })), // the South Dock
     { pts: sampleX(1374, 2096, 14, (x) => [x, northDeckMid(x)]), closed: false }, // North Dock boardwalk
     { pts: circleRing(1558.7, -662, 22.0, 44), closed: true }, // the wheel plaza
-    { pts: [[2134, -718.8], [2150, -719.4], [2185, -720.4], [2215, -721.0], [2245, -720.0], [2265, -716.0], [2280, -705.0], [2286.5, -690.0], [2286.5, -670.0], [2281.0, -652.0], [2270.0, -642.0], [2252.0, -635.8], [2200.0, -632.9], [2142.0, -632.3]], closed: false }, // the east crescent
+    { pts: [[2134, -718.8], [2150, -719.4], [2185, -720.4], [2215, -721.0], [2245, -720.0], [2265, -716.0], [2280, -705.0], [2286.5, -690.0], [2286.5, -670.0], [2281.0, -652.0], [2266.0, -643.0], [2250.0, -638.6], [2200.0, -637.4], [2142.0, -637.0]], closed: false }, // the east crescent
     { pts: circleRing(g.fx, g.fz, 13.8, 36), closed: true }, // the gateway fountain ring
     { pts: [[g.fx + 13.6, g.fz], [1318, g.fz], [1341.5, g.fz]], closed: false }, // east spur to N Streeter Dr
     { pts: [[g.fx - 13.6, g.fz], [1270, g.fz]], closed: false }, // west spur
@@ -1184,9 +920,9 @@ export function buildNavyPier(ctx) {
     // the family pavilion doors, the glass house doors, the stage after the show
     sp(1408.3, -611.2, 2.3, Math.PI, 6, DAY), sp(1466, -627.2, 1.7, Math.PI, 5, DAY),
     sp(1620, -636.9, 2.4, Math.PI, 7, SHOW, 'summer'),
-    // the South Dock: the shore cafe, the skyline views by the rail
-    sp(1450, -589, 1.0, Math.atan2(1437 - 1450, 0.5), 4, DAY, 'summer'), // the shore cafe's tables, on the boardwalk east of it
-    sp(1500, -587.4, 1.15, 0, 4, DAY, 'summer'), sp(1720, -592.05, 1.15, 0, 4, EVE, 'summer'), sp(1930, -596.6, 1.15, 0, 4, DAY), sp(2060, -603.0, 1.1, 0, 4, EVE),
+    // the South Dock: in front of the restaurants' tables, and the skyline views by the rail
+    ...DOCK_SPOTS.map(([x, z]) => sp(x, z, 1.1, null, 4, EVE, 'summer')),
+    ...[1500, 1720, 1930, 2060].map((x, i) => sp(x, edgeAt(x) - 1.3, 1.0, 0, 4, i % 2 ? EVE : DAY)),
     // the beer garden and ballroom doors by Lakeview Terrace, the gable steps
     sp(2127, -655, 3.0, null, 9, BAR, 'summer'), sp(2142, -651, 2.8, null, 8, BAR, 'summer'), sp(2156, -656, 2.4, null, 6, BAR, 'summer'), sp(2136, -643.5, 1.9, null, 5, DAY, 'summer'),
     sp(2184, -642.2, 2.0, Math.PI, 5, DAY), sp(2217, -646.0, 2.2, Math.PI, 8, SHOW),

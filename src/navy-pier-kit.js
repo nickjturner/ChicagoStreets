@@ -171,20 +171,15 @@ export function barrelVaultX(B, x0, x1, zc, halfZ, yEave, rise, color = C.copper
   }
   for (let k = 0; k < ribs; k++) {
     const x = ribs > 1 ? x0 + ((k + 0.5) * (x1 - x0)) / ribs : (x0 + x1) / 2;
-    let p = null;
-    for (let i = 0; i <= n; i++) {
-      const [z, y] = pt((i / n) * Math.PI), q = [x, y + 0.12, z];
-      if (p) B.beam(p[0], p[1], p[2], q[0], q[1], q[2], ribW, ribCol, { cast: false });
-      p = q;
+    for (let i = 0; i < n; i++) { // (one strip over the copper: the camera only ever sees a rib's top)
+      const a0 = (i / n) * Math.PI, a1 = ((i + 1) / n) * Math.PI, [zA, yA] = pt(a0), [zB, yB] = pt(a1), h = ribW / 2;
+      B.face([x - h, yA + 0.26, zA], [x + h, yA + 0.26, zA], [x + h, yB + 0.26, zB], [x - h, yB + 0.26, zB], nrm((a0 + a1) / 2), ribCol);
     }
   }
   if (skylight) {
     const hw = skylight / 2, y = yEave + rise + 0.06, seg = 14;
     for (let x = x0 + 3; x + seg <= x1 - 2; x += seg + 2.5) {
       B.box(x, y, zc - hw, x + seg, y + 0.16, zc + hw, '#b9d6e3', skylit ? { lit: skylit, cast: false } : { cast: false });
-      B.box(x, y + 0.02, zc - 0.08, x + seg, y + 0.2, zc + 0.08, '#63727d', { cast: false });
-      B.box(x, y + 0.02, zc - hw, x + 0.1, y + 0.2, zc + hw, '#63727d', { cast: false });
-      B.box(x + seg - 0.1, y + 0.02, zc - hw, x + seg, y + 0.2, zc + hw, '#63727d', { cast: false });
     }
   }
 }

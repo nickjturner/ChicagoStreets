@@ -36,7 +36,9 @@ Never build:
 - faces against a wall, under a soffit or above eye level that no camera reaches;
 - repeated thin pieces one at a time (wheat stalks, arrows, railings, beads). Make one solid shape of the bundle, or
   paint it;
-- a detail only a still picture taken from a metre away would show.
+- a detail only a still picture taken from a metre away would show;
+- long railings, steps or slats in short pieces. Run each piece from bend to bend, and keep steps close in tone, or a big
+  flight shimmers from the air.
 
 River, alley and rear walls stay nearly flat.
 
@@ -73,6 +75,7 @@ Count with:
 node scripts/landmark-triangles.mjs                  # every landmark, heaviest first
 node scripts/landmark-triangles.mjs 147489621        # one building, by its OpenStreetMap way id
 node scripts/landmark-triangles.mjs artinst          # one baked landmark, by kind
+node scripts/landmark-triangles.mjs pierGround       # Navy Pier's terrace, stairs, decks, rails and plazas
 ```
 
 For a single building it also lists the source lines that cost the most. Look there first: the big costs are usually

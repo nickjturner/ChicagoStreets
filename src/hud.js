@@ -1,6 +1,6 @@
 // hud.js — minimalist retro HUD in the CJS2 style (rounded white/yellow type with a purple
 // outline): location banner, speedometer + speed bar, rotating radar, FPS.
-import { distToL } from './mapData.js';
+import { distToL, inRing } from './mapData.js';
 import { canFullscreen, isAppMode, toggleFullscreen } from './fullscreen.js';
 
 const RADAR_PX = 190; // CSS px
@@ -489,6 +489,7 @@ export class HUD {
     for (const p of this.map.land) poly(p, '#6e6a9c');
     for (const b of this.map.beaches ?? []) poly({ outer: [...b.shore, ...b.back.slice().reverse()] }, '#e9d6a4'); // the sand (cut out of the land)
     for (const p of this.map.blocks) poly(p, '#a9a4d0');
+    if (this.map.promenade) poly(this.map.promenade, '#a9a4d0'); // (Navy Pier's South Dock: no street across it)
     for (const p of this.map.parks) poly(p, '#8fbf4a');
     for (const p of this.map.plazas ?? []) poly(p, '#cdc6e2');
     const tg = this.map.tailgate; // South Stadium tailgate lot and its access roads (road colour)
@@ -607,7 +608,8 @@ export class HUD {
     if (best?.bridge && this.riverSpans.has(best) && area !== 'CHICAGO RIVER') area = 'CHICAGO RIVER';
     const underL = distToL(this.map.elevated, x, z) < 9;
     if (underL && area === 'THE LOOP') area = 'THE LOOP · UNDER THE L';
-    return { street: (best?.name ?? '').toUpperCase(), area };
+    const walk = !best && this.map.promenade && inRing(x, z, this.map.promenade.outer) ? this.map.promenade.name : '';
+    return { street: (best?.name ?? walk).toUpperCase(), area };
   }
 
   update(dt, s) {

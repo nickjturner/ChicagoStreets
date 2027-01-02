@@ -9,7 +9,7 @@ import {
   south, north, west, east, wallOn, uvFrom, rectPts, archPts, circleRing, rectRing, boundsOf, parapetRect, barrelVaultX,
   cupola, Dress, wall, GEO, place,
 } from './navy-pier-kit.js';
-import { wreath } from './facade-kit.js';
+import { wreath, brackets } from './facade-kit.js';
 
 // --- small shared helpers -------------------------------------------------------------------------------------------------
 const dressOf = (name, W, H, defs, paint, bg = C.cream) => {
@@ -49,10 +49,10 @@ function barrelVaultZ(B, z0, z1, xc, halfX, yEave, rise, color, { n = 10, ribs =
 const arcPts = (t, hw, ys, rise, n = 16) => Array.from({ length: n + 1 }, (_, k) => { const a = (k / n) * Math.PI; return [t + Math.cos(a) * hw, ys + Math.sin(a) * rise]; });
 
 // ===========================================================================================================================
-// 1. Headhouse / Family Pavilion (752899916): a high-quality classical facade after the Symphony Center's build: a stone
-//    ground storey under smooth brick, round-headed arches cut through the wall with stone archivolts and keystones, a
-//    projecting central pavilion with its great portal and wreath medallion, a set-back upper storey, and two octagonal
-//    brick corner towers with cream bands and copper-capped cupolas.
+// 1. Headhouse / Family Pavilion (752899916): a stone ground storey under smooth brick, a projecting central pavilion with
+//    its great portal and wreath medallion, a set-back upper storey, and two octagonal brick corner towers with cream bands
+//    and copper-capped cupolas. The arches you drive past (south, west and north) are cut through the wall; the east side
+//    (against the Crystal Gardens), the upper storey, the towers and all the arch mouldings are painted.
 // ===========================================================================================================================
 const HH = { ID: 752899916, x0: 1371.2, x1: 1445.4, z0: -701.4, z1: -616.6, E: 14.6, L: 74.2, D: 84.8, INSET: 5.2 };
 const HH_BAYS = [4.9333, 14.8, 24.6667, 49.5333, 59.4, 69.2667]; // the six wing bays' centres along the front (t from the west corner)
@@ -61,18 +61,47 @@ const HH_PAV = { t0: 29.6, t1: 44.6, c: 37.1, wins: [3.9, 7.5, 11.1], w: 1.65, y
 const HH_PORTAL = { w: 6.0, y0: 0.7, ys: 4.35 };
 const HH_SBAY = Array.from({ length: 8 }, (_, i) => (i + 0.5) * 10.6), HH_SARCH = { w: 3.0, y0: 5.65, ys: 9.7 }, HH_SBASE = { w: 2.6, y0: 1.15, ys: 2.65 };
 const HH_UP = { w: 1.85, y0: 15.55, ys: 16.75 }, HH_UPW = 63.8, HH_UY1 = 18.6; // the upper storey: nine arches on each face
-const HH_TW = 4.1, HH_TWL = [[1.5, 0.75, 2.15], [1.75, 6.3, 9.05], [1.75, 15.0, 17.75]]; // tower face width and its three arches [w, y0, ys]
+const HH_TW = 4.1, HH_TY = 14.6, HH_TWL = { w: 1.75, y0: 15.0, ys: 17.75 }; // a tower face: its width, where it clears the roof, and its arch
 /** Painted stone surround round an arch opening of a cut skin: a light ring of width d, a shaded foot and a dark reveal edge. */
 function archSurround(g, c, w, y0, ys, d, col, line = 'rgba(46,30,18,0.4)') {
   g.fillStyle = col; g.beginPath(); g.moveTo(c - w / 2 - d, y0); g.lineTo(c - w / 2 - d, ys); g.arc(c, ys, w / 2 + d, Math.PI, 0, true); g.lineTo(c + w / 2 + d, y0); g.closePath(); g.fill();
   g.fillStyle = 'rgba(46,30,18,0.2)'; g.fillRect(c - w / 2 - d, y0 - 0.2, w + 2 * d, 0.07);
   g.strokeStyle = line; g.lineWidth = 0.09; g.beginPath(); g.moveTo(c - w / 2 - 0.04, y0); g.lineTo(c - w / 2 - 0.04, ys); g.arc(c, ys, w / 2 + 0.04, Math.PI, 0, true); g.lineTo(c + w / 2 + 0.04, y0); g.stroke();
 }
+/** The glass of an arch (or its light after dark), its bars and the shade of the reveal, painted. */
+function archGlass(g, emit, c, { w, y0, ys }, { bar = 0.1, col = C.cream, bars = [0], rails = [ys], shade = 0 } = {}) {
+  const top = ys + w / 2, path = () => { g.beginPath(); g.moveTo(c - w / 2, y0); g.lineTo(c - w / 2, ys); g.arc(c, ys, w / 2, Math.PI, 0, true); g.lineTo(c + w / 2, y0); g.closePath(); };
+  g.save(); path(); g.clip();
+  if (emit) fill(g, 'rgb(92,74,48)', c - w / 2, y0, w, top - y0);
+  else { const q = g.createLinearGradient(0, y0, 0, top); q.addColorStop(0, '#22303d'); q.addColorStop(0.55, '#33485a'); q.addColorStop(1, '#5d7689'); fill(g, q, c - w / 2, y0, w, top - y0); }
+  for (const t of bars) fill(g, emit ? '#000' : col, c + t - bar / 2, y0, bar, top - y0);
+  for (const y of rails) fill(g, emit ? '#000' : col, c - w / 2, y - bar / 2, w, bar);
+  if (shade && !emit) { g.strokeStyle = 'rgba(12,14,24,0.42)'; g.lineWidth = shade * 2; path(); g.stroke(); }
+  g.restore();
+}
+/** An arch with everything painted: surround, keystone, glass and sill. */
+function paintedArch(g, emit, c, A, d, col) {
+  if (!emit) { archSurround(g, c, A.w, A.y0, A.ys, d, col); keystone(g, c, A, d); fill(g, C.light, c - A.w / 2 - 0.24, A.y0 - 0.24, A.w + 0.48, 0.24); }
+  archGlass(g, emit, c, A, { shade: 0.12 });
+}
+function keystone(g, c, { w, ys }, d) {
+  const y = ys + w / 2;
+  g.fillStyle = C.light; g.strokeStyle = 'rgba(46,30,18,0.4)'; g.lineWidth = 0.05;
+  g.beginPath(); g.moveTo(c - 0.14, y - 0.04); g.lineTo(c + 0.14, y - 0.04); g.lineTo(c + 0.22, y + d + 0.1); g.lineTo(c - 0.22, y + d + 0.1); g.closePath(); g.fill(); g.stroke();
+}
+/** A painted pilaster between two bays: shaft, cap and foot. */
+function pilaster(g, p) {
+  fill(g, C.light, p - 0.36, 4.98, 0.72, 7.4); fill(g, C.shade, p + 0.28, 4.98, 0.08, 7.4);
+  fill(g, C.cream, p - 0.46, 12.3, 0.92, 0.52); fill(g, C.cream, p - 0.44, 4.55, 0.88, 0.43);
+}
+const HH_PIL = [0.36, 9.8667, 19.733, 29.24, 44.96, 54.467, 64.333, 73.84], HH_SPIL = Array.from({ length: 9 }, (_, i) => Math.min(84.44, Math.max(0.36, i * 10.6)));
 const HHP = {
-  glass(g, emit) { // 1 m × 1 m: the dark glazing seen through every cut opening (lit warmly after dark)
-    if (emit) { fill(g, 'rgb(92,74,48)', 0, 0, 1, 1); return; }
-    const q = g.createLinearGradient(0, 0, 0, 1); q.addColorStop(0, '#22303d'); q.addColorStop(0.55, '#33485a'); q.addColorStop(1, '#5d7689'); fill(g, q, 0, 0, 1, 1);
-  },
+  // the glass seen through the cut openings, one region for each size of arch
+  tall: (g, emit) => archGlass(g, emit, HH_ARCH.w / 2, { ...HH_ARCH, ys: HH_ARCH.ys - HH_ARCH.y0, y0: 0 }),
+  low: (g, emit) => archGlass(g, emit, HH_BASE.w / 2, { ...HH_BASE, ys: HH_BASE.ys - HH_BASE.y0, y0: 0 }),
+  small: (g, emit) => archGlass(g, emit, HH_PAV.w / 2, { ...HH_PAV, ys: HH_PAV.ys - HH_PAV.y0, y0: 0 }),
+  portal: (g, emit) => archGlass(g, emit, HH_PORTAL.w / 2, { ...HH_PORTAL, ys: HH_PORTAL.ys - HH_PORTAL.y0, y0: 0 }, { col: '#33363a', bar: 0.12, bars: [-1.5, 0, 1.5], rails: [2.85, 3.65] }),
+  cove: brackets(4, 2.48, 0.44, C.light, '#a8997c'),
   front(g, emit) { // 74.2 m wide: stone ground storey, smooth brick, frieze, the pavilion's pilasters and wreath
     const t0 = HH_PAV.t0, w0 = HH_PAV.t1 - t0, pc = t0 + 7.5;
     if (emit) { label(g, 'FAMILY PAVILION', pc, 13.34, 0.56, '#ffe8b8', { spacing: 0.24 }); return; }
@@ -80,45 +109,45 @@ const HHP = {
     fill(g, C.stone, -1, 0, 76.2, 4.95); fill(g, C.shade, -1, 0, 76.2, 0.55);
     fill(g, C.cream, -1, 4.55, 76.2, 0.42); fill(g, C.shade, -1, 4.55, 76.2, 0.1); underShadow(g, 0, 4.97, 74.2, 0.28);
     fill(g, C.shade, -1, 12.85, 76.2, 0.14); fill(g, C.cream, -1, 12.99, 76.2, 0.78); fill(g, C.shade, -1, 13.77, 76.2, 0.6);
-    for (const c of HH_BAYS) { archSurround(g, c, HH_ARCH.w, HH_ARCH.y0, HH_ARCH.ys, 0.4, C.light); archSurround(g, c, HH_BASE.w, HH_BASE.y0, HH_BASE.ys, 0.32, C.cream); }
+    for (const p of HH_PIL) pilaster(g, p);
+    for (const c of HH_BAYS) { archSurround(g, c, HH_ARCH.w, HH_ARCH.y0, HH_ARCH.ys, 0.4, C.light); keystone(g, c, HH_ARCH, 0.4); archSurround(g, c, HH_BASE.w, HH_BASE.y0, HH_BASE.ys, 0.32, C.light); keystone(g, c, HH_BASE, 0.32); }
     fill(g, C.light, t0, 4.95, w0, 7.95); fill(g, C.stone, t0, 0, w0, 4.95); fill(g, C.shade, t0, 0, w0, 0.45);
     fill(g, C.shade, t0, 4.55, w0, 0.42); fill(g, C.cream, t0, 4.6, w0, 0.34);
     for (const t of [t0 + 0.34, t0 + w0 - 1.06]) {
       fill(g, C.stone, t, 4.95, 0.72, 7.9); fill(g, C.shade, t, 4.95, 0.08, 7.9);
       fill(g, C.cream, t - 0.1, 12.3, 0.92, 0.65); fill(g, C.light, t - 0.08, 4.9, 0.88, 0.32);
     }
-    archSurround(g, pc, HH_PORTAL.w, HH_PORTAL.y0, HH_PORTAL.ys, 0.48, C.cream);
-    for (const c of HH_PAV.wins) archSurround(g, t0 + c, HH_PAV.w, HH_PAV.y0, HH_PAV.ys, 0.24, C.stone);
+    archSurround(g, pc, HH_PORTAL.w, HH_PORTAL.y0, HH_PORTAL.ys, 0.48, C.cream); keystone(g, pc, HH_PORTAL, 0.48);
+    for (const c of HH_PAV.wins) { archSurround(g, t0 + c, HH_PAV.w, HH_PAV.y0, HH_PAV.ys, 0.24, C.stone); keystone(g, t0 + c, HH_PAV, 0.24); }
     const gy = 8.95;
     g.fillStyle = C.stone; g.beginPath(); g.arc(pc, gy, 1.34, 0, Math.PI * 2); g.fill();
     g.strokeStyle = C.shade; g.lineWidth = 0.14; g.beginPath(); g.arc(pc, gy, 1.34, 0, Math.PI * 2); g.stroke();
     wreath(g, pc, gy, 0.9);
     label(g, 'FAMILY PAVILION', pc, 13.34, 0.56, C.brickD, { spacing: 0.24 });
   },
-  side(g, emit) { // 84.8 m: eight bays of tall stone arches over smooth brick
+  side(g, emit) { // 84.8 m: eight bays of tall stone arches over smooth brick, their glass painted too (the east side isn't cut)
     const L = HH.D;
-    if (emit) { label(g, 'NAVY PIER', L / 2, 13.34, 0.6, '#ffe8b8', { spacing: 0.3 }); return; }
+    if (emit) { for (const c of HH_SBAY) { archGlass(g, emit, c, HH_SARCH); archGlass(g, emit, c, HH_SBASE); } label(g, 'NAVY PIER', L / 2, 13.34, 0.6, '#ffe8b8', { spacing: 0.3 }); return; }
     brickField(g, -1, 4.95, L + 2, 7.9, C.brick, 9);
     fill(g, C.stone, -1, 0, L + 2, 4.95); fill(g, C.shade, -1, 0, L + 2, 0.55);
     fill(g, C.cream, -1, 4.55, L + 2, 0.42); fill(g, C.shade, -1, 4.55, L + 2, 0.1); underShadow(g, 0, 4.97, L, 0.28);
     fill(g, C.shade, -1, 12.85, L + 2, 0.14); fill(g, C.cream, -1, 12.99, L + 2, 0.78); fill(g, C.shade, -1, 13.77, L + 2, 0.6);
-    for (const c of HH_SBAY) { archSurround(g, c, HH_SARCH.w, HH_SARCH.y0, HH_SARCH.ys, 0.38, C.light); archSurround(g, c, HH_SBASE.w, HH_SBASE.y0, HH_SBASE.ys, 0.3, C.cream); }
+    for (const p of HH_SPIL) pilaster(g, p);
+    for (const c of HH_SBAY) { paintedArch(g, emit, c, HH_SARCH, 0.38, C.light); paintedArch(g, emit, c, HH_SBASE, 0.3, C.light); }
     label(g, 'NAVY PIER', L / 2, 13.34, 0.58, C.brickD, { spacing: 0.3 });
   },
   upper(g, emit) { // 63.8 m × 4 m: brick between stone window surrounds under the attic band
-    if (emit) return;
     const W = HH_UPW, bay = W / 9;
+    if (emit) { for (let i = 0; i < 9; i++) archGlass(g, emit, (i + 0.5) * bay, HH_UP); return; }
     brickField(g, -1, HH.E, W + 2, 4.0, C.brick, 7); fill(g, 'rgba(28,16,8,0.34)', -1, HH.E, W + 2, 0.42);
     fill(g, C.shade, -1, 18.16, W + 2, 0.1); fill(g, C.cream, -1, 18.26, W + 2, 0.34);
-    for (let i = 0; i < 9; i++) archSurround(g, (i + 0.5) * bay, HH_UP.w, HH_UP.y0, HH_UP.ys, 0.26, C.light);
+    for (let i = 0; i < 9; i++) paintedArch(g, emit, (i + 0.5) * bay, HH_UP, 0.26, C.light);
   },
-  twr(g, emit) { // 4.1 m × 24.6 m: one tower face with three stacked arches
-    if (emit) { g.fillStyle = 'rgba(255,198,122,0.5)'; for (const [w, y0, ys] of HH_TWL) { g.beginPath(); g.moveTo(2.05 - w / 2, y0); g.lineTo(2.05 - w / 2, ys); g.arc(2.05, ys, w / 2, Math.PI, 0, true); g.lineTo(2.05 + w / 2, y0); g.closePath(); g.fill(); } return; }
-    brickField(g, -1, 0, 6.1, 24.6, C.brick, 11);
-    fill(g, C.stone, -1, 0, 6.1, 4.2); fill(g, C.shade, -1, 0, 6.1, 0.5); underShadow(g, 0, 4.6, 4.1, 0.24);
-    fill(g, C.cream, -1, 11.85, 6.1, 0.75); fill(g, C.shade, -1, 11.85, 6.1, 0.1);
+  twr(g, emit) { // 4.1 m wide, from the roof line (14.6) to 24.6 m: a tower face with its arch
+    if (emit) { archGlass(g, emit, 2.05, HH_TWL); return; }
+    brickField(g, -1, HH_TY, 6.1, 10, C.brick, 11);
     fill(g, C.cream, -1, 22.3, 6.1, 2.3); fill(g, C.shade, -1, 22.3, 6.1, 0.14); fill(g, C.light, -1, 24.3, 6.1, 0.24);
-    for (const [w, y0, ys] of HH_TWL) archSurround(g, 2.05, w, y0, ys, 0.22, C.light);
+    paintedArch(g, emit, 2.05, HH_TWL, 0.22, C.light);
   },
 };
 function headhouse(B, b, ctx) {
@@ -135,106 +164,73 @@ function headhouse(B, b, ctx) {
   parapetRect(B, ux0 + 1.2, uz0 + 1.2, ux1 - 1.2, uz1 - 1.2, 19.2, 19.95, 0.3, C.brickL);
   B.box(ux0 + 2.6, 19.2, uz0 + 2.6, ux1 - 2.6, 20.35, uz1 - 2.6, C.roofD, { cast: false });
   // the painted dress
-  const dress = dressOf('headhouse-dress', 2048, 1024, [
-    ['front', L, E, 0, 20], ['side', D, E, 0, 12], ['upper', HH_UPW, 4.0, E, 12], ['twr', HH_TW, 24.6, 0, 12], ['glass', 1, 1, 0, 24],
+  const arch = (A) => [A.w, A.ys + A.w / 2 - A.y0];
+  const dress = dressOf('headhouse-dress', 2048, 768, [
+    ['front', L, E, 0, 20], ['tall', ...arch(HH_ARCH), 0, 40], ['low', ...arch(HH_BASE), 0, 40], ['portal', ...arch(HH_PORTAL), 0, 32],
+    ['side', D, E, 0, 20], ['twr', HH_TW, 10, HH_TY, 20], ['small', ...arch(HH_PAV), 0, 40], ['upper', HH_UPW, 4.0, E, 20], ['cove', 2.48, 0.44, 0, 40],
   ], HHP, C.brick);
-  // helpers on a wall: glazing behind a cut arch, the stone archivolt, keystone and imposts round it, a glazing bar
-  const glassArch = (W, c, w, y0, ys, n) => W.skin('glass', (t, y) => [Math.max(0, Math.min(1, (t - c + w / 2) / w)), Math.max(0, Math.min(1, (y - y0) / (ys + w / 2 - y0)))], archPts(c, w, y0, ys), [], null, n, '#26333f', { cast: false });
-  const archDress = (W, c, w, y0, ys, d) => {
-    W.archivolt(c, w, ys, d, -0.02, 0.14, C.light, 14);
-    W.box(c - 0.17, c + 0.17, ys + w / 2 - 0.1, ys + w / 2 + 0.34, -0.02, 0.24, C.cream);
-    for (const s of [-1, 1]) W.box(c + s * (w / 2 + 0.13) - 0.16, c + s * (w / 2 + 0.13) + 0.16, ys - 0.16, ys + 0.06, -0.02, 0.18, C.light);
-  };
-  const mull = (W, c, w, y0, ys, n, col = C.cream) => {
-    W.box(c - 0.05, c + 0.05, y0, ys + w / 2 - 0.12, n - 0.06, n + 0.04, col, { cast: false });
-    W.box(c - w / 2 + 0.04, c + w / 2 - 0.04, ys - 0.05, ys + 0.05, n - 0.06, n + 0.04, col, { cast: false });
-  };
-  const bay = (W, c, spec, d, { n = -0.3, col = C.cream } = {}) => {
-    glassArch(W, c, spec.w, spec.y0, spec.ys, n); mull(W, c, spec.w, spec.y0, spec.ys, n, col); archDress(W, c, spec.w, spec.y0, spec.ys, d);
-    W.box(c - spec.w / 2 - 0.24, c + spec.w / 2 + 0.24, spec.y0 - 0.24, spec.y0, -0.1, 0.24, C.light);
-  };
-  const cornice = (W, a, bb, deep = 1) => {
-    W.dentils(a + 0.1, bb - 0.1, 13.75, 13.95, 0, 0.36, 0.62, C.light);
-    W.box(a, bb, 13.95, 14.28, -0.1, 0.55 * deep, C.light);
+  // helpers on a wall: a cut opening, the painted glass behind it (stretched to fit the region's arch) and its sill
+  const cutArch = (c, A) => archPts(c, A.w, A.y0, A.ys, 10);
+  const glass = (W, region, c, A, n) => { const [mw, mh] = [dress.regions[region].mw, dress.regions[region].mh], h = A.ys + A.w / 2 - A.y0; W.skin(region, (t, y) => [((t - c) / A.w + 0.5) * mw, ((y - A.y0) / h) * mh], cutArch(c, A), [], null, n, '#26333f', { cast: false }); };
+  const bay = (W, region, c, A, n = -0.3) => { glass(W, region, c, A, n); W.sill(c - A.w / 2 - 0.24, c + A.w / 2 + 0.24, A.y0 - 0.24, A.y0, 0, 0.24, C.light); };
+  const pil = (W, p) => { W.rib(p - 0.36, p + 0.36, 4.98, 12.3, 0, 0.12, C.light); W.rib(p - 0.46, p + 0.46, 12.3, 12.82, 0, 0.22, C.cream); W.rib(p - 0.44, p + 0.44, 4.55, 4.98, 0, 0.2, C.cream); };
+  const cornice = (W, a, bb, deep = 1, blocks = true) => {
+    if (blocks) W.cove('cove', a, bb, 13.68, 13.95, 0.02, 0.36, 2.48);
+    W.sill(a, bb, 13.95, 14.28, 0, 0.55 * deep, C.light, {});
     W.box(a, bb, 14.28, E, -0.1, 0.9 * deep, C.cream);
   };
   // --- the south front: two wings either side of the projecting pavilion
   const Fs = south(x0, x1, z1, z1 - 6), Ws = wall(B, Fs, dress);
-  for (const [idx, ta, tb, pil] of [[[0, 1, 2], 0.34, 29.26, [0.36, 9.8667, 19.733, 29.24]], [[3, 4, 5], 44.94, 73.86, [44.96, 54.467, 64.333, 73.84]]]) {
+  for (const [idx, ta, tb, pils] of [[[0, 1, 2], 0.34, 29.26, HH_PIL.slice(0, 4)], [[3, 4, 5], 44.94, 73.86, HH_PIL.slice(4)]]) {
     const holes = [];
-    for (const i of idx) holes.push(archPts(HH_BAYS[i], HH_ARCH.w, HH_ARCH.y0, HH_ARCH.ys), archPts(HH_BAYS[i], HH_BASE.w, HH_BASE.y0, HH_BASE.ys));
+    for (const i of idx) holes.push(cutArch(HH_BAYS[i], HH_ARCH), cutArch(HH_BAYS[i], HH_BASE));
     Ws.skin('front', uvFrom(0, 0), rectPts((ta + tb) / 2, tb - ta, 0, E), holes, -0.45, 0, C.light);
-    for (const i of idx) { const c = HH_BAYS[i]; bay(Ws, c, HH_ARCH, 0.38); bay(Ws, c, HH_BASE, 0.3); }
-    Ws.box(ta, tb, 4.55, 4.95, -0.06, 0.16, C.cream);
-    for (const p of pil) {
-      Ws.box(p - 0.36, p + 0.36, 4.98, 12.3, -0.05, 0.12, C.light);
-      Ws.box(p - 0.46, p + 0.46, 12.3, 12.82, -0.05, 0.22, C.cream);
-      Ws.box(p - 0.44, p + 0.44, 4.55, 4.98, -0.05, 0.2, C.cream);
-    }
+    for (const i of idx) { bay(Ws, 'tall', HH_BAYS[i], HH_ARCH); bay(Ws, 'low', HH_BAYS[i], HH_BASE); }
+    Ws.sill(ta, tb, 4.55, 4.95, 0, 0.16, C.cream);
+    for (const p of pils) pil(Ws, p);
     cornice(Ws, ta, tb);
   }
   // the pavilion: its own wall plane 0.35 m proud, the great portal, three small arches, the wreath
   const Fp = south(px0, px1, pz, z1 - 6), Wp = wall(B, Fp, dress);
-  const pholes = [archPts(pc, HH_PORTAL.w, HH_PORTAL.y0, HH_PORTAL.ys), ...HH_PAV.wins.map((c) => archPts(c, HH_PAV.w, HH_PAV.y0, HH_PAV.ys))];
+  const pholes = [cutArch(pc, HH_PORTAL), ...HH_PAV.wins.map((c) => cutArch(c, HH_PAV))];
   Wp.skin('front', (t, y) => [t + HH_PAV.t0, y], rectPts(7.5, 15, 0, E), pholes, -0.3, 0, C.light);
-  glassArch(Wp, pc, HH_PORTAL.w, HH_PORTAL.y0, HH_PORTAL.ys, -0.28);
-  for (const t of [pc, pc - 1.5, pc + 1.5]) Wp.box(t - 0.06, t + 0.06, HH_PORTAL.y0, HH_PORTAL.ys, -0.24, -0.14, '#33363a', { cast: false });
-  for (const y of [3.55, 4.35]) Wp.box(pc - 2.9, pc + 2.9, y - 0.06, y + 0.06, -0.24, -0.14, '#33363a', { cast: false });
-  archDress(Wp, pc, HH_PORTAL.w, HH_PORTAL.y0, HH_PORTAL.ys, 0.46);
-  for (const c of HH_PAV.wins) bay(Wp, c, HH_PAV, 0.2, { n: -0.28, col: C.stone });
-  Wp.box(0, 15, 4.55, 4.95, -0.05, 0.16, C.cream);
+  glass(Wp, 'portal', pc, HH_PORTAL, -0.28);
+  Wp.archivolt(pc, HH_PORTAL.w, HH_PORTAL.ys, 0.46, -0.02, 0.14, C.light, 14); // (the one real moulding: you drive up to it)
+  for (const c of HH_PAV.wins) bay(Wp, 'small', c, HH_PAV, -0.28);
+  for (const [a, b] of [[0, 4], [11, 15]]) Wp.sill(a, b, 4.55, 4.95, 0, 0.16, C.cream); // (the belt stops either side of the portal)
   cornice(Wp, 0, 15, 1.06);
   B.box(px0 - 0.26, S, z1 - 0.44, px0 + 0.02, 13.95, pz - 0.05, C.light); B.box(px1 - 0.02, S, z1 - 0.44, px1 + 0.26, 13.95, pz - 0.05, C.light); // its return walls
   // the north face: the same front region, openings cut and glazed
   const Fn = north(x0, x1, z0, z0 + 6), Wn = wall(B, Fn, dress);
-  const nholes = [...HH_BAYS.flatMap((c) => [archPts(c, HH_ARCH.w, HH_ARCH.y0, HH_ARCH.ys), archPts(c, HH_BASE.w, HH_BASE.y0, HH_BASE.ys)]), archPts(HH_PAV.c, HH_PORTAL.w, HH_PORTAL.y0, HH_PORTAL.ys), ...HH_PAV.wins.map((c) => archPts(HH_PAV.t0 + c, HH_PAV.w, HH_PAV.y0, HH_PAV.ys))];
+  const nholes = [...HH_BAYS.flatMap((c) => [cutArch(c, HH_ARCH), cutArch(c, HH_BASE)]), cutArch(HH_PAV.c, HH_PORTAL), ...HH_PAV.wins.map((c) => cutArch(HH_PAV.t0 + c, HH_PAV))];
   Wn.skin('front', uvFrom(0, 0), rectPts(L / 2, L, 0, E), nholes, -0.45, 0, C.light);
-  for (const c of HH_BAYS) { bay(Wn, c, HH_ARCH, 0.38); bay(Wn, c, HH_BASE, 0.3); }
-  glassArch(Wn, HH_PAV.c, HH_PORTAL.w, HH_PORTAL.y0, HH_PORTAL.ys, -0.3); archDress(Wn, HH_PAV.c, HH_PORTAL.w, HH_PORTAL.y0, HH_PORTAL.ys, 0.46);
-  for (const c of HH_PAV.wins) { glassArch(Wn, HH_PAV.t0 + c, HH_PAV.w, HH_PAV.y0, HH_PAV.ys, -0.3); archDress(Wn, HH_PAV.t0 + c, HH_PAV.w, HH_PAV.y0, HH_PAV.ys, 0.2); }
-  Wn.box(0, L, 4.55, 4.95, -0.06, 0.16, C.cream); cornice(Wn, 0, L);
-  // --- the east and west sides: eight bays each
-  const Fe = east(x1, z1, z0, x1 - 6), We = wall(B, Fe, dress);
-  const Fw = west(x0, z0, z1, x0 + 6), Ww = wall(B, Fw, dress);
-  for (const W of [We, Ww]) {
-    const holes = [];
-    for (const c of HH_SBAY) holes.push(archPts(c, HH_SARCH.w, HH_SARCH.y0, HH_SARCH.ys), archPts(c, HH_SBASE.w, HH_SBASE.y0, HH_SBASE.ys));
-    W.skin('side', uvFrom(0, 0), rectPts(D / 2, D, 0, E), holes, -0.45, 0, C.light);
-    for (const c of HH_SBAY) { bay(W, c, HH_SARCH, 0.36); bay(W, c, HH_SBASE, 0.28); }
-    for (let i = 0; i <= 8; i++) {
-      const p = Math.min(D - 0.36, Math.max(0.36, i * 10.6));
-      W.box(p - 0.36, p + 0.36, 4.98, 12.3, -0.05, 0.12, C.light);
-      W.box(p - 0.46, p + 0.46, 12.3, 12.82, -0.05, 0.22, C.cream);
-      W.box(p - 0.44, p + 0.44, 4.55, 4.98, -0.05, 0.2, C.cream);
-    }
-    W.box(0, D, 4.55, 4.95, -0.06, 0.16, C.cream); cornice(W, 0, D);
-  }
-  // --- the upper storey: nine arches on each face
-  const ubay = UW / 9, uc = Array.from({ length: 9 }, (_, i) => (i + 0.5) * ubay), uholes = uc.map((c) => archPts(c, HH_UP.w, HH_UP.y0, HH_UP.ys));
+  for (const c of HH_BAYS) { bay(Wn, 'tall', c, HH_ARCH); bay(Wn, 'low', c, HH_BASE); }
+  glass(Wn, 'portal', HH_PAV.c, HH_PORTAL, -0.3);
+  for (const c of HH_PAV.wins) bay(Wn, 'small', HH_PAV.t0 + c, HH_PAV);
+  for (const [a, b] of [[0, HH_PAV.c - 3.5], [HH_PAV.c + 3.5, L]]) Wn.sill(a, b, 4.55, 4.95, 0, 0.16, C.cream);
+  cornice(Wn, 0, L);
+  // --- the west side, eight bays cut and glazed; the east side, a stride from the Crystal Gardens, all painted
+  const Fw = west(x0, z0, z1, x0 + 6), Ww = wall(B, Fw, dress), Fe = east(x1, z1, z0, x1 - 6), We = wall(B, Fe, dress);
+  Ww.skin('side', uvFrom(0, 0), rectPts(D / 2, D, 0, E), HH_SBAY.flatMap((c) => [cutArch(c, HH_SARCH), cutArch(c, HH_SBASE)]), -0.45, 0, C.light);
+  for (const c of HH_SBAY) { bay(Ww, 'tall', c, HH_SARCH); bay(Ww, 'low', c, HH_SBASE); }
+  for (const p of HH_SPIL) pil(Ww, p);
+  Ww.sill(0, D, 4.55, 4.95, 0, 0.16, C.cream); cornice(Ww, 0, D);
+  We.skin('side', uvFrom(0, 0), rectPts(D / 2, D, 0, E), [], -0.45, 0, C.light); cornice(We, 0, D, 1, false);
+  // --- the upper storey: nine painted arches on each face
   for (const F of [south(ux0, ux1, uz1, uz1 - 5), east(ux1, uz1, uz0, ux1 - 5), west(ux0, uz0, uz1, ux0 + 5), north(ux0, ux1, uz0, uz0 + 5)]) {
-    const W = wall(B, F, dress);
-    W.skin('upper', uvFrom(0, E), rectPts(UW / 2, UW, E, HH_UY1), uholes, -0.4, 0, C.light);
-    for (const c of uc) bay(W, c, HH_UP, 0.22, { n: -0.26, col: C.stone });
-    W.box(0, UW, 18.24, HH_UY1, -0.05, 0.12, C.cream);
+    const W = wall(B, F, dress), len = F.len ?? UW;
+    W.skin('upper', (t, y) => [t * (HH_UPW / len), y], rectPts(len / 2, len, E, HH_UY1), [], -0.4, 0, C.light);
   }
-  // --- the two octagonal corner towers: smooth brick faces with cut arches, cream bands and copper-capped cupolas
+  // --- the two octagonal corner towers, from the roof up: painted brick faces, a cream band and copper-capped cupolas
   let topOut = 19.95;
   const towers = [[x0 + 6.4, z1 - 12.2, 5.1], [x0 + 5.6, z0 + 14.0, 5.3]];
   for (const [tx, tz, r] of towers) {
     const ring = oct(tx, tz, r, 8);
-    B.extrude({ outer: oct(tx, tz, r - 0.2, 8), holes: [] }, S, 24.6, C.brick, C.brick);
-    B.extrude({ outer: oct(tx, tz, r + 0.3, 8), holes: [] }, 12.1, 12.6, C.cream, C.cream);
+    B.extrude({ outer: oct(tx, tz, r - 0.1, 8), holes: [] }, E - 0.1, 24.6, C.brick, C.brick);
     B.extrude({ outer: oct(tx, tz, r + 0.32, 8), holes: [] }, 22.6, 24.8, C.cream, C.cream);
     for (let k = 0; k < 8; k++) {
-      const p = ring[k], q = ring[(k + 1) % 8], F = wallOn(p, q, [tx, tz]), Wt = wall(B, F, dress), kx = HH_TW / F.len, c = F.len / 2;
-      const holes = HH_TWL.map(([w, y0, ys]) => archPts(c, w / kx, y0, ys));
-      Wt.skin('twr', (t, y) => [t * kx, y], rectPts(c, F.len, 0, 24.6), holes, -0.2, 0.06, C.stone);
-      for (const [w, y0, ys] of HH_TWL) {
-        const wf = w / kx;
-        Wt.skin('glass', (t, y) => [Math.max(0, Math.min(1, (t - c + wf / 2) / wf)), Math.max(0, Math.min(1, (y - y0) / (ys + wf / 2 - y0)))], archPts(c, wf, y0, ys), [], null, -0.16, '#26333f', { cast: false });
-        Wt.archivolt(c, wf, ys, 0.18, -0.02, 0.16, C.light, 12);
-        Wt.box(c - 0.15, c + 0.15, ys + wf / 2 - 0.08, ys + wf / 2 + 0.24, -0.02, 0.22, C.cream);
-      }
+      const F = wallOn(ring[k], ring[(k + 1) % 8], [tx, tz]), Wt = wall(B, F, dress);
+      Wt.skin('twr', (t, y) => [t * (HH_TW / F.len), y], rectPts(F.len / 2, F.len, E, 24.6), [], null, 0.06, C.stone);
     }
     topOut = Math.max(topOut, cupola(B, tx, tz, 24.8, { r: 3.3, drum: 3.5, cap: 4.6, color: C.cream, roof: C.copper, ly: true }));
     ctx.world?.addPolygon?.(oct(tx, tz, r + 0.2, 8));
@@ -456,65 +452,6 @@ function skylineStage(B, b, ctx) {
 }
 
 // ===========================================================================================================================
-// 4. Retail grill (741288456): a small two-storey cream and brick pavilion with its teal awning and grill sign.
-// ===========================================================================================================================
-const RG = { ID: 741288456, x0: 1597.5, x1: 1615.8, z0: -640.9, z1: -628.7, E: 9.0 };
-function grillFront(g, emit) {
-  const W = 18.3;
-  if (!emit) {
-    fill(g, C.cream, -1, 0, W + 2, 7.2); fill(g, C.base, -1, 0, W + 2, 0.55); fill(g, C.shade, -1, 0, W + 2, 0.2);
-    brickField(g, -1, 7.2, W + 2, 1.8, C.brick, 4);
-    fill(g, C.shade, -1, 7.1, W + 2, 0.14);
-    fill(g, C.navy, -1, 4.95, W + 2, 1.55); fill(g, C.gold, -1, 4.87, W + 2, 0.1);
-    for (let k = 0; k < 12; k++) fill(g, k % 2 ? C.light : C.teal, k * (W / 12), 4.35, W / 12, 0.46);
-    fill(g, C.shade, -1, 4.28, W + 2, 0.1);
-    fill(g, '#3a342e', -1, 6.5, W + 2, 0.24); fill(g, '#3a342e', -1, 3.7, W + 2, 0.3);
-    for (const x of [0.3, 6.5, 12.0, W - 0.3]) fill(g, '#3a342e', x - 0.16, 0.55, 0.32, 6.2);
-    fill(g, C.shade, -1, 0.55, W + 2, 0.55);
-  }
-  for (let i = 0; i < 3; i++) {
-    const x = 3.3 + i * 5.85;
-    if (i === 1) { // the grill's serving counter and open kitchen
-      sash(g, emit, x - 2.3, 1.0, 4.6, 2.5, { frame: '#3a342e', f: 0.85, cols: 2, rows: 1, sill: false, blind: 0 });
-      if (!emit) { fill(g, C.wood, x - 2.3, 0.55, 4.6, 0.5); fill(g, C.red, x - 2.1, 3.62, 4.2, 0.3); }
-    } else sash(g, emit, x - 2.3, 1.05, 4.6, 2.4, { frame: '#3a342e', f: 0.6, cols: 3, rows: 1 });
-    sash(g, emit, x - 1.0, 7.65, 2.0, 1.1, { frame: C.cream, f: 0.55, cols: 2, rows: 1, sill: false });
-  }
-  label(g, 'PIER GRILL', W / 2, 5.72, 0.92, emit ? '#ffe7b4' : C.cream, { spacing: 0.24 });
-}
-function grillSide(g, emit) { // 12.2 x 9.0
-  const W = 12.2;
-  if (!emit) {
-    fill(g, C.cream, -1, 0, W + 2, 7.2); fill(g, C.base, -1, 0, W + 2, 0.55); brickField(g, -1, 7.2, W + 2, 1.8, C.brick, 6);
-    fill(g, C.shade, -1, 7.1, W + 2, 0.14); fill(g, C.light, -1, 8.8, W + 2, 0.2);
-    for (const x of [0.2, 6.1, W - 0.35]) fill(g, C.light, x - 0.2, 0.55, 0.4, 6.5);
-  }
-  for (let i = 0; i < 2; i++) { const x = 3.3 + i * 5.7; sash(g, emit, x - 1.7, 4.15, 3.4, 2.3, { frame: C.cream, f: 0.5, cols: 2, rows: 2 }); sash(g, emit, x - 1.0, 7.65, 2.0, 1.1, { frame: C.cream, f: 0.5, cols: 2, rows: 1, sill: false }); }
-  archWindow(g, emit, 6.1, 3.6, 0.05, 2.55, { frame: C.cream, f: 0.7, bar: 0.09, sill: false });
-}
-function retailGrill(B, b, ctx) {
-  const mark = B.mark(); // (lifted onto the terrace)
-  const { x0, x1, z0, z1, E } = RG, L = x1 - x0, D = z1 - z0;
-  B.box(x0, S, z0, x1, 7.2, z1, C.cream, { surface: 'paving' });
-  B.box(x0, 7.2, z0, x1, E, z1, C.brick);
-  B.box(x0 - 0.22, 7.1, z0 - 0.22, x1 + 0.22, 7.42, z1 + 0.22, C.cream);
-  parapetRect(B, x0, z0, x1, z1, E, E + 0.5, 0.22, C.brickL);
-  B.box(x0 + 3, E, z0 + 4, x1 - 5, E + 0.9, z1 - 3, C.roofD, { cast: false });
-  B.box(x0 + 0.6, 4.35, z1, x1 - 0.6, 4.55, z1 + 1.25, C.teal); // the awning
-  B.box(x0 + 0.6, 4.26, z1 + 1.12, x1 - 0.6, 4.58, z1 + 1.28, C.tealD, { cast: false });
-  const dress = dressOf('grill-dress', 1024, 256, [['front', L, E, 0, 14], ['side', D, E, 0, 14]], { front: grillFront, side: grillSide }, C.cream);
-  const Fs = south(x0, x1, z1, z1 - 5), Ws = wall(B, Fs, dress);
-  Ws.skin('front', uvFrom(0, 0), rectPts(L / 2, L, 0, E), [], -0.3, 0.06, C.cream);
-  const Fe = east(x1, z0, z1, x1 - 4), We = wall(B, Fe, dress);
-  We.skin('side', uvFrom(0, 0), rectPts(D / 2, D, 0, E), [], -0.3, 0.06, C.cream);
-  ctx.world?.addPolygon?.(rectRing(x0, z0, x1, z1), 'tall');
-  clear(ctx, x0 - 1.5, z0 - 1, x1 + 1.5, z1 + 1.8);
-  liftToTerrace(B, mark, dress);
-  ctx.dynamic.push(dress.build());
-  return { top: E + 0.5, solid: E };
-}
-
-// ===========================================================================================================================
 // 5. Arcade (741288438): a cream colonnade building whose south-west front runs in a shallow bend to the east.
 // ===========================================================================================================================
 const AC = { ID: 741288438, E: 10.4, front: [[1620.7, -632], [1628, -634.7], [1633.8, -635.6], [1640.5, -635], [1646.8, -633.1], [1654.2, -629.6], [1666.6, -622.5]], ring: [[1620.7, -632], [1628, -634.7], [1633.8, -635.6], [1640.5, -635], [1646.8, -633.1], [1654.2, -629.6], [1666.6, -622.5], [1669.2, -624.2], [1669.2, -648], [1620.7, -648]] };
@@ -541,9 +478,10 @@ function arcade(B, b, ctx) {
   parapetRect(B, bb.x0, bb.z0, bb.x1, bb.z1, E - 0.2, E + 0.35, 0.26, C.light);
   B.box(bb.x0 + 3, E - 0.2, bb.z0 + 3, bb.x1 - 3, E + 1.1, bb.z1 - 4, C.roofD, { cast: false });
   const dress = dressOf('arcade-dress', 1024, 256, [['arc', 46, E, 0, 8]], { arc: arcadePaint }, C.cream);
-  const inside = [1643, -634];
-  for (let i = 0; i + 1 < front.length; i++) {
-    const p = front[i], q = front[i + 1], F = wallOn(p, q, inside), W = wall(B, F, dress);
+  const inside = [1643, -645]; // (north of the whole bend)
+  const faces = [ring[ring.length - 1], ...front]; // (the west end too: it looks onto the open terrace)
+  for (let i = 0; i + 1 < faces.length; i++) {
+    const p = faces[i], q = faces[i + 1], F = wallOn(p, q, inside), W = wall(B, F, dress);
     W.skin('arc', (x, y) => [x - F.len / 2 + 23, y], rectPts(F.len / 2, F.len, 0, E), [], -0.25, 0.07, C.cream);
   }
   ctx.world?.addPolygon?.(ring, 'tall'); // the bend-fronted footprint as built
@@ -796,7 +734,7 @@ function loadingDock(B, b, ctx) {
 }
 
 // ===========================================================================================================================
-// 10. Kiosks, the shore café, the little bar pavilion and the roof lantern of the terrace bar.
+// 10. Kiosks, the little bar pavilion and the roof lantern of the terrace bar.
 // ===========================================================================================================================
 function signDress(name, text, bg, fg, w, h, y0, { lh = h * 0.62, spacing = 0.16, font } = {}) {
   return dressOf(name, 1024, 128, [['s', w, h, y0, 30]], {
@@ -839,27 +777,6 @@ function kioskShelter(B, b, ctx) {
   clear(ctx, x0 - 1, z0 - 1.5, x1 + 1, z1 + 1.2);
   ctx.dynamic.push(sd.build());
   return { top: 4.4, solid: 3.5 };
-}
-const K3 = { ID: 427537798, x0: 1429, x1: 1444.8, z0: -593, z1: -585.5 }; // the shore café on the South Dock (clear of Dock Street)
-function kioskShore(B, b, ctx) {
-  const { x0, x1, z0, z1 } = K3, cx = (x0 + x1) / 2;
-  B.box(x0 - 0.6, 0.3, z0 - 0.3, x1 + 0.6, 0.95, z1 + 0.85, C.woodD, { surface: 'paving' }); // its low timber deck (carries the tables)
-  B.box(x0, 0.95, z0, x1, 3.9, z1, C.cream); B.box(x0 - 0.1, 0.95, z0 - 0.1, x1 + 0.1, 1.6, z1 + 0.1, C.tealD);
-  B.box(x0 - 0.45, 3.9, z0 - 0.45, x1 + 0.45, 4.16, z1 + 0.45, C.cream);
-  B.roof(rectRing(x0 - 0.25, z0 - 0.25, x1 + 0.25, z1 - 0.25), 4.16, 1.55, C.teal);
-  // the striped awning and the serving hatch
-  for (let k = 0; k < 10; k++) { const a = x0 - 0.2 + k * ((x1 - x0 + 0.4) / 10); B.mbox(new THREE.Matrix4().makeRotationX(0.3).setPosition(a + (x1 - x0 + 0.4) / 20, 3.38, z1 + 0.7), (x1 - x0 + 0.4) / 10, 0.07, 1.4, k % 2 ? C.cream : C.teal); } // (short enough to stay inside the lake railing)
-  B.box(x0 + 1.0, 1.85, z1 - 0.02, x1 - 1.0, 3.2, z1 + 0.1, '#39525f', { cast: false, lit: '#ffd38c' });
-  B.box(x0 + 0.7, 1.7, z1, x1 - 0.7, 1.88, z1 + 0.42, C.wood);
-  const sd = signDress('shore-sign', 'SHORE CAFE', C.tealD, C.cream, 11, 0.95, 0);
-  B.box(x0 + 2.0, 3.3, z1 - 0.02, x1 - 2.0, 4.25, z1 + 0.12, C.tealD);
-  const F = south(x0 + 2.0, x1 - 2.0, z1 + 0.12, z1), Wd = wall(B, F, sd);
-  Wd.skin('s', uvFrom(0, 0, 11 / (x1 - x0 - 4)), rectPts((x1 - x0 - 4) / 2, x1 - x0 - 4, 3.3, 4.25), [], -0.07, 0.03, C.tealD);
-  // a few tables on the deck
-  for (const x of [x0 + 0.2, x1 - 0.2]) { B.box(x - 0.45, 0.95, z1 + 0.7, x + 0.45, 1.68, z1 + 0.78, C.light); B.beam(x, 0.95, z1 + 0.74, x, 1.58, z1 + 0.74, 0.08, C.ink, { cast: false }); }
-  ctx.world?.addPolygon?.(rectRing(x0, z0, x1, z1), 'tall');
-  ctx.dynamic.push(sd.build());
-  return { top: 5.8, solid: 4.16 };
 }
 const K4 = { ID: 741288427, x0: 2115.2, x1: 2121.3, z0: -657.5, z1: -647.6 }; // the little glass bar beside the terrace
 function kioskBar(B, b, ctx) {
@@ -914,7 +831,6 @@ export const NAVY_PIER_WEST = new Map([
   [HH.ID, { id: HH.ID, wall: C.brick, fam: 'brick', H: 34.5, noShops: true, build: headhouse }],
   [CG.ID, { id: CG.ID, wall: C.cream, fam: 'stone', H: 21.3, noShops: true, build: crystalGardens }],
   [SS.ID, { id: SS.ID, wall: '#d7d1bf', fam: 'stone', H: 17.6, noShops: true, build: skylineStage }],
-  [RG.ID, { id: RG.ID, wall: C.cream, fam: 'stone', H: 9.5, noShops: true, build: retailGrill }],
   [AC.ID, { id: AC.ID, wall: C.cream, fam: 'stone', H: 10.75, noShops: true, build: arcade }],
   [AX.ID, { id: AX.ID, wall: C.brick, fam: 'brick', H: 9.9, noShops: true, build: annex }],
   [GA.ID, { id: GA.ID, wall: '#d9d3c6', fam: 'stone', H: 19.6, noShops: true, build: garage }],
@@ -922,7 +838,6 @@ export const NAVY_PIER_WEST = new Map([
   [LD.ID, { id: LD.ID, wall: '#ddd6c6', fam: 'stone', H: 10.7, noShops: true, build: loadingDock }],
   [K1.ID, { id: K1.ID, wall: C.cream, fam: 'stone', H: 5.8, noShops: true, build: kioskCook }],
   [K2.ID, { id: K2.ID, wall: C.steel, fam: 'stone', H: 4.4, noShops: true, build: kioskShelter }],
-  [K3.ID, { id: K3.ID, wall: C.cream, fam: 'stone', H: 5.8, noShops: true, build: kioskShore }],
   [K4.ID, { id: K4.ID, wall: '#5b8592', fam: 'tower', H: 4.8, noShops: true, build: kioskBar }],
   [211064223, { id: 211064223, wall: C.cream, fam: 'stone', H: 22.6, noShops: true, noCollider: true, build: barLantern }],
   [BH.ID, { id: BH.ID, wall: C.cream, fam: 'stone', H: 8.4, noShops: true, build: boathouse }],
