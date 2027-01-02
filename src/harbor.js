@@ -1,7 +1,7 @@
 // harbor.js — what stands on the water between Monroe Street and Navy Pier, drawn plainly after aerials and photos: the
 // yacht club that is a moored ship, the one on the quay at Monroe, the marine police and Coast Guard station, the lock's
 // control house with its watch tower and gate cabins, and the lighthouse out on the breakwater. The bake had guessed most
-// of their heights from the floor areas (the ship was a 13-storey block).
+// of their heights from the floor areas (the ship was a 13-storey block). Lake Point Tower, by the pier's gate, is here too.
 // The lighthouse really stands 400 m past the map's edge: it is brought in to just inside it, due west, at its real size.
 import * as THREE from 'three';
 import { place } from './builder.js';
@@ -12,6 +12,7 @@ import { sides, wall } from './water-plant.js';
 const SHIP = 151974782, STATION = 210969054, CLUB = 210969079, CLUB_LODGE = 235553157, LOCK_TOWER = 925740536, LOCK_SHOP = 210969109;
 const WHITE = '#eef0ee', HULL = '#262c36', TRIM = '#c9cdd0', GLASS = '#3a4854', STEEL = '#8696a3', STEEL_ROOF = '#a9b3bb', STONE = '#a49c90', ROCK = '#8f8a80', IRON = '#2b3036';
 const SNOW = '#e9ebf2', RED = '#b5483c', BLUE = '#3f5f9c', SAND = '#d8b98e', BROWN = WINTER ? SNOW : '#8a5f50', WARM = { lit: '#ffd9a0' };
+const LAKE_POINT = 150408224, LAKE_POINT_H = 191, BRONZE = '#38322e', BRONZE_GLASS = '#5c524b', BRONZE_ROOF = '#4a4541';
 const box = (x0, x1, z0, z1) => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
 const solid = (B, ring, y0, y1, color, roof = color, opts) => B.extrude({ outer: ring, holes: [] }, y0, y1, roof, color, opts);
 
@@ -78,7 +79,16 @@ const lock = (B, b, { ring, world }) => {
 const low = (H, color, roof, bands, opts) => (B, b, { ring }) => { block(B, ring, 0, H, color, roof, bands, opts); return { top: H }; };
 
 const entry = (id, H, color, build) => [id, { id, H, wall: color, fam: 'stone', noShops: true, build }];
+/** Lake Point Tower: dark bronze glass on its three-lobed plan all the way up, the round core showing on the roof. (The bake's
+ *  own massing ran only the core up, over a 12 m clover.) Plain: it is seen from afar. */
+const lakePoint = (B, b, { ring, part }) => {
+  const facade = { style: 3, color: BRONZE_GLASS };
+  B.building({ outer: ring, holes: [] }, 0, LAKE_POINT_H, BRONZE, facade, BRONZE_ROOF);
+  B.building({ outer: part(0), holes: [] }, LAKE_POINT_H, LAKE_POINT_H + 6.5, BRONZE, { style: 0, color: BRONZE_GLASS }, BRONZE_ROOF);
+  return { top: LAKE_POINT_H, solid: LAKE_POINT_H, boxes: [{ ring: part(0), top: LAKE_POINT_H + 6.5 }] };
+};
 export const HARBOR = [
+  entry(LAKE_POINT, LAKE_POINT_H, BRONZE, lakePoint),
   entry(SHIP, 9.2, WHITE, ship), entry(STATION, 10.2, WHITE, station), entry(LOCK_TOWER, 11.8, STEEL, lock), entry(LOCK_SHOP, 4, STEEL, low(4, STEEL, STEEL_ROOF, [[1.4, 2.7]])),
   entry(CLUB, 7.4, SAND, low(7.4, SAND, BROWN, [[0.9, 2.9], [4.3, 6.2]])), entry(CLUB_LODGE, 4, SAND, low(4, SAND, BROWN, [[1, 2.7]])),
 ];
