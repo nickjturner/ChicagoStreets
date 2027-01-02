@@ -52,6 +52,16 @@ River, alley and rear walls stay nearly flat.
   the lettering can follow the real sign.
 - **Draw special lettering as shapes** on the canvas, not with a named font: fonts differ from device to device.
 - **Match the neighbours.** One finished building makes the one next to it look unfinished.
+- **Glass looks like the other glass.** Paint it as `block-37.js`, `chase-tower.js` and `riverfront-store.js` do: a muted
+  grey-blue, darker at the foot, slim metal joints, a row of ceiling lights, dull gold after dark. No see-through walls on
+  an empty building, no bright streaks, and no shader of its own.
+- **Long railings are where triangles go.** Posts and bars as boxes cost over a third of the riverfront walk. Use `rail` in
+  `riverfront-store.js`: one swept top rail, flat strips for the middle rail and posts, posts 8.5 m apart.
+- **Build the ground too.** Steps, terraces and river walls are part of how a place is recognised. A terrace below street
+  level is cut out of the bank with `cut` (`riverfront-store.js`), a sunken plaza inside a block with `map.pits`
+  (`chase-plaza.js`).
+  Cut everything that lies on that ground: land, sidewalk slab, lawn, `map.plazas` paving and railing. Give it a place in
+  `ctx.lowGrounds` and boxes for the camera, and check it from the car's own view down there.
 - **Light it for night.** Windows, doors, lamps and neon each need their after-dark paint.
 - **Check the ground.** Next to river bridges the street can sag under a long front. Fix that with a level zone
   (`map.flats`), not by bending the building.

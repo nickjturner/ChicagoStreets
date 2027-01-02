@@ -61,6 +61,7 @@ import { prepWaterPlant, buildWaterPlant } from './water-plant.js';
 import { prepHarbor, buildHarbor } from './harbor.js';
 import { prepMaggieDaley, buildMaggieDaley } from './maggie-daley.js';
 import { prepButlerField, buildButlerField } from './butler-field.js';
+import { prepRiverfront, buildRiverfront } from './riverfront-store.js';
 import { buildStreetDining } from './street-dining.js';
 import { planRoadWorks, buildRoadWorks } from './road-works.js';
 import { planCraneSites, planScaffoldLocations, buildCraneSites, updateCraneSites } from './crane-sites.js';
@@ -270,6 +271,7 @@ export async function buildCity(map, { focus = null } = {}) {
   prepIntlSchool(map); // the school on 9th and its pitch over the bake's two lawns there (phantoms now: see buildTrees)
   prepContemporaryArt(map); // the Museum of Contemporary Art, missing from the bake: the park's lawn cut back for it
   prepChasePlaza(map); // the sunken plaza in front of Chase Tower: a hole in its block's slab and the land under it
+  prepRiverfront(map); // the glass store on the river: its terrace and steps cut out of the bank
   buildTerrain(ctx);
   buildFreight(ctx); // its embankment, tracks, bridges, portals, street ends, the plinth lip and the train
   buildBlocks(ctx);
@@ -286,6 +288,7 @@ export async function buildCity(map, { focus = null } = {}) {
   ctx.dividers = buildDividers(ctx); // the concrete wall down the median between the local N Lake Shore Dr and the Drive
   buildLandmarks(ctx);
   buildNavyPier(ctx);
+  buildRiverfront(ctx); // the terrace, steps and river wall round the glass store at Michigan Avenue
   await breathe();
   buildGrantParkSouth(ctx, [...(map.landmarks?.some((l) => l.kind === 'field') ? GRANT_PARK_SOUTH : []), ...COURTS]); // ballfields down by Roosevelt; tennis / pickleball where they really are
   buildLakeShorePark(ctx); // the running track and the tennis courts behind the Museum of Contemporary Art
@@ -511,7 +514,8 @@ function buildTerrain({ map, B }) {
   B.box(minX - T, TABLE_Y - 1, minZ - T, maxX + T, TABLE_Y, maxZ + T, PALETTE.table, { cast: false }); // the table it sits on
   B.box(minX - M, TABLE_Y, minZ - M, maxX + M, PLINTH_Y, maxZ + M, PALETTE.dioramaBase, { cast: false }); // diorama plinth
   // matte toned asphalt on top; plain river walls down the sides
-  for (const p of map.land) {
+  for (const q of map.land) {
+    const p = q.cut ?? q; // (a terrace cut out of the bank: riverfront-store.js)
     const pits = (map.pits ?? []).filter(({ land }) => inRing(land[0][0], land[0][1], p.outer) && !p.holes.some((h) => inRing(land[0][0], land[0][1], h))).map(({ land }) => land); // (sunken plazas)
     B.extrude(pits.length ? { outer: p.outer, holes: [...p.holes, ...pits] } : p, -8, 0, PALETTE.asphalt, PALETTE.landBody, { cast: false, surface: 'asphalt' }, { cast: false });
   }
@@ -523,10 +527,11 @@ function buildTerrain({ map, B }) {
 }
 
 function buildBlocks({ map, B, surface }) {
-  for (const p of map.blocks) {
+  for (const q of map.blocks) {
+    const p = q.cut ?? q;
     const pits = (map.pits ?? []).filter(({ slab }) => inRing(slab[0][0], slab[0][1], p.outer)).map(({ slab }) => slab); // sunken plazas (chase-plaza.js) are holes in it
     B.extrude(pits.length ? { outer: p.outer, holes: [...p.holes, ...pits] } : p, 0, SLAB_H, PALETTE.sidewalk, PALETTE.sidewalk, { surface: 'paving' }); // concrete slabs + joints
-    surface.addPolygon(p, SLAB_H);
+    surface.addPolygon(q, SLAB_H);
   }
   for (const p of map.parks) {
     if (p.phantom) continue; // (built over: intl-school.js)
@@ -543,7 +548,7 @@ function buildBlocks({ map, B, surface }) {
       B.sweep(ring.flat(), true, right ? 0 : -0.32, right ? 0.32 : 0, SLAB_H + 0.115, SLAB_H + 0.115, PALETTE.curb, { cast: false, sides: false, offset: -1 });
     }
   }
-  for (const p of map.plazas ?? []) B.extrude(p, SLAB_H, SLAB_H + 0.05, PALETTE.plaza, PALETTE.plaza, { cast: false, surface: 'paving' });
+  for (const p of map.plazas ?? []) B.extrude(p.cut ?? p, SLAB_H, SLAB_H + 0.05, PALETTE.plaza, PALETTE.plaza, { cast: false, surface: 'paving' });
 }
 
 // --- road paint ----------------------------------------------------------------------------------
@@ -1976,12 +1981,13 @@ function buildGardens(ctx) {
 function buildStreetDetails(ctx) {
   const { map, B, world } = ctx;
   // light concrete curb cap along every sidewalk edge (flat ribbon on the sidewalk side of the edge)
-  for (const p of map.blocks) {
+  for (const q of map.blocks) {
+    const p = q.cut ?? q;
     for (const raw of [p.outer, ...p.holes]) {
       const ring = [];
-      for (const q of raw) {
+      for (const c of raw) {
         const last = ring[ring.length - 1];
-        if (!last || Math.hypot(q[0] - last[0], q[1] - last[1]) > 0.6) ring.push(q);
+        if (!last || Math.hypot(c[0] - last[0], c[1] - last[1]) > 0.6) ring.push(c);
       }
       while (ring.length > 3 && Math.hypot(ring[0][0] - ring.at(-1)[0], ring[0][1] - ring.at(-1)[1]) < 0.6) ring.pop();
       if (ring.length < 3) continue;

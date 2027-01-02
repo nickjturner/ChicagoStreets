@@ -537,7 +537,7 @@ export class SidewalkCrowd {
     this.crossings(Math.min(dt, 0.1));
     // (the player's car this step: walkers see it standing in their way, and step round it)
     const P = refs.player;
-    this.car = P?.model && Math.abs(P.elev ?? 0) < 2 ? Object.assign(this._car ?? (this._car = {}), {
+    this.car = P?.model && this.onFoot(P) ? Object.assign(this._car ?? (this._car = {}), {
       x: P.pos.x, z: P.pos.z, fx: Math.sin(P.heading), fz: Math.cos(P.heading), hl: (P.model.length ?? 4.8) / 2, hw: (P.model.width ?? 2.2) / 2, vx: P.vel.x, vz: P.vel.y,
     }) : null;
     this.move(Math.min(dt, 0.1));
@@ -668,6 +668,8 @@ export class SidewalkCrowd {
   }
 
   // --- out of the cars' way -------------------------------------------------------------------------------------------
+  /** Is the player's car where people walk: at street level (not on a deck, in a tunnel), or down on a terrace (lowGrounds)? */
+  onFoot(car) { return Math.abs(car.elev ?? 0) < 2 || (car.elev < 0 && !!this.walkways.ctx.lowGrounds?.some((f) => f(car.pos.x, car.pos.z))); }
   /**
    * Per step: whoever a moving car will reach gets out of its way in time, as a person would. Each car's next 1.2 s is
    * foreseen (threat: straight on, or — the player's, up on the sidewalk — round the turn it's making), and a walker it
@@ -698,9 +700,10 @@ export class SidewalkCrowd {
       T.roadOnly = true; T.car = c;
       threats.push(T);
     }
-    const surf = this.walkways.ctx.surface, slab = (x, z) => (surf?.heightAt?.(x, z) ?? 0) >= SLAB_H - 0.05; // (up on the sidewalk)
+    const surf = this.walkways.ctx.surface, low = this.walkways.ctx.lowGrounds;
+    const slab = (x, z) => (surf?.heightAt?.(x, z) ?? 0) >= SLAB_H - 0.05 || !!low?.some((f) => f(x, z)); // (up on the sidewalk, or down on a terrace below the street: riverfront-store.js)
     // (the player's car last: whoever another car's sent its way is eased clear of it all the same)
-    if (pl?.model && Math.abs(pl.elev ?? 0) < 2) {
+    if (pl?.model && this.onFoot(pl)) {
       const up = slab(pl.pos.x, pl.pos.z); // (in the road it's taken as going straight on: a lane change scares nobody)
       const T = this.threat(take(), pl.pos.x, pl.pos.z, pl.pos.y, pl.vel.x, pl.vel.y, pl.heading, up ? Math.max(-1.2, Math.min(1.2, this._pw)) : 0, (pl.model.length ?? 4.8) / 2, (pl.model.width ?? 2.2) / 2);
       T.up = up;
