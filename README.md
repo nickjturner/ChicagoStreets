@@ -246,7 +246,7 @@ Park cafe's patio, and round the market stalls (Taste of Chicago, the Christkind
 - **July:** Taste of Chicago's food stalls stand in two long rows on the deck by Cloud Gate, all on the one level,
   facing each other across a walkway with two rows of picnic tables down the middle and people sitting at them.
   Lollapalooza takes over
-  Butler Field, the park block south of Monroe Drive: a big stage with LED screens and a packed, bouncing crowd
+  Butler Field, the park block south of Monroe Drive: the Petrillo Music Shell dressed with LED screens and a packed, bouncing crowd
   behind barriers, with Wicker Park Beats blasting out of the PA as you drive by.
 - **May to September:** concerts at the Northerly Island pavilion. A band plays under the white tent peaks and a crowd
   bounces across the seating fan; drive out along the causeway and you hear the PA carrying over the water.

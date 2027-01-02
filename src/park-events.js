@@ -7,8 +7,8 @@
 //   • July — Taste of Chicago: food tents (the Christkindlmarket huts and tents, minus the wreaths) in two long
 //     rows on the deck by Cloud Gate, facing each other across a walkway, with two rows of picnic tables down
 //     the walkway between them, people queueing at the hatches, people sitting at the tables, and the chatter.
-//   • July — Lollapalooza: a big festival stage in Butler Field, the park block south of Monroe Drive (Columbus
-//     to Lake Shore Drive) with LED screens, a band and a packed, bouncing crowd inside steel barriers; Wicker
+//   • July — Lollapalooza: on the Petrillo Music Shell's stage in Butler Field (butler-field.js), dressed with LED
+//     screens, speakers and lights, a band and a packed, bouncing crowd inside steel barriers; Wicker
 //     Park Beats pours out of the PA as you drive near.
 //   • May – September — summer concerts at the Northerly Island pavilion: a band on the stage under the white
 //     tent peaks and a crowd bouncing across the seating fan; drive out along the causeway and you hear them.
@@ -508,83 +508,62 @@ export class ParkEvents {
   buildLolla(ctx) {
     const { world, surface } = ctx;
     const rng = mulberry32(1991);
-    // Butler Field, the park block a block south of Maggie Daley Park (Columbus Dr → Lake Shore Dr, Monroe →
-    // Jackson): the stage stands at the field's south end facing north up the lawns, as far south as it fits
-    // clear of the buildings
-    const X0 = 470, X1 = 716, Z0 = 556, Z1 = 808;
-    const open = (x, z) => !world.hits(x, z, 1.2) && surface.heightAt(x, z) > -0.5;
-    let stage = null;
-    for (let z = Z1 - 12; z > Z0 + 120 && !stage; z -= 4) {
-      for (const x of [600, 590, 610, 580, 620, 570, 630, 560, 640, 550, 650]) {
-        const fp = [];
-        for (let a = -18; a <= 18; a += 3) for (let b = -8; b <= 8; b += 4) fp.push([x + a, z + b]);
-        if (fp.every(([px, pz]) => open(px, pz))) { stage = { x, z }; break; }
-      }
-    }
-    if (!stage) return null;
-    const { x: SX, z: SZ } = stage, sy = groundAt(SX, SZ) + Math.max(0, surface.heightAt(SX, SZ));
-    // the stage, built facing +z and turned to face north (−z): deck, back wall, roof on truss towers,
-    // speaker stacks, a row of lamps along the roof edge (they glow after dark)
-    const pb = new PartBuilder(), W = 34, D = 14, ROOF = 15;
-    pb.box(0, 1.0, 0, W, 2.0, D, '#2a2b32');
-    pb.box(0, 2.05, 0.5, W - 1, 0.1, D - 2, '#3a3b44');
-    pb.box(0, 8, -D / 2 + 0.3, W, 12, 0.6, '#16171c');
-    pb.box(0, ROOF, -0.5, W + 4, 0.9, D + 2, '#2f3138');
-    for (const tx of [-W / 2 - 1, W / 2 + 1]) for (const tz of [-D / 2, D / 2]) {
-      pb.box(tx, ROOF / 2, tz, 1.0, ROOF, 1.0, '#9aa1ad');
-      for (let y = 2; y < ROOF; y += 2.5) pb.box(tx, y, tz, 1.15, 0.12, 1.15, '#c9ced8');
-    }
+    // on the Petrillo Music Shell's stage, in the corner of Butler Field (butler-field.js): this dresses it for the
+    // festival — the band, LED screens either side and behind, speakers, coloured lamps along its truss — and fills
+    // the seating floor and the lawn in front with people
+    const Q = ctx.map.butler;
+    if (!Q) return null;
+    const [SX, SZ] = Q.at(0, 0), sy = groundAt(SX, SZ), F = Q.floor;
+    const pb = new PartBuilder(); // (stage-local: +z out towards the audience)
     for (const s of [-1, 1]) {
-      for (let k = 0; k < 3; k++) pb.box(s * (W / 2 - 1.6), 3.1 + k * 1.6, D / 2 - 1.2, 2.4, 1.5, 1.6, '#1a1b20'); // PA stacks
-      pb.box(s * (W / 2 + 6), 7.5, D / 2 - 3, 9, 7, 0.6, '#16171c'); // LED screen housings
-      pb.box(s * (W / 2 + 6), 2.0, D / 2 - 3, 0.6, 4, 0.6, '#9aa1ad');
+      for (let k = 0; k < 3; k++) pb.box(s * 11.6, F + 0.75 + k * 1.55, 1.9, 2, 1.5, 1.4, '#1a1b20'); // PA stacks
+      for (let k = 0; k < 4; k++) pb.box(s * 15.6, F + 11.4 - k * 1.15, 3.4, 1.5, 1.1, 1.1, '#1a1b20'); // and hung from the truss
+      pb.box(s * 23.6, F + 5.4, 2.2, 9, 7, 0.6, '#16171c'); // LED screen housings
+      for (const t of [-3.4, 3.4]) pb.box(s * 23.6 + t, (F + 2) / 2, 2.2, 0.5, F + 2, 0.5, '#9aa1ad');
+      world.addPolygon([[-4.6, 1.8], [4.6, 1.8], [4.6, 2.8], [-4.6, 2.8]].map(([a, b]) => Q.at(s * 23.6 + a, b)));
     }
     const LIGHTS = ['#ff4fd8', '#3fe0ff', '#ffe14a', '#7cff6a'];
-    for (let k = 0; k < 14; k++) pb.box(-W / 2 + 2 + k * ((W - 4) / 13), ROOF - 0.7, D / 2 + 0.6, 0.5, 0.45, 0.5, LIGHTS[k % 4], LAMP.sign);
+    for (let k = 0; k < 14; k++) pb.box(-15.6 + k * 2.4, F + 12.1, 3.3, 0.5, 0.45, 0.5, LIGHTS[k % 4], LAMP.sign);
     const stageMesh = new THREE.Mesh(pb.build().geometry, vehicleMaterial());
     stageMesh.position.set(SX, sy, SZ);
-    stageMesh.rotation.y = Math.PI; // facing north, up the lawn
+    stageMesh.rotation.y = Q.rot;
     stageMesh.castShadow = stageMesh.receiveShadow = true;
     stageMesh.name = 'lolla-stage';
-    world.addBox(SX - W / 2 - 1.5, SZ - D / 2, SX + W / 2 + 1.5, SZ + D / 2);
-    // the LED screens (6×4 panels each side) and the backdrop strips: unlit vertex colour, flipping colour on the beat
+    // the LED screens (6×4 panels each side) and the strips across the shell's back wall: unlit vertex colour, flipping
+    // colour on the beat
     const ledList = [];
     for (const s of [-1, 1]) for (let i = 0; i < 6; i++) for (let j = 0; j < 4; j++) {
-      const x0 = s * (W / 2 + 6) - 4.2 + i * 1.4, y = 4.3 + j * 1.6;
+      const x0 = s * 23.6 - 4.2 + i * 1.4, y = F + 2.2 + j * 1.6;
       ledList.push([[x0, y, x0 + 1.35, y + 1.55], LIGHTS[(i + j) % 4]]);
     }
     const screenQuads = ledList.length;
-    for (let i = 0; i < 10; i++) ledList.push([[-W / 2 + 4 + i * 2.6, 3.5, -W / 2 + 6.5 + i * 2.6, 13], LIGHTS[i % 4]]); // the backdrop
+    for (let i = 0; i < 8; i++) ledList.push([[-6.4 + i * 1.6, F + 0.6, -4.9 + i * 1.6, F + 4.2], LIGHTS[i % 4]]); // the backdrop
     const ledGeo = quads(ledList), pos = ledGeo.getAttribute('position');
-    for (let v = 0; v < pos.count; v++) pos.setZ(v, v < screenQuads * 6 ? D / 2 - 2.65 : -D / 2 + 0.65);
+    for (let v = 0; v < pos.count; v++) pos.setZ(v, v < screenQuads * 6 ? 2.55 : -12.4);
     const led = new THREE.Mesh(ledGeo, new THREE.MeshBasicMaterial({ vertexColors: true }));
     stageMesh.add(led);
     // the band, bouncing (stage-local, facing +z)
     const band = new PartBuilder();
-    [['drums', 0, -3], ['guitar', -7, 1], ['bass', 7, 1], ['singer', 0, 3.5], ['keys', -12, -1]].forEach(([role, x, z], i) => musician(band, role, x, z, i, rng, false, { bounce: 0.2, freq: 1.05 }));
+    [['drums', 0, -5], ['guitar', -5, -0.5], ['bass', 5, -0.5], ['singer', 0, 1.6], ['keys', -7, -3.5]].forEach(([role, x, z], i) => musician(band, role, x, z, i, rng, false, { bounce: 0.2, freq: 1.05 }));
     const bandMesh = dancerMesh(band);
-    bandMesh.position.y = 2.1;
+    bandMesh.position.y = F;
     stageMesh.add(bandMesh);
-    // the crowd: packed in a fan up the lawn in front of the stage (north of it), bouncing
-    const spots = [];
-    for (let d = 5; d < 88; d += 1.75) { // (~1000 people: a packed field without a phone-melting vertex count)
+    // the crowd: packed in a fan out from the stage, over the seating floor and the lawn, bouncing
+    const spots = [], up = (x, z) => groundAt(x, z) + Math.max(0, surface.heightAt(x, z));
+    for (let d = 6.5; d < 88; d += 1.75) { // (~1000 people: a packed field without a phone-melting vertex count)
       const half = 15 + d * 0.42;
       for (let a = -half; a <= half; a += 1.65) {
-        const px = SX + a + (rng() - 0.5) * 0.8, pz = SZ - D / 2 - d + (rng() - 0.5) * 0.7;
-        if (px < X0 || px > X1 || pz < Z0 || rng() < 0.12 + d * 0.004 || world.hits(px, pz, 0.35)) continue;
-        spots.push({ x: px, y: groundAt(px, pz) + Math.max(0, surface.heightAt(px, pz)), z: pz, rot: Math.atan2(SX - px, SZ - pz) + (rng() - 0.5) * 0.4 });
+        const [px, pz] = Q.at(a + (rng() - 0.5) * 0.8, d + (rng() - 0.5) * 0.7);
+        if (rng() < 0.12 + d * 0.004 || world.hits(px, pz, 0.35)) continue;
+        spots.push({ x: px, y: up(px, pz), z: pz, rot: Math.atan2(SX - px, SZ - pz) + (rng() - 0.5) * 0.4 });
       }
     }
     const crowd = standingCrowd(spots, rng, { bounce: 0.2, sway: 0.07, freq: 1.05, armsUp: 0.5 });
-    // a barrier round the whole festival — the stage and the packed crowd — so no car can drive in among them
-    const xs = spots.map((p) => p.x), zs = spots.map((p) => p.z);
-    const ring = [
-      [Math.min(SX - W / 2, ...xs) - 3, Math.min(SZ - D / 2, ...zs) - 9],
-      [Math.max(SX + W / 2, ...xs) + 3, Math.min(SZ - D / 2, ...zs) - 9],
-      [Math.max(SX + W / 2, ...xs) + 3, Math.max(SZ + D / 2, ...zs) + 3],
-      [Math.min(SX - W / 2, ...xs) - 3, Math.max(SZ + D / 2, ...zs) + 3],
-    ];
-    const fence = crowdBarrier(ctx, ring, (x, z) => groundAt(x, z) + Math.max(0, surface.heightAt(x, z)));
+    // a barrier round the crowd, from one end of the stage to the other (in short runs, to follow the ground), so no car
+    // can drive in among them
+    const ring = [], C = [...Q.fan].reverse(); // (from the stage's far end round to its near one; the stage closes it)
+    for (let i = 0; i < C.length; i++) { const A = C[i], E = C[(i + 1) % C.length], n = Math.ceil(Math.hypot(E[0] - A[0], E[1] - A[1]) / 9); for (let k = 0; k < n; k++) ring.push(Q.at(A[0] + ((E[0] - A[0]) * k) / n, A[1] + ((E[1] - A[1]) * k) / n)); }
+    const fence = crowdBarrier(ctx, ring, up, { ok: (x, z) => Math.hypot(x - SX, z - SZ) > 19 }); // (none along the stage's own front)
     const group = new THREE.Group();
     group.name = 'lollapalooza';
     group.add(stageMesh, ...crowd.meshes, fence.mesh);
@@ -607,7 +586,7 @@ export class ParkEvents {
         }
         col.needsUpdate = true;
       },
-      sound(x, z, out, on) { if (on) out.lolla = Math.max(out.lolla, near(x, z, SX, SZ - 40, 70, 330)); },
+      sound(x, z, out, on) { if (on) out.lolla = Math.max(out.lolla, near(x, z, ...Q.at(0, 40), 70, 330)); },
     };
   }
 

@@ -60,6 +60,7 @@ import { prepNavyPier, buildNavyPier } from './navy-pier.js';
 import { prepWaterPlant, buildWaterPlant } from './water-plant.js';
 import { prepHarbor, buildHarbor } from './harbor.js';
 import { prepMaggieDaley, buildMaggieDaley } from './maggie-daley.js';
+import { prepButlerField, buildButlerField } from './butler-field.js';
 import { buildStreetDining } from './street-dining.js';
 import { planRoadWorks, buildRoadWorks } from './road-works.js';
 import { planCraneSites, planScaffoldLocations, buildCraneSites, updateCraneSites } from './crane-sites.js';
@@ -200,6 +201,7 @@ export async function buildCity(map, { focus = null } = {}) {
   prepWaterPlant(map); // the water plant north of the pier: level ground, the way in from its gates
   prepHarbor(map); // the yacht club's ship floats (harbor.js)
   prepMaggieDaley(map); // the big lawn over its walks comes off (maggie-daley.js)
+  prepButlerField(map); // Butler Field: the bake's one lawn off, the real ones on
   const terrain = initTerrain(map); // must exist before anything is draped
   await breathe();
   const B = new StaticBuilder();
@@ -320,6 +322,7 @@ export async function buildCity(map, { focus = null } = {}) {
   buildWaterPlant(ctx); // its fences, guard house and gates (after the trees: the scatter stays as it was)
   buildHarbor(ctx); // the lock's gate cabins, the lighthouse
   buildMaggieDaley(ctx); // the footbridge, the skating ribbon, mini golf, the play garden, trees and benches (after the scatter)
+  buildButlerField(ctx); // Butler Field and the Petrillo Music Shell (park-events.js's July stage)
   await breathe();
   buildStreetDetails(ctx);
   await breathe();
