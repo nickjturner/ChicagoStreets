@@ -16,6 +16,7 @@ prepSignature(map);
 (await src('contemporary-art.js')).prepContemporaryArt(map); // (not in the bake)
 const { prepNavyPier, buildNavyPier } = await src('navy-pier.js');
 (await src('water-plant.js')).prepWaterPlant(map);
+(await src('harbor.js')).prepHarbor(map);
 prepNavyPier(map); // (levels the ground under the pier)
 terrain.initTerrain(map);
 

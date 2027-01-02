@@ -57,6 +57,7 @@ import { AlleyDumpsters } from './alley-dumpsters.js';
 import { prepBuckingham, buildBuckingham } from './buckingham.js';
 import { prepNavyPier, buildNavyPier } from './navy-pier.js';
 import { prepWaterPlant, buildWaterPlant } from './water-plant.js';
+import { prepHarbor, buildHarbor } from './harbor.js';
 import { buildStreetDining } from './street-dining.js';
 import { planRoadWorks, buildRoadWorks } from './road-works.js';
 import { planCraneSites, planScaffoldLocations, buildCraneSites, updateCraneSites } from './crane-sites.js';
@@ -195,6 +196,7 @@ export async function buildCity(map, { focus = null } = {}) {
   prepSignature(map); // the churches, the casino, two skyline tops: their real heights, no shop fronts on the churches (signature.js)
   prepNavyPier(map); // clear the generic park, garden and plaza shapes on Navy Pier: navy-pier.js rebuilds them
   prepWaterPlant(map); // the water plant north of the pier: level ground, the way in from its gates
+  prepHarbor(map); // the yacht club's ship floats (harbor.js)
   const terrain = initTerrain(map); // must exist before anything is draped
   await breathe();
   const B = new StaticBuilder();
@@ -313,6 +315,7 @@ export async function buildCity(map, { focus = null } = {}) {
   const signalGroup = buildSignals(ctx);
   buildFurniture(ctx);
   buildWaterPlant(ctx); // its fences, guard house and gates (after the trees: the scatter stays as it was)
+  buildHarbor(ctx); // the lock's gate cabins, the lighthouse
   await breathe();
   buildStreetDetails(ctx);
   await breathe();

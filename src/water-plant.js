@@ -18,7 +18,7 @@ const FORECOURT = 211064216; // (mapped as a building: the deck the forecourt st
 
 // --- the buildings ----------------------------------------------------------------------------------------------------
 /** Each side of a ring, left to right, with its outward normal: f(at(t, y), length, normal). */
-function sides(ring, f) {
+export function sides(ring, f) {
   let area = 0;
   ring.forEach(([x, z], i) => { const [u, v] = ring[(i + 1) % ring.length]; area += x * v - u * z; });
   ring.forEach(([ax, az], i) => {
@@ -27,7 +27,7 @@ function sides(ring, f) {
     f((t, y) => [ax + ((bx - ax) * t) / L, y, az + ((bz - az) * t) / L], L, [(s * (bz - az)) / L, 0, (-s * (bx - ax)) / L]);
   });
 }
-const wall = (B, at, n, t0, t1, y0, y1, color, opts) => B.face(at(t0, y0), at(t1, y0), at(t1, y1), at(t0, y1), n, color, { cast: true, ...opts });
+export const wall = (B, at, n, t0, t1, y0, y1, color, opts) => B.face(at(t0, y0), at(t1, y0), at(t1, y1), at(t0, y1), n, color, { cast: true, ...opts });
 
 /** Brick panels between pale piers, all in one plane: a concrete foot, a deep white edge, a flat roof. */
 function brick(B, ring, H, bay = 7.2) {
