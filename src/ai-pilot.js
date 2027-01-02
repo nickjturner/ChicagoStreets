@@ -111,6 +111,7 @@ export class Pilot {
     // junctions up on a deck or down in a trench: free driving can't get to them
     const offGrade = new Uint8Array(map.nodes.length);
     for (const d of decks?.list ?? []) {
+      if (!d.edge) continue; // (a footbridge, not a street: roads.js addPath)
       if (Math.abs(d.prof[0]) > 0.5) offGrade[d.edge.a] = 1;
       if (Math.abs(d.prof[d.prof.length - 1]) > 0.5) offGrade[d.edge.b] = 1;
     }
