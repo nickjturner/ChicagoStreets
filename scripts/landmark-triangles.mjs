@@ -15,6 +15,7 @@ const map = JSON.parse(fs.readFileSync(new URL('data/chicago-loop.json', ROOT)))
 prepSignature(map);
 (await src('contemporary-art.js')).prepContemporaryArt(map); // (not in the bake)
 const { prepNavyPier, buildNavyPier } = await src('navy-pier.js');
+(await src('water-plant.js')).prepWaterPlant(map);
 prepNavyPier(map); // (levels the ground under the pier)
 terrain.initTerrain(map);
 

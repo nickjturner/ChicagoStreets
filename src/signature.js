@@ -29,8 +29,9 @@ import { LIB_STATION_SIG } from './library-station.js';
 import { NEWBERRY } from './newberry.js';
 import { WABASH_PUB } from './wabash-pub.js';
 import { NAVY_PIER } from './navy-pier.js';
+import { WATER_PLANT } from './water-plant.js';
 
-export const SIGNATURE = new Map([...CHURCHES, ...CASINO, ...SKYLINE, ...SYMPHONY, ...CULTURAL, ...HOLY_NAME, ...MICHIGAN_SOUTH, ...PUMPING, ...CITY_HALL, ...REID, ...LOOP_FRONTS, ...PALACE, ...PALMER, ...CHASE, ...BLOCK_37, ...MAG_MALLS, ...NEWBERRY, ...WABASH_PUB, ...NAVY_PIER, LIB_STATION_SIG]);
+export const SIGNATURE = new Map([...CHURCHES, ...CASINO, ...SKYLINE, ...SYMPHONY, ...CULTURAL, ...HOLY_NAME, ...MICHIGAN_SOUTH, ...PUMPING, ...CITY_HALL, ...REID, ...LOOP_FRONTS, ...PALACE, ...PALMER, ...CHASE, ...BLOCK_37, ...MAG_MALLS, ...NEWBERRY, ...WABASH_PUB, ...NAVY_PIER, ...WATER_PLANT, LIB_STATION_SIG]);
 
 /** Before anything is built: the heights the city takes for these buildings, and which keep their walls clear. */
 export function prepSignature(map) {

@@ -56,6 +56,7 @@ import { prepKerbs, buildStreetParking, ParkedCars } from './street-parking.js';
 import { AlleyDumpsters } from './alley-dumpsters.js';
 import { prepBuckingham, buildBuckingham } from './buckingham.js';
 import { prepNavyPier, buildNavyPier } from './navy-pier.js';
+import { prepWaterPlant, buildWaterPlant } from './water-plant.js';
 import { buildStreetDining } from './street-dining.js';
 import { planRoadWorks, buildRoadWorks } from './road-works.js';
 import { planCraneSites, planScaffoldLocations, buildCraneSites, updateCraneSites } from './crane-sites.js';
@@ -193,6 +194,7 @@ export async function buildCity(map, { focus = null } = {}) {
   prepKerbs(map); // the street-parking bays the bake stepped back into the sidewalks (map.curbAt for curb furniture)
   prepSignature(map); // the churches, the casino, two skyline tops: their real heights, no shop fronts on the churches (signature.js)
   prepNavyPier(map); // clear the generic park, garden and plaza shapes on Navy Pier: navy-pier.js rebuilds them
+  prepWaterPlant(map); // the water plant north of the pier: level ground, the way in from its gates
   const terrain = initTerrain(map); // must exist before anything is draped
   await breathe();
   const B = new StaticBuilder();
@@ -310,6 +312,7 @@ export async function buildCity(map, { focus = null } = {}) {
   const beacons = buildBarricades(ctx);
   const signalGroup = buildSignals(ctx);
   buildFurniture(ctx);
+  buildWaterPlant(ctx); // its fences, guard house and gates (after the trees: the scatter stays as it was)
   await breathe();
   buildStreetDetails(ctx);
   await breathe();

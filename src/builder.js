@@ -198,7 +198,7 @@ export class StaticBuilder {
    * One grated quad in any plane (a raised bascule leaf's deck): corners p[0..3] ([x, y, z]) with their (along,
    * across) metres uv[0..3] for grateMaterial, facing n; `both` adds the back face (the grating seen from below).
    */
-  grateQuad(p, uv, n, color, both = true) {
+  grateQuad(p, uv, n, color, both = true, kind = true) { // (kind 'fence': bars you still see through from afar)
     const pos = [], nrm = [], gr = [];
     const ax = p[1][0] - p[0][0], ay = p[1][1] - p[0][1], az = p[1][2] - p[0][2];
     const bx = p[2][0] - p[0][0], by = p[2][1] - p[0][1], bz = p[2][2] - p[0][2];
@@ -215,7 +215,7 @@ export class StaticBuilder {
     g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
     g.setAttribute('grate', new THREE.Float32BufferAttribute(gr, 2));
     g.userData.size = Math.max(Math.hypot(ax, ay, az), Math.hypot(bx, by, bz));
-    this.bucket(color, { cast: false, grate: true }).geos.push(g);
+    this.bucket(color, { cast: false, grate: kind }).geos.push(g);
   }
 
   /**
@@ -623,7 +623,7 @@ function classOf(b, hasPid, classes) {
   if (pool) { key = 'pool'; make = () => lightPoolVC(); keep = true; silhouette = false; }
   else if (b.lit) { key = `lit|${offset}`; make = () => toonLitVC({ offset }); keep = true; glows = true; }
   else if (b.glow) { key = 'glow'; make = () => unlitVC(); keep = true; }
-  else if (b.grate) { key = `grate|${color}`; make = () => grateMaterial(color); vc = false; silhouette = false; }
+  else if (b.grate) { const airy = b.grate === 'fence'; key = `grate|${color}|${airy}`; make = () => grateMaterial(color, undefined, airy); vc = false; silhouette = false; }
   else if (b.treeShadow) { key = 'treeShadow'; make = () => treeShadowMaterial(); vc = false; silhouette = false; }
   else if (b.foliage) { key = 'foliage'; make = () => toonFoliageVC(); }
   else if (b.thin) { key = 'thin'; make = () => toonThinVC(); silhouette = false; }

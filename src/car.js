@@ -1740,8 +1740,10 @@ export class PlayerCar {
     const mow = this.kind === 'fire' && this.onPole && !filter && Math.abs(this.speed) > 0.6 * (this.phys ?? PHYS).maxSpeed;
     for (const c of this.circles) {
       const cx = this.pos.x + fx * c.off, cz = this.pos.z + fz * c.off;
-      if (mow) for (const it of world.near(cx, cz, c.r + 0.5)) {
-        if (it.off || it.tag?.pole == null || Math.hypot(it.x - cx, it.z - cz) > c.r + it.r) continue;
+      // (any car snaps a gate arm, `snap`, at more than a crawl: water-plant.js)
+      if (mow || (this.onPole && !filter && Math.abs(this.speed) > 3)) for (const it of world.near(cx, cz, c.r + 0.5)) {
+        if (it.off || it.tag?.pole == null) continue;
+        if (it.tag.snap ? !world.resolveCircle(cx, cz, c.r, res, (o) => o === it).hit : !mow || Math.hypot(it.x - cx, it.z - cz) > c.r + it.r) continue;
         this.onPole(it.tag.pole);
       }
       world.resolveCircle(cx, cz, c.r, res, filter);

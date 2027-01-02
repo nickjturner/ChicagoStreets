@@ -563,8 +563,9 @@ export function parkedBeamMaterial() {
 // fine to resolve (measured per pixel with fwidth — no distance switch) the deck settles smoothly to
 // a solid average tone. So it reads the same at the chase camera as up close, with no pop or shimmer.
 const grateCache = new Map();
-export function grateMaterial(color, gap = '#3a6478') {
-  const key = `${color}|${gap}`;
+/** `airy`: a fence — from afar it thins to a see-through tone instead of settling solid. */
+export function grateMaterial(color, gap = '#3a6478', airy = false) {
+  const key = `${color}|${gap}|${airy}`;
   let m = grateCache.get(key);
   if (m) return m;
   m = new THREE.MeshToonMaterial({ color, gradientMap: getGradientMap() });
@@ -595,18 +596,18 @@ export function grateMaterial(color, gap = '#3a6478') {
         {
           vec2 q = vGrate / vec2(1.7, 0.34);            // cross-bars every 1.7 m, bars every 0.34 m
           vec2 fw = fwidth(q);
-          float bar = grateBar(q.y, 0.42, fw.y);
-          float cross = grateBar(q.x, 0.16, fw.x);
+          float bar = grateBar(q.y, ${airy ? '0.34' : '0.42'}, fw.y);
+          float cross = grateBar(q.x, ${airy ? '0.045' : '0.16'}, fw.x);
           float steel = max(bar, cross);
           float blur = smoothstep(0.22, 0.48, fw.y);   // bars smaller than ~2–3 px → average tone
           vec3 c = mix(diffuseColor.rgb, diffuseColor.rgb * 0.62, cross);
           vec3 avg = mix(gapColor, diffuseColor.rgb * 0.85, 0.5);
-          diffuseColor.rgb = mix(c, avg, blur);
-          diffuseColor.a = mix(steel, 1.0, blur);       // open gaps (alpha-to-coverage), solid far away
+          diffuseColor.rgb = ${airy ? 'c' : 'mix(c, avg, blur)'};
+          diffuseColor.a = mix(steel, ${airy ? '0.3' : '1.0'}, blur);       // open gaps (alpha-to-coverage), solid far away
         }`
       );
   };
-  m.customProgramCacheKey = () => 'cjs2-grate-v3';
+  m.customProgramCacheKey = () => `cjs2-grate-v3${airy ? '-airy' : ''}`;
   grateCache.set(key, m);
   return m;
 }
