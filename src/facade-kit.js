@@ -185,13 +185,16 @@ function flat(color) {
  *    • Each comes in two sizes: in full within FULL of the camera, and at SMALL of that, a sixteenth of the memory, for
  *      one farther off that's in sight or within NEAR. (From FULL on, a screen pixel covers several of the full one's
  *      texels: the graphics card was drawing from its small mipmaps anyway.)
- *    • All of them together stay within LIMIT: to paint another, the one least recently seen is let go (makeRoom). When
- *      everything held is of more use than the new one, that waits, a near front in its small size.
+ *    • All of them together stay within LIMIT. Each frame the nearest are picked for the full size, as many as fit
+ *      (plan); the others keep to the small one. A full one in place has a head start of KEEP over one that isn't, and
+ *      what's hidden for a moment hardly loses its turn: else they'd push each other out and be painted over and over
+ *      as you drive by. Full ones not picked stay till their room is needed (makeRoom).
  *    • The glow is only painted once it's getting dark. What hasn't been drawn for IDLE, and isn't near, goes anyway. */
 export class PaintedWhenSeen {
   static LIMIT = 192e6; // bytes on the graphics card (main.js: less on phones)
-  static FULL = 160; // m, on a screen up to TALL pixels high (farther on a taller one)
+  static FULL = 160; // m, on a screen TALL pixels high (farther on a taller one, nearer on a phone held sideways)
   static TALL = 1200;
+  static KEEP = 40; // m
   static SMALL = 1 / 4;
   static NEAR = 260; // m
   static IDLE = 20000; // ms
@@ -235,26 +238,32 @@ export class PaintedWhenSeen {
     this.show();
   }
 
-  /** Let go of enough to hold `bytes` more for `front`, of less use than it: what's out of sight first, the longest
-   *  unseen; then, in sight, the full sizes of those farther off that have a small one; small ones last, and only for
-   *  another small one. False (and all kept): no room. */
-  static makeRoom(bytes, front, size) {
+  /** Picks the fronts to have in full (f.pick): the nearest within reach, as many as the limit holds beside the small ones. */
+  static plan(reach, near, dark) {
+    const P = PaintedWhenSeen, cost = (f, k) => f.bytes(k, false) + (dark ? f.bytes(k, true) : 0), run = [];
+    let room = P.LIMIT;
+    for (const f of P.all) {
+      f.pick = false;
+      if (f.seen || f.d < near || f.small.map) room -= cost(f, P.SMALL);
+      if (f.d < reach * (f.full.map ? 1.3 : 1)) { f.turn = Math.max(0, f.d) + (f.seen ? 0 : P.KEEP / 2) - (f.full.map ? P.KEEP : 0); run.push(f); }
+    }
+    run.sort((a, b) => a.turn - b.turn);
+    for (const f of run) { const c = cost(f, 1); if (c <= room) { f.pick = true; room -= c; } }
+  }
+  /** Let go of enough to hold `bytes` more: full ones not picked (the longest unseen first; one in sight only if its
+   *  small one is there to take over), then small ones out of sight and far off. False (and all kept): no room yet. */
+  static makeRoom(bytes, front, near) {
     let over = PaintedWhenSeen.held + bytes - PaintedWhenSeen.LIMIT;
     if (over <= 0) return true;
     const out = [];
     for (const f of PaintedWhenSeen.all) {
       if (f === front) continue;
-      for (const s of [f.full, f.small]) {
-        const w = f.weight(s);
-        if (!w) continue;
-        // (a small one is little gain, and a bare wall on the next turn: only for another small one in sight, after all else)
-        const go = s === f.small ? !f.seen && front.seen && size === front.small : f.seen ? f.small.map && f.d > front.d : front.seen || f.d > front.d;
-        if (go) out.push({ f, size: s, w, rank: s === f.small ? 2 : f.seen ? 1 : 0 });
-      }
+      if (f.full.map && !f.pick && (!f.seen || f.small.map)) out.push({ f, size: f.full, rank: 0 });
+      if (f.small.map && !f.seen && f.d >= near) out.push({ f, size: f.small, rank: 1 });
     }
-    out.sort((a, b) => a.rank - b.rank || (a.rank === 1 ? b.f.d - a.f.d : a.f.drawn - b.f.drawn || b.f.d - a.f.d));
+    out.sort((a, b) => a.rank - b.rank || a.f.drawn - b.f.drawn || b.f.d - a.f.d);
     const go = [];
-    for (const o of out) { if (over <= 0) break; go.push(o); over -= o.w; }
+    for (const o of out) { if (over <= 0) break; go.push(o); over -= o.f.weight(o.size); }
     if (over > 0) return false;
     for (const { f, size } of go) f.drop(size);
     return true;
@@ -263,22 +272,23 @@ export class PaintedWhenSeen {
   /** Once a frame, before it's drawn. `all`: whatever is wanted, in one go (behind the splash). */
   static step(renderer, camera, all = false) {
     const P = PaintedWhenSeen, t0 = performance.now(), e = camera.matrixWorld.elements, dark = nightLevel.value > 0;
-    const reach = P.FULL * Math.max(1, renderer.domElement.height / P.TALL), near = Math.max(P.NEAR, reach + 100), wants = [];
+    const reach = P.FULL * Math.max(0.5, renderer.domElement.height / P.TALL), near = Math.max(P.NEAR, reach + 100), wants = [];
     for (const f of P.all) {
       f.d = Math.hypot(f.at.center.x - e[12], f.at.center.y - e[13], f.at.center.z - e[14]) - f.at.radius;
       f.seen = t0 - f.drawn < 500;
       if (!f.seen && f.d > near && t0 - f.drawn > P.IDLE) for (const size of [f.full, f.small]) if (size.map) f.drop(size);
+    }
+    P.plan(reach, near, dark);
+    for (const f of P.all) {
       if (!f.seen && f.d >= near) continue;
-      const lacks = (size) => !size.map || (dark && !size.emap);
-      if (f.d < reach) { if (lacks(f.full)) wants.push({ f, size: f.full, order: f.map ? 1e5 + f.d : f.d }); } // (bare walls before sharper ones)
-      else if (f.d > reach * 1.3 || !f.full.map) { // (between the two it keeps what it has)
-        if (lacks(f.small)) wants.push({ f, size: f.small, order: f.map ? 1e5 + f.d : f.d });
-        else if (f.full.map) f.drop(f.full);
-      }
+      const lacks = (size) => !size.map || (dark && !size.emap), order = f.map ? 1e5 + f.d : f.d; // (bare walls before sharper ones)
+      if (f.pick) { if (lacks(f.full)) wants.push({ f, size: f.full, order }); }
+      else if (lacks(f.small)) wants.push({ f, size: f.small, order });
+      else if (f.full.map && f.d > reach * 1.3) f.drop(f.full);
     }
     if (!P.job) {
       wants.sort((a, b) => a.order - b.order);
-      for (const { f, size } of wants) if (P.begin(renderer, f, size) || (size === f.full && !f.small.map && P.begin(renderer, f, f.small))) break;
+      for (const { f, size } of wants) if (P.begin(renderer, f, size, near) || (size === f.full && !f.map && P.begin(renderer, f, f.small, near))) break;
       if (!P.job) return;
     }
     const until = t0 + (all ? Infinity : !P.job.front.map && P.job.front.d < 70 ? P.URGENT : P.BUDGET);
@@ -290,9 +300,9 @@ export class PaintedWhenSeen {
       }
     } while (performance.now() < until);
   }
-  static begin(renderer, front, size) {
+  static begin(renderer, front, size, near) {
     const emit = !!size.map, bytes = front.bytes(size.scale, emit);
-    if (!PaintedWhenSeen.makeRoom(bytes, front, size)) return false;
+    if (!PaintedWhenSeen.makeRoom(bytes, front, near)) return false;
     PaintedWhenSeen.held += bytes;
     PaintedWhenSeen.painted++;
     PaintedWhenSeen.job = { front, size, emit, bytes, steps: front.make(renderer, size, emit) };
