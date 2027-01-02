@@ -195,20 +195,27 @@ const PLANTS = {
     ring(6, 0.5, (x, z) => s.blade([x * 0.2, 0.2, z * 0.2], [x * 0.7, 0.34, z * 0.7], [x * 1.1, 0.12, z * 1.1], 0.14, '#3f6747', '#e9edf4'), 0.4);
     return s.build(hump(0.52, 0.56, '#3b6144', '#7f9a88'));
   },
+  // a holiday ornament as big as a beach ball, its gold cap
+  ornament: () => {
+    const s = new Shape();
+    s.turn(0, 0, 8, [[0.12, 0.12], [0.31, 0.27], [0.34, 0.46], [0.22, 0.66], [0.06, 0.74]], [TINT(0.66), TINT(0.85), TINT(1.05), TINT(1.2)]);
+    s.turn(0, 0, 5, [[0.07, 0.72], [0.07, 0.82], [0, 0.82]], '#e0b64a');
+    return s.build(new Shape().turn(0, 0, 5, [[0.1, 0.12], [0.34, 0.42], [0, 0.76]], [TINT(0.75), TINT(1.1)]), 0.06);
+  },
   twigs: () => {
     const s = new Shape();
     ring(10, 0.2, (x, z, a, k) => s.blade([x * 0.3, 0, z * 0.3], [x, 0.6, z], [x * (1.5 + (k % 3) * 0.3), 1.05 + (k % 3) * 0.14, z * (1.5 + (k % 3) * 0.3)], 0.022, '#a5382f', '#c9483a'));
     return s.build(new Shape().turn(0, 0, 4, [[0.05, 0], [0.24, 1.1]], '#ad4a42'));
   },
 };
-const FEAT = { bale: 0.6, pumpkin: 0.4, shock: 0.8, canna: 0.8 }; // m: what must be over a pixel for one to be drawn (default 0.5)
+const FEAT = { bale: 0.6, ornament: 0.5, pumpkin: 0.4, shock: 0.8, canna: 0.8 }; // m: what must be over a pixel for one to be drawn (default 0.5)
 
 // --- the seasons' planting plans ---------------------------------------------------------------------------------------
 // each block its own pair of colours: [drift, drift, edging]
 const TULIPS = [['#e23b3b', '#f6c934', '#7a5bd0'], ['#f08bb4', '#fbf3ef', '#8f6ae0'], ['#8a3fa8', '#f4a03a', '#f6e27a'], ['#f6c934', '#fbf3ef', '#5b6fd6'], ['#e8502f', '#f08bb4', '#fbf3ef']];
 const ANNUALS = [['#e8452f', '#f2a322', '#a9c94a'], ['#d93a86', '#a9c94a', '#6c3a8a'], ['#f2a322', '#6c3a8a', '#a9c94a']];
 const MUMS = [['#c8541f', '#e6b32c', '#8c2f45'], ['#8c2f45', '#e6b32c', '#c8541f'], ['#e6b32c', '#d9772a', '#a8402c']];
-const PUMPKINS = ['#e87a1e', '#e0691a', '#ef9232', '#f0e2c8'];
+export const PUMPKINS = ['#e87a1e', '#e0691a', '#ef9232', '#f0e2c8'];
 
 /** What stands at a spot: u m along the bed, e 0 at its edge … 1 on its centre line, in block k. [shape, colour, size]. */
 function pick(k, u, e, side, r) {
@@ -234,10 +241,10 @@ function pick(k, u, e, side, r) {
 }
 
 /** Plant a bed: `at(u, v)` its frame (u along, v across, both m from its middle), half sizes hu(v) and hv(u). */
-function plantBed(out, { at, hu, hv, y, k, side, trees, rot }, r) {
-  const taken = trees.map((u) => [u, 0, 0.45]);
+export function plantBed(out, { at, hu, hv, y, k, side, trees, rot, choose = pick, extras = [] }, r) { // (choose: another street's plan; extras: [kind, u, v, size, colour, room])
+  const taken = [...trees.map((u) => [u, 0, 0.45]), ...extras.map(([, u, v, , , q]) => [u, v, q])];
   const add = (kind, u, v, s, tint, turn = r() * 6.3) => { const [x, z] = at(u, v); (out[kind] ??= []).push({ x, z, y, s, rot: turn, tint }); };
-  if (HARVEST && hu > 2.2) { // the harvest groups: a corn shock, a bale or two and a heap of pumpkins, every dozen metres
+  if (HARVEST && hu > 2.2 && choose === pick) { // the harvest groups: a corn shock, a bale or two and a heap of pumpkins, every dozen metres
     const n = Math.max(1, Math.round((hu * 2) / 13));
     for (let i = 0; i < n; i++) {
       let u = -hu + ((i + 0.5) * hu * 2) / n;
@@ -250,13 +257,14 @@ function plantBed(out, { at, hu, hv, y, k, side, trees, rot }, r) {
       taken.push([u + 0.3, 0, 1.25]);
     }
   }
+  for (const [kind, u, v, s, tint] of extras) add(kind, u, v, s, tint);
   const STEP = 0.84;
   for (let u = -hu + 0.42; u <= hu - 0.3; u += STEP) {
     const w = hv(u) - 0.3, rows = Math.max(3, Math.round((w * 2) / STEP) + 1); // (always a middle row: the tall ones)
     for (let j = 0; j < rows; j++) {
       const v = (-w + (j / (rows - 1)) * w * 2) * (side ? 1.12 : 1), uu = u + (j % 2 ? STEP / 2 : 0) + (r() - 0.5) * 0.14;
       if (uu > hu - 0.25 || taken.some(([a, b, q]) => Math.hypot(a - uu, (b - v) * 0.8) < q)) continue;
-      const p = pick(k, uu, 1 - Math.abs(-1 + (2 * j) / (rows - 1)), side, r);
+      const p = choose(k, uu, 1 - Math.abs(-1 + (2 * j) / (rows - 1)), side, r);
       if (p) add(p[0], uu, v, p[2] * (side && j % (rows - 1) === 0 ? 0.78 : 1), p[1]); // (a narrow bed's edging: smaller)
     }
   }
@@ -351,6 +359,15 @@ const thin = (P, tol) => {
   return at ? [...thin(P.slice(0, at + 1), tol).slice(0, -1), ...thin(P.slice(at), tol)] : [a, b];
 };
 
+/** A concrete planter of any shape: its wall, the coping round its top, solid. */
+export function raisedBed({ B, world }, outer, h) {
+  let a = 0;
+  outer.forEach(([x, z], i) => { const [x1, z1] = outer[(i + 1) % outer.length]; a += x * z1 - x1 * z; });
+  B.extrude({ outer, holes: [] }, SLAB_H, SLAB_H + h, SOIL, CONCRETE);
+  B.sweep(outer.flat(), true, a < 0 ? -0.04 : -0.26, a < 0 ? 0.26 : 0.04, SLAB_H + h - 0.1, SLAB_H + h + 0.06, WINTER ? '#f1f3f8' : CAP);
+  world.addPolygon(outer);
+}
+
 /** The planters, beds, fences, trees and this month's planting. Counts for the stats. */
 export function buildMagMile(ctx) {
   const { map, B, world, surface } = ctx, r = mulberry32(1993), out = {}, trees = [], fence = [], stats = { medians: 0, beds: 0 };
@@ -358,13 +375,7 @@ export function buildMagMile(ctx) {
   const block = (z) => crossings.filter((c) => c * 40 < z).length; // (which block: it picks the colours)
   const tree = (x, z, y, s) => { if (!map.noLamps?.some((q) => Math.hypot(q[0] - x, q[1] - z) < q[2])) { trees.push({ x, z, y, s, rot: r() * 6.3 }); return true; } return false; };
 
-  const raised = (outer, h) => { // a concrete planter: its wall, the coping round its top, solid
-    let a = 0;
-    outer.forEach(([x, z], i) => { const [x1, z1] = outer[(i + 1) % outer.length]; a += x * z1 - x1 * z; });
-    B.extrude({ outer, holes: [] }, SLAB_H, SLAB_H + h, SOIL, CONCRETE);
-    B.sweep(outer.flat(), true, a < 0 ? -0.04 : -0.26, a < 0 ? 0.26 : 0.04, SLAB_H + h - 0.1, SLAB_H + h + 0.06, WINTER ? '#f1f3f8' : CAP);
-    world.addPolygon(outer);
-  };
+  const raised = (outer, h) => raisedBed(ctx, outer, h);
   for (const { outer } of map.mileBeds ?? []) {
     raised(outer, BED + 0.1);
     plantShape(out, outer, SLAB_H + BED + 0.1, block(outer[0][1]), r);
@@ -435,21 +446,26 @@ export function buildMagMile(ctx) {
     }
   }
 
-  // --- everything planted, as instances ---
-  const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), V = new THREE.Vector3(), S = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), C = new THREE.Color();
-  const plant = (list, geometry, material, name, opts) => {
-    if (!list.length) return;
-    const tints = list.some((p) => p.tint), set = new PropSet(geometry, material, list, name, tints, opts);
-    list.forEach((p, i) => {
-      set.setMatrixAt(i, M.compose(V.set(p.x, groundAt(p.x, p.z) + p.y, p.z), Q.setFromAxisAngle(UP, p.rot), S.set(p.s * (p.w ?? 1), p.s, p.s)));
-      if (tints) set.setColorAt(i, C.set(p.tint ?? '#ffffff'));
-    });
-    (ctx.dynamic ??= []).push(...set.meshes);
-    (ctx.propSets ??= []).push(set);
-  };
-  if (LIGHTS) plant(trees.map((t, i) => ({ ...t, s: (1.5 + treeSeed(i)()) * t.s })), litTreeGeometry(), thinLampMaterial(), 'mile-trees', { feat: Infinity }); // (s: the crown's radius, by treeAt's own first draw)
-  else trees.forEach((t, i) => treeAt(B, t.x, t.z, t.y, treeSeed(i), { scale: t.s, patch: false }));
-  plant(fence, fenceGeometry(), plantingMaterial(), 'mile-fence', { cast: false, feat: 0.28 });
-  for (const [kind, list] of Object.entries(out)) plant(list, PLANTS[kind](), plantingMaterial(), `mile-${kind}`, { cast: false, feat: FEAT[kind] ?? 0.5 });
+  emitPlanting(ctx, out, trees, 'mile');
+  plantSet(ctx, fence, fenceGeometry(), plantingMaterial(), 'mile-fence', { cast: false, feat: 0.28 });
   return { ...stats, trees: trees.length, fence: fence.length, plants: Object.fromEntries(Object.entries(out).map(([k, l]) => [k, l.length])) };
+}
+
+// --- everything planted, as instances ------------------------------------------------------------------------------------
+function plantSet(ctx, list, geometry, material, name, opts) {
+  if (!list.length) return;
+  const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), V = new THREE.Vector3(), S = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), C = new THREE.Color();
+  const tints = list.some((p) => p.tint), set = new PropSet(geometry, material, list, name, tints, opts);
+  list.forEach((p, i) => {
+    set.setMatrixAt(i, M.compose(V.set(p.x, groundAt(p.x, p.z) + p.y, p.z), Q.setFromAxisAngle(UP, p.rot), S.set(p.s * (p.w ?? 1), p.s, p.s)));
+    if (tints) set.setColorAt(i, C.set(p.tint ?? '#ffffff'));
+  });
+  (ctx.dynamic ??= []).push(...set.meshes);
+  (ctx.propSets ??= []).push(set);
+}
+/** A street's plants ({ kind: [{ x, z, y, s, rot, tint }] }) and trees ([{ x, z, y, s, rot }]); `seed`: its trees' own. */
+export function emitPlanting(ctx, out, trees, name, seed = 0) {
+  if (LIGHTS) plantSet(ctx, trees.map((t, i) => ({ ...t, s: (1.5 + treeSeed(i + seed)()) * t.s })), litTreeGeometry(), thinLampMaterial(), `${name}-trees`, { feat: Infinity }); // (s: the crown's radius, by treeAt's own first draw)
+  else trees.forEach((t, i) => treeAt(ctx.B, t.x, t.z, t.y, treeSeed(i + seed), { scale: t.s, patch: false }));
+  for (const [kind, list] of Object.entries(out)) plantSet(ctx, list, PLANTS[kind](), plantingMaterial(), `${name}-${kind}`, { cast: false, feat: FEAT[kind] ?? 0.5 });
 }

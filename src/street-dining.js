@@ -120,7 +120,7 @@ export class InstanceKit {
 
 // --- the pieces (local: floor at y 0, +z forward) ----------------------------------------------------------
 /** A round bistro table with a chair either side (along local x); `pole` = an umbrella pole through it. */
-function bistroSet({ top = '#f2efe6', metal = '#2b3a32', chair = '#2b3a32', pole = false } = {}) {
+export function bistroSet({ top = '#f2efe6', metal = '#2b3a32', chair = '#2b3a32', pole = false } = {}) {
   const pb = new PartBuilder();
   pushGeo(pb, CYL(10), M4(0, 0.74, 0, 0.36, 0.04, 0.36), top);
   pushGeo(pb, CYL(6), M4(0, 0.37, 0, 0.04, 0.72, 0.04), metal);
@@ -135,7 +135,7 @@ function bistroSet({ top = '#f2efe6', metal = '#2b3a32', chair = '#2b3a32', pole
   return pb.build().geometry;
 }
 /** An umbrella canopy (white: the instance colour paints it), centred over a table. */
-function canopy() {
+export function canopy() {
   const pb = new PartBuilder();
   pushGeo(pb, new THREE.ConeGeometry(1, 1, 8), M4(0, 2.55, 0, 1.35, 0.5, 1.35), '#ffffff');
   pushGeo(pb, CYL(8), M4(0, 2.27, 0, 1.3, 0.08, 1.3), '#ffffff'); // valance

@@ -69,6 +69,7 @@ import { buildPopcornStands } from './popcorn.js';
 import { applyWinterLook, buildDibs } from './winter.js';
 import { WINTER } from './calendar.js';
 import { prepMagMile, buildMagMile } from './mag-mile.js';
+import { buildStateStreet } from './state-street.js';
 import { ParkEvents } from './park-events.js';
 import { breathe } from './breathe.js';
 
@@ -331,6 +332,7 @@ export async function buildCity(map, { focus = null } = {}) {
   await breathe();
   buildStreetDetails(ctx);
   ctx.magMile = buildMagMile(ctx); // N Michigan Ave's planters, trees and seasonal planting (after the lamps, signals and bus stops: they keep their spots)
+  ctx.stateStreet = buildStateStreet(ctx); // State St's planters, Wacker to Jackson, and the tables on its median
   await breathe();
   // this session's road works: 8 blocks shut for the visit (before the scaffold egg's drop locations,
   // so the egg never stands on a closed block, and before any mission picks a start or a stop)
@@ -424,7 +426,7 @@ export async function buildCity(map, { focus = null } = {}) {
     tailgate,
     dibs,
     parked: ctx.parked,
-    streetParking, magMile: ctx.magMile,
+    streetParking, magMile: ctx.magMile, stateStreet: ctx.stateStreet,
     railStats: ctx.railStats,
     metraStats: ctx.metraStats,
     unionStats: ctx.unionStats,
