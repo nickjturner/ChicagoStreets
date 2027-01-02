@@ -25,7 +25,7 @@ import { put } from './car-heavy.js';
 import { PALETTE, plantingMaterial, thinLampMaterial } from './materials.js';
 import { MONTH, WINTER } from './calendar.js';
 import { SLAB_H, inRing, mulberry32 } from './mapData.js';
-import { treeAt, treeRng } from './trees.js';
+import { CROWN_BASE, bareLimbs, treeAt, treeRng, twigs } from './trees.js';
 import { Polyline } from './path.js';
 import { groundAt } from './terrain.js';
 
@@ -263,20 +263,12 @@ function plantBed(out, { at, hu, hv, y, k, side, trees, rot }, r) {
 }
 
 // --- the trees ---------------------------------------------------------------------------------------------------------
-// In leaf they are the city's standard tree (trees.js), in its own greens or in autumn colours. Once bare, the same trunk
-// shows the branches that were inside the crown.
-const BARE = WINTER || MONTH === 3;
-const FALL = MONTH === 10 ? [['#b9771f', '#e0a32c', '#d8942a', '#f3cb4c'], ['#a9531c', '#d9782a', '#cf6a26', '#f0a040'], ['#8f2f22', '#c04a2c', '#b5402a', '#de7040']] // gold, orange, red
-  : MONTH === 11 ? [['#8a5a22', '#b57f2e', '#a87028', '#cf9c42'], ['#7d3f1e', '#a95a28', '#9c4e24', '#c47a3a'], ['#6b2a22', '#93402c', '#88382a', '#ad5a3a']] : null;
+// The city's standard tree (trees.js), with its seasons. Over the holidays they carry white lights, so they are instances then.
 const treeSeed = (i) => { const q = treeRng(i + 900); let n = 0; return () => (++n === 3 ? 0.99 : q()); }; // (the third draw picks a pine: never here)
 
-/** A bare tree for a crown of radius 1 (trees.js' proportions): a clean trunk, its branches where the leaves were. */
-function bareGeometry() {
-  const BASE = 2.35, limbs = [];
-  for (let i = 0; i < 9; i++) { // (round the trunk by the golden angle, the lowest from just inside the crown)
-    const a = i * 2.4, f = i / 8, y0 = BASE - 0.12 + f * 1.05, y1 = BASE + 0.42 + f * 1.25, R = 1.2 * Math.sqrt(1 - ((y1 - BASE - 0.75) / 1.3) ** 2), c = Math.cos(a), d = Math.sin(a);
-    limbs.push([[0, y0, 0], [c * R * 0.55, y0 + (y1 - y0) * 0.45, d * R * 0.55], [c * R, y1, d * R]]);
-  }
+/** A bare tree wound with lights, for a crown of radius 1 (trees.js' proportions). */
+function litTreeGeometry() {
+  const BASE = CROWN_BASE, limbs = bareLimbs(9);
   const limb = (pb, p, q, a, b) => {
     const A = new THREE.Vector3(...p), d = new THREE.Vector3(...q).sub(A), l = d.length();
     put(pb, new THREE.CylinderGeometry(b, a, l, 4, 1, true).translate(0, l / 2, 0).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize())).translate(...p), PALETTE.trunk, 0, 0);
@@ -287,15 +279,13 @@ function bareGeometry() {
     limb(pb, [0, BASE, 0], [0.04, BASE + 1.85, -0.03], 0.1, 0.015);
     for (const [p, m, q] of limbs) {
       limb(pb, p, m, 0.05, 0.035); limb(pb, m, q, 0.035, 0.01);
-      if (!far) for (const e of [-1, 1]) limb(pb, m, [q[0] * 0.85 - e * q[2] * 0.42, q[1] + 0.14 - e * 0.1, q[2] * 0.85 + e * q[0] * 0.42], 0.024, 0.008);
+      if (!far) for (const t of twigs([p, m, q])) limb(pb, m, t, 0.024, 0.008);
     }
-    if (LIGHTS) {
-      const bulb = (x, y, z, w) => put(pb, new THREE.TetrahedronGeometry(w).translate(x, y, z), '#ffdf9e', LAMP.head, 0);
-      for (let i = 0, n = far ? 8 : 26; i < n; i++) { const a = i * (far ? 2.5 : 1.15); bulb(Math.cos(a) * 0.135, 0.2 + (i * 2.2) / n, Math.sin(a) * 0.135, far ? 0.09 : 0.046); } // wound up the trunk
-      for (const L of limbs) for (let i = 0, n = far ? 3 : 10; i < n; i++) {
-        const u = ((i + 0.7) / n) * 2, [p, q] = u < 1 ? [L[0], L[1]] : [L[1], L[2]], f = u % 1, j = i * 2.3;
-        bulb(p[0] + (q[0] - p[0]) * f + Math.cos(j) * 0.06, p[1] + (q[1] - p[1]) * f, p[2] + (q[2] - p[2]) * f + Math.sin(j) * 0.06, far ? 0.095 : 0.05);
-      }
+    const bulb = (x, y, z, w) => put(pb, new THREE.TetrahedronGeometry(w).translate(x, y, z), '#ffdf9e', LAMP.head, 0);
+    for (let i = 0, n = far ? 8 : 26; i < n; i++) { const a = i * (far ? 2.5 : 1.15); bulb(Math.cos(a) * 0.135, 0.2 + (i * 2.2) / n, Math.sin(a) * 0.135, far ? 0.09 : 0.046); } // wound up the trunk
+    for (const L of limbs) for (let i = 0, n = far ? 3 : 10; i < n; i++) {
+      const u = ((i + 0.7) / n) * 2, [p, q] = u < 1 ? [L[0], L[1]] : [L[1], L[2]], f = u % 1, j = i * 2.3;
+      bulb(p[0] + (q[0] - p[0]) * f + Math.cos(j) * 0.06, p[1] + (q[1] - p[1]) * f, p[2] + (q[2] - p[2]) * f + Math.sin(j) * 0.06, far ? 0.095 : 0.05);
     }
     return pb.build().geometry;
   };
@@ -457,8 +447,8 @@ export function buildMagMile(ctx) {
     (ctx.dynamic ??= []).push(...set.meshes);
     (ctx.propSets ??= []).push(set);
   };
-  if (BARE) plant(trees.map((t, i) => ({ ...t, s: (1.5 + treeSeed(i)()) * t.s })), bareGeometry(), thinLampMaterial(), 'mile-trees', { feat: LIGHTS ? Infinity : 2 }); // (s: the crown's radius, by treeAt's own first draw)
-  else trees.forEach((t, i) => treeAt(B, t.x, t.z, t.y, treeSeed(i), { scale: t.s, leaves: FALL?.[(i * 7 + (i >> 2)) % 3], patch: false }));
+  if (LIGHTS) plant(trees.map((t, i) => ({ ...t, s: (1.5 + treeSeed(i)()) * t.s })), litTreeGeometry(), thinLampMaterial(), 'mile-trees', { feat: Infinity }); // (s: the crown's radius, by treeAt's own first draw)
+  else trees.forEach((t, i) => treeAt(B, t.x, t.z, t.y, treeSeed(i), { scale: t.s, patch: false }));
   plant(fence, fenceGeometry(), plantingMaterial(), 'mile-fence', { cast: false, feat: 0.28 });
   for (const [kind, list] of Object.entries(out)) plant(list, PLANTS[kind](), plantingMaterial(), `mile-${kind}`, { cast: false, feat: FEAT[kind] ?? 0.5 });
   return { ...stats, trees: trees.length, fence: fence.length, plants: Object.fromEntries(Object.entries(out).map(([k, l]) => [k, l.length])) };

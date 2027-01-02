@@ -23,6 +23,7 @@ import { pushGeo } from './street-dining.js';
 import { isTailgateTime } from './calendar.js';
 import { pickSkin } from './easter-eggs.js';
 import { PARKED } from './street-parking.js';
+import { BARE, bareCrown, fallLeaves } from './trees.js';
 
 // --- layout constants ----------------------------------------------------------------------------------
 export const LOT = {
@@ -156,7 +157,8 @@ export function buildTailgateLot(ctx) {
     }
     // one small street tree per island
     B.box(bx - 0.12, y + 0.28, bz - 0.12, bx + 0.12, y + 2.1, bz + 0.12, PALETTE.trunk, { cast: false });
-    B.geometry(GEO.ico, place(bx, y + 2.9, bz, 1.8, 1.5, 1.8, 0.3), PALETTE.leaf2);
+    if (BARE) bareCrown(B, bx, bz, y + 0.28, 1.2, y + 4.3);
+    else B.geometry(GEO.ico, place(bx, y + 2.9, bz, 1.8, 1.5, 1.8, 0.3), fallLeaves(bx, bz)?.[1] ?? PALETTE.leaf2);
     world.addBox(bx - hw, bz - hd, bx + hw, bz + hd, 'tailgate-island');
     keepClear.push({ x: bx, z: bz, r: 14 });
   }

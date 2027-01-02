@@ -10,6 +10,7 @@
 // colliders); here the whole building is drawn over them as one mass with the tunnel through it.
 import * as THREE from 'three';
 import { GEO, place } from './builder.js';
+import { BARE, bareCrown, fallLeaves } from './trees.js';
 
 const OPO_WAY = 24989834; // OSM way "Old Main Post Office"
 export const isPostOffice = (b) => b.id === OPO_WAY;
@@ -184,7 +185,8 @@ export function buildOldPostOffice({ map, B, occluders, overheads, decks }) {
     const a = pm + off;
     if (a < ra0 + 2 || a > ra1 - 2) continue;
     const [x, z] = W(a, b + (off > 0 ? 2.5 : 0));
-    B.geometry(GEO.ico, place(x, RY + 2.2, z, 1.6, 1.5, 1.6), '#4f8f45');
+    if (BARE) bareCrown(B, x, z, RY, 1.1, RY + 3.7);
+    else B.geometry(GEO.ico, place(x, RY + 2.2, z, 1.6, 1.5, 1.6), fallLeaves(x, z)?.[1] ?? '#4f8f45');
     B.box(x - 0.15, RY, z - 0.15, x + 0.15, RY + 1.2, z + 0.15, '#6b4a32');
   }
   return { tunnel: [t0, t1], soffits: slabs.map((s) => +s.soffit.toFixed(1)) };

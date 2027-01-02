@@ -8,6 +8,7 @@
 import { GEO, place } from './builder.js';
 import { inPoly, WATER_Y } from './mapData.js';
 import { WINTER } from './calendar.js';
+import { BARE, bareCrown, fallLeaves } from './trees.js';
 
 export const RW_Y = WATER_Y + 1.1; // promenade level, a step above the water
 const PAVE = '#d9cdb5', PAVE_SIDE = '#b9ab92', WALL = '#cbbfa8', WALL_BASE = '#a99b84', CURB = '#ebe3d1';
@@ -87,9 +88,10 @@ function furniture(B, kind, x, z, rot) {
     B.obox(x, y + 0.4, z, 1.6, 0.8, 1.6, rot, PLANTER);
     if (kind === 'tree') {
       B.box(x - 0.12, y + 0.8, z - 0.12, x + 0.12, y + 3.2, z + 0.12, '#6a4a3a');
-      B.geometry(GEO.ico, place(x, y + 3.6, z, 1.3, 1.2, 1.3), SHRUB2);
+      if (BARE) bareCrown(B, x, z, y + 0.8, 0.95, y + 4.8, rot);
+      else B.geometry(GEO.ico, place(x, y + 3.6, z, 1.3, 1.2, 1.3), fallLeaves(x, z)?.[1] ?? SHRUB2);
     } else B.geometry(GEO.ico, place(x, y + 1.15, z, 0.85, 0.55, 0.85), SHRUB);
-    if (WINTER) B.geometry(GEO.ico, place(x, y + (kind === 'tree' ? 4.15 : 1.42), z, kind === 'tree' ? 1.05 : 0.7, 0.32, kind === 'tree' ? 1.05 : 0.7), '#f1f3f8'); // a cap of snow
+    if (WINTER && kind !== 'tree') B.geometry(GEO.ico, place(x, y + 1.42, z, 0.7, 0.32, 0.7), '#f1f3f8'); // a cap of snow
   } else if (kind === 'lamp') {
     B.box(x - 0.07, y, z - 0.07, x + 0.07, y + 3.4, z + 0.07, LAMP);
     B.box(x - 0.2, y + 3.4, z - 0.2, x + 0.2, y + 3.85, z + 0.2, LANTERN, { glow: true, cast: false });

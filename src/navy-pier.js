@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { C, S, TERRACE, GEO, place, atlas, fill, label, glassGrad, archWindow, south, north, west, east, rectPts, circleRing, rectRing, Dress, wall } from './navy-pier-kit.js';
 import { PALETTE, toon, toonLit, getGradientMap } from './materials.js';
-import { treeAt, treeRng } from './trees.js';
+import { BARE, bareCrown, fallLeaves, treeAt, treeRng } from './trees.js';
 import { groundAt } from './terrain.js';
 import { STEEL_R, WAVE, WAVE_BEDS, BED_GREEN, waveEdge, waveFoot, buildWaveWall } from './wave-wall.js';
 import { PROM_Y, DOCK_SPOTS, zAt, sampleX, shoreAt, edgeAt, walkMid, promenadeRing, buildSouthDock } from './south-dock.js';
@@ -768,7 +768,9 @@ function buildEastPlaza({ B, world, keepClear }) {
   for (const [px, pz] of [[2278, -657], [2278.6, -677.5], [2276.5, -696]]) {
     B.box(px - 1.0, y, pz - 1.0, px + 1.0, y + 0.62, pz + 1.0, C.stone); B.box(px - 0.86, y + 0.62, pz - 0.86, px + 0.86, y + 0.7, pz + 0.86, '#5a4634', { cast: false });
     B.geometry(GEO.cyl8, place(px, y + 1.4, pz, 0.14, 1.5, 0.14), C.woodD, { cast: false });
-    for (let k = 0; k < 5; k++) B.geometry(GEO.ico, place(px + Math.cos(k * 1.26) * 0.5, y + 2.35 + (k % 2) * 0.25, pz + Math.sin(k * 1.26) * 0.5, 0.72, 0.62, 0.72), k % 2 ? '#6f9a55' : '#5f8a4a', { cast: false, mass: true });
+    const fall = fallLeaves(px, pz);
+    if (BARE) bareCrown(B, px, pz, y + 0.6, 0.85, y + 3.3);
+    else for (let k = 0; k < 5; k++) B.geometry(GEO.ico, place(px + Math.cos(k * 1.26) * 0.5, y + 2.35 + (k % 2) * 0.25, pz + Math.sin(k * 1.26) * 0.5, 0.72, 0.62, 0.72), fall?.[k % 2 ? 1 : 2] ?? (k % 2 ? '#6f9a55' : '#5f8a4a'), { cast: false, mass: true });
     world.addCircle(px, pz, 1.25);
   }
   for (const [x, z] of [[2293.8, -667.2], [2293.2, -684.6], [2290.6, -699.6], [2291.5, -650.2]]) { lamp(B, x, z, y, 4.2); world.addCircle(x, z, 0.2); }
