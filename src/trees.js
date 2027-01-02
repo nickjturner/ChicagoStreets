@@ -21,6 +21,8 @@ export const TREE = {
   pine: 0.2,         // share of the trees that are conifers
 };
 
+const LEAVES = [PALETTE.leafShade, PALETTE.leaf, PALETTE.leaf2, PALETTE.leafSun];
+
 /** A small deterministic generator (seed → rnd in 0…1), so a tree looks the same every build. */
 export function treeRng(seed) {
   let s = (Math.imul(seed, 2654435761) + 1) >>> 0;
@@ -31,9 +33,10 @@ export function treeRng(seed) {
  * Plant one tree at (x, z) with its base at ground height y.
  * @param {import('./builder.js').StaticBuilder} B
  * @param {() => number} rnd  a seed's generator (see treeRng)
- * @param {{scale?:number}} opts  scale: 1 is a park tree 6–8 m tall
+ * @param {{scale?:number, leaves?:string[], patch?:boolean}} opts  scale: 1 is a park tree 6–8 m tall; leaves: other colours
+ *   for a broadleaf's [lower boughs, body, body, crown]; patch: false where the ground patch would hang over a bed's edge
  */
-export function treeAt(B, x, z, y, rnd, { scale = 1 } = {}) {
+export function treeAt(B, x, z, y, rnd, { scale = 1, leaves = LEAVES, patch = true } = {}) {
   const r = (1.5 + rnd() * 1.0) * scale;
   const h = r * 2.0;
   const top = y + h + 0.6;
@@ -53,14 +56,14 @@ export function treeAt(B, x, z, y, rnd, { scale = 1 } = {}) {
     B.geometry(GEO.cone6, place(x, top + r * 1.45, z, r * 0.6, r * 1.2, r * 0.6, rot + 1.1), PALETTE.leafSun, opts);
   } else {
     const a0 = rnd() * Math.PI * 2, a1 = a0 + 2.0 + rnd() * 1.2, a2 = a1 + 1.8 + rnd();
-    const body = rnd() < 0.5 ? PALETTE.leaf : PALETTE.leaf2;
-    lobe(top + r * TREE.skirtLift, r * 1.02, r * 0.82, PALETTE.leafShade, a0);
+    const body = rnd() < 0.5 ? leaves[1] : leaves[2];
+    lobe(top + r * TREE.skirtLift, r * 1.02, r * 0.82, leaves[0], a0);
     lobe(top + r * TREE.bodyLift, r * 0.88, r * 0.95, body, a1);
-    if (TREE.lobes > 2 && rnd() < 0.7) lobe(top + r * TREE.crownLift, r * 0.58, r * 0.62, PALETTE.leafSun, a2);
+    if (TREE.lobes > 2 && rnd() < 0.7) lobe(top + r * TREE.crownLift, r * 0.58, r * 0.62, leaves[3], a2);
   }
 
   // the soft dark patch under the trunk: a circle of the tree-shadow material, one merged draw call
-  if (TREE.shadow > 0) {
+  if (TREE.shadow > 0 && patch) {
     const rad = r * TREE.shadow;
     const disc = new THREE.CircleGeometry(1, 12).rotateX(-Math.PI / 2);
     const geo = disc.index ? disc.toNonIndexed() : disc;

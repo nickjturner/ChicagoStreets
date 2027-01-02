@@ -68,6 +68,7 @@ import { planCraneSites, planScaffoldLocations, buildCraneSites, updateCraneSite
 import { buildPopcornStands } from './popcorn.js';
 import { applyWinterLook, buildDibs } from './winter.js';
 import { WINTER } from './calendar.js';
+import { prepMagMile, buildMagMile } from './mag-mile.js';
 import { ParkEvents } from './park-events.js';
 import { breathe } from './breathe.js';
 
@@ -198,6 +199,7 @@ export async function buildCity(map, { focus = null } = {}) {
   await breathe();
   prepKerbs(map); // the street-parking bays the bake stepped back into the sidewalks (map.curbAt for curb furniture)
   prepSignature(map); // the churches, the casino, two skyline tops: their real heights, no shop fronts on the churches (signature.js)
+  prepMagMile(map); // the little beds in N Michigan Ave's medians give way to its planters
   prepNavyPier(map); // clear the generic park, garden and plaza shapes on Navy Pier: navy-pier.js rebuilds them
   prepWaterPlant(map); // the water plant north of the pier: level ground, the way in from its gates
   prepHarbor(map); // the yacht club's ship floats (harbor.js)
@@ -328,6 +330,7 @@ export async function buildCity(map, { focus = null } = {}) {
   buildButlerField(ctx); // Butler Field and the Petrillo Music Shell (park-events.js's July stage)
   await breathe();
   buildStreetDetails(ctx);
+  ctx.magMile = buildMagMile(ctx); // N Michigan Ave's planters, trees and seasonal planting (after the lamps, signals and bus stops: they keep their spots)
   await breathe();
   // this session's road works: 8 blocks shut for the visit (before the scaffold egg's drop locations,
   // so the egg never stands on a closed block, and before any mission picks a start or a stop)
@@ -421,7 +424,7 @@ export async function buildCity(map, { focus = null } = {}) {
     tailgate,
     dibs,
     parked: ctx.parked,
-    streetParking,
+    streetParking, magMile: ctx.magMile,
     railStats: ctx.railStats,
     metraStats: ctx.metraStats,
     unionStats: ctx.unionStats,

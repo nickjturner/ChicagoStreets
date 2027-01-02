@@ -694,6 +694,27 @@ export function toonFoliageVC() {
 }
 
 
+let plantMat = null;
+/**
+ * The instanced planting (mag-mile.js): flat-shaded triangles in their own colours, except that a colour over 1 is the
+ * instance's own, (colour − 1) times as bright — so one tulip model has green leaves and flowers of any colour. Marked as
+ * foliage for the comic filters (see toonFoliageVC).
+ */
+export function plantingMaterial() {
+  if (plantMat) return plantMat;
+  const m = (plantMat = new THREE.MeshToonMaterial({ color: '#ffffff', gradientMap: getGradientMap(), vertexColors: true, side: THREE.DoubleSide }));
+  m.blending = THREE.NoBlending; // (the marker lands as written)
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <color_vertex>', `vColor = vec4( color, 1.0 );
+#ifdef USE_INSTANCING_COLOR
+  if ( color.r > 1.0 ) vColor.rgb = instanceColor.rgb * ( color - 1.0 );
+#endif`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', '#include <opaque_fragment>\n\tgl_FragColor.a = 0.25; // (comic.js: this pixel is foliage)');
+  };
+  m.customProgramCacheKey = () => 'cjs2-planting';
+  return m;
+}
+
 let thinMat = null;
 /**
  * Thin street furniture (lamp posts, traffic-signal poles and mast arms, street-name posts): the city's
