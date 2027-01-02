@@ -113,6 +113,8 @@ export function buildBuckingham(ctx) {
   bk.finish = { x: fx - lawnW - 9.5, z: fz, y: Y0 + 0.09, ux: 1, uz: 0, half: 8, entry: { x: A.x0, z: fz }, walk: 7 };
   const plaza = [[px0 + C, PZ0], [px1 - C, PZ0], [px1, PZ0 + C], [px1, PZ1 - C], [px1 - C, PZ1], [px0 + C, PZ1], [px0, PZ1 - C], [px0, PZ0 + C]];
 
+  Object.assign(bk, { rim: lawnEdge, plaza }); // (the people's walks: park-crowds.js)
+
   // ground: lawn everywhere round the plaza (paths on top), the pink plaza, the fountain's lawn, the kerb,
   // the raised coping and the water
   const areaRing = rect(A.x0, A.z0, A.x1, A.z1);

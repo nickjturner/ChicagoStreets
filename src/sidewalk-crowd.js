@@ -167,7 +167,7 @@ class Walkways {
     this.cross = new Crosswalks(ctx);
     this.buildCustom(); // (the Navy Pier's designed walk lines: ctx.crowdWalks)
   }
-  /** The walk lines given ready-made (ctx.crowdWalks: { pts, closed } — the pier's boardwalks, plazas and loops), filed as runs. */
+  /** The walk lines given ready-made (ctx.crowdWalks: { pts, closed, busy } — the pier's boardwalks, plazas and loops, Maggie Daley Park's walks), filed as runs. */
   buildCustom() {
     const { walkable, surface, pierBusy } = this.ctx;
     for (const cw of this.ctx.crowdWalks ?? []) {
@@ -192,7 +192,7 @@ class Walkways {
         let mask = 0;
         for (let j = 0; j < LANES.length; j++) if (!walkable || walkable(x + nx * LANES[j], z + nz * LANES[j], 0.3)) mask |= 1 << j;
         run.mask[k] = mask; if (mask) any = true;
-        run.w[k * WCH + 5] = pierBusy?.(x, z) ?? 1;
+        run.w[k * WCH + 5] = cw.busy ?? pierBusy?.(x, z) ?? 1;
       }
       if (!any) continue;
       for (let k = 0; k < n; k++) {
@@ -1523,7 +1523,7 @@ export class SidewalkCrowd {
 export function buildSidewalkCrowd(ctx) {
   ctx.lStairs = buildLStairs(ctx); // (the 'L' stations' stairs first: solid, so the walk lines go round them)
   // where people may stand: the sidewalks, and Navy Pier's terrace (kept clear of lamps and trees, but not of people)
-  ctx.walkable = (x, z, r) => ctx.onSidewalk(x, z, r) || !!ctx.onTerrace?.(x, z, r);
+  ctx.walkable = (x, z, r) => ctx.onSidewalk(x, z, r) || !!ctx.onTerrace?.(x, z, r) || !!ctx.crowdGrounds?.some((f) => f(x, z, r)); // (crowdGrounds: park-crowds.js)
   const crowd = new SidewalkCrowd(ctx);
   (ctx.dynamic ??= []).push(crowd.group);
   return crowd;

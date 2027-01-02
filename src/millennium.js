@@ -147,7 +147,7 @@ function rimSweep(B, ring, inside, w, y0, y1, color, opts = {}) {
  * colliders on every wall edge, and stair blocks / ramps (both drivable) in its notches, each climbing from
  * whatever ground its mouth opens onto. `flat` notches are just openings (nothing built in them).
  */
-function raise(ctx, ring, notches, y, holes = []) {
+function raise(ctx, ring, notches, y, holes = [], gates = []) { // (gates: [x, z, width] gaps left in its edge wall)
   const { B, world, surface } = ctx;
   const lv = notchRing(ring, notches);
   for (const N of lv.notches) N.y0 = surface.heightAt(N.mouth[0] - N.nx * 0.8, N.mouth[1] - N.nz * 0.8); // (before this level exists)
@@ -162,8 +162,15 @@ function raise(ctx, ring, notches, y, holes = []) {
     const mx = (ax + bx) / 2, mz = (az + bz) / 2;
     let nx = -dz / L, nz = dx / L;
     if (!inRing(mx + nx * 0.3, mz + nz * 0.3, R)) { nx = -nx; nz = -nz; }
-    B.obox(mx + nx * 0.2, y + 0.27, mz + nz * 0.2, 0.4, 0.54, L + 0.4, Math.atan2(dx, dz), C.coping);
-    world.addPolygon([[ax, az], [bx, bz], [bx + nx * 0.5, bz + nz * 0.5], [ax + nx * 0.5, az + nz * 0.5]]);
+    const ux = dx / L, uz = dz / L, runs = [];
+    let from = 0;
+    for (const [s, w] of gates.map(([x, z, w]) => [(x - ax) * ux + (z - az) * uz, w, Math.abs((z - az) * ux - (x - ax) * uz)]).filter(([s, , off]) => off < 0.5 && s > 0 && s < L).sort((p, q) => p[0] - q[0])) { runs.push([from, s - w / 2]); from = s + w / 2; }
+    runs.push([from, L]);
+    for (const [s0, s1] of runs) {
+      const a = s0 ? s0 : -0.2, b = s1 < L ? s1 : L + 0.2, m = (a + b) / 2, P = (s, o) => [ax + ux * s + nx * o, az + uz * s + nz * o];
+      B.obox(ax + ux * m + nx * 0.2, y + 0.27, az + uz * m + nz * 0.2, 0.4, 0.54, b - a, Math.atan2(dx, dz), C.coping);
+      world.addPolygon([P(s0, 0), P(s1, 0), P(s1, 0.5), P(s0, 0.5)]);
+    }
   }
   for (const N of lv.notches) {
     if (N.flat) continue;
@@ -226,7 +233,7 @@ export function buildMillennium(ctx) {
     { x: 255, z: 430, w: 14, depth: 6, stair: true }, // from the Crown Fountain side
     { x: 304, z: 430, w: 10, depth: 16 }, // car ramp from the south lawn
     { x: 418, z: 282, w: 10, depth: 16 }, // car ramp from Columbus Dr
-  ], TERRACE_Y, bowl ? [rect(bowl.x0, bowl.z0, bowl.x1, bowl.z1)] : []);
+  ], TERRACE_Y, bowl ? [rect(bowl.x0, bowl.z0, bowl.x1, bowl.z1)] : [], ctx.map.maggieDaley ? [[418, 411.2, 6.6]] : []); // (the gap: onto the footbridge over Columbus, maggie-daley.js)
 
   const pad = deck.notches.find((N) => N.flat);
   lawns(ctx);
@@ -575,7 +582,7 @@ function trees({ B, world, surface }) {
     [262, 190], [292, 198], [268, 238], [292, 252], [272, 282], [292, 279],
     [236, 404], [258, 410], [281, 404], [303, 410], [191, 414], // the promenade south of the plaza
     [242, 446], [264, 470], [292, 448], [305, 496], [251, 505], [283, 506], // the south lawn
-    [424, 190], [424, 214], [424, 238], [424, 262], [423, 330], [423, 354], [423, 378], [423, 404], // along Columbus
+    [424, 190], [424, 214], [424, 238], [424, 262], [423, 330], [423, 354], // along Columbus
     [190, 520], [228, 522],
   ];
   spots.forEach(([x, z], i) => {

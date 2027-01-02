@@ -69,6 +69,18 @@ export class Decks {
     this._near = { s: 0, d: 0, x: 0, z: 0, dx: 0, dz: 0 };
   }
 
+  /**
+   * A drivable deck that isn't a street (the footbridge in Maggie Daley Park; its own file draws it and adds its
+   * parapets to levelWorld): `pts` its line, `prof` heights (m) evenly spaced along it, `w` its width. Call it after
+   * build(). `foot`: its ends may meet raised ground (a terrace), not only the street (car.js updateLevel).
+   */
+  addPath(pts, prof, w) {
+    const cum = [0];
+    for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+    const xs = pts.map((p) => p[0]), zs = pts.map((p) => p[1]), pad = w / 2 + 2;
+    this.list.push({ edge: null, foot: true, pts, cum, len: cum[cum.length - 1], prof, w, lid: false, wet: [], box: { x0: Math.min(...xs) - pad, x1: Math.max(...xs) + pad, z0: Math.min(...zs) - pad, z1: Math.max(...zs) + pad } });
+  }
+
   /** Height (m above grade) of a raised edge at arc length s. */
   heightAt(d, s) {
     const n = d.prof.length - 1;

@@ -1858,15 +1858,18 @@ export class PlayerCar {
     const c = decks.query(this.pos.x, this.pos.z, this._deckQ);
     let best = null, bd = Infinity;
     for (const q of c) {
-      const dd = Math.abs(q.y - this.elev);
+      // (a path's end may open off raised ground, where elev is still 0: Millennium Park's terrace)
+      const from = q.deck.foot && !this.deck && Math.abs(this.elev) < 0.02 ? this.city.surface.heightAt(this.pos.x, this.pos.z) : this.elev;
+      const dd = Math.abs(q.y - from);
       if (dd < bd) { bd = dd; best = q; }
     }
     if (best && bd < (this.elev > 0.3 ? 1.5 : 0.7)) {
       this.elev = best.y;
       this.deck = best.deck;
     } else if (this.elev > 0) {
+      const onto = this.deck?.foot && Math.abs(this.city.surface.heightAt(this.pos.x, this.pos.z) - this.elev) < 0.8; // off a path's end onto ground at its height
       this.deck = null;
-      this.elev = this.elev < 0.8 ? 0 : Math.max(0, this.elev - 14 * dt);
+      this.elev = onto || this.elev < 0.8 ? 0 : Math.max(0, this.elev - 14 * dt);
     }
     // down in an underpass dip / a Lower Wacker ramp: our level is the floor below the street
     if (!this.deck && this.elev <= 0.02) {

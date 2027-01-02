@@ -91,13 +91,13 @@ export function prepNavyPier(map) {
 
 // --- shared small props -----------------------------------------------------------------------------------------------------
 const steel = '#dfe4ea', iron = '#2e3640', wood = '#a67c54', woodD = '#7c5a3d', navy = '#22395c', gold = '#e2b24a';
-function bench(B, x, z, rot, y = S) { // a slatted bench, its seat facing +z in its own frame
+export function bench(B, x, z, rot, y = S) { // a slatted bench, its seat facing +z in its own frame
   const cs = Math.cos(rot), sn = Math.sin(rot), P = (a, b) => [x + a * cs + b * sn, z - a * sn + b * cs];
   for (const a of [-0.75, 0.75]) { const [px, pz] = P(a, 0); B.obox(px, y + 0.22, pz, 0.1, 0.44, 0.52, rot, iron); }
   for (let k = 0; k < 3; k++) { const [px, pz] = P(0, -0.16 + k * 0.16); B.obox(px, y + 0.47, pz, 1.75, 0.06, 0.13, rot, wood); }
   for (let k = 0; k < 2; k++) { const [px, pz] = P(0, -0.27); B.obox(px, y + 0.68 + k * 0.16, pz, 1.75, 0.12, 0.06, rot, woodD); }
 }
-function lamp(B, x, z, y = S, h = 4.4) {
+export function lamp(B, x, z, y = S, h = 4.4) {
   B.box(x - 0.09, y, z - 0.09, x + 0.09, y + h, z + 0.09, iron);
   B.box(x - 0.2, y, z - 0.2, x + 0.2, y + 0.32, z + 0.2, iron);
   B.geometry(GEO.ico, place(x, y + h + 0.26, z, 0.34, 0.38, 0.34), PALETTE.lampHead ?? '#ffe6b0', { lit: true, cast: false });
@@ -876,6 +876,15 @@ function pierBusy(x, z) {
   return FEW;
 }
 
+/** Who stands at a stopping place by the hour (share of its most), for the crowd's spots here and in the parks (park-crowds.js). */
+export const PIER_HOURS = {
+  DAY: [[0, 0.03], [6, 0.04], [8, 0.18], [10, 0.5], [12.5, 0.85], [15, 0.8], [17.5, 0.7], [19, 0.55], [20.5, 0.4], [22, 0.18], [23.5, 0.05], [24, 0.03]],
+  EVE: [[0, 0.08], [5, 0.05], [8, 0.1], [11, 0.3], [14, 0.55], [17, 0.65], [18.5, 0.85], [19.5, 1], [20.5, 0.8], [22, 0.9], [23, 0.55], [24, 0.08]],
+  FOUNT: [[0, 0.04], [6, 0.04], [8, 0.2], [10, 0.5], [12.5, 0.8], [15, 0.75], [18, 0.85], [20.2, 1], [21.5, 0.7], [23, 0.2], [24, 0.04]],
+  SHOW: [[0, 0.03], [10, 0.04], [16.5, 0.1], [18.25, 0.55], [19.25, 0.95], [20.25, 1], [21.25, 0.7], [22.25, 0.35], [23.25, 0.08], [24, 0.03]],
+  BAR: [[0, 0.1], [1.5, 0.05], [6, 0.03], [11, 0.15], [12.5, 0.5], [15, 0.75], [17.5, 0.9], [19.5, 1], [21, 0.85], [22.5, 0.6], [23.5, 0.3], [24, 0.1]],
+};
+
 export function buildNavyPier(ctx) {
   ctx.pierBusy = pierBusy;
   ctx.onTerrace = (x, z, r = 0.45) => x > T_X0 && x < T_X1 && z > -692 && z < -611 && ctx.surface.heightAt(x, z) > TERRACE_TOP - 0.01 && !ctx.world.hits(x, z, r);
@@ -900,11 +909,7 @@ export function buildNavyPier(ctx) {
     { pts: [[g.fx, g.fz + 13.6], [g.fx + 0.5, -636], [g.fx + 3, -626]], closed: false }, // south spur into the gardens
   ];
   // --- linger spots ([x, z, radius, facing yaw, people at full flow, hour curve, season]) ---
-  const DAY = [[0, 0.03], [6, 0.04], [8, 0.18], [10, 0.5], [12.5, 0.85], [15, 0.8], [17.5, 0.7], [19, 0.55], [20.5, 0.4], [22, 0.18], [23.5, 0.05], [24, 0.03]];
-  const EVE = [[0, 0.08], [5, 0.05], [8, 0.1], [11, 0.3], [14, 0.55], [17, 0.65], [18.5, 0.85], [19.5, 1], [20.5, 0.8], [22, 0.9], [23, 0.55], [24, 0.08]];
-  const FOUNT = [[0, 0.04], [6, 0.04], [8, 0.2], [10, 0.5], [12.5, 0.8], [15, 0.75], [18, 0.85], [20.2, 1], [21.5, 0.7], [23, 0.2], [24, 0.04]];
-  const SHOW = [[0, 0.03], [10, 0.04], [16.5, 0.1], [18.25, 0.55], [19.25, 0.95], [20.25, 1], [21.25, 0.7], [22.25, 0.35], [23.25, 0.08], [24, 0.03]];
-  const BAR = [[0, 0.1], [1.5, 0.05], [6, 0.03], [11, 0.15], [12.5, 0.5], [15, 0.75], [17.5, 0.9], [19.5, 1], [21, 0.85], [22.5, 0.6], [23.5, 0.3], [24, 0.1]];
+  const { DAY, EVE, FOUNT, SHOW, BAR } = PIER_HOURS;
   const fx = g.fx, fz = g.fz, P2 = Math.PI / 2;
   // (past the terrace, half as many at each)
   const sp = (x, z, r, yaw, cap, curve, season = null) => ({ x, z, r, yaw, cap: x > T_X1 ? Math.ceil(cap / 2) : cap, curve, season, w: [0.3, 0, 0.55, 0, 0, 1] });

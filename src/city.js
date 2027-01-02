@@ -46,6 +46,7 @@ import { planEisenhower, buildEisenhower } from './eisenhower.js';
 import { planShopfronts, emitShopfronts, prepShoppingStreets } from './shopfronts.js';
 import { EasterEggs, SEASON, KELLY_GREEN } from './easter-eggs.js';
 import { buildSidewalkCrowd } from './sidewalk-crowd.js';
+import { buildParkCrowds } from './park-crowds.js';
 import { WINDOW_SEASON } from './shop-atlas.js';
 import { prepMillennium, buildMillennium } from './millennium.js';
 import { prepFreight, buildFreight, FRINGE } from './freight.js';
@@ -58,6 +59,7 @@ import { prepBuckingham, buildBuckingham } from './buckingham.js';
 import { prepNavyPier, buildNavyPier } from './navy-pier.js';
 import { prepWaterPlant, buildWaterPlant } from './water-plant.js';
 import { prepHarbor, buildHarbor } from './harbor.js';
+import { prepMaggieDaley, buildMaggieDaley } from './maggie-daley.js';
 import { buildStreetDining } from './street-dining.js';
 import { planRoadWorks, buildRoadWorks } from './road-works.js';
 import { planCraneSites, planScaffoldLocations, buildCraneSites, updateCraneSites } from './crane-sites.js';
@@ -197,6 +199,7 @@ export async function buildCity(map, { focus = null } = {}) {
   prepNavyPier(map); // clear the generic park, garden and plaza shapes on Navy Pier: navy-pier.js rebuilds them
   prepWaterPlant(map); // the water plant north of the pier: level ground, the way in from its gates
   prepHarbor(map); // the yacht club's ship floats (harbor.js)
+  prepMaggieDaley(map); // the big lawn over its walks comes off (maggie-daley.js)
   const terrain = initTerrain(map); // must exist before anything is draped
   await breathe();
   const B = new StaticBuilder();
@@ -316,6 +319,7 @@ export async function buildCity(map, { focus = null } = {}) {
   buildFurniture(ctx);
   buildWaterPlant(ctx); // its fences, guard house and gates (after the trees: the scatter stays as it was)
   buildHarbor(ctx); // the lock's gate cabins, the lighthouse
+  buildMaggieDaley(ctx); // the footbridge, the skating ribbon, mini golf, the play garden, trees and benches (after the scatter)
   await breathe();
   buildStreetDetails(ctx);
   await breathe();
@@ -348,6 +352,7 @@ export async function buildCity(map, { focus = null } = {}) {
   await breathe();
   ctx.parked.build(ctx);
   await breathe();
+  buildParkCrowds(ctx); // people round Buckingham Fountain and the Bean
   const walkers = buildSidewalkCrowd(ctx); // the people on the sidewalks (after everything they walk round is placed)
 
   let group, meshes = null;
@@ -1790,6 +1795,7 @@ function buildFurniture(ctx) {
         const x = t.x - t.dz * off, z = t.z + t.dx * off;
         if (nearL(x, z) || crowded(x, z, 7)) continue;
         if (!ctx.onSidewalk(x, z, 0.5)) continue;
+        if (map.noLamps?.some((q) => Math.hypot(q[0] - x, q[1] - z) < q[2])) continue; // (a footbridge overhead: maggie-daley.js)
         placed.push([x, z]);
         const id = ctx.poles.add(x, z, 'lamp', 7.8);
         B.pid = id; // (smashable: poles.js)
@@ -1850,9 +1856,10 @@ function buildFurniture(ctx) {
   for (const lawn of map.parks) {
     const xs = lawn.outer.map((p) => p[0]), zs = lawn.outer.map((p) => p[1]);
     const x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
+    // (asBuilt: a phantom over ground that is still open, judged as it was when it stood: maggie-daley.js)
     if (lawn.bare) continue; // (what is left of a phantom: its trees are dealt with the whole of it)
     if ((x1 - x0) * (z1 - z0) < 250) continue; // slivers / tiny verges stay bare
-    const free = lawn.phantom ? ghostFree : freeHere, standing = lawn.standing && { outer: lawn.standing, holes: [] }; // (standing: the part of a phantom still there)
+    const free = lawn.phantom && !lawn.asBuilt ? ghostFree : freeHere, standing = lawn.standing && { outer: lawn.standing, holes: [] }; // (standing: the part of a phantom still there)
     const tree = !lawn.phantom ? plant : standing ? (x, z) => (freeHere(x, z, standing) ? plant : ghost)(x, z) : ghost;
     for (let gx = x0 + CELL / 2; gx < x1; gx += CELL) {
       for (let gz = z0 + CELL / 2; gz < z1; gz += CELL) {
